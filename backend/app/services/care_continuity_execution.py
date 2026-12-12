@@ -21,7 +21,7 @@ from app.models.action import Action
 from app.models.change import Change, Pattern, Situation
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency)
-from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
+from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
 from app.services.care_record_dependency_impact import build_typed_record_dependency_impact
@@ -39,7 +39,8 @@ _DEPENDENCY_TARGET_TABLES = {
     "handoff_draft_revision": "handoff_draft_revisions",
     "care_decision": "care_decisions",
     "decision_outcome": "decision_outcomes",
-    "care_action": "care_action_outcomes",
+    "care_action": "actions",
+    "action": "actions",
     "care_action_outcome": "care_action_outcomes",
     "caregiver_handoff": "caregiver_handoffs",
     "care_summary": "daily_intelligence",
@@ -62,7 +63,9 @@ def _dependency_consumer_kind(record_type: str) -> str:
         return "appointment"
     if "handoff" in value:
         return "handoff"
-    if "decision" in value or "action" in value:
+    if "action" in value:
+        return "action"
+    if "decision" in value:
         return "decision"
     if "assessment" in value or "claim" in value:
         return "assessment"
@@ -106,13 +109,29 @@ def _load_correction_dependency_edges(
     situation_rows = db.query(Situation).filter(
         Situation.person_id == person_id,
     ).order_by(Situation.created_at.asc(), Situation.id.asc()).limit(bounded_limit + 1).all()
+    contradiction_rows = db.query(Contradiction).filter(
+        Contradiction.person_id == person_id,
+    ).order_by(Contradiction.created_at.asc(), Contradiction.id.asc()).limit(bounded_limit + 1).all()
+    gap_rows = db.query(InformationGap).filter(
+        InformationGap.person_id == person_id,
+    ).order_by(InformationGap.created_at.asc(), InformationGap.id.asc()).limit(bounded_limit + 1).all()
+    question_rows = db.query(OpenQuestion).filter(
+        OpenQuestion.person_id == person_id,
+    ).order_by(OpenQuestion.asked_at.asc(), OpenQuestion.id.asc()).limit(bounded_limit + 1).all()
+    uncertainty_rows = db.query(UncertaintyAssessment).filter(
+        UncertaintyAssessment.person_id == person_id,
+    ).order_by(UncertaintyAssessment.created_at.asc(), UncertaintyAssessment.id.asc()).limit(bounded_limit + 1).all()
+    action_rows = db.query(Action).filter(
+        Action.person_id == person_id,
+    ).order_by(Action.created_at.asc(), Action.id.asc()).limit(bounded_limit + 1).all()
 
     truncated = any(
         len(rows) > bounded_limit
         for rows in (
             relationship_rows, assertion_rows, claim_dependency_rows,
             claim_assessment_rows, event_rows, change_rows, pattern_rows,
-            situation_rows,
+            situation_rows, contradiction_rows, gap_rows, question_rows,
+            uncertainty_rows, action_rows,
         )
     )
     legacy_decision_edges: list[Any] = []
@@ -266,6 +285,106 @@ def _load_correction_dependency_edges(
                     source_type="situation", source_id=str(situation.id),
                     relationship_type="derived_from",
                     target_type="pattern", target_id=pattern_id.strip(),
+                ))
+    for contradiction in contradiction_rows[:bounded_limit]:
+        if contradiction.event_id:
+            edges.append(SimpleNamespace(
+                id=f"contradiction-event:{contradiction.id}",
+                source_type="contradiction", source_id=str(contradiction.id),
+                relationship_type="informed_by",
+                target_type="care_event", target_id=str(contradiction.event_id),
+            ))
+        for assertion_id in (contradiction.source_assertion_ids or []):
+            if isinstance(assertion_id, str) and assertion_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"contradiction-assertion:{contradiction.id}:{assertion_id}",
+                    source_type="contradiction", source_id=str(contradiction.id),
+                    relationship_type="informed_by",
+                    target_type="care_assertion", target_id=assertion_id.strip(),
+                ))
+        for evidence_id in (contradiction.evidence_ids or []):
+            if isinstance(evidence_id, str) and evidence_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"contradiction-evidence:{contradiction.id}:{evidence_id}",
+                    source_type="contradiction", source_id=str(contradiction.id),
+                    relationship_type="uses_as_evidence",
+                    target_type="evidence", target_id=evidence_id.strip(),
+                ))
+    for gap in gap_rows[:bounded_limit]:
+        subject_type = str(gap.subject_type or "").strip()
+        subject_id = str(gap.subject_id or "").strip()
+        if subject_type in supported_subject_types and subject_id:
+            edges.append(SimpleNamespace(
+                id=f"gap-subject:{gap.id}",
+                source_type="information_gap", source_id=str(gap.id),
+                relationship_type="informed_by",
+                target_type=subject_type, target_id=subject_id,
+            ))
+        for evidence_id in (gap.evidence_ids or []):
+            if isinstance(evidence_id, str) and evidence_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"gap-evidence:{gap.id}:{evidence_id}",
+                    source_type="information_gap", source_id=str(gap.id),
+                    relationship_type="uses_as_evidence",
+                    target_type="evidence", target_id=evidence_id.strip(),
+                ))
+    for question in question_rows[:bounded_limit]:
+        if question.claim_id:
+            edges.append(SimpleNamespace(
+                id=f"question-claim:{question.id}",
+                source_type="open_question", source_id=str(question.id),
+                relationship_type="depends_on",
+                target_type="care_assertion", target_id=str(question.claim_id),
+            ))
+        subject_type = str(question.subject_type or "").strip()
+        subject_id = str(question.subject_id or "").strip()
+        if subject_type in supported_subject_types and subject_id:
+            edges.append(SimpleNamespace(
+                id=f"question-subject:{question.id}",
+                source_type="open_question", source_id=str(question.id),
+                relationship_type="informed_by",
+                target_type=subject_type, target_id=subject_id,
+            ))
+        for evidence_id in (question.evidence_ids or []):
+            if isinstance(evidence_id, str) and evidence_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"question-evidence:{question.id}:{evidence_id}",
+                    source_type="open_question", source_id=str(question.id),
+                    relationship_type="uses_as_evidence",
+                    target_type="evidence", target_id=evidence_id.strip(),
+                ))
+    for uncertainty in uncertainty_rows[:bounded_limit]:
+        subject_type = str(uncertainty.subject_type or "").strip()
+        subject_id = str(uncertainty.subject_id or "").strip()
+        if subject_type in supported_subject_types and subject_id:
+            edges.append(SimpleNamespace(
+                id=f"uncertainty-subject:{uncertainty.id}",
+                source_type="uncertainty_assessment", source_id=str(uncertainty.id),
+                relationship_type="informed_by",
+                target_type=subject_type, target_id=subject_id,
+            ))
+    for action in action_rows[:bounded_limit]:
+        if action.depends_on_event_id:
+            edges.append(SimpleNamespace(
+                id=f"action-event:{action.id}",
+                source_type="action", source_id=str(action.id),
+                relationship_type="depends_on",
+                target_type="care_event", target_id=str(action.depends_on_event_id),
+            ))
+        if action.source_evidence_id:
+            edges.append(SimpleNamespace(
+                id=f"action-evidence:{action.id}",
+                source_type="action", source_id=str(action.id),
+                relationship_type="uses_as_evidence",
+                target_type="evidence", target_id=str(action.source_evidence_id),
+            ))
+        for evidence_id in (action.source_evidence_ids or []):
+            if isinstance(evidence_id, str) and evidence_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"action-source-evidence:{action.id}:{evidence_id}",
+                    source_type="action", source_id=str(action.id),
+                    relationship_type="uses_as_evidence",
+                    target_type="evidence", target_id=evidence_id.strip(),
                 ))
     for dependency in claim_dependency_rows[:bounded_limit]:
         edges.append(SimpleNamespace(
