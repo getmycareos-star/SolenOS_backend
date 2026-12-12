@@ -150,9 +150,57 @@ def get_assessment_history(request: Request, limit: int = 20, db: Session = Depe
 
 
 @router.post("/run")
-def run_self_assessment(request: Request, db: Session = Depends(get_db)):
+def run_self_assessment(
+    request: Request,
+    force_full: bool = False,
+    db: Session = Depends(get_db),
+):
     """Build and persist a read-only assessment from real PostgreSQL evidence."""
     person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    latest_snapshot = (
+        db.query(SelfAssessmentSnapshot)
+        .filter(
+            SelfAssessmentSnapshot.person_id == str(person_id),
+            SelfAssessmentSnapshot.caregiver_id == str(caregiver_id),
+        )
+        .order_by(SelfAssessmentSnapshot.created_at.desc())
+        .first()
+    )
+    latest_event = db.query(SelfAssessmentInvalidationEvent).filter(
+        SelfAssessmentInvalidationEvent.person_id == str(person_id),
+        or_(
+            SelfAssessmentInvalidationEvent.caregiver_id.is_(None),
+            SelfAssessmentInvalidationEvent.caregiver_id == str(caregiver_id),
+        ),
+    ).order_by(
+        SelfAssessmentInvalidationEvent.occurred_at.desc(),
+        SelfAssessmentInvalidationEvent.id.desc(),
+    ).first()
+    dependencies_unchanged = (
+        latest_snapshot is not None
+        and latest_snapshot.engine_version == ENGINE_VERSION
+        and latest_snapshot.registry_version == REGISTRY_VERSION
+        and latest_snapshot.invalidated_at is None
+        and (
+            latest_event is None
+            or latest_event.occurred_at <= latest_snapshot.assessed_at
+        )
+    )
+    if dependencies_unchanged and not force_full:
+        return {
+            "id": latest_snapshot.id,
+            "status": latest_snapshot.status,
+            "engine_version": latest_snapshot.engine_version,
+            "registry_version": latest_snapshot.registry_version,
+            "fingerprint": latest_snapshot.fingerprint,
+            "assessed_at": latest_snapshot.assessed_at,
+            "assessment": latest_snapshot.assessment,
+            "refresh": {
+                "mode": "incremental_noop",
+                "reason": "no_dependency_events_since_last_snapshot",
+                "reused_snapshot": True,
+            },
+        }
     try:
         assessed_at = datetime.now(timezone.utc)
         evidence, metrics, evidence_context = collect_lcr_capability_evidence(
@@ -188,4 +236,9 @@ def run_self_assessment(request: Request, db: Session = Depends(get_db)):
         "fingerprint": snapshot.fingerprint,
         "assessed_at": snapshot.assessed_at,
         "assessment": snapshot.assessment,
+        "refresh": {
+            "mode": "full_rebuild",
+            "reason": "forced_rebuild" if force_full else "dependency_events_or_engine_version_changed",
+            "reused_snapshot": False,
+        },
     }
