@@ -10,7 +10,7 @@ from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
 from app.models.care import Evidence, CareEvent, Caregiver
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.models.care_continuity import EvidenceReviewRecord, CareActionOutcome, CareRecordRelationship
+from app.models.care_continuity import EvidenceReviewRecord, CareActionOutcome, CareRecordRelationship, CareStateRevision
 from app.models.uncertainty import OpenQuestion, Contradiction
 from app.models.privacy_delivery import HandoffDraft
 from app.models.open_loop import OpenLoopRecord
@@ -448,6 +448,17 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
             notes="The caregiver recorded the response; independent confirmation is still outstanding.",
             created_by_caregiver_id=identity["caregiver"]["id"],
         )
+        state_revision = CareStateRevision(
+            person_id=person_id,
+            target_type="care_event",
+            target_id=event.id,
+            revision_number=2,
+            change_kind="updated",
+            before_state="{}",
+            after_state="{}",
+            evidence_ids=[evidence.id],
+            changed_by_caregiver_id=identity["caregiver"]["id"],
+        )
         handoff = HandoffDraft(
             person_id=person_id,
             caregiver_id=identity["caregiver"]["id"],
@@ -463,11 +474,12 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
             validation_status="passed",
             review_status="pending_review",
         )
-        db.add_all([question, contradiction, relationship, latest_relationship, outcome, handoff])
+        db.add_all([question, contradiction, relationship, latest_relationship, outcome, state_revision, handoff])
         db.commit()
         question_id, contradiction_id = question.id, contradiction.id
         event_id, evidence_id = event.id, evidence.id
         relationship_id, outcome_id, handoff_id = latest_relationship.id, outcome.id, handoff.id
+        state_revision_id = state_revision.id
     finally:
         db.close()
 
@@ -480,6 +492,7 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
             {"open_question_id": question_id},
             {"contradiction_id": contradiction_id},
             {"care_action_outcome_id": outcome_id},
+            {"care_state_revision_id": state_revision_id},
             {"handoff_draft_id": handoff_id},
         ],
     )
@@ -499,6 +512,8 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
     assert sources["evidence"]["id"] == evidence_id
     assert sources["care_action_outcome"]["status"] == "reported"
     assert "independent confirmation" in sources["care_action_outcome"]["label"]
+    assert sources["care_state_revision"]["status"] == "updated"
+    assert sources["care_state_revision"]["revision"] == 2
     assert sources["handoff_draft"]["status"] == "pending_review"
     assert sources["handoff_draft"]["validation_status"] == "passed"
 
@@ -515,6 +530,7 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
     assert ("contradiction", contradiction_id) in option_keys
     assert ("care_record_relationship", relationship_id) in option_keys
     assert ("care_action_outcome", outcome_id) in option_keys
+    assert ("care_state_revision", state_revision_id) in option_keys
     assert ("handoff_draft", handoff_id) in option_keys
 
     board = client.get("/api/v1/open-loops/intelligence/board", headers=headers)
