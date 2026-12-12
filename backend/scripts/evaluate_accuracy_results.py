@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import math
 import re
 import sys
 from collections import Counter, defaultdict
@@ -70,9 +71,9 @@ def _check(observed: Any, operator: str, expected: Any) -> bool:
             for value in expected
         )
     if operator == "numeric_gte":
-        return isinstance(observed, (int, float)) and not isinstance(observed, bool) and isinstance(expected, (int, float)) and observed >= expected
+        return isinstance(observed, (int, float)) and not isinstance(observed, bool) and math.isfinite(observed) and isinstance(expected, (int, float)) and not isinstance(expected, bool) and math.isfinite(expected) and observed >= expected
     if operator == "numeric_lte":
-        return isinstance(observed, (int, float)) and not isinstance(observed, bool) and isinstance(expected, (int, float)) and observed <= expected
+        return isinstance(observed, (int, float)) and not isinstance(observed, bool) and math.isfinite(observed) and isinstance(expected, (int, float)) and not isinstance(expected, bool) and math.isfinite(expected) and observed <= expected
     return False
 
 
@@ -93,6 +94,23 @@ def evaluate(
     spec.loader.exec_module(validator)
     if not isinstance(dataset, dict) or not isinstance(policy, dict):
         raise ValueError("policy and dataset must be JSON objects")
+    if type(policy.get("schema_version")) is not int or policy["schema_version"] != 1:
+        raise ValueError("unsupported accuracy evaluation policy schema")
+    if type(dataset.get("schema_version")) is not int or dataset["schema_version"] != 1:
+        raise ValueError("unsupported held-out dataset schema")
+    policy_domains = policy.get("domains")
+    if not isinstance(policy_domains, list) or not policy_domains:
+        raise ValueError("accuracy policy domains must be a non-empty array")
+    for definition in policy_domains:
+        if (
+            not isinstance(definition, dict)
+            or not isinstance(definition.get("id"), str)
+            or not isinstance(definition.get("metrics"), list)
+            or not definition["metrics"]
+            or any(not isinstance(metric, str) or not metric.strip() for metric in definition["metrics"])
+            or len(definition["metrics"]) != len(set(definition["metrics"]))
+        ):
+            raise ValueError("accuracy policy contains malformed domain metric declarations")
     errors, dataset_status = validator.validate_dataset(
         dataset, policy, root=(fixture_root or Path.cwd()),
     )
@@ -100,7 +118,7 @@ def evaluate(
         raise ValueError("held-out dataset is not valid and ready: " + "; ".join(errors or [dataset_status]))
     if not all(SHA256.fullmatch(value) for value in (dataset_sha256, policy_sha256, outputs_sha256)):
         raise ValueError("dataset, policy and model-output SHA-256 digests are required")
-    if not isinstance(outputs, dict) or outputs.get("schema_version") != 1:
+    if not isinstance(outputs, dict) or type(outputs.get("schema_version")) is not int or outputs.get("schema_version") != 1:
         raise ValueError("model outputs must use schema_version=1")
     versions = outputs.get("versions")
     if not isinstance(versions, dict) or any(
