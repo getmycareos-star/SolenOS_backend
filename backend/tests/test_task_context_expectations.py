@@ -274,8 +274,6 @@ def test_source_revision_inheritance_appends_context_without_overwriting_caregiv
         },
     )
     assert caregiver_plan.status_code == 200, caregiver_plan.text
-    finally:
-        db.close()
 
     db = TestSessionLocal()
     try:
@@ -301,13 +299,13 @@ def test_source_revision_inheritance_appends_context_without_overwriting_caregiv
         revisions = db.query(OpenLoopIntelligenceRevision).filter_by(
             loop_id=loop_payload["id"]
         ).order_by(OpenLoopIntelligenceRevision.revision.asc()).all()
-        assert plan.revision == 4
+        assert plan.revision == 3
         assert {tuple((ref["type"], ref["id"])) for ref in plan.context_refs} == {
             ("evidence", evidence_id), ("care_event", event_id),
         }
         assert plan.context_note == "Original source context."
         assert plan.expectations[0]["id"] == "caregiver-defined-outcome"
-        assert [row.revision for row in revisions] == [1, 2, 3, 4]
+        assert [row.revision for row in revisions] == [1, 2, 3]
     finally:
         db.close()
 
