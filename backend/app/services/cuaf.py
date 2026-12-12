@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.models.cuaf import (
     CuafActionProposal, CuafAuditEvent, CuafAuthorization, CuafClarification,
-    CuafContextVerification, CuafExecutionRecord, CuafInteraction, CuafInterpretation, CuafPermissionGrant,\n    permit_cuaf_governed_insert, permit_cuaf_governed_update,
+    CuafContextVerification, CuafExecutionRecord, CuafInteraction, CuafInterpretation, CuafPermissionGrant,
+    permit_cuaf_governed_insert, permit_cuaf_governed_update,
 )
 
 CUAF_POLICY_VERSION = "cuaf.v1"
