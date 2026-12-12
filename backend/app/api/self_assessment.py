@@ -310,7 +310,7 @@ def get_strategic_evolution_evidence(
         LearningAggregate.minimum_subject_threshold >= 5,
         LearningAggregate.window_end >= as_of - timedelta(days=90),
     )
-    decisions = db.query(LearningDecision, LearningAggregate).join(
+    decision_rows = db.query(LearningDecision, LearningAggregate).join(
         LearningAggregate, LearningAggregate.id == LearningDecision.aggregate_id,
     ).filter(
         LearningAggregate.distinct_people >= 5,
@@ -318,8 +318,10 @@ def get_strategic_evolution_evidence(
         LearningAggregate.window_end >= as_of - timedelta(days=90),
     ).order_by(
         LearningDecision.created_at.desc(), LearningDecision.id.desc(),
-    ).limit(200).all()
-    improvements = db.query(LearningImprovement, LearningAggregate).join(
+    ).limit(201).all()
+    decisions_truncated = len(decision_rows) > 200
+    decisions = decision_rows[:200]
+    improvement_rows = db.query(LearningImprovement, LearningAggregate).join(
         LearningAggregate, LearningAggregate.id == LearningImprovement.aggregate_id,
     ).filter(
         LearningAggregate.distinct_people >= 5,
@@ -327,8 +329,10 @@ def get_strategic_evolution_evidence(
         LearningAggregate.window_end >= as_of - timedelta(days=90),
     ).order_by(
         LearningImprovement.updated_at.desc(), LearningImprovement.id.desc(),
-    ).limit(200).all()
-    executions = db.query(LearningChangeExecution, LearningImprovement, LearningAggregate).join(
+    ).limit(201).all()
+    improvements_truncated = len(improvement_rows) > 200
+    improvements = improvement_rows[:200]
+    execution_rows = db.query(LearningChangeExecution, LearningImprovement, LearningAggregate).join(
         LearningImprovement, LearningImprovement.id == LearningChangeExecution.improvement_id,
     ).join(
         LearningAggregate, LearningAggregate.id == LearningImprovement.aggregate_id,
@@ -338,7 +342,9 @@ def get_strategic_evolution_evidence(
         LearningAggregate.window_end >= as_of - timedelta(days=90),
     ).order_by(
         LearningChangeExecution.updated_at.desc(), LearningChangeExecution.id.desc(),
-    ).limit(200).all()
+    ).limit(201).all()
+    executions_truncated = len(execution_rows) > 200
+    executions = execution_rows[:200]
 
     evidence = []
     for decision, aggregate in decisions:
@@ -407,20 +413,24 @@ def get_strategic_evolution_evidence(
         "limitations": [
             "only k_anonymous_aggregates_with_at_least_five_distinct_people_are_included",
             "a verified experiment is not proof of production deployment or universal benefit",
+            "decision_and_experiment_evidence_is_capped_at_two_hundred_rows_per_type",
             "caregiver_level records are never joined into this system_level assessment",
         ],
         "counts": {
             "eligible_aggregate_count": eligible_aggregates.count(),
-            "decision_count": len(decisions),
-            "improvement_count": len(improvements),
-            "verified_improvement_count": len(verified),
-            "change_execution_count": len(executions),
+            "decision_sample_count": len(decisions),
+            "decision_sample_truncated": decisions_truncated,
+            "improvement_sample_count": len(improvements),
+            "improvement_sample_truncated": improvements_truncated,
+            "verified_improvement_sample_count": len(verified),
+            "change_execution_sample_count": len(executions),
+            "change_execution_sample_truncated": executions_truncated,
         },
     }
     _audit_learning_review(
         db, reviewer_id, "self_assessment.strategic_evolution_accessed",
         "capability", "strategic_capability_evolution",
-        {"decision_count": len(decisions), "improvement_count": len(improvements), "verified_count": len(verified)},
+        {"decision_sample_count": len(decisions), "improvement_sample_count": len(improvements), "verified_sample_count": len(verified)},
     )
     db.commit()
     return {
