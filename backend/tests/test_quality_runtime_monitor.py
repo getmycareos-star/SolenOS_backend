@@ -54,6 +54,7 @@ def _evaluate(lines, policy=None):
         window_start=START,
         window_end=END,
         log_sha256=hashlib.sha256(text.encode()).hexdigest(),
+        policy_sha256=hashlib.sha256((ROOT / "backend/quality/runtime_quality_policy.json").read_bytes()).hexdigest(),
     )
 
 
