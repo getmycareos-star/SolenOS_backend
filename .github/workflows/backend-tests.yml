@@ -70,6 +70,7 @@ jobs:
     steps:
       - name: Publish backend validation pending status
         uses: actions/github-script@v7
+        continue-on-error: true
         with:
           script: |
             await github.rest.repos.createCommitStatus({
@@ -651,6 +652,7 @@ jobs:
 
       - name: Publish combined backend, PostgreSQL and required Qwen validation result
         uses: actions/github-script@v7
+        continue-on-error: true
         with:
           script: |
             const results = {
