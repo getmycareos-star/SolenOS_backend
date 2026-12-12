@@ -4567,6 +4567,7 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 "reviewed_current": "A caregiver reviewed this output after the correction and the prerequisite revision vector still matched at review time.",
                 "reviewed_rejected": "A caregiver reviewed and rejected the dependent output; do not present it as active.",
                 "reviewed_corrected": "A caregiver corrected the dependent output; use only the resulting new reviewed record.",
+                "open_loop_dependency_review_required": "Do not treat this open responsibility as executable or as a trusted prerequisite until its caregiver dependency review is completed.",
                 "missing_or_unavailable": "The dependency review ledger could not be checked. Fail closed for approval or sharing.",
             },
             # Keep the metadata envelope bounded so it cannot crowd out the
