@@ -81,7 +81,9 @@ jobs:
             const qualityDecisionStatus = decisionStatuses.data
               .filter(status => status.context === "solenos-quality-engine-contract-decision")
               .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
-            const decisionResult = !qualityDecisionStatus ? "missing"
+            const backendTestsResult = results.find(item => item.name === "Backend tests — main validation")?.result;
+            const decisionResult = !qualityDecisionStatus
+              ? (backendTestsResult === "success" || backendTestsResult === "failure" ? "failure" : "missing")
               : qualityDecisionStatus.state === "success" ? "success"
               : qualityDecisionStatus.state === "pending" ? "pending"
               : "failure";
