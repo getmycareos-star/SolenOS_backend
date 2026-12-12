@@ -2478,6 +2478,12 @@ def review_appointment_outcome_proposal(
     ).first()
     if record is None:
         raise HTTPException(status_code=404, detail="Appointment workspace not found")
+    workspace_freshness = _record_out(record, db).get("source_freshness", {})
+    if workspace_freshness.get("status") != "current":
+        raise HTTPException(
+            status_code=409,
+            detail="This appointment workspace is stale or cannot be revalidated. Update the workspace and generate a new outcome review.",
+        )
     proposal = db.query(AIOutputLCRProposal).filter(
         AIOutputLCRProposal.id == proposal_id,
         AIOutputLCRProposal.person_id == person_id,
