@@ -199,3 +199,104 @@ def test_scenario_evidence_builder_binds_full_matrix_to_exact_run_and_contract_g
     assert result["decision"] == "PARTIAL"
     assert all(item["state"] == "PASS" for item in result["scenario_results"])
     assert result["scope"]["scenario_pass_is_not_full_contract_certification"] is True
+
+
+def _build_with_optional_layer(tmp_path: Path, *, sha: str, run_id: int, runtime_path=None, accuracy_path=None):
+    registry_path, report_path = _quality_inputs(tmp_path, sha, run_id)
+    return MODULE.build_report(
+        commit_sha=sha,
+        run_id=run_id,
+        server_url="https://github.com",
+        repository="owner/repo",
+        workflow="Backend tests",
+        event_name="pull_request",
+        job_results=_jobs(qwen="skipped"),
+        registry_path=registry_path,
+        quality_test_report_path=report_path,
+        runtime_quality_report_path=runtime_path,
+        accuracy_evaluation_report_path=accuracy_path,
+    )
+
+
+def test_approved_runtime_failure_propagates_to_quality_decision_and_gate(tmp_path):
+    sha = "1" * 40
+    runtime = tmp_path / "runtime.json"
+    runtime.write_text(json.dumps({
+        "deployment_commit_sha": sha,
+        "status": "FAIL",
+        "log_sha256": "a" * 64,
+        "policy_sha256": "b" * 64,
+        "request_count": 40,
+        "window": {"start": "2026-12-12T10:00:00+00:00", "end": "2026-12-12T11:00:00+00:00"},
+    }), encoding="utf-8")
+    report = _build_with_optional_layer(tmp_path, sha=sha, run_id=301, runtime_path=runtime)
+    assert report["runtime_quality_evidence"]["status"] == "FAIL"
+    assert report["quality_decision"]["decision"] == "FAIL"
+    assert report["gate_result"] == "not_certified"
+
+
+def test_provisional_runtime_measurement_remains_partial_without_failing_software_ci(tmp_path):
+    sha = "2" * 40
+    runtime = tmp_path / "runtime.json"
+    runtime.write_text(json.dumps({
+        "deployment_commit_sha": sha,
+        "status": "PARTIAL",
+        "log_sha256": "a" * 64,
+        "policy_sha256": "b" * 64,
+        "request_count": 40,
+        "window": {"start": "2026-12-12T10:00:00+00:00", "end": "2026-12-12T11:00:00+00:00"},
+    }), encoding="utf-8")
+    report = _build_with_optional_layer(tmp_path, sha=sha, run_id=302, runtime_path=runtime)
+    assert report["quality_decision"]["decision"] == "PARTIAL"
+    assert report["gate_result"] == "passed"
+
+
+def test_heldout_accuracy_report_is_exact_commit_bound_and_never_promoted_to_pass(tmp_path):
+    sha = "3" * 40
+    accuracy = tmp_path / "accuracy.json"
+    accuracy.write_text(json.dumps({
+        "evaluated_commit_sha": sha,
+        "dataset_sha256": "a" * 64,
+        "policy_sha256": "b" * 64,
+        "model_outputs_sha256": "c" * 64,
+        "domain_results": {
+            "change_detection": {
+                "status": "measured",
+                "metrics": {"change_precision": {"status": "measured", "sample_size": 20}},
+            }
+        },
+        "scope": {
+            "aggregate_accuracy_score": False,
+            "model_self_grading": False,
+            "clinical_validity_established": False,
+            "production_care_data_used": False,
+            "human_ground_truth_required": True,
+        },
+    }), encoding="utf-8")
+    report = _build_with_optional_layer(tmp_path, sha=sha, run_id=303, accuracy_path=accuracy)
+    assert report["accuracy_model_evaluation_evidence"]["status"] == "PARTIAL"
+    assert report["quality_decision"]["decision"] == "PARTIAL"
+    assert report["gate_result"] == "passed"
+
+
+def test_heldout_accuracy_report_from_another_commit_blocks_decision(tmp_path):
+    sha = "4" * 40
+    accuracy = tmp_path / "accuracy.json"
+    accuracy.write_text(json.dumps({
+        "evaluated_commit_sha": "5" * 40,
+        "dataset_sha256": "a" * 64,
+        "policy_sha256": "b" * 64,
+        "model_outputs_sha256": "c" * 64,
+        "domain_results": {},
+        "scope": {
+            "aggregate_accuracy_score": False,
+            "model_self_grading": False,
+            "clinical_validity_established": False,
+            "production_care_data_used": False,
+            "human_ground_truth_required": True,
+        },
+    }), encoding="utf-8")
+    report = _build_with_optional_layer(tmp_path, sha=sha, run_id=304, accuracy_path=accuracy)
+    assert report["accuracy_model_evaluation_evidence"]["status"] == "BLOCKED"
+    assert report["quality_decision"]["decision"] == "BLOCKED"
+    assert report["gate_result"] == "not_certified"
