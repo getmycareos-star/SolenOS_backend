@@ -38,8 +38,8 @@ def test_request_middleware_emits_timezone_aware_timestamp_and_opaque_request_id
     with caplog.at_level("INFO", logger="solenos.http"):
         asyncio.run(middleware(scope, receive, send))
 
-    line = next(record.message for record in caplog.records if record.getMessage().startswith("solenos_http_request "))
-    event = json.loads(line.getMessage().removeprefix("solenos_http_request "))
+    line = next(record.getMessage() for record in caplog.records if record.getMessage().startswith("solenos_http_request "))
+    event = json.loads(line.removeprefix("solenos_http_request "))
     observed = datetime.fromisoformat(event["observed_at"])
     assert observed.tzinfo is not None
     assert event["event"] == "http_request"
