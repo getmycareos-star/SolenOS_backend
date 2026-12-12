@@ -18,7 +18,23 @@ from app.models.calendar_intelligence import CalendarSyncState, ExternalCalendar
 from app.services.caregiver_permissions import require_request_caregiver_permission
 from app.services.cuaf import CUAF_POLICY_VERSION, require_standing_permission
 
-router = APIRouter(prefix="/plugins", tags=["caregiver plugins"])
+def _google_calendar_enabled() -> bool:
+    return bool(get_settings().google_calendar_enabled)
+
+
+def require_google_calendar_enabled(request: Request) -> None:
+    # Keep the registry readable so caregivers can see the paused state.
+    if request.url.path.rstrip("/") in {"/api/v1/plugins", "/plugins", "/api/v1/plugins/activity", "/plugins/activity"}:
+        return
+    if not _google_calendar_enabled():
+        raise HTTPException(503, "Google Calendar is temporarily unavailable.")
+
+
+router = APIRouter(
+    prefix="/plugins",
+    tags=["caregiver plugins"],
+    dependencies=[Depends(require_google_calendar_enabled)],
+)
 INTEGRATION = "google_calendar"
 GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
 PLUGIN_MANIFEST = {
@@ -50,6 +66,8 @@ def _identity(request: Request, db: Session, permission: str = "view_lcr"):
 
 def _settings():
     s = get_settings()
+    if not s.google_calendar_enabled:
+        raise HTTPException(503, "Google Calendar is temporarily unavailable.")
     if not all((s.google_oauth_client_id, s.google_oauth_client_secret, s.google_oauth_redirect_uri, s.plugin_token_encryption_key)):
         raise HTTPException(503, "Google Calendar is not configured yet.")
     return s
@@ -177,6 +195,8 @@ def _purge_expired_calendar_grants(db, person: str, caregiver: str) -> int:
 def registry(request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db, "view_lcr")
     _purge_expired_calendar_grants(db, person, caregiver)
+    if not _google_calendar_enabled():
+        return {"plugins":[{**PLUGIN_MANIFEST,"status":"unavailable","available":False,"unavailable_reason":"temporarily_paused","connected_at":None,"last_sync_at":None}],"marketplace_enabled":False}
     row = db.query(PluginConnection).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION).first()
     return {"plugins":[{**PLUGIN_MANIFEST,"status":row.status if row else "not_connected","available":True,"connected_at":row.connected_at.isoformat() if row and row.connected_at else None,"last_sync_at":row.last_sync_at.isoformat() if row and row.last_sync_at else None}],"marketplace_enabled":False}
 
