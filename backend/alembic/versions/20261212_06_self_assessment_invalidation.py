@@ -275,6 +275,7 @@ def downgrade():
     bind.execute(sa.text(
         "DROP POLICY IF EXISTS self_assessment_snapshots_scope_policy ON self_assessment_snapshots"
     ))
+    bind.execute(sa.text("ALTER TABLE self_assessment_snapshots NO FORCE ROW LEVEL SECURITY"))
     bind.execute(sa.text("ALTER TABLE self_assessment_snapshots DISABLE ROW LEVEL SECURITY"))
 
     bind.execute(sa.text("""
