@@ -25,7 +25,9 @@ def _inputs(*, test_status="passed", gaps=None, state="verified"):
     }]}
     report = {
         "commit_sha": SHA,
+        "workflow_run_id": 99,
         "quality_contract_register_sha256": "b" * 64,
+        "expected_nodeids": [NODE],
         "test_results": {NODE: test_status},
     }
     return registry, report
@@ -33,7 +35,7 @@ def _inputs(*, test_status="passed", gaps=None, state="verified"):
 
 def test_complete_exact_evidence_and_zero_gaps_can_pass():
     registry, report = _inputs()
-    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA)
+    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA, expected_registry_sha256="b" * 64, expected_run_id=99)
     assert result["decision"] == "PASS"
 
 
@@ -67,6 +69,7 @@ def test_missing_required_layer_evidence_is_blocked():
     registry, report = _inputs()
     result = MODULE.decide_quality_state(
         registry=registry, test_report=report, commit_sha=SHA,
+        expected_registry_sha256="b" * 64, expected_run_id=99,
         required_layers={"postgres": None},
     )
     assert result["decision"] == "BLOCKED"
