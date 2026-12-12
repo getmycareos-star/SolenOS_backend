@@ -231,6 +231,7 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
         return {
             "type": source_type, "id": source_id, "availability": "available",
             "status": row.relationship_type,
+            "relationship_version": row.relationship_version,
             "label": f"{row.source_type} {row.source_id} {row.relationship_type.replace('_', ' ')} {row.target_type} {row.target_id}",
             "occurred_at": _iso(row.created_at), "recorded_at": _iso(row.created_at),
         }
@@ -268,6 +269,19 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
     }
 
 
+def _latest_relationship_versions(rows: list[CareRecordRelationship]) -> list[CareRecordRelationship]:
+    latest: dict[tuple[str, str, str, str], CareRecordRelationship] = {}
+    for row in rows:
+        key = (
+            str(row.source_type), str(row.source_id),
+            str(row.target_type), str(row.target_id),
+        )
+        current = latest.get(key)
+        if current is None or int(row.relationship_version or 1) > int(current.relationship_version or 1):
+            latest[key] = row
+    return list(latest.values())
+
+
 def _expand_relationship_context_refs(
     db: Session,
     person_id: str,
@@ -294,13 +308,13 @@ def _expand_relationship_context_refs(
         ])
     if not predicates:
         return refs
-    relationships = db.query(CareRecordRelationship).filter(
+    relationships = _latest_relationship_versions(db.query(CareRecordRelationship).filter(
         CareRecordRelationship.person_id == str(person_id),
         or_(*predicates),
     ).order_by(
         CareRecordRelationship.created_at.desc(),
         CareRecordRelationship.id.desc(),
-    ).limit(limit).all()
+    ).limit(limit).all())
     expanded = list(refs)
     seen = set(keys)
     for relationship in relationships:
@@ -489,13 +503,13 @@ def _combined_context_refs_bulk(
                  CareRecordRelationship.target_id.in_(sorted(source_ids))),
         ])
     if relationship_predicates:
-        related_relationships = db.query(CareRecordRelationship).filter(
+        related_relationships = _latest_relationship_versions(db.query(CareRecordRelationship).filter(
             CareRecordRelationship.person_id == str(person_id),
             or_(*relationship_predicates),
         ).order_by(
             CareRecordRelationship.created_at.desc(),
             CareRecordRelationship.id.desc(),
-        ).limit(500).all()
+        ).limit(500).all())
         relationships_by_endpoint: dict[tuple[str, str], list[CareRecordRelationship]] = {}
         for relationship in related_relationships:
             relationships_by_endpoint.setdefault(
