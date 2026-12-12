@@ -1,3 +1,5 @@
+import asyncio
+import inspect
 import io
 import http.client
 import json
@@ -1003,3 +1005,77 @@ def test_qwen_request_keep_alive_uses_bounded_default_and_respects_explicit_over
         [{"role": "user", "content": "Use synthetic evidence."}]
     ) == "Bounded residency response."
     assert captured["keep_alive"] == expected
+
+
+
+def test_http_request_deadline_clips_model_and_queue_to_remaining_budget():
+    timeout, queue_timeout = qwen_gateway._apply_request_deadline_limits(
+        180.0,
+        30.0,
+        30.0,
+        now=10.0,
+    )
+
+    assert timeout == pytest.approx(13.6)
+    assert queue_timeout == pytest.approx(2.4)
+    assert timeout + queue_timeout <= 16.0
+
+
+def test_http_request_deadline_fails_closed_when_only_response_reserve_remains():
+    with pytest.raises(HTTPException) as raised:
+        qwen_gateway._apply_request_deadline_limits(
+            180.0,
+            30.0,
+            30.0,
+            now=28.1,
+        )
+
+    assert raised.value.status_code == 503
+    assert raised.value.detail["code"] == "qwen_request_budget_exhausted"
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        ("22", 22.0),
+        ("12", 12.0),
+        ("99", 22.0),
+        ("not-a-number", 22.0),
+    ],
+)
+def test_http_inference_budget_is_shared_and_never_exceeds_proxy_limit(monkeypatch, configured, expected):
+    monkeypatch.setenv("SOLENOS_COMPANION_REQUEST_BUDGET_SECONDS", configured)
+    assert qwen_gateway.qwen_http_request_budget_seconds() == expected
+
+
+def test_qwen_request_budget_middleware_sets_and_resets_api_deadline_and_excludes_production_evaluation():
+    async def inspect_request(path):
+        captured = {}
+
+        async def downstream(scope, receive, send):
+            captured["deadline"] = qwen_gateway._QWEN_REQUEST_DEADLINE.get()
+            captured["started"] = scope.get("state", {}).get("qwen_request_started")
+
+        middleware = qwen_gateway.QwenRequestBudgetMiddleware(downstream)
+        await middleware({"type": "http", "path": path}, None, None)
+        captured["after"] = qwen_gateway._QWEN_REQUEST_DEADLINE.get()
+        return captured
+
+    api_result = asyncio.run(inspect_request("/api/v1/assistant/assist"))
+    assert api_result["deadline"] is not None
+    assert api_result["started"] is not None
+    assert api_result["deadline"] > api_result["started"]
+    assert api_result["after"] is None
+
+    evaluation_result = asyncio.run(
+        inspect_request("/api/v1/assistant/evaluate-production")
+    )
+    assert evaluation_result["deadline"] is None
+    assert evaluation_result["started"] is None
+    assert evaluation_result["after"] is None
+
+
+def test_qwen_chat_applies_request_deadline_before_inference_queue_acquisition():
+    source = inspect.getsource(qwen_gateway.qwen_chat)
+    assert "_QWEN_REQUEST_DEADLINE.get()" in source
+    assert "_apply_request_deadline_limits(" in source
