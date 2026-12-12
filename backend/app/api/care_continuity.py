@@ -3621,7 +3621,6 @@ def review_medication_change_question(
         CareAssertion.person_id == person_id,
         CareAssertion.subject_type.in_(("medication", "medications")),
         CareAssertion.subject_id == subject_id,
-        CareAssertion.field.in_(("medication_status", "status")),
         CareAssertion.assertion_kind == "current_state",
         CareAssertion.assertion_status.in_(("reported", "review_required", "accepted", "caregiver_reviewed")),
     ).with_for_update().first()
@@ -3638,6 +3637,8 @@ def review_medication_change_question(
             status_code=422,
             detail="Choose the status the prescriber or pharmacist confirmed: active, discontinued, stopped, held, or paused",
         )
+    if confirmed_status is not None and str(source_claim.field).casefold() not in {"medication_status", "status"}:
+        raise HTTPException(status_code=409, detail="A medicine status review must be linked to its current status record.")
     confirmation_source = str(payload.get("confirmation_source") or "").strip().lower()
     if confirmation_source not in {"prescriber", "pharmacist"}:
         raise HTTPException(status_code=422, detail="Confirm whether this came from the prescriber or pharmacist")
