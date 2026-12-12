@@ -337,3 +337,30 @@ def test_new_responsibility_gets_default_contract_and_inherits_its_person_scoped
     assert response.json()["expectations"][0]["id"] == "caregiver-follow-through"
     assert "system_default" not in response.json()["expectations"][0]
     assert response.json()["context_sources"][0]["availability"] == "available"
+
+    db = TestSessionLocal()
+    try:
+        tracked = db.query(OpenLoopRecord).filter_by(id=loop["id"]).one()
+        seed_task_context_contract(
+            db, loop=tracked, caregiver_id=identity["caregiver"]["id"],
+            context_refs=[{"type": "care_event", "id": event_id}],
+            context_note="The caregiver-approved Daily Care follow-up is the active context.",
+            expectations=[{
+                "id": "daily-care-follow-up",
+                "outcome": "The caregiver-approved next step is addressed and its outcome is recorded.",
+                "acceptance_criteria": ["The action and outcome are recorded with their source."],
+            }],
+            change_reason="Daily Care accepted a specific follow-up responsibility.",
+            replace_system_default_expectations=True,
+        )
+        db.commit()
+        plan = db.query(OpenLoopIntelligence).filter_by(loop_id=loop["id"]).one()
+        assert plan.revision == 2
+        assert plan.context_note == "The caregiver-approved Daily Care follow-up is the active context."
+        assert plan.expectations[0]["id"] == "daily-care-follow-up"
+        revisions = db.query(OpenLoopIntelligenceRevision).filter_by(loop_id=loop["id"]).order_by(
+            OpenLoopIntelligenceRevision.revision.asc()
+        ).all()
+        assert [row.revision for row in revisions] == [1, 2]
+    finally:
+        db.close()
