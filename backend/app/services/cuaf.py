@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models.cuaf import (
     CuafActionProposal, CuafAuditEvent, CuafAuthorization, CuafClarification,
-    CuafContextVerification, CuafExecutionRecord, CuafInteraction, CuafInterpretation, CuafPermissionGrant,\n    permit_cuaf_governed_insert,
+    CuafContextVerification, CuafExecutionRecord, CuafInteraction, CuafInterpretation, CuafPermissionGrant,\n    permit_cuaf_governed_insert, permit_cuaf_governed_update,
 )
 
 CUAF_POLICY_VERSION = "cuaf.v1"
@@ -184,6 +184,7 @@ def renew_standing_permission(
         raise HTTPException(status_code=403, detail="This standing permission cannot be renewed.")
     if expires_at.tzinfo is None or expires_at.utcoffset() is None or expires_at <= utcnow():
         raise HTTPException(status_code=422, detail="Permission expiry must be a future timezone-aware timestamp.")
+    permit_cuaf_governed_update(db, grant)
     grant.expires_at = expires_at
     audit(
         db, person_id=person_id, caregiver_id=caregiver_id,
@@ -202,6 +203,7 @@ def revoke_standing_permission(
     if grant.person_id != person_id or grant.caregiver_id != caregiver_id:
         raise HTTPException(status_code=404, detail="Permission not found")
     if grant.revoked_at is None:
+        permit_cuaf_governed_update(db, grant)
         grant.revoked_at = utcnow()
         grant.revocation_reason = reason[:500]
         db.add(grant)
