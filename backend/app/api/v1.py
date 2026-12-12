@@ -3349,6 +3349,7 @@ def get_daily_intelligence(person_id: str, request: Request, db: Session = Depen
     db_intel.source_event_ids = [item["id"] for item in event_dicts]
     db_intel.source_appointment_ids = [item["id"] for item in appointment_dicts]
     db_intel.source_care_window_ids = [item["id"] for item in window_dicts]
+    db_intel.generated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(db_intel)
     db_intel.dependency_reassessment_status = (
