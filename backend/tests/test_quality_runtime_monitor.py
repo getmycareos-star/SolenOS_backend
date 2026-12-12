@@ -64,6 +64,9 @@ def test_draft_thresholds_only_produce_partial_measurement_and_never_pass():
     assert result["reason"] == "threshold_policy_not_approved"
     assert result["request_count"] == 40
     assert result["p95_duration_ms"] == 120.0
+    assert result["pool_metrics_coverage_rate"] == 1.0
+    assert result["max_db_pool_checked_out"] == 2
+    assert result["db_query_count_total"] == 40
     assert result["privacy"]["request_ids_in_report"] is False
     assert "opaque-1" not in json.dumps(result)
 
@@ -212,3 +215,10 @@ def test_nonfinite_latency_is_rejected():
         assert "duration_ms" in str(exc)
     else:
         raise AssertionError("non-finite latency was accepted")
+
+
+def test_missing_pool_instrumentation_is_reported_as_zero_coverage_not_zero_usage():
+    result = _evaluate([_event(i, db_pool={}) for i in range(40)])
+    assert result["pool_metrics_coverage_count"] == 0
+    assert result["pool_metrics_coverage_rate"] == 0.0
+    assert result["max_db_pool_checked_out"] is None
