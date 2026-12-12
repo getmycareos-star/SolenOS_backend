@@ -15,6 +15,7 @@ import os
 import time
 import uuid
 import threading
+from contextvars import ContextVar
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
@@ -33,6 +34,101 @@ from app.services.qwen_system_prompt import (
 from app.services.qwen_specialized_prompts import apply_specialized_intelligence
 
 logger = logging.getLogger(__name__)
+
+QWEN_HTTP_MAX_QUEUE_SECONDS = 2.5
+QWEN_HTTP_RESPONSE_RESERVE_SECONDS = 4.0
+_QWEN_REQUEST_DEADLINE: ContextVar[float | None] = ContextVar(
+    "solenos_qwen_request_deadline",
+    default=None,
+)
+
+
+def qwen_http_request_budget_seconds() -> float:
+    """Return the shared synchronous HTTP inference budget below Netlify's proxy limit."""
+    try:
+        configured = float(os.getenv("SOLENOS_COMPANION_REQUEST_BUDGET_SECONDS", "22"))
+    except (TypeError, ValueError):
+        configured = 22.0
+    if not math.isfinite(configured):
+        configured = 22.0
+    return max(10.0, min(configured, 22.0))
+
+
+def set_qwen_request_deadline(deadline: float):
+    return _QWEN_REQUEST_DEADLINE.set(float(deadline))
+
+
+def reset_qwen_request_deadline(token) -> None:
+    _QWEN_REQUEST_DEADLINE.reset(token)
+
+
+def _apply_request_deadline_limits(
+    effective_timeout: float,
+    effective_queue_timeout: float,
+    request_deadline: float,
+    *,
+    now: float | None = None,
+) -> tuple[float, float]:
+    current = time.monotonic() if now is None else float(now)
+    remaining = (
+        float(request_deadline)
+        - current
+        - QWEN_HTTP_RESPONSE_RESERVE_SECONDS
+    )
+    if not math.isfinite(remaining) or remaining < 2.0:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "qwen_request_budget_exhausted",
+                "message": "AI assistance is taking too long to prepare a safe response. Your saved care information has not changed. Please try again.",
+            },
+        )
+    bounded_queue_timeout = min(
+        effective_queue_timeout,
+        QWEN_HTTP_MAX_QUEUE_SECONDS,
+        remaining * 0.15,
+    )
+    bounded_timeout = min(
+        effective_timeout,
+        remaining - bounded_queue_timeout,
+    )
+    if bounded_timeout < 1.0:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "qwen_request_budget_exhausted",
+                "message": "AI assistance is taking too long to prepare a safe response. Your saved care information has not changed. Please try again.",
+            },
+        )
+    return bounded_timeout, bounded_queue_timeout
+
+
+class QwenRequestBudgetMiddleware:
+    """Carry one absolute deadline through every synchronous API inference path."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        path = str(scope.get("path") or "")
+        if (
+            not path.startswith("/api/v1/")
+            or path.rstrip("/") == "/api/v1/assistant/evaluate-production"
+        ):
+            await self.app(scope, receive, send)
+            return
+        token = set_qwen_request_deadline(
+            time.monotonic() + qwen_http_request_budget_seconds()
+        )
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            reset_qwen_request_deadline(token)
+
+
 _READINESS_CACHE: dict[str, object] = {"checked_at": 0.0, "result": None}
 _INFERENCE_VERIFICATION_CACHE: dict[str, object] = {"verified_at": 0.0, "model": None}
 
@@ -573,6 +669,26 @@ def qwen_chat(
     started = time.monotonic()
     queue_started = started
     effective_queue_timeout = _resolve_inference_queue_timeout(queue_timeout)
+    request_deadline = _QWEN_REQUEST_DEADLINE.get()
+    if request_deadline is not None:
+        try:
+            effective_timeout, effective_queue_timeout = _apply_request_deadline_limits(
+                effective_timeout,
+                effective_queue_timeout,
+                request_deadline,
+            )
+        except HTTPException as exc:
+            detail = exc.detail if isinstance(exc.detail, dict) else {}
+            _log_inference_result(
+                model,
+                started,
+                effective_timeout,
+                "request_budget_exhausted",
+                detail.get("code", "qwen_request_budget_exhausted"),
+                audit_metadata=audit_metadata,
+                audit_id=audit_id,
+            )
+            raise
     if not _INFERENCE_SEMAPHORE.acquire(timeout=effective_queue_timeout):
         audit_metadata["inference_queue_wait_ms"] = round(
             (time.monotonic() - queue_started) * 1000, 3
