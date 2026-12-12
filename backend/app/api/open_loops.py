@@ -860,8 +860,6 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
             "system_default": True,
         }],
         change_reason="Initial continuity contract created with the caregiver's explicit responsibility.",
-        owner_caregiver_id=caregiver_id,
-        due_at=deadline,
     )
     occurrence = OpenLoopOccurrence(
         loop_id=loop.id, person_id=person_id, caregiver_id=caregiver_id,
