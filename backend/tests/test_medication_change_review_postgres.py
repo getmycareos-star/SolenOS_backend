@@ -262,6 +262,17 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             assert instruction_only.status_code == 200, instruction_only.text
             instruction_result = instruction_only.json()
             assert instruction_result["confirmed_status"] is None
+            forbidden_status_change = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/instruction-questions/{instruction_question_id}/review",
+                headers=headers,
+                json={
+                    "confirmed_status": "active",
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber confirmed the updated daily dose.",
+                    "confirmed_instructions": {"dose": "10 mg"},
+                },
+            )
+            assert forbidden_status_change.status_code == 422, forbidden_status_change.text
             assert instruction_result["confirmed_instructions"] == {"dose": "10 mg"}
             assert instruction_result["clinical_verification"] == "not_independently_verified"
             instruction_verify_db = test_session_local()
