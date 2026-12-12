@@ -229,6 +229,8 @@ def run_self_assessment(
 ):
     """Build and persist a read-only assessment from real PostgreSQL evidence."""
     person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    if db.get_bind().dialect.name != "postgresql":
+        raise HTTPException(status_code=503, detail="Self-assessment requires PostgreSQL")
     with _assessment_person_lock(db, str(person_id)):
         return _run_self_assessment_locked(
             str(person_id), str(caregiver_id), force_full, idempotency_key, db,
