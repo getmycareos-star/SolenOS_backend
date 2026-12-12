@@ -1135,6 +1135,10 @@ def collect_lcr_capability_evidence(
         {"id": row.id, "created_at": row.created_at}
         for row in execution_receipt_rows
         if str((row.source_refs or {}).get("correction_id")) in completed_correction_ids
+        and row.status == "completed_in_caller_transaction"
+        and row.completed_in_caller_transaction_at is not None
+        and row.reconciliation_requested is True
+        and row.transaction_owner == "caller"
     ], "care_continuity_execution_receipts", assessment_time)
     correction_metric_eligible = (
         _source_state(context, "corrections") == "available"
