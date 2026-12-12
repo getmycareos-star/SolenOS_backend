@@ -97,7 +97,7 @@ Migration `20261212_06_self_assessment_invalidation` creates a PostgreSQL event 
 - Repeated assessment requests with no dependency events reuse the immutable snapshot.
 - A changed dependency cursor causes a full rebuild. The rebuild records the triggering source events and maps them to affected capabilities; unknown dependencies conservatively affect all 15.
 
-The current implementation does **not** yet perform selective per-capability database retrieval/recalculation after a source event. It records affected capability scope and performs a full rebuild. Incremental/full result-convergence remains an acceptance test to add before claiming selective incremental execution.
+The current implementation performs incremental capability-state recomposition: it reuses prior evidence for unaffected capabilities, recalculates affected capabilities from the current LCR evidence envelope, and recomputes all quality metrics. Source collection remains a full LCR-context read because Person Understanding shares cross-capability dependencies. A deterministic convergence test proves the incremental composition equals a full assessment for the same evidence snapshot, as-of time and engine version. Selective source-query pruning remains a separate performance optimization, not a correctness shortcut.
 
 ## Improvement governance
 
@@ -127,7 +127,7 @@ SQLite is not accepted as a substitute for these integration tests.
 1. Connect exact-commit Quality Engine CI artifacts to a durable, non-production PostgreSQL evidence store or a verified artifact ingestion path; do not infer QA status from source code.
 2. Add independently labelled change-detection and retrieval evaluation datasets before reporting precision, missed-change or retrieval-accuracy rates.
 3. Add downstream correction-convergence receipts before treating correction propagation as verified.
-4. Prove incremental/full rebuild convergence and implement selective capability recomputation rather than only no-op reuse plus full rebuild.
+4. Implement selective LCR source-query pruning only after dependency completeness is proven; current incremental capability recomposition already has a full-versus-incremental convergence test.
 5. Add bounded retention/compaction for invalidation events after proving no active snapshot depends on them.
 6. Add frontend operator presentation only after backend authorization and evidence contracts are certified. Caregiver UI should expose only actionable missing/conflicting information, not the internal capability registry.
 
