@@ -63,6 +63,33 @@ def test_calendar_is_advertised_only_with_complete_usable_configuration(monkeypa
     assert plugins._google_calendar_available() is True
 
 
+def test_paused_registry_does_not_expire_or_delete_existing_calendar_data(monkeypatch):
+    monkeypatch.setattr(plugins, "_identity", lambda *_args: ("person-1", "caregiver-1"))
+    monkeypatch.setattr(plugins, "_google_calendar_enabled", lambda: False)
+    monkeypatch.setattr(plugins, "_google_calendar_available", lambda: False)
+
+    def unexpected_purge(*_args, **_kwargs):
+        raise AssertionError("Paused registry must not mutate retained grants or events")
+
+    monkeypatch.setattr(plugins, "_purge_expired_calendar_grants", unexpected_purge)
+    result = plugins.registry(request=None, db=object())
+    item = result["plugins"][0]
+    assert item["status"] == "unavailable"
+    assert item["available"] is False
+    assert item["unavailable_reason"] == "temporarily_paused"
+
+
+def test_incomplete_enabled_configuration_is_not_advertised_as_connectable(monkeypatch):
+    monkeypatch.setattr(plugins, "_identity", lambda *_args: ("person-1", "caregiver-1"))
+    monkeypatch.setattr(plugins, "_google_calendar_enabled", lambda: True)
+    monkeypatch.setattr(plugins, "_google_calendar_available", lambda: False)
+    result = plugins.registry(request=None, db=object())
+    item = result["plugins"][0]
+    assert item["status"] == "unavailable"
+    assert item["available"] is False
+    assert item["unavailable_reason"] == "not_configured"
+
+
 def test_plugin_registry_and_activity_remain_readable_while_paused():
     routes = [route for route in plugins.router.routes if isinstance(route, APIRoute)]
     guard = plugins.require_google_calendar_enabled
