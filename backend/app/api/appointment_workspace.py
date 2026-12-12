@@ -56,7 +56,7 @@ from app.services.care_continuity import (
     has_valid_caregiver_necessity,
     prioritize_caregiver_questions,
 )
-from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review, has_unresolved_care_dependency_reassessment
 from app.services.appointment_followup_sync import sync_appointment_followups
 from app.services.healthcare_interaction_contract import (
     validate_healthcare_interaction_payload,
@@ -411,9 +411,19 @@ def _record_out(record: AppointmentWorkspaceRecord, db: Session | None = None) -
         except Exception:
             logger.exception("Appointment workspace freshness check failed")
             freshness["reason"] = "care_state_freshness_check_failed"
+    dependency_reassessment_status = (
+        "not_checked" if db is None else
+        "review_required" if has_unresolved_care_dependency_reassessment(
+            db,
+            person_id=record.person_id,
+            dependent_type="appointment_workspace_record",
+            dependent_id=record.id,
+        ) else "no_pending_reassessment"
+    )
     return {
         "id": record.id,
         "appointment_id": record.appointment_id,
+        "dependency_reassessment_status": dependency_reassessment_status,
         "status": record.status,
         "version_number": record.version_number,
         "payload": record.payload,
