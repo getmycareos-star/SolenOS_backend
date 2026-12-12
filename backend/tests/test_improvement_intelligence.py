@@ -109,3 +109,27 @@ def test_one_known_dimension_does_not_claim_complete_person_understanding():
     )
     assert result["capabilities"]["continuous_care_understanding"]["status"] == "partial"
     assert result["capabilities"]["trust_and_reliability"]["status"] == "partial"
+
+def test_every_capability_gap_has_a_caregiver_relevant_explanation():
+    result = build_improvement_intelligence(
+        person_understanding={
+            "status": "partial",
+            "dependency_manifest": {"status": "partial"},
+            "dimensions": {
+                "sleep": {
+                    "status": "partial",
+                    "evidence_record_count": 1,
+                    "evidence_record_ids": ["sleep-1"],
+                    "baseline_status": "unknown",
+                    "conflicts": [{"record_id": "conflict-1"}],
+                    "missing_information": [{"record_id": "missing-1"}],
+                }
+            },
+        },
+        coordination_snapshot=None,
+        caregiver_experience_snapshot=None,
+    )
+    assert result["capability_gaps"]
+    assert all(isinstance(gap.get("reason"), str) and gap["reason"].strip() for gap in result["capability_gaps"])
+    assert all(gap.get("creates_care_fact") is False for gap in result["capability_gaps"])
+    assert all(gap.get("creates_task") is False for gap in result["capability_gaps"])
