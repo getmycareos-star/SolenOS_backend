@@ -3785,6 +3785,7 @@ def review_medication_change_question(
             title=review_title,
             description=json.dumps({
                 "medication_id": subject_id,
+                "review_workflow": review_workflow,
                 "confirmed_status": confirmed_status,
                 "confirmation_source": confirmation_source,
                 "confirmation_details": confirmation_details,
@@ -3989,6 +3990,7 @@ def review_medication_change_question(
         return {
             "medication_id": subject_id,
             "question_id": question_id,
+            "review_workflow": review_workflow,
             "assertion_id": str(new_assertion.id),
             "assertion_ids": [str(row.id) for row in new_assertions],
             "confirmed_status": confirmed_status,
