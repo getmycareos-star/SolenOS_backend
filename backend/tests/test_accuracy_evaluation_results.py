@@ -214,3 +214,18 @@ def test_policy_domain_metric_declaration_must_be_unique_and_typed(tmp_path):
         assert "malformed domain metric declarations" in str(exc)
     else:
         raise AssertionError("malformed policy metric declaration was accepted")
+
+
+def test_evaluator_requires_full_code_commit_sha(tmp_path):
+    policy, dataset, outputs, _ = _inputs(tmp_path)
+    try:
+        MODULE.evaluate(
+            policy=policy, dataset=dataset, outputs=outputs,
+            dataset_sha256="a" * 64, policy_sha256="b" * 64,
+            outputs_sha256="c" * 64, evaluated_commit_sha="short",
+            fixture_root=tmp_path,
+        )
+    except ValueError as exc:
+        assert "40-character code commit SHA" in str(exc)
+    else:
+        raise AssertionError("short evaluated code SHA was accepted")
