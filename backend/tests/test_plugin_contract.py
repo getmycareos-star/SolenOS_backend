@@ -31,3 +31,13 @@ def test_plugin_execution_cannot_bypass_explicit_cuaf_approval():
     assert OPERATION_POLICIES["plugin.execute"]["standing"] is False
     assert OPERATION_POLICIES["lcr.assertion.create"]["approval"] == "explicit"
     assert OPERATION_POLICIES["lcr.assertion.create"]["standing"] is False
+
+
+def test_calendar_permission_grant_and_revoke_require_permission_management_authority():
+    import inspect
+    from app.api import plugins
+
+    grant_source = inspect.getsource(plugins.grant_calendar)
+    revoke_source = inspect.getsource(plugins.revoke_calendar)
+    assert '_identity(request,db,"manage_members")' in grant_source
+    assert '_identity(request,db,"manage_members")' in revoke_source
