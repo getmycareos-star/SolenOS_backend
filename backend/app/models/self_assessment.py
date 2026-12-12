@@ -1,0 +1,27 @@
+"""Persisted, person-scoped self-assessment snapshots; never a care-record authority."""
+import uuid
+from sqlalchemy import Column, String, DateTime, Integer, JSON, ForeignKey, Index, UniqueConstraint, CheckConstraint
+from sqlalchemy.sql import func
+from app.core.database import Base
+
+
+class SelfAssessmentSnapshot(Base):
+    __tablename__ = "self_assessment_snapshots"
+    __table_args__ = (
+        UniqueConstraint("person_id", "caregiver_id", "fingerprint", name="uq_self_assessment_scope_fingerprint"),
+        Index("ix_self_assessment_scope_created", "person_id", "caregiver_id", "created_at"),
+        Index("ix_self_assessment_engine_created", "engine_version", "created_at"),
+        CheckConstraint("status IN ('unknown','insufficient_evidence','partial','operational','degraded','blocked')", name="ck_self_assessment_status"),
+    )
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    person_id = Column(String(36), ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    caregiver_id = Column(String(36), ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False)
+    engine_version = Column(String(80), nullable=False)
+    registry_version = Column(String(40), nullable=False)
+    fingerprint = Column(String(64), nullable=False)
+    status = Column(String(32), nullable=False)
+    source_revision = Column(String(80), nullable=True)
+    evidence_manifest = Column(JSON, nullable=False, default=dict)
+    assessment = Column(JSON, nullable=False)
+    assessed_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
