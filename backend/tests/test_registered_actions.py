@@ -10,7 +10,8 @@ from sqlalchemy.pool import StaticPool
 import app.main as main_module
 from app.core.database import Base, SessionLocal as DefaultSessionLocal, get_db
 from app.main import app
-from app.models.care import Evidence
+from app.models.care import Evidence, Correction
+from app.models.care_continuity import CareDependencyReassessment
 from app.models.open_loop import OpenLoopRecord
 from app.models.open_loop_intelligence import OpenLoopIntelligence
 
@@ -971,3 +972,81 @@ def test_registered_action_assignment_requires_manage_responsibilities_permissio
         ),
     )
     assert response.status_code == 403, response.text
+
+
+def test_correction_invalidated_registered_action_requires_explicit_review_before_transition():
+    client = TestClient(app)
+    session = create_session(client, "Action dependency review")
+    evidence = create_evidence(client, session)
+    approved = client.post(
+        f"/api/v1/registered-actions/{session['person']['id']}/approve",
+        headers=headers(session),
+        json=approval_payload(evidence["id"], idempotency_key="care-action-review-key-001"),
+    )
+    assert approved.status_code == 201, approved.text
+    action = approved.json()
+
+    db = TestSessionLocal()
+    try:
+        correction = Correction(
+            id="correction-action-review",
+            person_id=session["person"]["id"],
+            target_type="care_event",
+            target_id="event-action-review",
+            original_text="Original source",
+            corrected_text="Corrected source",
+            reason="Caregiver correction",
+            caregiver_id=session["caregiver"]["id"],
+            processing_status="completed",
+            processing_attempts=1,
+        )
+        db.add(correction)
+        db.flush()
+        db.add(CareDependencyReassessment(
+            id="reassessment-action-review",
+            person_id=session["person"]["id"],
+            correction_id=correction.id,
+            changed_record_type="care_event",
+            changed_record_id="event-action-review",
+            dependent_type="action",
+            dependent_id=action["id"],
+            consumer_kind="action",
+            dependency_path=[
+                {"record_type": "care_event", "record_id": "event-action-review"},
+                {"record_type": "action", "record_id": action["id"]},
+            ],
+            prerequisite_revision_vector=[],
+            outcome_status="review_required",
+            reason_code="prerequisite_corrected",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    blocked = client.patch(
+        f"/api/v1/registered-actions/{action['id']}/status",
+        headers=headers(session),
+        json={"status": "in_progress", "expected_version": action["version"]},
+    )
+    assert blocked.status_code == 409, blocked.text
+    assert "care information that changed" in blocked.json()["detail"]
+
+    reviewed = client.post(
+        f"/api/v1/registered-actions/{action['id']}/review-dependency",
+        headers=headers(session),
+        json={
+            "outcome": "still_valid",
+            "reason": "I reviewed the corrected care information and this action remains appropriate.",
+            "expected_version": action["version"],
+        },
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["dependency_reassessment_status"] == "no_pending_reassessment"
+
+    transitioned = client.patch(
+        f"/api/v1/registered-actions/{action['id']}/status",
+        headers=headers(session),
+        json={"status": "in_progress", "expected_version": reviewed.json()["version"]},
+    )
+    assert transitioned.status_code == 200, transitioned.text
+    assert transitioned.json()["status"] == "in_progress"
