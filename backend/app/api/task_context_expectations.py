@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import and_, func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
@@ -266,6 +266,57 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
     }
 
 
+def _expand_relationship_context_refs(
+    db: Session,
+    person_id: str,
+    refs: list[dict],
+    *,
+    limit: int = 100,
+) -> list[dict]:
+    keys = {
+        (str(ref.get("type") or ""), str(ref.get("id") or ""))
+        for ref in refs
+        if isinstance(ref, dict) and ref.get("type") and ref.get("id")
+    }
+    ids_by_type: dict[str, set[str]] = {}
+    for source_type, source_id in keys:
+        if source_type in CONTEXT_SOURCE_TYPES:
+            ids_by_type.setdefault(source_type, set()).add(source_id)
+    predicates = []
+    for source_type, source_ids in ids_by_type.items():
+        predicates.extend([
+            and_(CareRecordRelationship.source_type == source_type,
+                 CareRecordRelationship.source_id.in_(sorted(source_ids))),
+            and_(CareRecordRelationship.target_type == source_type,
+                 CareRecordRelationship.target_id.in_(sorted(source_ids))),
+        ])
+    if not predicates:
+        return refs
+    relationships = db.query(CareRecordRelationship).filter(
+        CareRecordRelationship.person_id == str(person_id),
+        or_(*predicates),
+    ).order_by(
+        CareRecordRelationship.created_at.desc(),
+        CareRecordRelationship.id.desc(),
+    ).limit(limit).all()
+    expanded = list(refs)
+    seen = set(keys)
+    for relationship in relationships:
+        relationship_key = ("care_record_relationship", str(relationship.id))
+        if relationship_key not in seen:
+            expanded.append({"type": relationship_key[0], "id": relationship_key[1]})
+            seen.add(relationship_key)
+        source_key = (str(relationship.source_type), str(relationship.source_id))
+        target_key = (str(relationship.target_type), str(relationship.target_id))
+        if source_key in keys and target_key[0] in CONTEXT_SOURCE_TYPES and target_key not in seen:
+            expanded.append({"type": target_key[0], "id": target_key[1]})
+            seen.add(target_key)
+        if target_key in keys and source_key[0] in CONTEXT_SOURCE_TYPES and source_key not in seen:
+            expanded.append({"type": source_key[0], "id": source_key[1]})
+            seen.add(source_key)
+    return expanded
+
+
 def _combined_context_refs(
     db: Session,
     person_id: str,
@@ -307,7 +358,7 @@ def _combined_context_refs(
         # rather than having the system silently drop the original reference.
         refs.append(ref)
         seen.add((ref["type"], ref["id"]))
-    return refs
+    return _expand_relationship_context_refs(db, person_id, refs)
 
 
 def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
