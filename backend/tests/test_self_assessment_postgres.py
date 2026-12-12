@@ -239,6 +239,7 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
                     created_by_caregiver_id=str(caregiver_id),
                     created_at=now,
                 ))
+                db.flush()
                 if index == 2:
                     db.add(CareDependencyReassessment(
                         id=str(uuid.uuid4()),
@@ -280,6 +281,11 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     correction_metric = assessment["quality_metrics"]["correction_propagation"]
     assert correction_metric["status"] == "measurable"
     assert correction_metric["numerator"] == 3
+    assert correction_metric["denominator"] == 5
+    assert any(
+        item["source"] == "care_dependency_reassessments"
+        for item in correction_metric["evidence"]
+    )
     assert correction_metric["denominator"] == 5
     assert correction_metric["rate"] == 0.6
     assert len(correction_metric["evidence"]) == 8
