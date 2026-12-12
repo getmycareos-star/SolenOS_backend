@@ -251,7 +251,7 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                 instruction_question_db.close()
 
             instruction_only = client.post(
-                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{instruction_question_id}/review",
+                f"/api/v1/care-continuity/medications/{medication_id}/instruction-questions/{instruction_question_id}/review",
                 headers=headers,
                 json={
                     "confirmation_source": "prescriber",
@@ -286,7 +286,7 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                 instruction_verify_db.close()
 
             instruction_retry = client.post(
-                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{instruction_question_id}/review",
+                f"/api/v1/care-continuity/medications/{medication_id}/instruction-questions/{instruction_question_id}/review",
                 headers=headers,
                 json={
                     "confirmation_source": "prescriber",
