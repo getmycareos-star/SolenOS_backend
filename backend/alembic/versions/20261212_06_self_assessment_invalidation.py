@@ -90,6 +90,22 @@ def upgrade():
                 RETURN NEW;
             END IF;
 
+            -- Usage telemetry is an improvement signal only while the
+            -- caregiver's explicit data-improvement consent is active.
+            IF TG_TABLE_NAME = 'product_usage_events' AND NOT EXISTS (
+                SELECT 1 FROM caregiver_consents consent
+                WHERE consent.person_id = event_person_id
+                  AND consent.caregiver_id = actor_caregiver_id
+                  AND consent.revoked_at IS NULL
+                  AND consent.data_improvement_consent IS TRUE
+                  AND consent.medical_disclaimer_acknowledged IS TRUE
+                  AND consent.privacy_model_acknowledged IS TRUE
+                  AND consent.multi_caregiver_acknowledged IS TRUE
+                  AND consent.no_advertising_acknowledged IS TRUE
+            ) THEN
+                RETURN NEW;
+            END IF;
+
             UPDATE self_assessment_snapshots
             SET invalidated_at = event_at,
                 invalidation_reason = TG_ARGV[0]
