@@ -1015,7 +1015,8 @@
         "scenario_unknown_contract_rejected",
         "scenario_stale_workflow_run_blocked",
         "scenario_evidence_builder_binds_exact_run",
-        "non_string_contract_result_id_blocked"
+        "non_string_contract_result_id_blocked",
+        "partial_quality_layer_remains_partial"
       ],
       "test_files": [
         "backend/tests/test_quality_contract_registry.py",
@@ -1059,7 +1060,8 @@
         "backend/tests/test_run_quality_scenario_matrix.py::test_scenario_matrix_rejects_unknown_contract_reference",
         "backend/tests/test_run_quality_scenario_matrix.py::test_stale_workflow_run_evidence_blocks_scenario_matrix",
         "backend/tests/test_quality_run_evidence.py::test_scenario_evidence_builder_binds_full_matrix_to_exact_run_and_contract_gaps",
-        "backend/tests/test_quality_decision_engine.py::test_non_string_contract_result_id_is_blocked_without_type_error"
+        "backend/tests/test_quality_decision_engine.py::test_non_string_contract_result_id_is_blocked_without_type_error",
+        "backend/tests/test_quality_decision_engine.py::test_valid_partial_quality_layer_produces_partial_not_blocked"
       ],
       "failure_mode_coverage": {
         "missing_contract_anchor": [
@@ -1166,6 +1168,9 @@
         ],
         "non_string_contract_result_id_blocked": [
           "backend/tests/test_quality_decision_engine.py::test_non_string_contract_result_id_is_blocked_without_type_error"
+        ],
+        "partial_quality_layer_remains_partial": [
+          "backend/tests/test_quality_decision_engine.py::test_valid_partial_quality_layer_produces_partial_not_blocked"
         ]
       },
       "uncovered_failure_modes": [
