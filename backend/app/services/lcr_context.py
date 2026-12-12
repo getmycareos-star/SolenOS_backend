@@ -1713,6 +1713,10 @@ def _load_source_schema(bind: Any) -> tuple[frozenset[str], MetaData]:
     # without mutating or deleting the caregiver's original report.
     if "care_record_relationships" in available_tables:
         present.append("care_record_relationships")
+    # Caregiver names resolve responsibility ownership labels. The table is
+    # auxiliary identity metadata, not an independent care-information source.
+    if "caregivers" in available_tables:
+        present.append("caregivers")
     # Generic care-record relationship endpoints are validated against their
     # canonical same-person tables before a relationship is exposed as active.
     relationship_endpoint_tables = {
