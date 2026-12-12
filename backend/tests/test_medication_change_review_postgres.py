@@ -137,12 +137,33 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             finally:
                 db.close()
 
+            status_without_value = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/status-questions/{question_id}/review",
+                headers=headers,
+                json={
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber discussed the medicine.",
+                },
+            )
+            assert status_without_value.status_code == 422, status_without_value.text
+            status_with_instruction = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/status-questions/{question_id}/review",
+                headers=headers,
+                json={
+                    "confirmed_status": "discontinued",
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber confirmed this medicine was discontinued.",
+                    "confirmed_instructions": {"dose": "10 mg"},
+                },
+            )
+            assert status_with_instruction.status_code == 422, status_with_instruction.text
+
             original_reconcile = care_continuity_module.execute_care_continuity_reconciliation
             def fail_reconciliation(*args, **kwargs):
                 raise RuntimeError("synthetic reconciliation failure after review writes")
             monkeypatch.setattr(care_continuity_module, "execute_care_continuity_reconciliation", fail_reconciliation)
             failed_review = client.post(
-                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
+                f"/api/v1/care-continuity/medications/{medication_id}/status-questions/{question_id}/review",
                 headers=headers,
                 json={
                     "confirmed_status": "discontinued",
@@ -166,7 +187,7 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             monkeypatch.setattr(care_continuity_module, "execute_care_continuity_reconciliation", original_reconcile)
 
             response = client.post(
-                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
+                f"/api/v1/care-continuity/medications/{medication_id}/status-questions/{question_id}/review",
                 headers=headers,
                 json={
                     "confirmed_status": "discontinued",
@@ -212,7 +233,7 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             assert body["counts"]["unresolved_treatment_questions"] == 0
 
             exact_retry = client.post(
-                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
+                f"/api/v1/care-continuity/medications/{medication_id}/status-questions/{question_id}/review",
                 headers=headers,
                 json={
                     "confirmed_status": "discontinued",
@@ -341,7 +362,7 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             assert changed_instruction_retry.status_code == 409, changed_instruction_retry.text
 
             changed_retry = client.post(
-                f"/api/v1/care-continuity/medications/{medication_id}/change-questions/{question_id}/review",
+                f"/api/v1/care-continuity/medications/{medication_id}/status-questions/{question_id}/review",
                 headers=headers,
                 json={
                     "confirmed_status": "active",
