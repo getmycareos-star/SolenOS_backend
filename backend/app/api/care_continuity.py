@@ -4929,9 +4929,9 @@ def _situation_source_fingerprint(
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _build_situation_understanding_assessment(db: Session, person_id: str) -> dict[str, Any]:
+def _build_situation_understanding_assessment(db: Session, person_id: str, caregiver_id: str | None = None) -> dict[str, Any]:
     """Compose an explainable assessment from persisted LCR sources; never invent care facts."""
-    context = build_lcr_context(db, person_id, limit_per_source=50)
+    context = build_lcr_context(db, person_id, caregiver_id=caregiver_id, limit_per_source=50)
     sources = context.get("sources") or {}
 
     # A bounded recent page must not hide older events that have explicit
@@ -6175,7 +6175,7 @@ def get_situation_understanding(request: Request, db: Session = Depends(get_db))
     # fingerprint of LCR context alone misses changes to Delta Engine decisions
     # and referenced baselines, even though those records affect care attention.
     try:
-        current_assessment = _build_situation_understanding_assessment(db, person_id)
+        current_assessment = _build_situation_understanding_assessment(db, person_id, caregiver_id)
         current_fingerprint = current_assessment.get("source_state_fingerprint")
         stored_fingerprint = assessment.get("source_state_fingerprint") if isinstance(assessment, dict) else None
         if not stored_fingerprint:
@@ -6300,7 +6300,7 @@ def reassess_situation_understanding(request: Request, db: Session = Depends(get
         db.rollback()
         logger.exception("Structured Daily Care backfill failed for session-scoped person %s", person_id)
         raise HTTPException(status_code=503, detail="Saved care details could not be prepared for review") from exc
-    assessment = _build_situation_understanding_assessment(db, person_id)
+    assessment = _build_situation_understanding_assessment(db, person_id, caregiver_id)
     latest = db.execute(
         select(table).where(
             table.c.person_id == person_id,
