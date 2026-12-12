@@ -18,6 +18,12 @@ from typing import Any
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
 PREFIX = "solenos_http_request "
+REQUIRED_FIELDS = {
+    "event", "observed_at", "request_id", "method", "route", "status_code",
+    "duration_ms", "db_duration_ms", "db_query_count",
+    "db_connection_checkout_count", "db_connection_lease_ms", "db_pool",
+    "outcome", "deployment_commit",
+}
 ALLOWED = {
     "event", "observed_at", "request_id", "method", "route", "status_code",
     "duration_ms", "db_duration_ms", "db_query_count",
@@ -152,8 +158,7 @@ def evaluate_runtime_window(
         not isinstance(required_fields, list)
         or any(not isinstance(value, str) for value in required_fields)
         or len(required_fields) != len(set(required_fields))
-        or "event" not in required_fields
-        or not set(required_fields).issubset(ALLOWED)
+        or set(required_fields) != REQUIRED_FIELDS
     ):
         raise ValueError("runtime policy required_fields are invalid")
     if (
@@ -163,6 +168,8 @@ def evaluate_runtime_window(
         or set(pool_fields) != {"size", "checked_out", "overflow"}
     ):
         raise ValueError("runtime policy must preserve the exact database-pool allowlist")
+    if policy.get("required_event") != "http_request" or policy.get("required_event_prefix") != PREFIX:
+        raise ValueError("runtime policy event contract does not match the emitted request telemetry")
     privacy = policy.get("privacy")
     if not isinstance(privacy, dict) or (
         privacy.get("raw_request_or_response_content") is not False
