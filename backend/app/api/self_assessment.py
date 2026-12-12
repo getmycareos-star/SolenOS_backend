@@ -1,5 +1,6 @@
 """Caregiver-scoped read access to persisted self-assessment snapshots."""
 from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
 import hashlib
 import json
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -193,6 +194,32 @@ def get_assessment_history(request: Request, limit: int = 20, db: Session = Depe
 
 
 
+@contextmanager
+def _assessment_person_lock(db: Session, person_id: str):
+    """Serialize assessment snapshots against committed source mutations for one person."""
+    connection = db.get_bind().connect()
+    locked = False
+    try:
+        connection.execute(
+            text("SELECT pg_advisory_lock(hashtext(:person_id), 0)"),
+            {"person_id": str(person_id)},
+        )
+        connection.commit()
+        locked = True
+        yield
+    finally:
+        if locked:
+            try:
+                connection.execute(
+                    text("SELECT pg_advisory_unlock(hashtext(:person_id), 0)"),
+                    {"person_id": str(person_id)},
+                )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+        connection.close()
+
+
 @router.post("/run")
 def run_self_assessment(
     request: Request,
@@ -202,6 +229,19 @@ def run_self_assessment(
 ):
     """Build and persist a read-only assessment from real PostgreSQL evidence."""
     person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    with _assessment_person_lock(db, str(person_id)):
+        return _run_self_assessment_locked(
+            str(person_id), str(caregiver_id), force_full, idempotency_key, db,
+        )
+
+
+def _run_self_assessment_locked(
+    person_id: str,
+    caregiver_id: str,
+    force_full: bool,
+    idempotency_key: str | None,
+    db: Session,
+):
     supplied_idempotency_key = idempotency_key.strip() if isinstance(idempotency_key, str) else None
     if force_full and not supplied_idempotency_key:
         raise HTTPException(
@@ -502,8 +542,6 @@ def run_self_assessment(
             "idempotency_key": run_idempotency_key,
         },
     }
-
-
 
 
 @router.get("/runs")
