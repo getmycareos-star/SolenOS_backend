@@ -17,6 +17,7 @@ from app.models.capture_analysis import CaptureAnalysis
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.services.caregiver_permissions import require_caregiver_permission
+from app.services.scal_authorization import evaluate_caregiver_grant
 from app.api.open_loops import _scope
 from app.services.task_context_engine import open_loop_context_refs
 
@@ -661,7 +662,12 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
         ).first()
         if owner is None:
             raise HTTPException(status_code=404, detail="The responsible caregiver is not an active member of this care record.")
-        require_caregiver_permission(db, person_id, payload.owner_caregiver_id, "manage_responsibilities")
+        owner_policy = evaluate_caregiver_grant(owner, "manage_responsibilities")
+        if not owner_policy.allowed:
+            raise HTTPException(
+                status_code=409,
+                detail="The selected caregiver does not have permission to own care responsibilities.",
+            )
     row = db.query(OpenLoopIntelligence).filter(
         OpenLoopIntelligence.person_id == person_id, OpenLoopIntelligence.loop_id == loop_id
     ).with_for_update().first()
