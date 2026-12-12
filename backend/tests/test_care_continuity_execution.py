@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
 from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship
+from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment
 from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
@@ -1903,3 +1903,153 @@ def test_shared_coordinator_blocks_reconciliation_when_correction_impact_is_inco
     assert receipt.status == "blocked_incomplete_dependency_impact"
     assert receipt.completed_in_caller_transaction_at is None
     db.commit.assert_not_called()
+
+
+def test_correction_dependency_outcomes_capture_consumer_and_prerequisite_revision_vector():
+    person = SimpleNamespace(id="person-vector")
+    correction = SimpleNamespace(
+        id="correction-vector", target_type="care_event", target_id="event-vector",
+    )
+    impact = {
+        "changed_record": {"record_type": "care_event", "record_id": "event-vector"},
+        "impact_complete": True,
+        "impacted_records": [{
+            "record_type": "appointment_workspace_record",
+            "record_id": "workspace-vector",
+            "dependency_path": [
+                {"record_type": "care_event", "record_id": "event-vector"},
+                {"record_type": "appointment_workspace_record", "record_id": "workspace-vector"},
+            ],
+        }],
+    }
+    revisions = [
+        SimpleNamespace(target_type="care_events", target_id="event-vector", revision_number=4),
+        SimpleNamespace(target_type="appointment_workspace_records", target_id="workspace-vector", revision_number=2),
+    ]
+    db = _session({
+        CareStateRevision: revisions,
+        CareDependencyReassessment: None,
+    })
+
+    result = execution._persist_correction_dependency_reassessments(
+        db,
+        person_id="person-vector",
+        correction=correction,
+        impact=impact,
+        caregiver_id="caregiver-vector",
+    )
+
+    assert result == {
+        "status": "review_required",
+        "created_count": 1,
+        "existing_count": 0,
+        "impacted_count": 1,
+        "impact_complete": True,
+    }
+    outcome = next(
+        item for call in db.add.call_args_list
+        for item in call.args
+        if isinstance(item, CareDependencyReassessment)
+    )
+    assert outcome.consumer_kind == "appointment"
+    assert outcome.outcome_status == "review_required"
+    assert outcome.dependency_path == impact["impacted_records"][0]["dependency_path"]
+    assert outcome.prerequisite_revision_vector[0]["revision_number"] == 4
+    assert outcome.prerequisite_revision_vector[1]["revision_number"] == 2
+
+
+def test_dependent_output_review_appends_superseding_event_only_when_prerequisites_match():
+    pending = SimpleNamespace(
+        id="reassessment-pending",
+        correction_id="correction-review",
+        changed_record_type="care_event",
+        changed_record_id="event-review",
+        dependent_type="appointment_workspace_record",
+        dependent_id="workspace-review",
+        consumer_kind="appointment",
+        dependency_path=[
+            {"record_type": "care_event", "record_id": "event-review"},
+            {"record_type": "appointment_workspace_record", "record_id": "workspace-review"},
+        ],
+        prerequisite_revision_vector=[
+            {
+                "record_type": "care_event",
+                "record_id": "event-review",
+                "revision_table": "care_events",
+                "revision_number": 7,
+                "revision_status": "known",
+            },
+            {
+                "record_type": "appointment_workspace_record",
+                "record_id": "workspace-review",
+                "revision_table": "appointment_workspace_records",
+                "revision_number": 3,
+                "revision_status": "known",
+            },
+        ],
+        outcome_status="review_required",
+        supersedes_id=None,
+    )
+    db = _session({
+        CareDependencyReassessment: [pending],
+        CareStateRevision: [
+            SimpleNamespace(target_type="care_events", target_id="event-review", revision_number=7),
+        ],
+    })
+
+    result = execution.record_care_dependency_reassessment_review(
+        db,
+        person_id="person-review",
+        dependent_type="appointment_workspace_record",
+        dependent_id="workspace-review",
+        caregiver_id="caregiver-review",
+        review_outcome="reviewed_current",
+    )
+
+    assert result == {"status": "reviewed_current", "reviewed_count": 1}
+    review = next(
+        item for call in db.add.call_args_list
+        for item in call.args
+        if isinstance(item, CareDependencyReassessment)
+    )
+    assert review.outcome_status == "reviewed_current"
+    assert review.supersedes_id == "reassessment-pending"
+    assert review.reason_code == "caregiver_reviewed_current_output"
+
+
+def test_dependent_output_review_refuses_when_prerequisite_revision_changed():
+    pending = SimpleNamespace(
+        id="reassessment-pending-stale",
+        correction_id="correction-review-stale",
+        changed_record_type="care_event",
+        changed_record_id="event-review-stale",
+        dependent_type="appointment_workspace_record",
+        dependent_id="workspace-review-stale",
+        consumer_kind="appointment",
+        dependency_path=[],
+        prerequisite_revision_vector=[{
+            "record_type": "care_event",
+            "record_id": "event-review-stale",
+            "revision_table": "care_events",
+            "revision_number": 7,
+            "revision_status": "known",
+        }],
+        outcome_status="review_required",
+        supersedes_id=None,
+    )
+    db = _session({
+        CareDependencyReassessment: [pending],
+        CareStateRevision: [
+            SimpleNamespace(target_type="care_events", target_id="event-review-stale", revision_number=8),
+        ],
+    })
+
+    with pytest.raises(execution.CareContinuityExecutionError, match="prerequisite changed"):
+        execution.record_care_dependency_reassessment_review(
+            db,
+            person_id="person-review-stale",
+            dependent_type="appointment_workspace_record",
+            dependent_id="workspace-review-stale",
+            caregiver_id="caregiver-review-stale",
+        )
+    db.add.assert_not_called()
