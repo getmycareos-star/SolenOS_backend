@@ -121,6 +121,7 @@ def seed_task_context_contract(
             "status": "pending",
             "evidence_ids": [],
             "rationale": None,
+            **({"system_default": True} if item.get("system_default") is True else {}),
         })
     if not normalized_expectations:
         raise ValueError("An explicitly created responsibility requires at least one intended outcome.")
