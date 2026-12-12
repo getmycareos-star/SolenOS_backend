@@ -945,6 +945,10 @@ def has_unresolved_care_dependency_reassessment(
         )
     except Exception:
         logger.exception("Care dependency reassessment ledger could not be checked")
+        try:
+            db.rollback()
+        except Exception:
+            logger.exception("Care dependency reassessment ledger rollback also failed")
         return True
 
 
