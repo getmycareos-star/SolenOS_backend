@@ -1042,6 +1042,10 @@ def fulfil_approved_deletion(
     from app.models.care import Caregiver, Person
     linked_caregivers = db.query(Caregiver.id).filter(Caregiver.person_id == person_id).all()
     linked_caregiver_ids = {str(item[0]) for item in linked_caregivers}
+    # Medication review and document extraction take this same root lock before
+    # touching person-scoped evidence. If a review is already in flight, erasure
+    # waits for its transaction; if erasure wins, later reviews find no person.
+    db.query(Person.id).filter(Person.id == person_id).with_for_update().first()
     # A prior attempt may have committed deletion of the caregiver/person roots
     # before the final receipt was persisted. An empty current set is therefore
     # a valid resumable state; any remaining foreign caregiver still blocks
@@ -1057,22 +1061,27 @@ def fulfil_approved_deletion(
     # not only by a mutable ownership column.
     evidence_ids_to_erase = db.execute(
         select(Evidence.id).where(Evidence.person_id == person_id)
+        .order_by(Evidence.id.asc()).with_for_update()
     ).scalars().all()
     evidence_upload_ids_to_erase = db.execute(
         select(EvidenceUpload.evidence_id)
         .join(Evidence, Evidence.id == EvidenceUpload.evidence_id)
         .where(Evidence.person_id == person_id)
+        .order_by(EvidenceUpload.evidence_id.asc())
+        .with_for_update()
     ).scalars().all()
     if not evidence_upload_ids_to_erase and evidence_ids_to_erase:
         evidence_upload_ids_to_erase = db.execute(
             select(EvidenceUpload.evidence_id).where(
                 EvidenceUpload.evidence_id.in_(evidence_ids_to_erase)
-            )
+            ).order_by(EvidenceUpload.evidence_id.asc()).with_for_update()
         ).scalars().all()
 
     upload_rows_to_erase = (
         db.query(EvidenceUpload)
         .filter(EvidenceUpload.evidence_id.in_(set(evidence_ids_to_erase) | set(evidence_upload_ids_to_erase)))
+        .order_by(EvidenceUpload.evidence_id.asc())
+        .with_for_update()
         .all()
         if (evidence_ids_to_erase or evidence_upload_ids_to_erase)
         else []
