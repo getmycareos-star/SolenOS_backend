@@ -3920,6 +3920,59 @@ def review_medication_change_question(
             if new_assertion is None:
                 new_assertion = instruction_assertion
 
+        # Keep other open questions usable when this review replaces one of
+        # their source instruction assertions. Rebase each question to the new
+        # assertion for the same field; never point a dose question at a status claim.
+        superseded_instruction_claims = [
+            row for row in live_status_claims
+            if str(row.field).casefold() not in {"medication_status", "status"}
+        ]
+        if superseded_instruction_claims:
+            replacement_by_alias = {}
+            for field, value in confirmed_instructions.items():
+                replacement = next((item for item in new_assertions if str(item.field).casefold() == field), None)
+                if replacement is not None:
+                    for alias in instruction_aliases[field]:
+                        replacement_by_alias[alias] = replacement
+            superseded_instruction_ids = {str(item.id) for item in superseded_instruction_claims}
+            sibling_questions = db.query(OpenQuestion).filter(
+                OpenQuestion.person_id == person_id,
+                OpenQuestion.subject_type == "medication",
+                OpenQuestion.subject_id == subject_id,
+                OpenQuestion.id != question_id,
+                OpenQuestion.claim_id.in_(superseded_instruction_ids),
+                OpenQuestion.status.in_(("open", "unresolved")),
+            ).with_for_update().all()
+            old_claim_by_id = {str(item.id): item for item in superseded_instruction_claims}
+            for sibling in sibling_questions:
+                old_claim = old_claim_by_id.get(str(sibling.claim_id))
+                replacement = replacement_by_alias.get(str(old_claim.field).casefold()) if old_claim is not None else None
+                if replacement is None:
+                    continue
+                before_state = _open_question_state(sibling)
+                previous_claim_id = str(sibling.claim_id)
+                sibling.claim_id = str(replacement.id)
+                sibling_context = sibling.context if isinstance(sibling.context, list) else []
+                sibling.context = [
+                    *sibling_context,
+                    {
+                        "source_kind": "related_medication_instruction_review_rebase",
+                        "previous_claim_id": previous_claim_id,
+                        "new_claim_id": str(replacement.id),
+                        "triggering_question_id": question_id,
+                        "rebased_at": now.isoformat(),
+                        "interpretation": "question_remains_open_and_requires_its_own_confirmation",
+                    },
+                ]
+                _record_open_question_revision(
+                    db,
+                    sibling,
+                    before_state=before_state,
+                    change_kind="source_instruction_assertion_rebased",
+                    actor="related_medication_instruction_review_rebase",
+                    changed_by_caregiver_id=caregiver_id,
+                )
+
         if new_assertion is None:
             raise HTTPException(status_code=422, detail="No medicine change was confirmed.")
 
