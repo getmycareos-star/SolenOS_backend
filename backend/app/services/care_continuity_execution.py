@@ -951,6 +951,7 @@ def record_care_dependency_reassessment_review(
     dependent_id: str,
     caregiver_id: str,
     review_outcome: str = "reviewed_current",
+    review_rationale: str | None = None,
 ) -> dict[str, Any]:
     """Append caregiver review events for current dependent outputs.
 
@@ -1043,6 +1044,7 @@ def record_care_dependency_reassessment_review(
             prerequisite_revision_vector=_stable_value(row.prerequisite_revision_vector or []),
             outcome_status=review_outcome,
             supersedes_id=row.id,
+            review_rationale=(str(review_rationale).strip()[:2000] if review_rationale else None),
             reason_code={
                 "reviewed_current": "caregiver_reviewed_current_output",
                 "reviewed_rejected": "caregiver_rejected_dependent_output",
