@@ -390,6 +390,7 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
         }],
         change_reason="Caregiver explicitly approved a registered action and linked it to the existing care responsibility.",
         owner_caregiver_id=responsible_caregiver_id,
+        due_at=action.deadline,
         replace_system_default_expectations=True,
     )
     _audit(db, action, caregiver_id, None, "approved", "Explicit caregiver approval", evidence_ids)
