@@ -35,7 +35,7 @@ def upgrade():
         )
 
     repaired = definition.replace(OLD, NEW, 1)
-    bind.execute(sa.text(repaired))
+    bind.exec_driver_sql(repaired)
 
 
 def downgrade():
