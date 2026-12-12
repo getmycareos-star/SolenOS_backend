@@ -219,6 +219,7 @@ class LearningEngine:
                 # metadata is not sufficient to authorize a row mutation.
                 "previous_assertion_id": str(original.id),
                 "expected_asserted_value": str(original.asserted_value),
+                "expected_assertion_status": str(original.assertion_status),
                 "asserted_value": str(corrected_text),
                 "subject_id": str(original.subject_id),
                 "subject_type": str(original.subject_type),
