@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models.cuaf import (
     CuafActionProposal, CuafAuditEvent, CuafAuthorization, CuafClarification,
-    CuafContextVerification, CuafExecutionRecord, CuafInteraction, CuafInterpretation, CuafPermissionGrant,
+    CuafContextVerification, CuafExecutionRecord, CuafInteraction, CuafInterpretation, CuafPermissionGrant,\n    permit_cuaf_governed_insert,
 )
 
 CUAF_POLICY_VERSION = "cuaf.v1"
@@ -419,7 +419,7 @@ def verify_interaction_context(
     next_verification_revision = int(
         latest_verification.verification_revision if latest_verification else 0
     ) + 1
-    db.add(CuafContextVerification(
+    context_snapshot = CuafContextVerification(
         interaction_id=interaction.id,
         interpretation_id=current.id,
         person_id=person_id,
@@ -431,7 +431,11 @@ def verify_interaction_context(
             str(verification.get("source_snapshot_sha256"))
             if verification.get("source_snapshot_sha256") else None
         ),
-    ))
+    )
+    permit_cuaf_governed_insert(db, context_snapshot)
+    db.add(context_snapshot)
+    db.flush()
+    verification["verification_id"] = context_snapshot.id
     interaction.context_status = verification["status"]
     db.add(interaction)
     audit(
@@ -486,16 +490,19 @@ def create_action_proposal(
         status=status, idempotency_key=idempotency_key,
         expires_at=utcnow() + timedelta(days=1),
     )
+    permit_cuaf_governed_insert(db, row)
     db.add(row)
     db.flush()
 
     if policy["approval"] == "user_initiated":
-        db.add(CuafAuthorization(
+        authorization_row = CuafAuthorization(
             proposal_id=row.id, person_id=person_id, caregiver_id=caregiver_id,
             decision="approved", approved_payload_sha256=fingerprint,
             decision_version=1, authorization_source="user_initiated",
             reason="Caregiver submitted the explicit save action",
-        ))
+        )
+        permit_cuaf_governed_insert(db, authorization_row)
+        db.add(authorization_row)
         row.status = "approved"
         status = "approved"
 
@@ -514,12 +521,14 @@ def create_action_proposal(
             authorization_expiry is None or grant.expires_at < authorization_expiry
         ):
             authorization_expiry = grant.expires_at
-        db.add(CuafAuthorization(
+        authorization_row = CuafAuthorization(
             proposal_id=row.id, person_id=person_id, caregiver_id=caregiver_id,
             decision="approved", approved_payload_sha256=fingerprint,
             decision_version=1, authorization_source="standing_permission",
             reason=grant.id, expires_at=authorization_expiry,
-        ))
+        )
+        permit_cuaf_governed_insert(db, authorization_row)
+        db.add(authorization_row)
         row.status = "approved"
         status = "approved"
 
@@ -569,6 +578,7 @@ def decide_action(
         reason=reason,
         expires_at=proposal.expires_at,
     )
+    permit_cuaf_governed_insert(db, authorization)
     db.add(authorization)
     proposal.status = decision
     db.flush()
@@ -1149,6 +1159,7 @@ def execute_approved_action(
             idempotency_key=idempotency_key, payload_sha256=current_fingerprint,
             status="failed", result={}, failure_code="handler_failed",
         )
+    permit_cuaf_governed_insert(db, record)
     db.add(record)
     proposal.status = record.status
     audit(db, person_id=person_id, caregiver_id=caregiver_id,
