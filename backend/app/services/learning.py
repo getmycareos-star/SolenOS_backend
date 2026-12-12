@@ -214,6 +214,16 @@ class LearningEngine:
             cuaf_correction_payload = {
                 "correction_id": str(correction.id),
                 "target_assertion_id": str(original.id),
+                # PostgreSQL's assertion trigger independently binds both
+                # halves of a correction to this exact approval. Hash-only
+                # metadata is not sufficient to authorize a row mutation.
+                "previous_assertion_id": str(original.id),
+                "expected_asserted_value": str(original.asserted_value),
+                "asserted_value": str(corrected_text),
+                "subject_id": str(original.subject_id),
+                "subject_type": str(original.subject_type),
+                "field": str(original.field),
+                "assertion_kind": str(original.assertion_kind),
                 "original_value_sha256": hashlib.sha256(str(original.asserted_value).encode("utf-8")).hexdigest(),
                 "corrected_value_sha256": hashlib.sha256(str(corrected_text).encode("utf-8")).hexdigest(),
                 "reason_sha256": hashlib.sha256(str(reason or "").encode("utf-8")).hexdigest(),
