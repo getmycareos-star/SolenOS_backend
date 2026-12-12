@@ -22,6 +22,8 @@ from app.models.action import Action
 from app.models.change import Change, Pattern, Situation
 from app.models.time_location import CareTransition, DailyIntelligence
 from app.models.significance import SignificanceAssessment
+from app.models.open_loop import OpenLoopRecord, OpenLoopDependency
+from app.models.open_loop_intelligence import OpenLoopIntelligence
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome)
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
@@ -154,6 +156,16 @@ def _load_correction_dependency_edges(
     action_outcome_rows = db.query(CareActionOutcome).filter(
         CareActionOutcome.person_id == person_id,
     ).order_by(CareActionOutcome.created_at.asc(), CareActionOutcome.id.asc()).limit(bounded_limit + 1).all()
+    open_loop_rows = db.query(OpenLoopRecord).filter(
+        OpenLoopRecord.person_id == person_id,
+    ).order_by(OpenLoopRecord.created_at.asc(), OpenLoopRecord.id.asc()).limit(bounded_limit + 1).all()
+    open_loop_dependency_rows = db.query(OpenLoopDependency).filter(
+        OpenLoopDependency.person_id == person_id,
+        OpenLoopDependency.removed_at.is_(None),
+    ).order_by(OpenLoopDependency.created_at.asc(), OpenLoopDependency.id.asc()).limit(bounded_limit + 1).all()
+    open_loop_intelligence_rows = db.query(OpenLoopIntelligence).filter(
+        OpenLoopIntelligence.person_id == person_id,
+    ).order_by(OpenLoopIntelligence.created_at.asc(), OpenLoopIntelligence.id.asc()).limit(bounded_limit + 1).all()
 
     truncated = any(
         len(rows) > bounded_limit
@@ -163,6 +175,7 @@ def _load_correction_dependency_edges(
             situation_rows, contradiction_rows, gap_rows, question_rows,
             uncertainty_rows, action_rows, transition_rows,
             daily_intelligence_rows, significance_rows, action_outcome_rows,
+            open_loop_rows, open_loop_dependency_rows, open_loop_intelligence_rows,
         )
     )
     legacy_decision_edges: list[Any] = []
@@ -360,6 +373,59 @@ def _load_correction_dependency_edges(
                     source_type="situation", source_id=str(situation.id),
                     relationship_type="derived_from",
                     target_type="pattern", target_id=pattern_id.strip(),
+                ))
+    for loop in open_loop_rows[:bounded_limit]:
+        source_type = str(loop.source_type or "").strip()
+        source_id = str(loop.source_id or "").strip()
+        if source_type in supported_subject_types and source_id:
+            edges.append(SimpleNamespace(
+                id=f"open-loop-source:{loop.id}",
+                source_type="open_loop_record", source_id=str(loop.id),
+                relationship_type="informed_by",
+                target_type=source_type, target_id=source_id,
+            ))
+        for evidence_item in (loop.evidence or []):
+            if not isinstance(evidence_item, dict):
+                continue
+            evidence_type = str(
+                evidence_item.get("source_type") or evidence_item.get("target_type") or ""
+            ).strip()
+            evidence_id = str(
+                evidence_item.get("source_id") or evidence_item.get("target_id")
+                or evidence_item.get("event_id") or evidence_item.get("assertion_id") or ""
+            ).strip()
+            if evidence_type in supported_subject_types and evidence_id:
+                edges.append(SimpleNamespace(
+                    id=f"open-loop-evidence:{loop.id}:{evidence_type}:{evidence_id}",
+                    source_type="open_loop_record", source_id=str(loop.id),
+                    relationship_type="informed_by",
+                    target_type=evidence_type, target_id=evidence_id,
+                ))
+    for dependency in open_loop_dependency_rows[:bounded_limit]:
+        edges.append(SimpleNamespace(
+            id=f"open-loop-dependency:{dependency.id}",
+            source_type="open_loop_record", source_id=str(dependency.dependent_id),
+            relationship_type="depends_on",
+            target_type="open_loop_record", target_id=str(dependency.prerequisite_id),
+        ))
+    for intelligence in open_loop_intelligence_rows[:bounded_limit]:
+        edges.append(SimpleNamespace(
+            id=f"open-loop-intelligence:{intelligence.id}",
+            source_type="open_loop_intelligence", source_id=str(intelligence.id),
+            relationship_type="derived_from",
+            target_type="open_loop_record", target_id=str(intelligence.loop_id),
+        ))
+        for ref in (intelligence.context_refs or []):
+            if not isinstance(ref, dict):
+                continue
+            ref_type = str(ref.get("source_type") or ref.get("record_type") or "").strip()
+            ref_id = str(ref.get("source_id") or ref.get("record_id") or "").strip()
+            if ref_type in supported_subject_types and ref_id:
+                edges.append(SimpleNamespace(
+                    id=f"open-loop-intelligence-context:{intelligence.id}:{ref_type}:{ref_id}",
+                    source_type="open_loop_intelligence", source_id=str(intelligence.id),
+                    relationship_type="informed_by",
+                    target_type=ref_type, target_id=ref_id,
                 ))
     for transition in transition_rows[:bounded_limit]:
         if transition.triggered_by_event_id:
