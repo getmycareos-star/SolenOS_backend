@@ -15,12 +15,17 @@ This is one orchestration subsystem. It consumes evidence from existing LCR, Per
 | `POST /api/v1/self-assessment/run?force_full=true` | Authenticated caregiver + person, `view_lcr` | Forces a full rebuild; requires a stable `Idempotency-Key` header. |
 | `GET /api/v1/self-assessment/runs` | Authenticated caregiver + person, `view_lcr` | Returns scoped run attempts, completion/failure status and retry count. |
 | `GET /api/v1/self-assessment/strategic-evolution` | Individually authenticated learning reviewer | Reads the existing k-anonymous product-learning and governed-experiment pipeline. It never joins person-level care records. |
+| `POST /api/v1/self-assessment/quality-evidence` | GitHub Actions OIDC from the exact-main certification workflow | Verifies the signed workflow identity, exact source artifact digest and all seven exact-SHA workflow outcomes before append-only PostgreSQL ingestion. |
+| `GET /api/v1/self-assessment/quality-evidence/latest` | Audited learning reviewer | Reads the latest system-level CI evidence without joining it to a person's care record. |
 
 ### Core implementation
 
 - `backend/app/services/self_assessment.py`: single capability registry, assessment evaluator, deterministic fingerprinting, evidence adapter, metric contracts, source-to-capability dependency map.
 - `backend/app/api/self_assessment.py`: authorization-bound API, snapshot reuse/full rebuild, freshness reporting, and reviewer-only strategic evolution evidence.
 - `backend/app/models/self_assessment.py`: immutable assessment snapshots and minimal invalidation-event records.
+- `backend/app/services/quality_engine_evidence.py`: GitHub OIDC verification, exact-SHA seven-workflow validation and artifact digest checking.
+- `backend/alembic/versions/20261212_11_quality_engine_evidence.py`: append-only system-level evidence table, forced RLS and least-privilege runtime grants.
+- `.github/workflows/quality-engine-release-certification.yml`: exact-SHA workflow aggregation, source artifact download, certification-envelope retention and optional OIDC-authenticated PostgreSQL ingestion.
 - `backend/alembic/versions/20261212_04_self_assessment_snapshots.py`: snapshot persistence.
 - `backend/alembic/versions/20261212_06_self_assessment_invalidation.py`: snapshot invalidation columns, event table, RLS policies, least-privilege runtime grants, and source mutation triggers.
 - `backend/alembic/versions/20261212_07_self_assessment_runs.py`: durable run state, scoped RLS, retry idempotency and a single-active-run constraint.
@@ -125,12 +130,13 @@ The system-level strategic endpoint reuses existing k-anonymous product-learning
 - full rebuild and affected-capability lineage;
 - person-scope isolation;
 - reviewer-only strategic-evolution access.
+- exact-main Quality Engine artifact validation, global evidence-table RLS and append-only mutation rejection.
 
 SQLite is not accepted as a substitute for these integration tests.
 
 ## Remaining acceptance work
 
-1. Connect exact-commit Quality Engine CI artifacts to a durable, non-production PostgreSQL evidence store or a verified artifact ingestion path; do not infer QA status from source code.
+1. The verified artifact path and OIDC-authenticated PostgreSQL ingestion endpoint are implemented. Activation remains pending: deploy the migration/API and set the repository variable `SOLENOS_QUALITY_EVIDENCE_INGEST_URL` to the deployed `/api/v1/self-assessment/quality-evidence` endpoint. Until a successful ingestion response and reviewer read-back are observed, the runtime evidence state remains unknown. The caregiver-scoped assessment still does not import global CI results.
 2. Add independently labelled change-detection and retrieval evaluation datasets before reporting precision, missed-change or retrieval-accuracy rates.
 3. Correction propagation now requires the append-only caller-transaction receipt, complete typed dependency/endpoint enumeration, and a revision-checked review outcome for every declared downstream consumer. It remains a workflow-convergence measure, not clinical correctness.
 4. Implement selective LCR source-query pruning only after dependency completeness is proven; current incremental capability recomposition already has a full-versus-incremental convergence test.
