@@ -1,9 +1,12 @@
 """Behavioral contract tests for the dynamic, evidence-grounded AI Companion."""
 import ast
+import asyncio
 import importlib
 import inspect
 import json
 import os
+import threading
+import time
 import pytest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -5722,3 +5725,74 @@ def test_every_companion_repair_inference_uses_the_shared_request_deadline():
         any(keyword.arg == "request_started" for keyword in call.keywords)
         for call in calls
     ), "every repair inference must recompute the original request's remaining deadline"
+
+
+
+def test_companion_inference_disconnect_waits_for_worker_cleanup_and_cancels_late_reply():
+    finished = threading.Event()
+
+    class DisconnectingRequest:
+        def __init__(self):
+            self.checks = 0
+
+        async def is_disconnected(self):
+            self.checks += 1
+            return self.checks >= 2
+
+    def slow_worker():
+        time.sleep(0.05)
+        finished.set()
+        return "late synthetic model response"
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(
+            collaboration._await_companion_inference(
+                DisconnectingRequest(),
+                slow_worker,
+            )
+        )
+
+    assert finished.is_set(), "the bounded worker must finish and release its resources before request teardown"
+
+
+def test_companion_inference_does_not_start_after_client_is_already_disconnected():
+    class DisconnectedRequest:
+        async def is_disconnected(self):
+            return True
+
+    called = False
+
+    def forbidden_worker():
+        nonlocal called
+        called = True
+        return "must not run"
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(
+            collaboration._await_companion_inference(
+                DisconnectedRequest(),
+                forbidden_worker,
+            )
+        )
+
+    assert called is False
+
+
+def test_companion_route_routes_every_model_attempt_through_disconnect_monitor():
+    source = inspect.getsource(collaboration.companion_message)
+    tree = ast.parse(source)
+    monitored = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_await_companion_inference"
+    ]
+    direct_threads = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "to_thread"
+    ]
+
+    assert len(monitored) == 6
+    assert direct_threads == []
