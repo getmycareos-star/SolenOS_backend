@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.plugins import require_google_calendar_enabled
+from app.services.google_calendar_availability import require_google_calendar_enabled
 from app.models.cuaf import (
     CuafActionProposal, CuafAuthorization, CuafContextVerification, CuafInteraction, CuafInterpretation,
     CuafPermissionGrant,
