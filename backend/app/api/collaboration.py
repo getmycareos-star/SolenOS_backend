@@ -92,9 +92,12 @@ from app.models.time_location import Appointment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.services.qwen_workflows import QwenWorkflow
 from app.services.qwen_gateway import (
+    QWEN_HTTP_MAX_QUEUE_SECONDS,
+    QWEN_HTTP_RESPONSE_RESERVE_SECONDS,
     extract_review_candidates,
     get_ollama_config,
     qwen_chat,
+    qwen_http_request_budget_seconds,
     qwen_readiness_status,
     qwen_runtime_status,
 )
@@ -1318,12 +1321,12 @@ async def _acquire_companion_turn_lease(
         requested_wait = 2.5
     if not math.isfinite(requested_wait):
         requested_wait = 2.5
-    wait_timeout_seconds = max(0.0, min(requested_wait, 2.5))
+    wait_timeout_seconds = max(0.0, min(requested_wait, QWEN_HTTP_MAX_QUEUE_SECONDS))
     if request_started is not None:
         remaining = (
             _companion_request_budget_seconds()
             - max(0.0, _time.perf_counter() - request_started)
-            - 4.0
+            - QWEN_HTTP_RESPONSE_RESERVE_SECONDS
         )
         if remaining < 1.0:
             raise HTTPException(
@@ -3241,14 +3244,8 @@ def _companion_inference_timeout_seconds() -> float:
 
 
 def _companion_request_budget_seconds() -> float:
-    """Stay below the Netlify-to-Railway synchronous request ceiling."""
-    try:
-        configured = float(os.getenv("SOLENOS_COMPANION_REQUEST_BUDGET_SECONDS", "22"))
-    except (TypeError, ValueError):
-        configured = 22.0
-    if not math.isfinite(configured):
-        configured = 22.0
-    return max(10.0, min(configured, 22.0))
+    """Use the same HTTP inference budget enforced centrally by qwen_gateway."""
+    return qwen_http_request_budget_seconds()
 
 
 def _companion_inference_deadlines(request_started: float) -> tuple[float, float] | None:
@@ -3259,7 +3256,7 @@ def _companion_inference_deadlines(request_started: float) -> tuple[float, float
     # disconnected request than a useful caregiver response. Use safe fallback.
     if remaining < 2.0:
         return None
-    queue_timeout = min(2.5, remaining * 0.15)
+    queue_timeout = min(QWEN_HTTP_MAX_QUEUE_SECONDS, remaining * 0.15)
     inference_timeout = min(_companion_inference_timeout_seconds(), remaining - queue_timeout)
     if inference_timeout < 1.0:
         return None
@@ -10208,7 +10205,11 @@ async def companion_message(
     db: Session = Depends(get_db),
 ):
     """Generate a context-grounded Companion response; ordinary chat never writes care facts."""
-    companion_request_started = _time.perf_counter()
+    companion_request_started = getattr(
+        getattr(request, "state", None),
+        "qwen_request_started",
+        _time.perf_counter(),
+    )
     companion_request_id = getattr(getattr(request, "state", None), "request_id", None)
     person_id, caregiver_id = _companion_scope(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
