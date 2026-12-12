@@ -1675,6 +1675,91 @@
         "The snapshot covers declared EvidenceClaimDependency edges only; undeclared semantic dependencies remain outside its scope.",
         "CI has not yet executed the PostgreSQL integration test against the new migration."
       ]
+    },
+    {
+      "id": "QG-RUNTIME-OBSERVABILITY-001",
+      "domain": "privacy_preserving_runtime_quality_observability",
+      "severity": "critical",
+      "invariant": "Runtime quality measurements are time-bounded, exact-deployment scoped, based only on privacy-allowlisted request metadata, and cannot certify health with unapproved thresholds or insufficient evidence.",
+      "authoritative_boundary": "RequestMetricsMiddleware event schema, runtime quality policy, exact-SHA runtime window evaluator and operational review.",
+      "required_failure_modes": [
+        "draft_threshold_cannot_pass",
+        "missing_runtime_window_blocked",
+        "deployment_sha_mismatch_rejected",
+        "sensitive_runtime_field_rejected",
+        "concrete_resource_id_route_rejected",
+        "timezone_free_event_rejected",
+        "approved_threshold_breach_fails",
+        "insufficient_runtime_sample_partial",
+        "duplicate_request_id_rejected",
+        "free_text_error_category_rejected",
+        "out_of_window_other_deployment_excluded",
+        "runtime_event_timestamp_emitted"
+      ],
+      "test_files": [
+        "backend/tests/test_quality_runtime_monitor.py",
+        "backend/tests/test_request_metrics_quality_timestamp.py"
+      ],
+      "test_nodeids": [
+        "backend/tests/test_quality_runtime_monitor.py::test_draft_thresholds_only_produce_partial_measurement_and_never_pass",
+        "backend/tests/test_quality_runtime_monitor.py::test_missing_runtime_events_block_window",
+        "backend/tests/test_quality_runtime_monitor.py::test_commit_mismatch_is_rejected",
+        "backend/tests/test_quality_runtime_monitor.py::test_sensitive_payload_field_is_rejected",
+        "backend/tests/test_quality_runtime_monitor.py::test_concrete_identifier_route_is_rejected",
+        "backend/tests/test_quality_runtime_monitor.py::test_timezone_free_timestamp_is_rejected",
+        "backend/tests/test_quality_runtime_monitor.py::test_approved_threshold_breach_fails_closed",
+        "backend/tests/test_quality_runtime_monitor.py::test_low_sample_size_remains_partial_even_with_approved_thresholds",
+        "backend/tests/test_quality_runtime_monitor.py::test_duplicate_request_ids_cannot_inflate_sample_counts",
+        "backend/tests/test_quality_runtime_monitor.py::test_free_text_error_category_is_rejected",
+        "backend/tests/test_quality_runtime_monitor.py::test_other_deployments_outside_window_are_not_mixed_into_requested_window",
+        "backend/tests/test_request_metrics_quality_timestamp.py::test_request_middleware_emits_timezone_aware_timestamp_and_opaque_request_id"
+      ],
+      "failure_mode_coverage": {
+        "draft_threshold_cannot_pass": [
+          "backend/tests/test_quality_runtime_monitor.py::test_draft_thresholds_only_produce_partial_measurement_and_never_pass"
+        ],
+        "missing_runtime_window_blocked": [
+          "backend/tests/test_quality_runtime_monitor.py::test_missing_runtime_events_block_window"
+        ],
+        "deployment_sha_mismatch_rejected": [
+          "backend/tests/test_quality_runtime_monitor.py::test_commit_mismatch_is_rejected"
+        ],
+        "sensitive_runtime_field_rejected": [
+          "backend/tests/test_quality_runtime_monitor.py::test_sensitive_payload_field_is_rejected"
+        ],
+        "concrete_resource_id_route_rejected": [
+          "backend/tests/test_quality_runtime_monitor.py::test_concrete_identifier_route_is_rejected"
+        ],
+        "timezone_free_event_rejected": [
+          "backend/tests/test_quality_runtime_monitor.py::test_timezone_free_timestamp_is_rejected"
+        ],
+        "approved_threshold_breach_fails": [
+          "backend/tests/test_quality_runtime_monitor.py::test_approved_threshold_breach_fails_closed"
+        ],
+        "insufficient_runtime_sample_partial": [
+          "backend/tests/test_quality_runtime_monitor.py::test_low_sample_size_remains_partial_even_with_approved_thresholds"
+        ],
+        "duplicate_request_id_rejected": [
+          "backend/tests/test_quality_runtime_monitor.py::test_duplicate_request_ids_cannot_inflate_sample_counts"
+        ],
+        "free_text_error_category_rejected": [
+          "backend/tests/test_quality_runtime_monitor.py::test_free_text_error_category_is_rejected"
+        ],
+        "out_of_window_other_deployment_excluded": [
+          "backend/tests/test_quality_runtime_monitor.py::test_other_deployments_outside_window_are_not_mixed_into_requested_window"
+        ],
+        "runtime_event_timestamp_emitted": [
+          "backend/tests/test_request_metrics_quality_timestamp.py::test_request_middleware_emits_timezone_aware_timestamp_and_opaque_request_id"
+        ]
+      },
+      "uncovered_failure_modes": [],
+      "known_gaps": [
+        "No automated production log export or scheduled runtime evaluation job is connected.",
+        "Runtime thresholds remain draft and require operational review before PASS or FAIL health certification.",
+        "No production quality dashboard, alert routing or incident-response workflow is implemented.",
+        "Current HTTP telemetry does not yet measure all domain-specific outcomes such as document page coverage, proposal correction or handoff acknowledgement."
+      ],
+      "verification_state": "partially_mapped"
     }
   ]
 }
