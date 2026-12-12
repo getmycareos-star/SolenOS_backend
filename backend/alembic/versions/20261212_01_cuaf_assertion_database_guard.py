@@ -171,6 +171,38 @@ def upgrade():
 
             operation_name := proposal_row.operation;
             payload_json := proposal_row.payload::jsonb;
+
+            -- Keep raw-SQL writes inside the same epistemic and actor boundary
+            -- as create_assertion(). A valid approval is not permission to
+            -- self-certify a report or attribute it to another caregiver.
+            IF TG_OP = 'INSERT' THEN
+                IF NEW.epistemic_state IN ('verified', 'conflicting', 'missing') THEN
+                    RAISE EXCEPTION 'A CUAF assertion cannot self-assign a verified or derived epistemic state';
+                END IF;
+                IF NEW.assertion_status NOT IN ('reported', 'accepted', 'review_required', 'caregiver_reviewed') THEN
+                    RAISE EXCEPTION 'The requested initial assertion status is not permitted';
+                END IF;
+                IF NEW.created_by_caregiver_id IS NOT NULL
+                   AND NEW.created_by_caregiver_id <> NULLIF(current_setting('app.current_caregiver_id', true), '') THEN
+                    RAISE EXCEPTION 'A care assertion cannot be attributed to another caregiver';
+                END IF;
+                IF NEW.updated_by_caregiver_id IS NOT NULL
+                   AND NEW.updated_by_caregiver_id <> NULLIF(current_setting('app.current_caregiver_id', true), '') THEN
+                    RAISE EXCEPTION 'A care assertion update cannot be attributed to another caregiver';
+                END IF;
+                IF NEW.is_baseline IS TRUE
+                   AND payload_json->>'is_baseline' IS DISTINCT FROM 'true' THEN
+                    RAISE EXCEPTION 'Baseline designation must be explicitly included in the approved CUAF payload';
+                END IF;
+                IF NEW.epistemic_state = 'inferred' AND NEW.source_proposal_id IS NULL THEN
+                    RAISE EXCEPTION 'An inferred assertion requires its persisted source proposal';
+                END IF;
+                IF NEW.epistemic_state = 'observed'
+                   AND (NEW.observed_at IS NULL
+                        OR (COALESCE(NEW.source_text, '') = '' AND COALESCE(NEW.evidence_ids, '[]')::jsonb = '[]'::jsonb)) THEN
+                    RAISE EXCEPTION 'An observed assertion requires a timestamp and source evidence';
+                END IF;
+            END IF;
             IF NEW.person_id::text <> NULLIF(current_setting('app.current_person_id', true), '')
                OR authorization_row.caregiver_id::text <> NULLIF(current_setting('app.current_caregiver_id', true), '') THEN
                 RAISE EXCEPTION 'CUAF authorization identity does not match the active care-record scope';
