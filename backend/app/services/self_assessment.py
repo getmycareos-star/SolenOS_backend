@@ -922,7 +922,32 @@ def collect_lcr_capability_evidence(
             measured_at=assessment_time,
         )
 
+    from sqlalchemy import or_
+    from app.models.self_assessment import SelfAssessmentInvalidationEvent
     from app.models.care_continuity import CareStateRevision
+    latest_invalidation_event = (
+        db.query(SelfAssessmentInvalidationEvent)
+        .filter(
+            SelfAssessmentInvalidationEvent.person_id == str(person_id),
+            or_(
+                SelfAssessmentInvalidationEvent.caregiver_id.is_(None),
+                SelfAssessmentInvalidationEvent.caregiver_id == str(caregiver_id),
+            ),
+        )
+        .order_by(
+            SelfAssessmentInvalidationEvent.occurred_at.desc(),
+            SelfAssessmentInvalidationEvent.id.desc(),
+        )
+        .first()
+    )
+    invalidation_event_cursor = None if latest_invalidation_event is None else {
+        "id": str(latest_invalidation_event.id),
+        "source_table": latest_invalidation_event.source_table,
+        "source_record_id": latest_invalidation_event.source_record_id,
+        "change_kind": latest_invalidation_event.change_kind,
+        "caregiver_scope": str(latest_invalidation_event.caregiver_id) if latest_invalidation_event.caregiver_id else "shared",
+        "occurred_at": latest_invalidation_event.occurred_at.isoformat(),
+    }
     latest_revision = (
         db.query(CareStateRevision)
         .filter(CareStateRevision.person_id == str(person_id))
@@ -974,6 +999,7 @@ def collect_lcr_capability_evidence(
     dependency_revision = _digest({
         "person_understanding": manifest.get("dependency_snapshot_sha256"),
         "care_state_revision_cursor": revision_cursor,
+        "invalidation_event_cursor": invalidation_event_cursor,
         "caregiver_adaptation_cursor": adaptation_cursor,
         "caregiver_adaptation_profile_revision": profile.revision_version if profile is not None else None,
         "caregiver_workflow_baseline_cursor": baseline_cursor,
@@ -1001,6 +1027,7 @@ def collect_lcr_capability_evidence(
         "source_revision": dependency_revision,
         "invalidation_cursor": {
             "care_state_revision": revision_cursor,
+            "invalidation_event": invalidation_event_cursor,
             "caregiver_adaptation_event": adaptation_cursor,
             "caregiver_workflow_baseline": baseline_cursor,
             "consented_product_usage_event": usage_cursor,
