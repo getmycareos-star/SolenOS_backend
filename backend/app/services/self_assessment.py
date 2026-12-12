@@ -106,13 +106,17 @@ def assess_capability_registry(
                 if valid_improvement_evidence else []
             ),
         }
+    fingerprint_evidence_context = dict(evidence_context or {})
+    # Execution path metadata is retained for audit, but cannot change the
+    # deterministic care-assessment result for the same evidence snapshot.
+    fingerprint_evidence_context.pop("refresh_scope", None)
     fingerprint_payload = {
         "engine_version": ENGINE_VERSION,
         "registry_version": REGISTRY_VERSION,
         "source_revision": source_revision,
         "capabilities": capabilities,
         "quality_metrics": quality_metrics or {},
-        "evidence_context": evidence_context or {},
+        "evidence_context": fingerprint_evidence_context,
         "as_of": assessed_at.isoformat(),
     }
     statuses = [item["status"] for item in capabilities.values()]
