@@ -285,7 +285,7 @@ def get_cuaf_interaction(interaction_id: str, request: Request, db: Session = De
         CuafInterpretation.id == row.current_interpretation_id,
         CuafInterpretation.person_id == person_id,
     ).first()
-    return _interaction_out(row, current)
+    return _interaction_out(row, current, _latest_context_verification(db, row))
 
 
 @router.post("/interactions/{interaction_id}/confirm")
