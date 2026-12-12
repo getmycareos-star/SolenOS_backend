@@ -144,3 +144,28 @@ def test_failed_overall_result_cannot_be_overridden_by_passing_node_map():
         expected_registry_sha256="b" * 64, expected_run_id=99,
     )
     assert result["decision"] == "BLOCKED"
+
+
+def test_empty_contract_test_inventory_is_rejected():
+    registry, report = _inputs()
+    registry["contracts"][0]["test_nodeids"] = []
+    try:
+        MODULE.decide_quality_state(
+            registry=registry, test_report=report, commit_sha=SHA,
+            expected_registry_sha256="b" * 64, expected_run_id=99,
+        )
+    except ValueError as exc:
+        assert "malformed test node IDs" in str(exc)
+    else:
+        raise AssertionError("empty contract test inventory was accepted")
+
+
+def test_contract_level_outcome_tampering_blocks_decision():
+    registry, report = _inputs()
+    report["contract_results"][0]["mapped_test_result"] = "failed"
+    result = MODULE.decide_quality_state(
+        registry=registry, test_report=report, commit_sha=SHA,
+        expected_registry_sha256="b" * 64, expected_run_id=99,
+    )
+    assert result["decision"] == "BLOCKED"
+    assert result["report_block_reason"] == "test_report_contract_outcome_mismatch"
