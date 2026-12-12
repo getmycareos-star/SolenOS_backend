@@ -97,6 +97,7 @@ def build_quality_decision(
     workflow_run_url: str,
     job_results: dict[str, str],
     required_jobs: list[str],
+    additional_layers: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Bind PASS/PARTIAL/BLOCKED/FAIL to exact-run test and infrastructure evidence."""
     decision_path = Path(__file__).resolve().parent / "quality_decision_engine.py"
@@ -113,6 +114,10 @@ def build_quality_decision(
             "status": "passed" if raw == "success" else "failed" if raw == "failure" else raw,
             "evidence_ref": workflow_run_url,
         }
+    for name, layer in (additional_layers or {}).items():
+        if name in layers:
+            raise ValueError(f"quality evidence layer name conflicts with CI job: {name}")
+        layers[name] = layer
     return decision_module.decide_quality_state(
         registry=registry,
         test_report=test_report,
@@ -121,6 +126,100 @@ def build_quality_decision(
         expected_run_id=expected_run_id,
         required_layers=layers,
     )
+
+
+def inspect_optional_quality_layers(
+    *,
+    commit_sha: str,
+    runtime_report_path: Path | None,
+    accuracy_report_path: Path | None,
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    """Validate optional runtime/accuracy artifacts and bind them to this code SHA."""
+    layers: dict[str, dict[str, Any]] = {}
+    runtime_evidence: dict[str, Any] = {"status": "not_provided"}
+    accuracy_evidence: dict[str, Any] = {"status": "not_provided"}
+
+    if runtime_report_path is not None and runtime_report_path.is_file():
+        payload = json.loads(runtime_report_path.read_text(encoding="utf-8"))
+        log_digest = payload.get("log_sha256")
+        policy_digest = payload.get("policy_sha256")
+        status = payload.get("status")
+        valid = (
+            payload.get("deployment_commit_sha") == commit_sha
+            and status in {"PASS", "PARTIAL", "BLOCKED", "FAIL"}
+            and isinstance(log_digest, str) and re.fullmatch(r"[0-9a-f]{64}", log_digest)
+            and isinstance(policy_digest, str) and re.fullmatch(r"[0-9a-f]{64}", policy_digest)
+        )
+        layer_status = (
+            {"PASS": "passed", "PARTIAL": "partial", "BLOCKED": "blocked", "FAIL": "failed"}.get(status, "blocked")
+            if valid else "blocked"
+        )
+        layers["production_runtime"] = {
+            "commit_sha": payload.get("deployment_commit_sha"),
+            "status": layer_status,
+            "evidence_ref": f"runtime-log-sha256:{log_digest};policy-sha256:{policy_digest}" if valid else "invalid-runtime-evidence",
+        }
+        runtime_evidence = {
+            "status": status if valid else "BLOCKED",
+            "reason": None if valid else "runtime_evidence_sha_or_digest_invalid",
+            "request_count": payload.get("request_count") if valid else None,
+            "log_sha256": log_digest if valid else None,
+            "policy_sha256": policy_digest if valid else None,
+        }
+
+    if accuracy_report_path is not None and accuracy_report_path.is_file():
+        payload = json.loads(accuracy_report_path.read_text(encoding="utf-8"))
+        scope = payload.get("scope")
+        digests = [
+            payload.get("dataset_sha256"),
+            payload.get("policy_sha256"),
+            payload.get("model_outputs_sha256"),
+        ]
+        valid = (
+            payload.get("evaluated_commit_sha") == commit_sha
+            and all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) for value in digests)
+            and isinstance(payload.get("domain_results"), dict)
+            and isinstance(scope, dict)
+            and scope.get("aggregate_accuracy_score") is False
+            and scope.get("model_self_grading") is False
+            and scope.get("clinical_validity_established") is False
+        )
+        domain_results = payload.get("domain_results") if valid else {}
+        complete = bool(domain_results) and all(
+            isinstance(domain, dict)
+            and domain.get("status") == "measured"
+            and isinstance(domain.get("metrics"), dict)
+            and bool(domain["metrics"])
+            and all(
+                isinstance(metric, dict)
+                and metric.get("status") == "measured"
+                and isinstance(metric.get("sample_size"), int)
+                and metric["sample_size"] > 0
+                for metric in domain["metrics"].values()
+            )
+            for domain in domain_results.values()
+        )
+        layers["heldout_accuracy"] = {
+            "commit_sha": payload.get("evaluated_commit_sha"),
+            "status": "partial" if valid else "blocked",
+            "evidence_ref": (
+                f"dataset:{digests[0]};policy:{digests[1]};outputs:{digests[2]}"
+                if valid else "invalid-accuracy-evidence"
+            ),
+        }
+        accuracy_evidence = {
+            "status": "PARTIAL" if valid else "BLOCKED",
+            "all_declared_domains_measured": complete,
+            "domain_count": len(domain_results),
+            "reason": (
+                "measurement_does_not_establish_acceptance_thresholds"
+                if valid else "accuracy_report_commit_digest_or_scope_invalid"
+            ),
+            "dataset_sha256": digests[0] if valid else None,
+            "policy_sha256": digests[1] if valid else None,
+            "model_outputs_sha256": digests[2] if valid else None,
+        }
+    return layers, runtime_evidence, accuracy_evidence
 
 
 def build_quality_scenario_evidence(
@@ -165,6 +264,8 @@ def build_report(
     accuracy_policy_path: Path | None = None,
     accuracy_dataset_path: Path | None = None,
     scenario_matrix_path: Path | None = None,
+    runtime_quality_report_path: Path | None = None,
+    accuracy_evaluation_report_path: Path | None = None,
 ) -> dict[str, Any]:
     if not SHA.fullmatch(commit_sha):
         raise ValueError("GITHUB_SHA must be a full 40-character commit SHA")
@@ -196,6 +297,13 @@ def build_report(
         accuracy_policy_path, accuracy_dataset_path
     )
 
+    additional_layers, runtime_quality_evidence, accuracy_model_evaluation_evidence = (
+        inspect_optional_quality_layers(
+            commit_sha=commit_sha,
+            runtime_report_path=runtime_quality_report_path,
+            accuracy_report_path=accuracy_evaluation_report_path,
+        )
+    )
     quality_decision = {
         "decision": "BLOCKED",
         "reason": "exact_quality_test_report_unavailable",
@@ -213,6 +321,7 @@ def build_report(
                 workflow_run_url=f"{server_url.rstrip('/')}/{repository}/actions/runs/{run_id}",
                 job_results=normalized,
                 required_jobs=required,
+                additional_layers=additional_layers,
             )
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             quality_decision = {
@@ -245,6 +354,8 @@ def build_report(
 
     passed = all(normalized[name] == "success" for name in required)
     passed = passed and quality_test_result == "passed" and accuracy_evaluation_status != "invalid"
+    if any(layer.get("status") in {"failed", "blocked"} for layer in additional_layers.values()):
+        passed = False
 
     registry_hash = None
     if registry_path.is_file():
@@ -270,6 +381,8 @@ def build_report(
         "gate_result": "passed" if passed else "not_certified",
         "quality_decision": quality_decision,
         "quality_scenario_evidence": scenario_evidence,
+        "runtime_quality_evidence": runtime_quality_evidence,
+        "accuracy_model_evaluation_evidence": accuracy_model_evaluation_evidence,
         "scope": {
             "workflow_level_only": True,
             "individual_contracts_verified": False,
@@ -302,6 +415,8 @@ def main() -> int:
             accuracy_policy_path=ROOT / "backend" / "quality" / "accuracy_evaluation_policy.json",
             accuracy_dataset_path=ROOT / "backend" / "quality" / "accuracy_evaluation_dataset.json",
             scenario_matrix_path=ROOT / "backend" / "quality" / "quality_scenario_matrix.json",
+            runtime_quality_report_path=ROOT / "reports" / "runtime-quality-window.json",
+            accuracy_evaluation_report_path=ROOT / "reports" / "accuracy-evaluation-results.json",
         )
         OUTPUT.parent.mkdir(parents=True, exist_ok=True)
         OUTPUT.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
