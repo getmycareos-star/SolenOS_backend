@@ -2969,7 +2969,8 @@ def review_appointment_dependency(
     ).with_for_update().first()
     if appointment is None:
         raise HTTPException(status_code=404, detail="Appointment not found")
-    _require_session_scope(request, db, appointment.person_id)
+    session = _require_session_scope(request, db, appointment.person_id)
+    caregiver_id = str(session.caregiver_id)
     require_request_caregiver_permission(request, db, "correct_records")
     if payload.expected_created_at.tzinfo is None or payload.expected_created_at.utcoffset() is None:
         raise HTTPException(status_code=422, detail="Expected appointment creation time must include a timezone offset")
@@ -3015,7 +3016,7 @@ def review_appointment_dependency(
             person_id=appointment.person_id,
             dependent_type="appointment",
             dependent_id=appointment.id,
-            caregiver_id=_require_session_scope(request, db, appointment.person_id),
+            caregiver_id=caregiver_id,
             review_outcome={
                 "still_valid": "reviewed_current",
                 "reschedule": "reviewed_corrected",
@@ -3043,11 +3044,10 @@ def review_appointment_dependency(
         appointment.status = "cancelled"
         appointment.resolved_at = now
     appointment.updated_at = now
-    actor_id = _require_session_scope(request, db, appointment.person_id)
     record_caregiver_authored_operation(
         db,
         person_id=appointment.person_id,
-        caregiver_id=actor_id,
+        caregiver_id=caregiver_id,
         channel="appointments",
         intent="review_correction_dependent_appointment",
         operation="appointment.dependency_review",
@@ -3068,6 +3068,34 @@ def review_appointment_dependency(
         context_status="not_required",
         execute_now=False,
     )
+    db.flush()
+    governed_review = record_caregiver_authored_operation(
+        db,
+        person_id=appointment.person_id,
+        caregiver_id=caregiver_id,
+        channel="appointments",
+        intent="review_correction_dependent_appointment",
+        operation="appointment.dependency_review",
+        source_text=payload.reason,
+        payload={
+            "appointment_id": appointment.id,
+            "outcome": payload.outcome,
+            "reason": payload.reason,
+            "before": before,
+            "after": {
+                "status": appointment.status,
+                "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+                "scheduled_at_timezone": appointment.scheduled_at_timezone,
+            },
+        },
+        idempotency_key=f"appointment-dependency-review:{appointment.id}:{appointment.updated_at.isoformat()}",
+        result={"appointment_id": appointment.id, "outcome": payload.outcome},
+        context_status="not_required",
+        execute_now=True,
+    )
+    if not governed_review.get("execution") or governed_review["execution"].status != "verified":
+        db.rollback()
+        raise HTTPException(status_code=503, detail="CUAF could not verify the appointment dependency review.")
     db.commit()
     db.refresh(appointment)
     return appointment
