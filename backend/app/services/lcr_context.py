@@ -76,8 +76,18 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
         "required": False,
         "fields": [
             "id", "claim_id", "claim_version", "status", "rationale", "policy_version",
-            "evidence_links", "reviewed_by_caregiver_id", "supersedes_assessment_id",
+            "evidence_links", "dependency_snapshot", "reviewed_by_caregiver_id", "supersedes_assessment_id",
             "superseded_by_claim_id", "created_at",
+        ],
+        "order": ["created_at"],
+    },
+    "dependency_reassessments": {
+        "table": "care_dependency_reassessments",
+        "required": False,
+        "fields": [
+            "id", "correction_id", "changed_record_type", "changed_record_id",
+            "dependent_type", "dependent_id", "consumer_kind", "outcome_status",
+            "supersedes_id", "reason_code", "created_at",
         ],
         "order": ["created_at"],
     },
@@ -4483,6 +4493,13 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 "blocked": "Historical only. Never use as a current-care fact, recommendation basis, appointment instruction, or handoff action.",
                 "unknown": "Unverified lineage. Do not rely on it as current. State that the source relationship could not be checked and ask the caregiver only when the missing detail is necessary.",
                 "dependency_blocking_claim_ids": "Retain exact source-claim lineage when explaining why a dependent claim is blocked.",
+            },
+            "dependency_reassessment_contract": {
+                "review_required": "This dependent output was invalidated by a correction. It is not current and must not be used as a recommendation, appointment instruction, decision basis, or handoff content until a new caregiver/domain review is recorded.",
+                "reviewed_current": "A caregiver reviewed this output after the correction and the prerequisite revision vector still matched at review time.",
+                "reviewed_rejected": "A caregiver reviewed and rejected the dependent output; do not present it as active.",
+                "reviewed_corrected": "A caregiver corrected the dependent output; use only the resulting new reviewed record.",
+                "missing_or_unavailable": "The dependency review ledger could not be checked. Fail closed for approval or sharing.",
             },
             # Keep the metadata envelope bounded so it cannot crowd out the
             # source records it is supposed to qualify.
