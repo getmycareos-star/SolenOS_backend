@@ -2102,6 +2102,7 @@ def build_lcr_context(
             "decision_outcomes": "decision_outcome",
             "action_outcomes": "care_action_outcome",
             "significance_assessments": "significance_assessment",
+            "open_loop_intelligence": "open_loop_intelligence",
         }
         dependency_type = dependency_type_by_source.get(source_name)
         if dependency_type:
