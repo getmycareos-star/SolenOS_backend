@@ -117,23 +117,24 @@ def upgrade():
             allowed_writes integer;
             payload_json jsonb;
         BEGIN
-            -- Unscoped maintenance and isolated test-fixture sessions have no
-            -- caregiver actor. Every bearer-bound caregiver request receives
-            -- transaction-local identity in get_db and is subject to CUAF.
-            IF NULLIF(current_setting('app.current_person_id', true), '') IS NULL THEN
-                IF TG_OP = 'DELETE' THEN
-                    RETURN OLD;
-                END IF;
-                RETURN NEW;
+            -- Only referential cascades may remove assertion rows during an
+            -- approved privacy erasure. Every direct mutation requires a fully
+            -- bound caregiver request, including inserts and updates.
+            IF TG_OP = 'DELETE' AND pg_trigger_depth() > 1 THEN
+                RETURN OLD;
+            END IF;
+
+            IF NULLIF(current_setting('app.current_person_id', true), '') IS NULL
+               OR NULLIF(current_setting('app.current_caregiver_id', true), '') IS NULL THEN
+                RAISE EXCEPTION 'A scoped caregiver identity is required for every care assertion mutation';
             END IF;
 
             IF TG_OP = 'DELETE' THEN
-                -- Permit only referential cascades used by an approved care-recipient
-                -- privacy erasure. Direct row deletion is never a care operation.
-                IF pg_trigger_depth() > 1 THEN
-                    RETURN OLD;
-                END IF;
                 RAISE EXCEPTION 'Care assertions cannot be physically deleted; use an explicitly authorized withdrawal';
+            END IF;
+
+            IF NEW.person_id IS DISTINCT FROM NULLIF(current_setting('app.current_person_id', true), '') THEN
+                RAISE EXCEPTION 'Care assertion mutation is outside the active care-recipient scope';
             END IF;
 
             authorization_id := NEW.cuaf_authorization_id::text;
