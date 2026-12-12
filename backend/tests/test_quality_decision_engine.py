@@ -30,6 +30,11 @@ def _inputs(*, test_status="passed", gaps=None, state="verified"):
         "expected_nodeids": [NODE],
         "test_results": {NODE: test_status},
         "overall_result": "passed" if test_status == "passed" else "failed",
+        "contract_results": [{
+            "contract_id": "QG-TEST-DECISION-001",
+            "mapped_test_result": "passed" if test_status == "passed" else "failed",
+            "test_results": {NODE: test_status},
+        }],
     }
     return registry, report
 
