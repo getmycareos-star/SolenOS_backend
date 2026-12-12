@@ -187,6 +187,7 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert assessment["capability_count"] == 15
     assert assessment["capabilities"]["continuous_care_understanding"]["evidence_count"] >= 1
     assert assessment["capabilities"]["continuous_care_understanding"]["status"] == "partial"
+    assert assessment["capabilities"]["caregiver_adaptation"]["dimensions"]["authorization"]["status"] == "partial"
     assert set(assessment["quality_metrics"]) == {
         "information_completeness", "provenance_coverage",
         "contradiction_resolution", "baseline_stability",
