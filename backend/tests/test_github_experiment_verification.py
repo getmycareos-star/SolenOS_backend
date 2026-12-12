@@ -60,6 +60,7 @@ def _api_responses():
     started = completed - timedelta(minutes=1)
     return [
         {
+            "id": 123456,
             "repository": {"full_name": "getmycareos-star/SolenOS_backend"},
             "path": ".github/workflows/backend-tests.yml@refs/heads/main",
             "name": "Backend tests — main validation",
@@ -74,7 +75,7 @@ def _api_responses():
         {"sha": "1fbf379958572afd4f1c2c8db4774313578aeb90"},
         {"sha": "a1488844402bca74d94a5709589fc0326b9a00a3"},
         {
-            "sha": "577396a4bc9adb1134c05a01e7d8f68035f96c44",
+            "sha": "13d037a88aa85e6a3c8709fa43589aae3d5d8bee",
             "content": base64.b64encode(_registry_content()).decode("ascii"),
             "encoding": "base64",
         },
