@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from typing import Any
 from types import SimpleNamespace
 
-from sqlalchemy import func, text
+from sqlalchemy import MetaData, Table, func, inspect, select, text
 from sqlalchemy.orm import Session
 
 from app.models.care import CareEvent, Correction, Evidence, Person
@@ -115,7 +115,77 @@ def _load_correction_dependency_edges(
             situation_rows,
         )
     )
-    edges: list[Any] = list(relationship_rows[:bounded_limit])
+    legacy_decision_edges: list[Any] = []
+    try:
+        bind = db.get_bind()
+        dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
+        if isinstance(dialect_name, str):
+            if inspect(bind).has_table("care_decisions"):
+                metadata = MetaData()
+                decision_table = Table("care_decisions", metadata, autoload_with=bind)
+                required = {"id", "person_id", "source_snapshot", "evidence_ids"}
+                if required.issubset(decision_table.c.keys()):
+                    decision_rows = db.execute(select(
+                        decision_table.c.id,
+                        decision_table.c.source_snapshot,
+                        decision_table.c.evidence_ids,
+                    ).where(
+                        decision_table.c.person_id == person_id,
+                        decision_table.c.decision_engine_version.is_not(None)
+                        if "decision_engine_version" in decision_table.c else text("true"),
+                    ).order_by(decision_table.c.id.asc()).limit(bounded_limit + 1)).mappings().all()
+                    if len(decision_rows) > bounded_limit:
+                        truncated = True
+                    for decision in decision_rows[:bounded_limit]:
+                        snapshot = decision.get("source_snapshot")
+                        if isinstance(snapshot, str):
+                            try:
+                                snapshot = json.loads(snapshot)
+                            except (TypeError, ValueError):
+                                snapshot = {}
+                        snapshot = snapshot if isinstance(snapshot, dict) else {}
+                        source_type = str(snapshot.get("source_type") or "").strip()
+                        source_id = str(snapshot.get("source_id") or "").strip()
+                        if source_type in {
+                            "care_event", "care_assertion", "evidence", "change",
+                            "pattern", "situation", "open_question", "contradiction",
+                            "information_gap",
+                        } and source_id:
+                            legacy_decision_edges.append(SimpleNamespace(
+                                id=f"decision-source:{decision['id']}",
+                                source_type="care_decision", source_id=str(decision["id"]),
+                                relationship_type="informed_by",
+                                target_type=source_type, target_id=source_id,
+                            ))
+                        for event_id in (snapshot.get("source_event_ids") or []):
+                            if isinstance(event_id, str) and event_id.strip():
+                                legacy_decision_edges.append(SimpleNamespace(
+                                    id=f"decision-event:{decision['id']}:{event_id}",
+                                    source_type="care_decision", source_id=str(decision["id"]),
+                                    relationship_type="supports_decision",
+                                    target_type="care_event", target_id=event_id.strip(),
+                                ))
+                        source_evidence_ids = (
+                            decision.get("evidence_ids")
+                            or snapshot.get("source_evidence_ids")
+                            or []
+                        )
+                        for evidence_id in source_evidence_ids:
+                            if isinstance(evidence_id, str) and evidence_id.strip():
+                                legacy_decision_edges.append(SimpleNamespace(
+                                    id=f"decision-evidence:{decision['id']}:{evidence_id}",
+                                    source_type="care_decision", source_id=str(decision["id"]),
+                                    relationship_type="uses_as_evidence",
+                                    target_type="evidence", target_id=evidence_id.strip(),
+                                ))
+            else:
+                truncated = True
+    except Exception:
+        # An unreadable prerequisite family means the graph cannot be certified
+        # complete. The correction remains review-required rather than guessing.
+        truncated = True
+
+    edges: list[Any] = list(relationship_rows[:bounded_limit]) + legacy_decision_edges
     for assertion in assertion_rows[:bounded_limit]:
         if assertion.source_event_id:
             edges.append(SimpleNamespace(
