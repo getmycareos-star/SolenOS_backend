@@ -132,6 +132,68 @@ def require_standing_permission(
     return grant
 
 
+
+def grant_standing_permission(
+    db: Session, *, person_id: str, caregiver_id: str,
+    integration: str, capability: str, resource_scope: dict[str, Any],
+    expires_at: datetime | None,
+) -> CuafPermissionGrant:
+    """Create a caregiver-approved, capability- and resource-scoped standing grant."""
+    policy = OPERATION_POLICIES.get(capability)
+    if policy is None or policy.get("standing") is not True or policy.get("approval") != "standing_permission":
+        raise HTTPException(status_code=403, detail="This operation cannot receive standing permission.")
+    if integration != "google_calendar" or capability != "calendar.read":
+        raise HTTPException(status_code=403, detail="Only read-only Google Calendar access can be granted currently.")
+    if not isinstance(resource_scope, dict) or len(resource_scope) != 1:
+        raise HTTPException(status_code=422, detail="Grant one explicit calendar scope.")
+    calendar_id = resource_scope.get("calendar_id")
+    calendar_ids = resource_scope.get("calendar_ids")
+    if not (
+        isinstance(calendar_id, str) and calendar_id.strip() and len(calendar_id) <= 240
+        or isinstance(calendar_ids, list) and 1 <= len(calendar_ids) <= 10
+        and all(isinstance(item, str) and item.strip() and len(item) <= 240 for item in calendar_ids)
+    ):
+        raise HTTPException(status_code=422, detail="Select one to ten specific calendars.")
+    if expires_at is not None and (expires_at.tzinfo is None or expires_at.utcoffset() is None or expires_at <= utcnow()):
+        raise HTTPException(status_code=422, detail="Permission expiry must be a future timezone-aware timestamp.")
+    row = CuafPermissionGrant(
+        person_id=person_id, caregiver_id=caregiver_id,
+        integration=integration, capability=capability,
+        resource_scope=resource_scope, granted_by_caregiver_id=caregiver_id,
+        expires_at=expires_at,
+    )
+    permit_cuaf_governed_insert(db, row)
+    db.add(row)
+    audit(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        event_type="permission.granted", outcome="granted",
+        details={"integration": integration, "capability": capability, "resource_scope": resource_scope},
+    )
+    return row
+
+
+def renew_standing_permission(
+    db: Session, *, grant: CuafPermissionGrant,
+    person_id: str, caregiver_id: str, expires_at: datetime,
+) -> CuafPermissionGrant:
+    if (
+        grant.person_id != person_id or grant.caregiver_id != caregiver_id
+        or grant.integration != "google_calendar" or grant.capability != "calendar.read"
+        or grant.revoked_at is not None
+    ):
+        raise HTTPException(status_code=403, detail="This standing permission cannot be renewed.")
+    if expires_at.tzinfo is None or expires_at.utcoffset() is None or expires_at <= utcnow():
+        raise HTTPException(status_code=422, detail="Permission expiry must be a future timezone-aware timestamp.")
+    grant.expires_at = expires_at
+    audit(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        event_type="permission.renewed", outcome="renewed",
+        details={"permission_id": grant.id, "integration": grant.integration, "capability": grant.capability},
+    )
+    db.add(grant)
+    return grant
+
+
 def create_interaction(
     db: Session, *, person_id: str, caregiver_id: str, channel: str,
     source_text: str, intent: str, interpretation: dict[str, Any],
