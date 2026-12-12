@@ -17,7 +17,7 @@ from app.main import app
 from app.core.database import SessionLocal, engine
 from app.models.care import CareEvent, Correction
 from app.models.care_continuity import CareStateRevision, CareContinuityExecutionReceipt, CareDependencyReassessment
-from app.models.self_assessment import SelfAssessmentInvalidationEvent, SelfAssessmentRun
+from app.models.self_assessment import SelfAssessmentInvalidationEvent, SelfAssessmentRun, QualityEngineEvidence
 from app.services.lcr_context import SOURCE_SPECS
 
 
@@ -47,6 +47,26 @@ def test_migration_enforces_rls_and_installs_persisted_invalidation_triggers():
         """)).one()
         assert run_security.relrowsecurity is True
         assert run_security.relforcerowsecurity is True
+
+        quality_security = connection.execute(text("""
+            SELECT relrowsecurity, relforcerowsecurity
+            FROM pg_class
+            WHERE oid = 'quality_engine_evidence'::regclass
+        """)).one()
+        assert quality_security.relrowsecurity is True
+        assert quality_security.relforcerowsecurity is True
+        quality_policy = connection.execute(text("""
+            SELECT policyname FROM pg_policies
+            WHERE schemaname = current_schema()
+              AND tablename = 'quality_engine_evidence'
+        """)).scalars().all()
+        assert "quality_engine_evidence_access_policy" in quality_policy
+        quality_trigger = connection.execute(text("""
+            SELECT tgname FROM pg_trigger
+            WHERE NOT tgisinternal
+              AND tgname = 'trg_quality_engine_evidence_append_only'
+        """)).scalars().all()
+        assert "trg_quality_engine_evidence_append_only" in quality_trigger
         run_policies = connection.execute(text("""
             SELECT policyname FROM pg_policies
             WHERE schemaname = current_schema()
@@ -511,3 +531,33 @@ def test_postgres_enforces_single_running_assessment_per_caregiver_scope():
         with pytest.raises(IntegrityError):
             db.commit()
         db.rollback()
+
+def test_quality_engine_evidence_is_append_only_in_postgresql():
+    row_id = str(uuid.uuid4())
+    with SessionLocal() as db:
+        db.execute(text("SELECT set_config('app.quality_evidence_ingestion', 'true', true)"))
+        row = QualityEngineEvidence(
+            id=row_id,
+            commit_sha=uuid.uuid4().hex[:40],
+            repository="getmycareos-star/SolenOS_backend",
+            source_workflow_run_id=str(uuid.uuid4().int % 10**12),
+            source_workflow_run_url="https://github.com/getmycareos-star/SolenOS_backend/actions/runs/1",
+            certification_workflow_run_id="2",
+            certification_workflow_run_url="https://github.com/getmycareos-star/SolenOS_backend/actions/runs/2",
+            workflow_ref="getmycareos-star/SolenOS_backend/.github/workflows/quality-engine-release-certification.yml@refs/heads/main",
+            artifact_sha256=uuid.uuid4().hex + uuid.uuid4().hex,
+            artifact={"gate_result": "passed"},
+            certification_manifest={"workflow_runs": []},
+            gate_result="passed",
+            quality_test_result="passed",
+        )
+        db.add(row)
+        db.commit()
+        row.gate_result = "not_certified"
+        with pytest.raises(Exception):
+            db.commit()
+        db.rollback()
+        db.execute(text("SELECT set_config('app.quality_evidence_ingestion', 'true', true)"))
+        persisted = db.query(QualityEngineEvidence).filter(QualityEngineEvidence.id == row_id).one()
+        assert persisted.gate_result == "passed"
+
