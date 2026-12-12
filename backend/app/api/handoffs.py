@@ -1079,6 +1079,14 @@ def attach_handoff_summary(
         raise HTTPException(status_code=403, detail="Summary sections must be within the handoff's approved scope")
     if not payload.caregiver_reviewed:
         raise HTTPException(status_code=422, detail="The caregiver must review the summary before attaching it")
+    linked_draft_id = (handoff.record_metadata or {}).get("draft_id")
+    if linked_draft_id and has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=person_id,
+        dependent_type="handoff_draft",
+        dependent_id=str(linked_draft_id),
+    ):
+        raise HTTPException(status_code=409, detail="This handoff draft was affected by a care correction and requires a current caregiver review before a summary can be attached.")
     if handoff.summary_snapshot is not None:
         raise HTTPException(status_code=409, detail="A summary snapshot is already attached; create a new handoff to replace it")
 
@@ -1171,9 +1179,19 @@ def read_handoff_summary(handoff_id: str, request: Request, db: Session = Depend
         db.commit()
         raise HTTPException(status_code=409, detail="This handoff was affected by a care correction and is unavailable until a current caregiver review is recorded.")
     source_freshness = _handoff_summary_source_freshness(db, person_id, snapshot)
+    if source_freshness.get("status") != "current":
+        _audit(
+            db, request, person_id, caregiver_id, handoff.id,
+            "handoff.summary.read", "denied",
+            reason_code="source_snapshot_not_current",
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail="This handoff summary is stale or its sources cannot be revalidated. A current caregiver-reviewed summary is required.",
+        )
     _audit(
         db, request, person_id, caregiver_id, handoff.id, "handoff.summary.read", "allowed",
-        reason_code="source_snapshot_stale" if source_freshness["status"] == "stale" else None,
     )
     db.commit()
     return {
