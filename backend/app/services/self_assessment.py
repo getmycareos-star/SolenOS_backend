@@ -642,9 +642,11 @@ def collect_lcr_capability_evidence(
         "observed_at": row.recorded_at.isoformat(), "revision": row.occurred_at.isoformat(),
     } for row in adaptation_events if row.recorded_at is not None)
 
-    consent = db.query(ConsentRecord).filter_by(
-        person_id=str(person_id), caregiver_id=str(caregiver_id),
-    ).first()
+    consent = db.query(ConsentRecord).filter(
+        ConsentRecord.person_id == str(person_id),
+        ConsentRecord.caregiver_id == str(caregiver_id),
+        ConsentRecord.updated_at <= assessment_time,
+    ).order_by(ConsentRecord.updated_at.desc()).first()
     learning_consent_active = bool(
         consent is not None and consent.revoked_at is None
         and consent.data_improvement_consent is True
@@ -966,6 +968,7 @@ def collect_lcr_capability_evidence(
                 SelfAssessmentInvalidationEvent.caregiver_id.is_(None),
                 SelfAssessmentInvalidationEvent.caregiver_id == str(caregiver_id),
             ),
+            SelfAssessmentInvalidationEvent.occurred_at <= assessment_time,
         )
         .order_by(
             SelfAssessmentInvalidationEvent.occurred_at.desc(),
@@ -983,7 +986,10 @@ def collect_lcr_capability_evidence(
     }
     latest_revision = (
         db.query(CareStateRevision)
-        .filter(CareStateRevision.person_id == str(person_id))
+        .filter(
+            CareStateRevision.person_id == str(person_id),
+            CareStateRevision.changed_at <= assessment_time,
+        )
         .order_by(CareStateRevision.changed_at.desc(), CareStateRevision.id.desc())
         .first()
     )
@@ -1016,6 +1022,7 @@ def collect_lcr_capability_evidence(
         latest_usage = db.query(ProductUsageEvent).filter(
             ProductUsageEvent.person_id == str(person_id),
             ProductUsageEvent.caregiver_id == str(caregiver_id),
+            ProductUsageEvent.received_at <= assessment_time,
         ).order_by(ProductUsageEvent.received_at.desc(), ProductUsageEvent.id.desc()).first()
         if latest_usage is not None:
             usage_cursor = {
