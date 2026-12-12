@@ -1,7 +1,8 @@
 from app.core.database import _bounded_database_pool_timeout_seconds
 
 
-def test_database_pool_checkout_timeout_defaults_below_http_request_budget():
+def test_database_pool_checkout_timeout_defaults_below_http_request_budget(monkeypatch):
+    monkeypatch.delenv("DATABASE_POOL_TIMEOUT", raising=False)
     assert _bounded_database_pool_timeout_seconds(None) == 8
 
 
