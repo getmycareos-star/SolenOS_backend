@@ -3,6 +3,7 @@ from sqlalchemy import func, inspect, or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import Any, List, Optional
+from pydantic import BaseModel, Field
 from datetime import datetime, date, timezone, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
@@ -26,7 +27,7 @@ from app.services.capture_review import (
     structured_daily_capture_validation_error,
 )
 from app.services.uncertainty import persist_source_clarification_questions
-from app.services.care_continuity_execution import execute_care_continuity_reconciliation, has_unresolved_care_dependency_reassessment
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation, has_unresolved_care_dependency_reassessment, record_care_dependency_reassessment_review
 from app.services.cuaf import record_caregiver_authored_operation
 from app.services.lcr_context import build_lcr_context
 from app.services.temporal import parse_occurred_at
@@ -3359,6 +3360,95 @@ def get_daily_intelligence(person_id: str, request: Request, db: Session = Depen
         ) else "no_pending_reassessment"
     )
     return db_intel
+
+
+class DailyIntelligenceDependencyReview(BaseModel):
+    summary_id: str = Field(min_length=1, max_length=160)
+    expected_generated_at: datetime
+    reason: str = Field(min_length=3, max_length=2000)
+
+
+@router.post("/daily-intelligence/{person_id}/review-dependency", response_model=DailyIntelligenceSchema)
+def review_daily_intelligence_dependency(
+    person_id: str,
+    payload: DailyIntelligenceDependencyReview,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    session = _require_session_scope(request, db, person_id)
+    _require_full_record_access(request)
+    require_caregiver_permission(db, person_id, session.caregiver_id, "correct_records")
+    summary = db.query(DailyIntelligenceModel).filter(
+        DailyIntelligenceModel.person_id == person_id,
+        DailyIntelligenceModel.id == payload.summary_id,
+    ).with_for_update().first()
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Daily care summary not found")
+    generated_at = summary.generated_at
+    expected_at = payload.expected_generated_at
+    if generated_at is None:
+        raise HTTPException(status_code=409, detail="This daily summary has no verifiable generation time")
+    if generated_at.tzinfo is None or generated_at.utcoffset() is None:
+        generated_at = generated_at.replace(tzinfo=timezone.utc)
+    if expected_at.tzinfo is None or expected_at.utcoffset() is None:
+        raise HTTPException(status_code=422, detail="Expected generation time must include a timezone offset")
+    if generated_at.astimezone(timezone.utc) != expected_at.astimezone(timezone.utc):
+        raise HTTPException(status_code=409, detail="The daily summary changed after it was loaded; refresh before reviewing")
+
+    event_ids = [str(value) for value in (summary.source_event_ids or []) if value]
+    appointment_ids = [str(value) for value in (summary.source_appointment_ids or []) if value]
+    care_window_ids = [str(value) for value in (summary.source_care_window_ids or []) if value]
+    current_event_ids = {
+        str(row[0]) for row in db.query(CareEventModel.id).filter(
+            CareEventModel.person_id == person_id,
+            CareEventModel.id.in_(event_ids or ["__none__"]),
+            CareEventModel.status != "superseded",
+        ).all()
+    }
+    current_appointment_ids = {
+        str(row[0]) for row in db.query(AppointmentModel.id).filter(
+            AppointmentModel.person_id == person_id,
+            AppointmentModel.id.in_(appointment_ids or ["__none__"]),
+        ).all()
+    }
+    current_care_window_ids = {
+        str(row[0]) for row in db.query(CareWindowModel.id).filter(
+            CareWindowModel.person_id == person_id,
+            CareWindowModel.status == "active",
+            CareWindowModel.id.in_(care_window_ids or ["__none__"]),
+        ).all()
+    }
+    if (
+        current_event_ids != set(event_ids)
+        or current_appointment_ids != set(appointment_ids)
+        or current_care_window_ids != set(care_window_ids)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="The daily summary's source set is no longer current. Regenerate it before reviewing.",
+        )
+    try:
+        review = record_care_dependency_reassessment_review(
+            db,
+            person_id=person_id,
+            dependent_type="daily_intelligence",
+            dependent_id=summary.id,
+            caregiver_id=session.caregiver_id,
+            review_outcome="reviewed_current",
+            review_rationale=payload.reason,
+            refresh_prerequisite_revision_vector=True,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="The daily summary could not be revalidated against the latest care record. Regenerate it and review again.",
+        ) from exc
+    if review.get("status") == "no_pending_reassessment":
+        raise HTTPException(status_code=409, detail="This daily summary has no pending correction-dependent review")
+    db.commit()
+    db.refresh(summary)
+    summary.dependency_reassessment_status = "no_pending_reassessment"
+    return summary
 
 
 @router.post("/timezones", response_model=TimezoneContextSchema)
