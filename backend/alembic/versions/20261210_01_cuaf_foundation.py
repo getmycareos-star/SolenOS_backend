@@ -264,6 +264,32 @@ def upgrade():
         """))
 
     bind.execute(sa.text("""
+        CREATE OR REPLACE FUNCTION protect_cuaf_ledger_delete()
+        RETURNS trigger AS $cuaf$
+        BEGIN
+            -- Privacy erasure cascades from the care-recipient/caregiver owner.
+            -- Direct module deletion is never a substitute for a governed state transition.
+            IF pg_trigger_depth() > 1 THEN
+                RETURN OLD;
+            END IF;
+            RAISE EXCEPTION 'CUAF governance history cannot be directly deleted; use the approved privacy-erasure workflow';
+        END;
+        $cuaf$ LANGUAGE plpgsql
+    """))
+    for table in (
+        "cuaf_interactions", "cuaf_interpretations", "cuaf_clarifications",
+        "cuaf_action_proposals", "cuaf_authorizations", "cuaf_permission_grants",
+        "cuaf_execution_records", "cuaf_audit_events",
+    ):
+        trigger = "trg_" + table + "_no_direct_delete"
+        bind.execute(sa.text(f"DROP TRIGGER IF EXISTS {trigger} ON {table}"))
+        bind.execute(sa.text(f"""
+            CREATE TRIGGER {trigger}
+            BEFORE DELETE ON {table}
+            FOR EACH ROW EXECUTE FUNCTION protect_cuaf_ledger_delete()
+        """))
+
+    bind.execute(sa.text("""
         CREATE OR REPLACE FUNCTION protect_cuaf_interaction_source()
         RETURNS trigger AS $cuaf$
         BEGIN
