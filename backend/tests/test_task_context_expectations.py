@@ -478,7 +478,8 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
         db.commit()
         question_id, contradiction_id = question.id, contradiction.id
         event_id, evidence_id = event.id, evidence.id
-        relationship_id, outcome_id, handoff_id = latest_relationship.id, outcome.id, handoff.id
+        relationship_id, old_relationship_id = latest_relationship.id, relationship.id
+        outcome_id, handoff_id = outcome.id, handoff.id
         state_revision_id = state_revision.id
     finally:
         db.close()
@@ -491,6 +492,7 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
         evidence=[
             {"open_question_id": question_id},
             {"contradiction_id": contradiction_id},
+            {"care_record_relationship_id": old_relationship_id},
             {"care_action_outcome_id": outcome_id},
             {"care_state_revision_id": state_revision_id},
             {"handoff_draft_id": handoff_id},
@@ -508,7 +510,17 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
     assert sources["open_question"]["status"] == "open"
     assert "specialist" in sources["open_question"]["label"]
     assert sources["contradiction"]["status"] == "unresolved"
-    assert sources["care_record_relationship"]["status"] == "supported_by_current"
+    latest_relation_source = next(
+        item for item in response.json()["context_sources"]
+        if item["type"] == "care_record_relationship" and item["id"] == relationship_id
+    )
+    old_relation_source = next(
+        item for item in response.json()["context_sources"]
+        if item["type"] == "care_record_relationship" and item["id"] == old_relationship_id
+    )
+    assert latest_relation_source["status"] == "supported_by_current"
+    assert latest_relation_source["availability"] == "available"
+    assert old_relation_source["availability"] == "historical"
     assert sources["evidence"]["id"] == evidence_id
     assert sources["care_action_outcome"]["status"] == "reported"
     assert "independent confirmation" in sources["care_action_outcome"]["label"]
