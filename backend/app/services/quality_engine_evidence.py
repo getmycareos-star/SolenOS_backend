@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from functools import lru_cache
 from typing import Any
 
 import httpx
@@ -30,6 +31,16 @@ REQUIRED_WORKFLOWS = {
 }
 
 
+@lru_cache(maxsize=1)
+def _github_signing_keys() -> list[dict[str, Any]]:
+    response = httpx.get(GITHUB_JWKS_URL, timeout=5.0)
+    response.raise_for_status()
+    keys = response.json().get("keys")
+    if not isinstance(keys, list):
+        raise ValueError("quality_evidence_oidc_keys_unavailable")
+    return keys
+
+
 def verify_github_actions_oidc_token(token: str) -> dict[str, Any]:
     """Verify GitHub's RS256 OIDC token and bind it to the one trusted main workflow."""
     if not isinstance(token, str) or not token.strip() or len(token) > 20000:
@@ -38,19 +49,20 @@ def verify_github_actions_oidc_token(token: str) -> dict[str, Any]:
         header = jwt.get_unverified_header(token)
         if header.get("alg") != "RS256" or not header.get("kid"):
             raise ValueError("quality_evidence_oidc_header_invalid")
-        response = httpx.get(GITHUB_JWKS_URL, timeout=5.0)
-        response.raise_for_status()
-        keys = response.json().get("keys")
-        if not isinstance(keys, list):
-            raise ValueError("quality_evidence_oidc_keys_unavailable")
+        keys = _github_signing_keys()
         key = next((item for item in keys if item.get("kid") == header["kid"]), None)
+        if not isinstance(key, dict):
+            # Retry once after cache invalidation to accommodate GitHub key rotation.
+            _github_signing_keys.cache_clear()
+            keys = _github_signing_keys()
+            key = next((item for item in keys if item.get("kid") == header["kid"]), None)
         if not isinstance(key, dict):
             raise ValueError("quality_evidence_oidc_signing_key_not_found")
         claims = jwt.decode(
             token, key, algorithms=["RS256"],
             audience=GITHUB_OIDC_AUDIENCE, issuer=GITHUB_ISSUER,
         )
-    except (JWTError, httpx.HTTPError, KeyError, TypeError) as exc:
+    except (JWTError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
         raise ValueError("quality_evidence_oidc_verification_failed") from exc
 
     if claims.get("repository") != EXPECTED_REPOSITORY:
@@ -108,11 +120,27 @@ def validate_quality_evidence_envelope(
         raise ValueError("quality_evidence_source_gate_not_passed")
     if not HEX_64_RE.fullmatch(str(artifact.get("quality_contract_register_sha256") or "")):
         raise ValueError("quality_evidence_contract_registry_hash_invalid")
+    job_results = artifact.get("job_results")
+    required_jobs = artifact.get("required_jobs")
+    expected_jobs = {"backend_tests", "postgres_migration", "qwen_image_build"}
+    if (
+        not isinstance(job_results, dict)
+        or not isinstance(required_jobs, list)
+        or set(required_jobs) != expected_jobs
+        or any(job_results.get(name) != "success" for name in expected_jobs)
+    ):
+        raise ValueError("quality_evidence_required_backend_jobs_not_passed")
+    if artifact.get("accuracy_evaluation_status") == "invalid":
+        raise ValueError("quality_evidence_accuracy_dataset_invalid")
+
     quality_tests = artifact.get("quality_test_evidence")
     if (
         not isinstance(quality_tests, dict)
         or quality_tests.get("available") is not True
         or quality_tests.get("result") != "passed"
+        or int(quality_tests.get("mapped_node_count") or 0) <= 0
+        or int(quality_tests.get("contract_count") or 0) <= 0
+        or quality_tests.get("errors") not in (None, [])
         or not HEX_64_RE.fullmatch(str(quality_tests.get("report_sha256") or ""))
     ):
         raise ValueError("quality_evidence_exact_test_report_not_passed")
@@ -167,9 +195,11 @@ def validate_quality_evidence_envelope(
     if not isinstance(source_run_url, str) or source_run_url != source_run["url"]:
         raise ValueError("quality_evidence_source_run_url_mismatch")
     certification_run_url = certification.get("ingestion_run_url")
-    if not isinstance(certification_run_url, str) or not certification_run_url.startswith(
+    expected_certification_url = (
         "https://github.com/getmycareos-star/SolenOS_backend/actions/runs/"
-    ):
+        + str(ingestion_run_id)
+    )
+    if certification_run_url != expected_certification_url:
         raise ValueError("quality_evidence_ingestion_run_url_invalid")
 
     manifest = {
