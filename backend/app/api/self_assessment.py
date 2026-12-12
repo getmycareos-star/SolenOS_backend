@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from app.core.database import get_db
 from app.api.collaboration import _scope
 from app.models.self_assessment import SelfAssessmentSnapshot, SelfAssessmentInvalidationEvent, SelfAssessmentRun
+from app.services.quality_engine_evidence import verify_github_actions_oidc_token, validate_quality_evidence_envelope
 from app.models.care_continuity import CareStateRevision
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
@@ -43,6 +44,117 @@ def _mark_assessment_run_failed(db: Session, run_id: str, error_code: str) -> No
         db.rollback()
         # A still-running row is recoverable after the stale-run threshold.
         return
+
+
+@router.post("/quality-evidence", status_code=201)
+def ingest_quality_engine_evidence(
+    payload: dict,
+    authorization: str = Header(default="", alias="Authorization"),
+    db: Session = Depends(get_db),
+):
+    """Persist exact-main CI evidence authenticated by GitHub Actions OIDC."""
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(status_code=401, detail="A valid GitHub Actions OIDC token is required")
+    try:
+        claims = verify_github_actions_oidc_token(token.strip())
+        artifact, manifest, artifact_digest = validate_quality_evidence_envelope(payload, claims)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail="Quality evidence authentication or validation failed") from exc
+
+    if db.get_bind().dialect.name != "postgresql":
+        raise HTTPException(status_code=503, detail="Quality evidence storage requires PostgreSQL")
+    db.execute(text("SELECT set_config('app.quality_evidence_ingestion', 'true', true)"))
+    source_run_id = str(int(artifact["workflow_run_id"]))
+    existing = db.query(QualityEngineEvidence).filter(
+        QualityEngineEvidence.commit_sha == artifact["commit_sha"],
+        QualityEngineEvidence.source_workflow_run_id == source_run_id,
+    ).one_or_none()
+    if existing is not None:
+        if existing.artifact_sha256 != artifact_digest or existing.certification_manifest != manifest:
+            raise HTTPException(status_code=409, detail="This exact workflow run already has different quality evidence")
+        return {
+            "status": "already_ingested",
+            "id": existing.id,
+            "commit_sha": existing.commit_sha,
+            "source_workflow_run_id": existing.source_workflow_run_id,
+            "artifact_sha256": existing.artifact_sha256,
+            "ingested_at": existing.ingested_at,
+        }
+
+    row = QualityEngineEvidence(
+        commit_sha=artifact["commit_sha"],
+        repository=artifact["repository"],
+        source_workflow_run_id=source_run_id,
+        source_workflow_run_url=artifact["workflow_run_url"],
+        certification_workflow_run_id=str(manifest["ingestion_run_id"]),
+        certification_workflow_run_url=manifest["ingestion_run_url"],
+        workflow_ref=manifest["workflow_ref"],
+        artifact_sha256=artifact_digest,
+        artifact=artifact,
+        certification_manifest=manifest,
+        gate_result="passed",
+        quality_test_result="passed",
+    )
+    db.add(row)
+    try:
+        db.commit()
+        db.refresh(row)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Quality evidence for this exact workflow run already exists") from exc
+    return {
+        "status": "ingested",
+        "id": row.id,
+        "commit_sha": row.commit_sha,
+        "source_workflow_run_id": row.source_workflow_run_id,
+        "artifact_sha256": row.artifact_sha256,
+        "ingested_at": row.ingested_at,
+    }
+
+
+@router.get("/quality-evidence/latest")
+def get_latest_quality_engine_evidence(
+    reviewer_id: str = Depends(_learning_reviewer),
+    db: Session = Depends(get_db),
+):
+    """Read system-level exact-main QA evidence; never join it to a care recipient."""
+    if db.get_bind().dialect.name != "postgresql":
+        raise HTTPException(status_code=503, detail="Quality evidence storage requires PostgreSQL")
+    db.execute(text("SELECT set_config('app.quality_evidence_reviewer', 'true', true)"))
+    row = db.query(QualityEngineEvidence).order_by(
+        QualityEngineEvidence.ingested_at.desc(),
+        QualityEngineEvidence.id.desc(),
+    ).first()
+    _audit_learning_review(
+        db, reviewer_id, "self_assessment.quality_evidence_accessed",
+        "quality_engine_evidence", str(row.id) if row is not None else "latest",
+        {
+            "available": row is not None,
+            "commit_sha": row.commit_sha if row is not None else None,
+            "source_workflow_run_id": row.source_workflow_run_id if row is not None else None,
+        },
+    )
+    db.commit()
+    if row is None:
+        return {"status": "unknown", "reason": "no_quality_engine_evidence_ingested", "evidence": None}
+    return {
+        "status": "verified_workflow_evidence",
+        "commit_sha": row.commit_sha,
+        "repository": row.repository,
+        "source_workflow_run_id": row.source_workflow_run_id,
+        "source_workflow_run_url": row.source_workflow_run_url,
+        "certification_workflow_run_id": row.certification_workflow_run_id,
+        "certification_workflow_run_url": row.certification_workflow_run_url,
+        "workflow_ref": row.workflow_ref,
+        "artifact_sha256": row.artifact_sha256,
+        "gate_result": row.gate_result,
+        "quality_test_result": row.quality_test_result,
+        "ingested_at": row.ingested_at,
+        "artifact": row.artifact,
+        "certification_manifest": row.certification_manifest,
+        "scope": "system_level_software_quality_not_clinical_validity",
+    }
 
 
 @router.get("/registry")
