@@ -3251,7 +3251,7 @@ def _companion_request_budget_seconds() -> float:
 def _companion_inference_deadlines(request_started: float) -> tuple[float, float] | None:
     """Reserve time for retrieval, deterministic fallback and response persistence."""
     elapsed = max(0.0, _time.perf_counter() - request_started)
-    remaining = _companion_request_budget_seconds() - elapsed - 4.0
+    remaining = _companion_request_budget_seconds() - elapsed - QWEN_HTTP_RESPONSE_RESERVE_SECONDS
     # Below two seconds, starting a model call is more likely to produce a
     # disconnected request than a useful caregiver response. Use safe fallback.
     if remaining < 2.0:
