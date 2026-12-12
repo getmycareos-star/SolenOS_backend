@@ -134,6 +134,8 @@ class RequestBodySizeLimitMiddleware:
         '/api/v1/share-intake': 8 * 1024 * 1024,
         # 10 MiB file limit plus bounded multipart fields and framing.
         '/api/v1/upload': 12 * 1024 * 1024,
+        # CI evidence is JSON, not a document upload; bound it separately.
+        '/api/v1/self-assessment/quality-evidence': 3 * 1024 * 1024,
     }
 
     def __init__(self, app):
