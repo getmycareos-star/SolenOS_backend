@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models.cuaf import (
     CuafActionProposal, CuafAuditEvent, CuafAuthorization, CuafClarification,
-    CuafExecutionRecord, CuafInteraction, CuafInterpretation, CuafPermissionGrant,
+    CuafContextVerification, CuafExecutionRecord, CuafInteraction, CuafInterpretation, CuafPermissionGrant,
 )
 
 CUAF_POLICY_VERSION = "cuaf.v1"
@@ -254,8 +254,14 @@ def verify_interaction_context(
     caregiver_id: str, can_view_documents: bool = True,
 ) -> dict[str, Any]:
     """Retrieve scoped LCR context and surface source matches without deciding truth."""
-    if interaction.person_id != person_id or interaction.caregiver_id != caregiver_id:
+    locked_interaction = db.query(CuafInteraction).filter(
+        CuafInteraction.id == interaction.id,
+        CuafInteraction.person_id == person_id,
+        CuafInteraction.caregiver_id == caregiver_id,
+    ).populate_existing().with_for_update().first()
+    if locked_interaction is None:
         raise HTTPException(status_code=404, detail="Interaction not found")
+    interaction = locked_interaction
     current = db.query(CuafInterpretation).filter(
         CuafInterpretation.id == interaction.current_interpretation_id,
         CuafInterpretation.interaction_id == interaction.id,
@@ -385,10 +391,29 @@ def verify_interaction_context(
     # pretend a failed context check was persisted; callers must fail closed.
     if verification["status"] == "unavailable":
         return verification
+    latest_verification = db.query(CuafContextVerification).filter(
+        CuafContextVerification.interaction_id == interaction.id,
+        CuafContextVerification.person_id == person_id,
+        CuafContextVerification.caregiver_id == caregiver_id,
+    ).order_by(CuafContextVerification.verification_revision.desc()).first()
+    next_verification_revision = int(
+        latest_verification.verification_revision if latest_verification else 0
+    ) + 1
+    db.add(CuafContextVerification(
+        interaction_id=interaction.id,
+        interpretation_id=current.id,
+        person_id=person_id,
+        caregiver_id=caregiver_id,
+        verification_revision=next_verification_revision,
+        status=verification["status"],
+        verification=verification,
+        source_snapshot_sha256=(
+            str(verification.get("source_snapshot_sha256"))
+            if verification.get("source_snapshot_sha256") else None
+        ),
+    ))
     interaction.context_status = verification["status"]
-    current.context_verification = verification
     db.add(interaction)
-    db.add(current)
     audit(
         db, person_id=person_id, caregiver_id=caregiver_id,
         interaction_id=interaction.id, event_type="context.verified",
