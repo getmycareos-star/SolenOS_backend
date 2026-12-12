@@ -171,7 +171,7 @@ def build_report(
         "decision": "BLOCKED",
         "reason": "exact_quality_test_report_unavailable",
     }
-    if quality_test_result == "passed" and quality_test_report_path is not None:
+    if quality_test_evidence.get("available") is True and quality_test_report_path is not None:
         try:
             test_report_payload = json.loads(quality_test_report_path.read_text(encoding="utf-8"))
             registry_payload = json.loads(registry_path.read_text(encoding="utf-8"))
