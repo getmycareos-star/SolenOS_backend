@@ -31,7 +31,8 @@ def _layer_state(value: Any, expected_sha: str) -> tuple[str, str | None]:
 
 def decide_quality_state(
     *, registry: dict[str, Any], test_report: dict[str, Any],
-    commit_sha: str, required_layers: dict[str, dict[str, Any]] | None = None,
+    commit_sha: str, expected_registry_sha256: str, expected_run_id: int,
+    required_layers: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Derive per-contract and system states without hiding unknown coverage."""
     if not SHA.fullmatch(commit_sha):
@@ -44,19 +45,28 @@ def decide_quality_state(
 
     report_sha = test_report.get("commit_sha")
     registry_sha = test_report.get("quality_contract_register_sha256")
-    if report_sha != commit_sha:
-        report_integrity = "BLOCKED"
-        report_reason = "test_report_commit_sha_mismatch"
-    elif not isinstance(registry_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", registry_sha):
-        report_integrity = "BLOCKED"
-        report_reason = "test_report_registry_digest_missing"
-    else:
-        report_integrity = "PASS"
-        report_reason = None
-
+    expected_nodes = sorted({
+        nodeid for contract in contracts if isinstance(contract, dict)
+        for nodeid in (contract.get("test_nodeids") or [])
+        if isinstance(nodeid, str)
+    })
     results = test_report.get("test_results")
     if not isinstance(results, dict):
         results = {}
+    if report_sha != commit_sha:
+        report_integrity, report_reason = "BLOCKED", "test_report_commit_sha_mismatch"
+    elif registry_sha != expected_registry_sha256 or not re.fullmatch(r"[0-9a-f]{64}", str(registry_sha)):
+        report_integrity, report_reason = "BLOCKED", "test_report_registry_digest_mismatch"
+    elif test_report.get("workflow_run_id") != expected_run_id:
+        report_integrity, report_reason = "BLOCKED", "test_report_workflow_run_mismatch"
+    elif test_report.get("expected_nodeids") != expected_nodes:
+        report_integrity, report_reason = "BLOCKED", "test_report_node_inventory_mismatch"
+    elif set(results) != set(expected_nodes):
+        report_integrity, report_reason = "BLOCKED", "test_report_outcome_inventory_mismatch"
+    elif any(results.get(nodeid) not in {"passed", "failed", "skipped", "not_collected"} for nodeid in expected_nodes):
+        report_integrity, report_reason = "BLOCKED", "test_report_contains_unknown_outcome"
+    else:
+        report_integrity, report_reason = "PASS", None
     layer_inputs = required_layers or {}
     layer_decisions = {
         name: _layer_state(value, commit_sha)
