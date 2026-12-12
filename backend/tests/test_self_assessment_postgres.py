@@ -309,6 +309,8 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert latest_refreshed.status_code == 200, latest_refreshed.text
     assert latest_refreshed.json()["freshness"]["status"] == "fresh"
 
+    missing_force_key = client.post("/api/v1/self-assessment/run?force_full=true", headers=headers)
+    assert missing_force_key.status_code == 400
     force_headers = {**headers, "Idempotency-Key": "force-full-" + uuid.uuid4().hex}
     forced = client.post("/api/v1/self-assessment/run?force_full=true", headers=force_headers)
     assert forced.status_code == 200, forced.text
