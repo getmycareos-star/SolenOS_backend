@@ -111,3 +111,15 @@ def test_individual_dementia_baseline_marker_migration_is_reachable_from_canonic
     assert "20261128_01_dementia_knowledge_store" in reachable
     assert "20261128_02_individual_dementia_baseline_marker" in reachable
     assert "20261128_03_dementia_knowledge_review_assignments" in reachable
+
+
+def test_cuaf_context_verification_migration_is_reachable_from_canonical_head():
+    backend_dir = Path(__file__).resolve().parents[1]
+    config = Config(str(backend_dir / "alembic.ini"))
+    config.set_main_option("script_location", str(backend_dir / "alembic"))
+    script = ScriptDirectory.from_config(config)
+    heads = script.get_heads()
+    assert len(heads) == 1, f"expected one canonical Alembic head, got {heads}"
+    reachable = {revision.revision for revision in script.walk_revisions(head=heads[0])}
+    assert "20261212_01_cuaf_assertion_database_guard" in reachable
+    assert "20261212_02_cuaf_context_verification" in reachable
