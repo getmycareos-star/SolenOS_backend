@@ -15,8 +15,8 @@ pytestmark = pytest.mark.skipif(
 
 from app.main import app
 from app.core.database import SessionLocal, engine
-from app.models.care import Correction
-from app.models.care_continuity import CareAssertion, CareStateRevision, CareContinuityExecutionReceipt
+from app.models.care import CareEvent, Correction
+from app.models.care_continuity import CareStateRevision, CareContinuityExecutionReceipt
 from app.models.self_assessment import SelfAssessmentInvalidationEvent, SelfAssessmentRun
 from app.services.lcr_context import SOURCE_SPECS
 
@@ -140,28 +140,24 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
         db.info["scal_person_id"] = str(person_id)
         db.info["scal_caregiver_id"] = str(caregiver_id)
         now = db.execute(text("SELECT clock_timestamp()")).scalar_one()
-        assertion = CareAssertion(
+        event = CareEvent(
             id=str(uuid.uuid4()),
             person_id=str(person_id),
-            subject_type="person",
-            subject_id=str(person_id),
-            field="care_context",
-            assertion_kind="current_state",
-            asserted_value="Caregiver-reported routine detail.",
-            source_label="Caregiver",
-            assertion_status="reported",
-            epistemic_state="reported",
-            observed_at=now,
-            recorded_at=now,
+            event_type="daily_capture",
+            status="recorded",
+            occurred_at=now,
+            title="Caregiver-reported routine detail",
+            description="Caregiver-reported routine detail.",
+            evidence_ids=[],
             created_by_caregiver_id=str(caregiver_id),
         )
-        db.add(assertion)
+        db.add(event)
         db.flush()
         db.add(CareStateRevision(
             id=str(uuid.uuid4()),
             person_id=str(person_id),
-            target_type="care_assertions",
-            target_id=str(assertion.id),
+            target_type="care_events",
+            target_id=str(event.id),
             revision_number=1,
             change_kind="created",
             evidence_ids=[],
@@ -173,8 +169,8 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
             db.add(Correction(
                 id=correction_id,
                 person_id=str(person_id),
-                target_type="care_assertion",
-                target_id=str(assertion.id),
+                target_type="care_event",
+                target_id=str(event.id),
                 original_text="Caregiver-reported original value.",
                 corrected_text=f"Caregiver correction {index + 1}.",
                 reason="Caregiver supplied a correction.",
@@ -288,8 +284,8 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
         db.add(CareStateRevision(
             id=str(uuid.uuid4()),
             person_id=str(person_id),
-            target_type="care_assertions",
-            target_id=str(assertion.id),
+            target_type="care_events",
+            target_id=str(event.id),
             revision_number=2,
             change_kind="updated",
             evidence_ids=[],
