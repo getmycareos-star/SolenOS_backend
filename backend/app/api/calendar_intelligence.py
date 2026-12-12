@@ -17,6 +17,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy import case
 
 from app.core.database import get_db
 from app.models.calendar_intelligence import (
@@ -499,7 +500,10 @@ def list_synced_events(calendar_id: str, request: Request, limit: int = 100, db:
         raise HTTPException(422, "Choose between 1 and 250 events.")
     rows = db.query(ExternalCalendarEvent).filter_by(
         person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id,
-    ).order_by(ExternalCalendarEvent.start_at.asc().nullslast()).limit(limit).all()
+    ).order_by(
+        case((ExternalCalendarEvent.start_at >= datetime.now(timezone.utc), 0), else_=1),
+        ExternalCalendarEvent.start_at.asc().nullslast(),
+    ).limit(limit).all()
     overlaps = _event_overlaps(rows)
     items = []
     for row in rows:
