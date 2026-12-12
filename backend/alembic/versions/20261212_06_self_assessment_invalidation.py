@@ -68,7 +68,8 @@ def upgrade():
         DO $grant$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'solenos_runtime') THEN
-                EXECUTE 'GRANT SELECT, INSERT, UPDATE ON TABLE self_assessment_snapshots TO solenos_runtime';
+                EXECUTE 'GRANT SELECT, INSERT ON TABLE self_assessment_snapshots TO solenos_runtime';
+                EXECUTE 'GRANT UPDATE (invalidated_at, invalidation_reason) ON TABLE self_assessment_snapshots TO solenos_runtime';
                 EXECUTE 'GRANT SELECT, INSERT ON TABLE self_assessment_invalidation_events TO solenos_runtime';
             END IF;
         END
