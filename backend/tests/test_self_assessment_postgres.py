@@ -128,13 +128,12 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     created, headers = _new_scoped_caregiver(client)
     person_id = created["person"]["id"]
     caregiver_id = created["caregiver"]["id"]
-    now = datetime.now(timezone.utc)
-
     # Seed real canonical PostgreSQL records under the same SCAL/RLS identity
     # used by the authenticated request. No mocked repository or SQLite path.
     with SessionLocal() as db:
         db.info["scal_person_id"] = str(person_id)
         db.info["scal_caregiver_id"] = str(caregiver_id)
+        now = db.execute(text("SELECT clock_timestamp()")).scalar_one()
         assertion = CareAssertion(
             id=str(uuid.uuid4()),
             person_id=str(person_id),
