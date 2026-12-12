@@ -218,6 +218,7 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             assert response.status_code == 200, response.text
             result = response.json()
             assert result["confirmed_status"] == "discontinued"
+            assert result["review_workflow"] == "medication_status_review"
             assert result["clinical_verification"] == "not_independently_verified"
             assert old_status_assertion_id in result["superseded_assertion_ids"]
 
@@ -353,6 +354,7 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             assert instruction_only.status_code == 200, instruction_only.text
             instruction_result = instruction_only.json()
             assert instruction_result["confirmed_status"] is None
+            assert instruction_result["review_workflow"] == "medication_instruction_review"
             forbidden_status_change = client.post(
                 f"/api/v1/care-continuity/medications/{medication_id}/instruction-questions/{instruction_question_id}/review",
                 headers=headers,
