@@ -151,8 +151,12 @@ def inspect_optional_quality_layers(
             and isinstance(status, str) and status in {"PASS", "PARTIAL", "BLOCKED", "FAIL"}
             and isinstance(log_digest, str) and re.fullmatch(r"[0-9a-f]{64}", log_digest)
             and isinstance(policy_digest, str) and re.fullmatch(r"[0-9a-f]{64}", policy_digest)
-            and isinstance(payload.get("request_count"), int) and payload["request_count"] >= 0
+            and isinstance(payload.get("request_count"), int) and not isinstance(payload.get("request_count"), bool) and payload["request_count"] >= 0
             and isinstance(payload.get("window"), dict)
+            and isinstance(payload["window"].get("start"), str)
+            and isinstance(payload["window"].get("end"), str)
+            and payload.get("policy_status") in {"draft", "approved"}
+            and (status not in {"PASS", "FAIL"} or payload.get("policy_status") == "approved")
         )
         layer_status = (
             {"PASS": "passed", "PARTIAL": "partial", "BLOCKED": "blocked", "FAIL": "failed"}.get(status, "blocked")
