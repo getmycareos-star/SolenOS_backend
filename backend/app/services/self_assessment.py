@@ -485,6 +485,7 @@ def collect_lcr_capability_evidence(
     """
     from app.services.lcr_context import build_lcr_context
     from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
+    from app.models.caregiver_access import CaregiverAccessGrant
     from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
     from app.models.collaboration import ConsentRecord
     from app.models.learning_system import ProductUsageEvent
@@ -699,6 +700,12 @@ def collect_lcr_capability_evidence(
         CaregiverAdaptationProfile.caregiver_id == str(caregiver_id),
         CaregiverAdaptationProfile.updated_at <= assessment_time,
     ).one_or_none()
+    access_grant = db.query(CaregiverAccessGrant).filter(
+        CaregiverAccessGrant.person_id == str(person_id),
+        CaregiverAccessGrant.caregiver_id == str(caregiver_id),
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+    ).one_or_none()
     adaptation_event_rows = db.query(CaregiverAdaptationEvent).filter(
         CaregiverAdaptationEvent.person_id == str(person_id),
         CaregiverAdaptationEvent.caregiver_id == str(caregiver_id),
@@ -707,6 +714,13 @@ def collect_lcr_capability_evidence(
     adaptation_events_truncated = len(adaptation_event_rows) > 200
     adaptation_events = adaptation_event_rows[:200]
     adaptation_refs = []
+    if access_grant is not None:
+        adaptation_refs.append({
+            "source": "caregiver_access_grants",
+            "ref": str(access_grant.id),
+            "observed_at": (access_grant.updated_at or access_grant.granted_at).isoformat(),
+            "revision": str(access_grant.status),
+        })
     if profile is not None and profile.updated_at is not None:
         adaptation_refs.append({"source": "caregiver_adaptation_profiles", "ref": str(profile.id), "observed_at": profile.updated_at.isoformat(), "revision": str(profile.revision_version)})
     adaptation_refs.extend({
@@ -838,19 +852,23 @@ def collect_lcr_capability_evidence(
         adaptation_events, now=assessment_time, sample_truncated=adaptation_events_truncated,
     )
     evidence_by_capability["caregiver_adaptation"] = {
-        "status": "partial" if adaptation_refs else "insufficient_evidence",
+        "status": "partial" if profile is not None or adaptation_events else "insufficient_evidence",
         "exists": profile is not None or bool(adaptation_events),
-        "integrated": profile is not None and bool(adaptation_events),
+        "integrated": profile is not None and bool(adaptation_events) and access_grant is not None,
         "evidence": adaptation_refs,
         "source_revision": str(profile.revision_version) if profile is not None else None,
-        "reasons": ["caregiver_scoped_adaptation_records_found_usefulness_not_independently_measured"] if adaptation_refs else ["no_caregiver_scoped_adaptation_records"],
+        "reasons": (
+            ["caregiver_scoped_adaptation_records_and_active_access_grant_found_usefulness_not_independently_measured"]
+            if profile is not None and adaptation_events and access_grant is not None
+            else ["adaptation_profile_events_or_active_authorization_evidence_incomplete"]
+        ),
     }
     evidence_by_capability["caregiver_adaptation"]["dimensions"] = {
         "authorization": {
-            "status": "insufficient_evidence",
-            "evidence_count": 0,
-            "sources": [],
-            "reasons": ["authorization_decision_evidence_not_yet_connected_to_assessment"],
+            "status": "partial" if access_grant is not None and "view_lcr" in (access_grant.permissions or []) else "insufficient_evidence",
+            "evidence_count": 1 if access_grant is not None and "view_lcr" in (access_grant.permissions or []) else 0,
+            "sources": ["caregiver_access_grants"],
+            "reasons": ["active_person_scoped_caregiver_grant_verified"] if access_grant is not None and "view_lcr" in (access_grant.permissions or []) else ["active_view_lcr_grant_not_verified"],
         },
         "integration": {
             "status": "partial" if adaptation_refs else "insufficient_evidence",
