@@ -39,25 +39,27 @@ jobs:
               { name: "PostgreSQL change-pattern integration", id: 400914122 },
             ];
 
-            const results = [];
-            for (const workflow of required) {
-              const response = await github.rest.actions.listWorkflowRuns({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                workflow_id: workflow.id,
-                head_sha: sha,
-                event: "push",
-                per_page: 20,
-              });
-              const candidates = response.data.workflow_runs
-                .filter(run =>
-                  run.head_sha === sha &&
-                  run.head_branch === "main" &&
-                  run.event === "push"
-                )
+            // Fetch all workflow runs for this exact SHA once, then group locally.
+            // The previous seven per-workflow requests exhausted the installation
+            // API budget when several main-branch workflows completed together.
+            const response = await github.rest.actions.listWorkflowRunsForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              head_sha: sha,
+              event: "push",
+              per_page: 100,
+            });
+            const exactShaRuns = response.data.workflow_runs.filter(run =>
+              run.head_sha === sha &&
+              run.head_branch === "main" &&
+              run.event === "push"
+            );
+            const results = required.map(workflow => {
+              const candidates = exactShaRuns
+                .filter(run => run.workflow_id === workflow.id)
                 .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
               const run = candidates[0];
-              results.push({
+              return {
                 workflow_id: workflow.id,
                 name: workflow.name,
                 run_id: run ? run.id : null,
@@ -69,8 +71,8 @@ jobs:
                 url: run ? run.html_url : null,
                 result: !run ? "missing" : run.status !== "completed"
                   ? "pending" : (run.conclusion || "unknown"),
-              });
-            }
+              };
+            });
 
             const decisionStatuses = await github.rest.repos.listCommitStatusesForRef({
               owner: context.repo.owner,
