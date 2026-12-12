@@ -489,6 +489,8 @@ def get_task_context_expectations(loop_id: str, request: Request, db: Session = 
         return {
             "configured": False, "loop_id": loop_id,
             "task": {"title": loop.title, "description": loop.description},
+            "owner_caregiver_id": loop.assigned_caregiver_id,
+            "due_at": _iso(loop.deadline_at),
             "context_refs": inherited_refs,
             "context_sources": _current_context_sources(db, person_id, inherited_refs),
         }
