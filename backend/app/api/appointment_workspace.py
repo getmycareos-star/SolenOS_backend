@@ -56,7 +56,7 @@ from app.services.care_continuity import (
     has_valid_caregiver_necessity,
     prioritize_caregiver_questions,
 )
-from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review
 from app.services.appointment_followup_sync import sync_appointment_followups
 from app.services.healthcare_interaction_contract import (
     validate_healthcare_interaction_payload,
@@ -2495,6 +2495,15 @@ def review_appointment_outcome_proposal(
     ).first()
     if revision is None:
         raise HTTPException(status_code=409, detail="The original appointment workspace revision is unavailable")
+    if (
+        record.version_number is None
+        or revision_number is None
+        or int(record.version_number) != int(revision_number)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="This appointment outcome was generated from a superseded workspace revision. Generate a new review from the current workspace.",
+        )
     source_quote = original.get("source_quote")
     actual_source = _appointment_source_text(
         revision.payload if isinstance(revision.payload, dict) else {},
@@ -2502,6 +2511,24 @@ def review_appointment_outcome_proposal(
     )
     if not isinstance(source_quote, str) or not actual_source or source_quote != actual_source:
         raise HTTPException(status_code=409, detail="The proposal no longer matches its persisted appointment source revision")
+    try:
+        record_care_dependency_reassessment_review(
+            db,
+            person_id=person_id,
+            dependent_type="appointment_workspace_record",
+            dependent_id=record_id,
+            caregiver_id=caregiver_id,
+            review_outcome={
+                "accept": "reviewed_current",
+                "correct": "reviewed_corrected",
+                "reject": "reviewed_rejected",
+            }[decision],
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="This appointment outcome depends on care information that changed. Refresh the workspace and generate a new outcome review.",
+        ) from exc
     if decision in {"accept", "correct"}:
         db.add(CuafAuditEvent(
             person_id=person_id, caregiver_id=caregiver_id,
