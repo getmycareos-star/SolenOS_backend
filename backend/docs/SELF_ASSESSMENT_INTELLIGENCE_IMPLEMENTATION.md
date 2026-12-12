@@ -100,7 +100,8 @@ Migration `20261212_06_self_assessment_invalidation` creates a PostgreSQL event 
 - Repeated assessment requests with no dependency events reuse the immutable snapshot.
 - Each execution has a PostgreSQL run record with idempotency key, attempt count, engine/registry version, dependency cursor, snapshot reference, completion or safe failure code.
 - Failed runs can be retried with the same dependency cursor. Runs left in `running` for more than two hours are reclaimed; a partial unique index prevents concurrent runs for the same caregiver/person scope.
-- A changed dependency cursor causes a full rebuild. The rebuild records the triggering source events and maps them to affected capabilities; unknown dependencies conservatively affect all 15.
+- A changed dependency cursor causes incremental capability-state recomposition. The rebuild records the triggering source events and maps them to affected capabilities; unknown dependencies conservatively affect all 15.
+- Source events invalidate snapshots immediately, but there is not yet a background consumer that automatically starts reassessment. Reassessment currently runs synchronously when the authenticated caregiver/operator calls `POST /run`; no production scheduler or worker was added.
 
 The current implementation performs incremental capability-state recomposition: it reuses prior evidence for unaffected capabilities, recalculates affected capabilities from the current LCR evidence envelope, and recomputes all quality metrics. Source collection remains a full LCR-context read because Person Understanding shares cross-capability dependencies. A deterministic convergence test proves the incremental composition equals a full assessment for the same evidence snapshot, as-of time and engine version. Selective source-query pruning remains a separate performance optimization, not a correctness shortcut.
 
