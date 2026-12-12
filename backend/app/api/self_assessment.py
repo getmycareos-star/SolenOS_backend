@@ -3,7 +3,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.self_assessment import SelfAssessmentSnapshot
-from app.services.self_assessment import (\n    CAPABILITY_REGISTRY, ENGINE_VERSION, REGISTRY_VERSION,\n    assess_capability_registry, collect_persisted_capability_evidence,\n    persist_assessment_snapshot,\n)
+from app.services.self_assessment import (
+    CAPABILITY_REGISTRY, ENGINE_VERSION, REGISTRY_VERSION,
+    assess_capability_registry, collect_persisted_capability_evidence,
+    persist_assessment_snapshot,
+)
 
 router = APIRouter(prefix="/self-assessment", tags=["self-assessment"])
 
