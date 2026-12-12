@@ -205,3 +205,21 @@ def test_self_assessment_is_not_visible_across_person_scopes():
     assert other_latest.status_code == 200, other_latest.text
     assert other_latest.json()["assessment"] is None
     assert other_latest.json()["status"] == "unknown"
+
+
+def test_strategic_evolution_reads_only_existing_k_anonymous_learning_pipeline(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "test")
+    token = "self-assessment-reviewer-" + uuid.uuid4().hex
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_TOKEN", token)
+    monkeypatch.setenv("SOLENOS_LEARNING_REVIEWER_ID", "ci-self-assessment-reviewer")
+    client = TestClient(app)
+    response = client.get(
+        "/api/v1/self-assessment/strategic-evolution",
+        headers={"X-SolenOS-Learning-Reviewer-Token": token},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["assessment_scope"] == "system_level_k_anonymous_product_learning"
+    assert payload["capability"]["key"] == "strategic_capability_evolution"
+    assert payload["capability"]["reliably_operational"] is False
+    assert "caregiver_level records are never joined into this system_level assessment" in payload["capability"]["limitations"]
