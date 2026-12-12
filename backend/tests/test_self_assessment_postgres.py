@@ -183,7 +183,8 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
 
     refreshed = client.post("/api/v1/self-assessment/run", headers=headers)
     assert refreshed.status_code == 200, refreshed.text
-    assert refreshed.json()["refresh"]["mode"] == "full_rebuild"
+    assert refreshed.json()["refresh"]["mode"] == "incremental_recompute"
+    assert refreshed.json()["assessment"]["evidence_context"]["refresh_scope"]["mode"] == "incremental_recompute"
     assert "care_continuity" in refreshed.json()["refresh"]["affected_capabilities"]
     refresh_events = refreshed.json()["assessment"]["evidence_context"]["refresh_scope"]["events"]
     assert any(event["source_table"] == "care_state_revisions" for event in refresh_events)
@@ -191,6 +192,11 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     latest_refreshed = client.get("/api/v1/self-assessment/latest", headers=headers)
     assert latest_refreshed.status_code == 200, latest_refreshed.text
     assert latest_refreshed.json()["freshness"]["status"] == "fresh"
+
+    forced = client.post("/api/v1/self-assessment/run?force_full=true", headers=headers)
+    assert forced.status_code == 200, forced.text
+    assert forced.json()["refresh"]["mode"] == "full_rebuild"
+    assert forced.json()["id"] != refreshed.json()["id"]
 
 
 def test_self_assessment_is_not_visible_across_person_scopes():
