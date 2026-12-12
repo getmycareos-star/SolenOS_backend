@@ -16,7 +16,7 @@ from app.main import app
 from app.core.database import SessionLocal, engine
 from app.models.care import Correction
 from app.models.care_continuity import CareAssertion, CareStateRevision, CareContinuityExecutionReceipt
-from app.models.self_assessment import SelfAssessmentInvalidationEvent
+from app.models.self_assessment import SelfAssessmentInvalidationEvent, SelfAssessmentRun
 from app.services.lcr_context import SOURCE_SPECS
 
 
@@ -221,6 +221,38 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert unchanged.status_code == 200, unchanged.text
     assert unchanged.json()["id"] == payload["id"]
     assert unchanged.json()["refresh"]["mode"] == "incremental_noop"
+    assert unchanged.json()["run"]["status"] == "completed"
+    assert unchanged.json()["run"]["attempt_count"] == 1
+
+    # Failed attempts are durable and retryable with the same dependency cursor.
+    retry_run_id = unchanged.json()["run"]["id"]
+    with SessionLocal() as db:
+        db.info["scal_person_id"] = str(person_id)
+        db.info["scal_caregiver_id"] = str(caregiver_id)
+        retry_run = db.query(SelfAssessmentRun).filter(SelfAssessmentRun.id == retry_run_id).one()
+        retry_run.status = "failed"
+        retry_run.error_code = "simulated_test_failure"
+        retry_run.failed_at = db.execute(text("SELECT clock_timestamp()")).scalar_one()
+        db.commit()
+    retried = client.post("/api/v1/self-assessment/run", headers=headers)
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["run"]["id"] == retry_run_id
+    assert retried.json()["run"]["attempt_count"] == 2
+    assert retried.json()["run"]["status"] == "completed"
+
+    # A crashed run older than the recovery lease is reclaimed safely.
+    with SessionLocal() as db:
+        db.info["scal_person_id"] = str(person_id)
+        db.info["scal_caregiver_id"] = str(caregiver_id)
+        retry_run = db.query(SelfAssessmentRun).filter(SelfAssessmentRun.id == retry_run_id).one()
+        retry_run.status = "running"
+        retry_run.started_at = db.execute(text("SELECT clock_timestamp() - interval '3 hours'")).scalar_one()
+        db.commit()
+    recovered = client.post("/api/v1/self-assessment/run", headers=headers)
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["run"]["id"] == retry_run_id
+    assert recovered.json()["run"]["attempt_count"] == 3
+    assert recovered.json()["run"]["status"] == "completed"
 
     # A later canonical revision invalidates the saved derived assessment.
     later = datetime.now(timezone.utc) + timedelta(milliseconds=100)
