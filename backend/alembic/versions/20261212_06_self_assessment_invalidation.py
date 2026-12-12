@@ -49,7 +49,9 @@ def _create_invalidation_function(bind):
             event_at timestamptz;
             actor_caregiver_id text;
             event_caregiver_id text;
-            current_person_id text;
+            snapshot_caregiver_id text;
+            previous_person_id text;
+            previous_caregiver_id text;
         BEGIN
             IF TG_OP = 'DELETE' THEN
                 row_data := to_jsonb(OLD);
@@ -58,23 +60,39 @@ def _create_invalidation_function(bind):
             END IF;
 
             event_person_id := row_data->>'person_id';
-            current_person_id := NULLIF(current_setting('app.current_person_id', true), '');
             actor_caregiver_id := NULLIF(current_setting('app.current_caregiver_id', true), '');
             event_at := clock_timestamp();
 
-            -- Do not let an unscoped/background mutation fail its source write.
-            -- Scoped application writes always have the matching SCAL person.
-            IF event_person_id IS NULL OR current_person_id IS DISTINCT FROM event_person_id
-               OR (TG_ARGV[1] <> 'shared' AND actor_caregiver_id IS NULL) THEN
+            IF event_person_id IS NULL THEN
                 IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
             END IF;
+
+            -- Private source mutations belong to the caregiver represented by
+            -- the source row, not necessarily the caregiver who initiated a
+            -- permitted administrative change. Shared LCR mutations remain
+            -- visible to every authorized caregiver for the person.
+            IF TG_ARGV[1] = 'shared' THEN
+                event_caregiver_id := NULL;
+                snapshot_caregiver_id := actor_caregiver_id;
+            ELSE
+                event_caregiver_id := NULLIF(row_data->>'caregiver_id', '');
+                snapshot_caregiver_id := event_caregiver_id;
+                IF event_caregiver_id IS NULL THEN
+                    IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+                END IF;
+            END IF;
+
+            previous_person_id := NULLIF(current_setting('app.current_person_id', true), '');
+            previous_caregiver_id := NULLIF(current_setting('app.current_caregiver_id', true), '');
+            PERFORM set_config('app.current_person_id', event_person_id, true);
+            PERFORM set_config('app.current_caregiver_id', COALESCE(snapshot_caregiver_id, ''), true);
 
             -- Usage telemetry is an improvement signal only while the
             -- caregiver's explicit data-improvement consent is active.
             IF TG_TABLE_NAME = 'product_usage_events' AND NOT EXISTS (
                 SELECT 1 FROM caregiver_consents consent
                 WHERE consent.person_id = event_person_id
-                  AND consent.caregiver_id = actor_caregiver_id
+                  AND consent.caregiver_id = event_caregiver_id
                   AND consent.revoked_at IS NULL
                   AND consent.data_improvement_consent IS TRUE
                   AND consent.medical_disclaimer_acknowledged IS TRUE
@@ -82,13 +100,10 @@ def _create_invalidation_function(bind):
                   AND consent.multi_caregiver_acknowledged IS TRUE
                   AND consent.no_advertising_acknowledged IS TRUE
             ) THEN
+                PERFORM set_config('app.current_person_id', COALESCE(previous_person_id, ''), true);
+                PERFORM set_config('app.current_caregiver_id', COALESCE(previous_caregiver_id, ''), true);
                 IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
             END IF;
-
-            event_caregiver_id := CASE
-                WHEN TG_ARGV[1] = 'shared' THEN NULL
-                ELSE actor_caregiver_id
-            END;
 
             INSERT INTO self_assessment_invalidation_events (
                 id, person_id, caregiver_id, source_table, source_record_id,
@@ -98,15 +113,18 @@ def _create_invalidation_function(bind):
                 TG_TABLE_NAME, row_data->>'id', TG_OP, event_at
             );
 
-            IF actor_caregiver_id IS NOT NULL THEN
+            IF snapshot_caregiver_id IS NOT NULL THEN
                 UPDATE self_assessment_snapshots
                 SET invalidated_at = event_at,
                     invalidation_reason = TG_ARGV[0]
                 WHERE person_id = event_person_id
-                  AND caregiver_id = actor_caregiver_id
+                  AND caregiver_id = snapshot_caregiver_id
                   AND assessed_at < event_at
                   AND invalidated_at IS NULL;
             END IF;
+
+            PERFORM set_config('app.current_person_id', COALESCE(previous_person_id, ''), true);
+            PERFORM set_config('app.current_caregiver_id', COALESCE(previous_caregiver_id, ''), true);
 
             IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
         END;
