@@ -122,3 +122,67 @@ def assess_capability_registry(
             "missing_is_not_negative": True,
         },
     }
+
+
+def persist_assessment_snapshot(
+    db: Any,
+    *,
+    person_id: str,
+    caregiver_id: str,
+    assessment: dict[str, Any],
+) -> Any:
+    """Persist an immutable, idempotent snapshot in the caller's scoped transaction.
+
+    The caller must already have passed caregiver authorization and must supply
+    an assessment built from source-system evidence. This function never commits,
+    changes LCR records, or accepts caregiver-supplied facts.
+    """
+    from app.models.self_assessment import SelfAssessmentSnapshot
+
+    if not person_id or not caregiver_id:
+        raise ValueError("person_id_and_caregiver_id_required")
+    if not isinstance(assessment, dict) or assessment.get("engine_version") != ENGINE_VERSION:
+        raise ValueError("unsupported_assessment_engine_version")
+    fingerprint = assessment.get("fingerprint")
+    if not isinstance(fingerprint, str) or len(fingerprint) != 64:
+        raise ValueError("assessment_fingerprint_required")
+    status = assessment.get("status")
+    if status not in STATUSES:
+        raise ValueError("invalid_assessment_status")
+
+    existing = (
+        db.query(SelfAssessmentSnapshot)
+        .filter(
+            SelfAssessmentSnapshot.person_id == str(person_id),
+            SelfAssessmentSnapshot.caregiver_id == str(caregiver_id),
+            SelfAssessmentSnapshot.fingerprint == fingerprint,
+        )
+        .one_or_none()
+    )
+    if existing is not None:
+        return existing
+
+    evidence_manifest = {
+        key: {
+            "source_revision": value.get("source_revision"),
+            "evidence": value.get("evidence", []),
+            "status": value.get("status"),
+        }
+        for key, value in assessment.get("capabilities", {}).items()
+        if isinstance(value, dict)
+    }
+    snapshot = SelfAssessmentSnapshot(
+        person_id=str(person_id),
+        caregiver_id=str(caregiver_id),
+        engine_version=ENGINE_VERSION,
+        registry_version=REGISTRY_VERSION,
+        fingerprint=fingerprint,
+        status=status,
+        source_revision=assessment.get("source_revision"),
+        evidence_manifest=evidence_manifest,
+        assessment=assessment,
+        assessed_at=datetime.fromisoformat(assessment["assessed_at"]),
+    )
+    db.add(snapshot)
+    db.flush()
+    return snapshot
