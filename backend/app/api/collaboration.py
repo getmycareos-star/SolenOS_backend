@@ -3368,6 +3368,39 @@ def _run_companion_inference_with_metrics(
     return reply
 
 
+async def _await_companion_inference(request: Request, worker, *args, **kwargs):
+    """Observe client disconnects while a bounded inference worker releases its resources."""
+    if await request.is_disconnected():
+        raise asyncio.CancelledError
+
+    worker_task = asyncio.create_task(asyncio.to_thread(worker, *args, **kwargs))
+    try:
+        while not worker_task.done():
+            if await request.is_disconnected():
+                # Cancelling asyncio.to_thread cannot stop its underlying thread.
+                # Wait for the gateway's bounded socket/queue deadline so its
+                # semaphore is released before this request exits.
+                try:
+                    await asyncio.shield(worker_task)
+                except BaseException:
+                    pass
+                raise asyncio.CancelledError
+            await asyncio.wait({worker_task}, timeout=0.1)
+
+        result = await worker_task
+        if await request.is_disconnected():
+            raise asyncio.CancelledError
+        return result
+    except asyncio.CancelledError:
+        # ASGI cancellation and an observed disconnect both wait for the bounded
+        # worker to finish. No response validation or persistence follows.
+        try:
+            await asyncio.shield(worker_task)
+        except BaseException:
+            pass
+        raise
+
+
 _CONTEXT_STOPWORDS = {
     "the", "and", "for", "with", "that", "this", "from", "was", "were", "are",
     "has", "have", "had", "you", "your", "about", "what", "when", "where",
@@ -10651,6 +10684,9 @@ async def companion_message(
         try:
             # The session must survive the read-transaction release below. The
             # idempotency lease, not an open transaction, protects first-turn retries.
+            if await request.is_disconnected():
+                db.rollback()
+                raise asyncio.CancelledError
             db.commit()
             db.refresh(session)
         except Exception as exc:
@@ -12541,7 +12577,7 @@ async def companion_message(
                     )
                 inference_timeout, inference_queue_timeout = inference_deadlines
                 base, model = _ollama_url()
-                reply = await asyncio.to_thread(
+                reply = await _await_companion_inference(request,
                     _run_companion_inference_with_metrics,
                     companion_request_id,
                     model,
@@ -12986,7 +13022,7 @@ async def companion_message(
                     {"role": "user", "content": retry_instruction},
                 ]
                 try:
-                    reply = await asyncio.to_thread(
+                    reply = await _await_companion_inference(request,
                         _ollama_chat,
                         base,
                         model,
@@ -13040,7 +13076,7 @@ async def companion_message(
                     },
                 ]
                 try:
-                    reply = await asyncio.to_thread(
+                    reply = await _await_companion_inference(request,
                         _ollama_chat,
                         base,
                         model,
@@ -13086,7 +13122,7 @@ async def companion_message(
                     },
                 ]
                 try:
-                    reply = await asyncio.to_thread(
+                    reply = await _await_companion_inference(request,
                         _ollama_chat,
                         base,
                         model,
@@ -13139,7 +13175,7 @@ async def companion_message(
                     },
                 ]
                 try:
-                    reply = await asyncio.to_thread(
+                    reply = await _await_companion_inference(request,
                         _ollama_chat,
                         base,
                         model,
@@ -13314,7 +13350,7 @@ async def companion_message(
                     )},
                 ]
                 try:
-                    reply = await asyncio.to_thread(
+                    reply = await _await_companion_inference(request,
                         _ollama_chat,
                         base,
                         model,
@@ -13938,6 +13974,9 @@ async def companion_message(
             created_at=turn_timestamp + timedelta(microseconds=1),
         )
         db.add(assistant_row)
+        if await request.is_disconnected():
+            db.rollback()
+            raise asyncio.CancelledError
         db.commit()
         db.refresh(user_row)
         db.refresh(assistant_row)
