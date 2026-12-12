@@ -3109,6 +3109,16 @@ def update_appointment_lifecycle_endpoint(
         raise HTTPException(status_code=404, detail="Appointment not found")
     _require_session_scope(request, db, appointment.person_id)
     require_request_caregiver_permission(request, db, "correct_records")
+    if has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=appointment.person_id,
+        dependent_type="appointment",
+        dependent_id=appointment.id,
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="This appointment depends on care information that changed. Review the corrected source before changing its status or date.",
+        )
 
     if payload is not None:
         previous_status = appointment.status
