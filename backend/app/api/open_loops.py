@@ -845,11 +845,10 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
             evidence=payload.evidence,
         ),
         context_note=(
-            "This responsibility was explicitly recorded by a caregiver. "
-            + payload.description.strip()
-            + " The description and linked sources explain the situation; "
-            "they do not prove that the intended outcome has occurred."
-        )[:8000],
+            "The original caregiver description remains attached to this responsibility. "
+            "Review it alongside the linked Living Care Record sources. "
+            "No cause, clinical target or completed outcome is inferred."
+        ),
         expectations=[{
             "id": "caregiver-follow-through",
             "outcome": "The caregiver's chosen next step, response, or reason for not proceeding is recorded.",
