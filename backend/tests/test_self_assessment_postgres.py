@@ -204,6 +204,10 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert correction_metric["rate"] == 0.6
     assert len(correction_metric["evidence"]) == 8
     assert assessment["safety"]["lcr_is_sole_source_of_truth"] is True
+    assert payload["run"]["status"] == "completed"
+    run_history = client.get("/api/v1/self-assessment/runs", headers=headers)
+    assert run_history.status_code == 200, run_history.text
+    assert any(item["id"] == payload["run"]["id"] for item in run_history.json()["items"])
     with SessionLocal() as db:
         db.info["scal_person_id"] = str(person_id)
         db.info["scal_caregiver_id"] = str(caregiver_id)
