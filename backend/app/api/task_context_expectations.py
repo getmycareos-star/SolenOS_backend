@@ -336,6 +336,7 @@ def _responsibility_deviations(
     supporting_sources: list[dict],
     evaluation: dict,
     now: datetime,
+    owner_assignment_active: bool | None = None,
 ) -> list[dict]:
     deviations = []
     due_at = (plan.due_at if plan and plan.due_at else loop.deadline_at)
@@ -349,6 +350,8 @@ def _responsibility_deviations(
         deviations.append({"kind": "blocked_by_prerequisite", "severity": "operational", "detail": "A prerequisite care responsibility remains unresolved."})
     if loop.dependency_review_required:
         deviations.append({"kind": "dependency_changed", "severity": "review", "detail": "A related care responsibility changed and needs review."})
+    if owner_assignment_active is False:
+        deviations.append({"kind": "owner_access_changed", "severity": "review", "detail": "The assigned caregiver no longer has active access to this care record. Reassign the responsibility."})
     if loop.missing_information:
         deviations.append({"kind": "missing_information", "severity": "review", "detail": "Information required to address this responsibility is still missing."})
     if any(item.get("availability") != "available" for item in context_sources):
@@ -416,6 +419,14 @@ def get_task_context_intelligence_board(
         Caregiver.person_id == person_id, Caregiver.id.in_(owner_ids or ["__none__"])
     ).all()
     owner_names = {str(owner_id): owner_name for owner_id, owner_name in owner_rows}
+    active_owner_ids = {
+        str(row[0]) for row in db.query(CaregiverAccessGrant.caregiver_id).filter(
+            CaregiverAccessGrant.person_id == person_id,
+            CaregiverAccessGrant.caregiver_id.in_(owner_ids or ["__none__"]),
+            CaregiverAccessGrant.status == "active",
+            CaregiverAccessGrant.revoked_at.is_(None),
+        ).all()
+    }
     supporting_by_loop = _supporting_evidence_state_bulk(
         db, person_id,
         {loop_id: (plan.expectations or []) for loop_id, plan in plan_by_loop.items()},
@@ -443,6 +454,10 @@ def get_task_context_intelligence_board(
             "rule": "The caregiver has not yet defined the intended outcome and its success conditions.",
         }
         latest_event = latest_event_by_loop.get(loop.id)
+        effective_owner_id = (plan.owner_caregiver_id if plan else None) or loop.assigned_caregiver_id
+        owner_assignment_active = (
+            None if effective_owner_id is None else str(effective_owner_id) in active_owner_ids
+        )
         items.append({
             "responsibility": {
                 "id": loop.id, "title": loop.title, "description": loop.description,
@@ -451,7 +466,8 @@ def get_task_context_intelligence_board(
                 "source_id": loop.source_id, "owner_label": loop.owner_label,
                 "assigned_caregiver_id": loop.assigned_caregiver_id,
                 "owner_caregiver_id": (plan.owner_caregiver_id if plan else None) or loop.assigned_caregiver_id,
-                "owner_name": owner_names.get(str((plan.owner_caregiver_id if plan else None) or loop.assigned_caregiver_id)),
+                "owner_name": owner_names.get(str(effective_owner_id)),
+                "owner_assignment_active": owner_assignment_active,
                 "dependency_blocked": bool(loop.dependency_blocked),
                 "dependency_review_required": bool(loop.dependency_review_required),
                 "missing_information": loop.missing_information or [],
@@ -469,7 +485,10 @@ def get_task_context_intelligence_board(
                 "outcome_status": loop.outcome_status,
                 "status": loop.status,
             },
-            "deviations": _responsibility_deviations(loop, plan, context_sources, supporting, evaluation, now),
+            "deviations": _responsibility_deviations(
+                loop, plan, context_sources, supporting, evaluation, now,
+                owner_assignment_active=owner_assignment_active,
+            ),
         })
     return {"items": items, "total": total, "limit": limit, "offset": offset, "complete": offset + len(items) >= total}
 
