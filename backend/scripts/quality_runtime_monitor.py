@@ -213,6 +213,7 @@ def evaluate_runtime_window(
             "deployment_commit_sha": expected_commit_sha,
             "status": "BLOCKED",
             "reason": "no_valid_telemetry_in_requested_window",
+            "policy_status": policy.get("status"),
             "log_sha256": log_sha256,
             "policy_sha256": policy_sha256,
             "window": {"start": window_start.isoformat(), "end": window_end.isoformat()},
