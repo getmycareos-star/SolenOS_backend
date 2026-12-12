@@ -196,7 +196,11 @@ def _latest_context_verification(db: Session, row: CuafInteraction) -> dict[str,
         CuafContextVerification.person_id == row.person_id,
         CuafContextVerification.caregiver_id == row.caregiver_id,
     ).order_by(CuafContextVerification.verification_revision.desc()).first()
-    return saved.verification if saved and isinstance(saved.verification, dict) else {}
+    if saved is None or not isinstance(saved.verification, dict):
+        return {}
+    result = dict(saved.verification)
+    result["verification_id"] = saved.id
+    return result
 
 
 def _interaction_out(
