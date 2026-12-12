@@ -319,10 +319,10 @@ def run_self_assessment(
         run.error_code = None
         run.snapshot_id = None
         run.updated_at = run_started_at
-    db.flush()
-    run_id = str(run.id)
-    run_attempt_count = int(run.attempt_count)
     try:
+        db.flush()
+        run_id = str(run.id)
+        run_attempt_count = int(run.attempt_count)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
