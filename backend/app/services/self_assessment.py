@@ -453,13 +453,19 @@ def _measurement(
         "confidence": "not_established",
         "limitations": limitations or [],
     }
-    if numerator is None or denominator is None or denominator < minimum or denominator <= 0 or numerator < 0 or numerator > denominator:
+    valid_counts = (
+        isinstance(numerator, int) and not isinstance(numerator, bool)
+        and isinstance(denominator, int) and not isinstance(denominator, bool)
+        and numerator >= 0 and denominator >= 0 and numerator <= denominator
+    )
+    if valid_counts:
+        result["numerator"] = numerator
+        result["denominator"] = denominator
+    if not valid_counts or denominator < minimum or denominator <= 0:
         result["limitations"].append("valid_independent_numerator_denominator_and_minimum_sample_not_available")
         return result
     result.update({
         "status": "measurable",
-        "numerator": numerator,
-        "denominator": denominator,
         "rate": numerator / denominator,
         "confidence": "descriptive_only",
     })
