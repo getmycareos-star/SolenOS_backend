@@ -34,7 +34,7 @@ DIRECT_SOURCES = (
     "caregiver_access_grants", "care_continuity_execution_receipts",
     "appointment_workspace_records", "appointment_workspace_revisions",
 )
-PRIVATE_DIRECT_SOURCES = {"caregiver_contexts", "caregiver_perspectives", "caregiver_access_grants"}
+PRIVATE_DIRECT_SOURCES = {"caregiver_contexts", "caregiver_perspectives"}
 
 
 def _create_invalidation_function(bind):
