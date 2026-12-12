@@ -230,6 +230,43 @@ def _load_correction_dependency_edges(
                                 ))
             else:
                 truncated = True
+            if inspect(bind).has_table("decision_outcomes"):
+                outcome_table = Table("decision_outcomes", metadata, autoload_with=bind)
+                outcome_required = {"id", "person_id", "decision_id", "source_event_ids", "evidence_ids"}
+                if outcome_required.issubset(outcome_table.c.keys()):
+                    outcome_rows = db.execute(select(
+                        outcome_table.c.id,
+                        outcome_table.c.decision_id,
+                        outcome_table.c.source_event_ids,
+                        outcome_table.c.evidence_ids,
+                    ).where(
+                        outcome_table.c.person_id == person_id,
+                    ).order_by(outcome_table.c.id.asc()).limit(bounded_limit + 1)).mappings().all()
+                    if len(outcome_rows) > bounded_limit:
+                        truncated = True
+                    for outcome in outcome_rows[:bounded_limit]:
+                        legacy_decision_edges.append(SimpleNamespace(
+                            id=f"decision-outcome:{outcome['id']}",
+                            source_type="decision_outcome", source_id=str(outcome["id"]),
+                            relationship_type="informed_by",
+                            target_type="care_decision", target_id=str(outcome["decision_id"]),
+                        ))
+                        for event_id in (outcome.get("source_event_ids") or []):
+                            if isinstance(event_id, str) and event_id.strip():
+                                legacy_decision_edges.append(SimpleNamespace(
+                                    id=f"decision-outcome-event:{outcome['id']}:{event_id}",
+                                    source_type="decision_outcome", source_id=str(outcome["id"]),
+                                    relationship_type="informed_by",
+                                    target_type="care_event", target_id=event_id.strip(),
+                                ))
+                        for evidence_id in (outcome.get("evidence_ids") or []):
+                            if isinstance(evidence_id, str) and evidence_id.strip():
+                                legacy_decision_edges.append(SimpleNamespace(
+                                    id=f"decision-outcome-evidence:{outcome['id']}:{evidence_id}",
+                                    source_type="decision_outcome", source_id=str(outcome["id"]),
+                                    relationship_type="uses_as_evidence",
+                                    target_type="evidence", target_id=evidence_id.strip(),
+                                ))
     except Exception:
         # An unreadable prerequisite family means the graph cannot be certified
         # complete. The correction remains review-required rather than guessing.
