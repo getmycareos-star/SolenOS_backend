@@ -1563,6 +1563,20 @@ def test_appointment_medication_match_does_not_match_a_partial_name_or_wrong_str
         assert matches == []
 
 
+def test_appointment_medication_match_can_identify_a_historical_record_without_calling_it_current():
+    records = [
+        {"medication_id": "med-old", "name": "Donepezil 5 mg", "status": "discontinued"},
+    ]
+    status, match, matches = appointment_workspace_module._match_appointment_medication_records(
+        "The discharge note says Donepezil 5 mg was restarted.",
+        records,
+    )
+    assert status == "unique_existing_medication_record_match"
+    assert match["medication_id"] == "med-old"
+    assert match["status"] == "discontinued"
+    assert len(matches) == 1
+
+
 def test_appointment_medication_match_keeps_distinct_duplicate_records_ambiguous():
     records = [
         {"medication_id": "med-1", "name": "Metformin 500 mg", "status": "active"},
