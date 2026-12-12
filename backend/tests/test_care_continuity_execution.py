@@ -2119,3 +2119,67 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         "care_event", "event-root", "uses_as_evidence",
         "evidence", "evidence-b",
     ) in pairs
+
+
+def test_completed_correction_reports_downstream_review_required_without_claiming_consumers_are_reassessed(monkeypatch):
+    person = SimpleNamespace(id="person-complete-review")
+    event = SimpleNamespace(id="event-complete-review", person_id="person-complete-review", evidence_ids=[])
+    correction = SimpleNamespace(
+        id="correction-complete-review",
+        person_id="person-complete-review",
+        caregiver_id="caregiver-complete-review",
+        target_type="care_event",
+        target_id="event-complete-review",
+    )
+    db = _session({
+        Person: person,
+        CareEvent: event,
+        Correction: correction,
+        CareRecordRelationship: [],
+        CareStateRevision: [],
+        CareDependencyReassessment: None,
+    })
+    monkeypatch.setattr(
+        execution,
+        "build_typed_record_dependency_impact",
+        Mock(return_value={
+            "changed_record": {"record_type": "care_event", "record_id": "event-complete-review"},
+            "impacted_record_count": 1,
+            "impacted_records": [{
+                "record_type": "care_decision",
+                "record_id": "decision-complete-review",
+                "dependency_path": [
+                    {"record_type": "care_event", "record_id": "event-complete-review"},
+                    {"record_type": "care_decision", "record_id": "decision-complete-review"},
+                ],
+            }],
+            "impact_complete": True,
+            "status": "complete",
+            "cycle_detected": False,
+            "depth_limit_reached": False,
+            "node_limit_reached": False,
+        }),
+    )
+    monkeypatch.setattr(
+        execution, "reconcile_person_change_intelligence",
+        Mock(return_value={"status": "completed"}),
+    )
+
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        "person-complete-review",
+        workflow="care_record_correction",
+        correction_id="correction-complete-review",
+        source_event_id="event-complete-review",
+    )
+
+    assert result["lifecycle_status"] == "completed_with_dependent_review_required"
+    assert result["stages"]["reconciliation"] == "completed_in_caller_transaction"
+    assert result["stages"]["dependent_reassessment"] == "review_required"
+    receipt = next(
+        item for call in db.add.call_args_list
+        for item in call.args
+        if isinstance(item, CareContinuityExecutionReceipt)
+    )
+    assert receipt.status == "completed_with_dependent_review_required"
+    assert receipt.completed_in_caller_transaction_at is not None
