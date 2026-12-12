@@ -61,11 +61,16 @@ def _create_invalidation_function(bind):
 
             event_person_id := row_data->>'person_id';
             actor_caregiver_id := NULLIF(current_setting('app.current_caregiver_id', true), '');
-            event_at := clock_timestamp();
 
             IF event_person_id IS NULL THEN
                 IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
             END IF;
+
+            -- Serialize source commits with assessment snapshots for this
+            -- person. If a writer wins first, assessment waits and sees it;
+            -- if assessment wins first, the writer invalidates after commit.
+            PERFORM pg_advisory_xact_lock(hashtext(event_person_id), 0);
+            event_at := clock_timestamp();
 
             -- Private source mutations belong to the caregiver represented by
             -- the source row, not necessarily the caregiver who initiated a
