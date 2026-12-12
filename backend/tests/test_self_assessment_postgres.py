@@ -537,7 +537,7 @@ def test_quality_engine_evidence_is_append_only_in_postgresql():
         db.execute(text("SELECT set_config('app.quality_evidence_ingestion', 'true', true)"))
         row = QualityEngineEvidence(
             id=row_id,
-            commit_sha=uuid.uuid4().hex[:40],
+            commit_sha=(uuid.uuid4().hex + uuid.uuid4().hex)[:40],
             repository="getmycareos-star/SolenOS_backend",
             source_workflow_run_id=str(uuid.uuid4().int % 10**12),
             source_workflow_run_url="https://github.com/getmycareos-star/SolenOS_backend/actions/runs/1",
