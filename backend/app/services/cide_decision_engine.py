@@ -24,7 +24,7 @@ from app.core.evidence_status import (
     latest_unique_rows_by_scope,
 )
 from app.models.care import CareEvent, Evidence
-from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceReviewRecord, CareRecordRelationship
+from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceReviewRecord, CareRecordRelationship, CareDependencyReassessment
 from app.models.change import Baseline, Change, Pattern, Situation
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
 
@@ -1224,6 +1224,22 @@ def load_current_cide_decision_context(
                 "status": "unavailable", "decisions": [],
                 "interpretation_limit": "The current care-decision schema is not available.",
             }
+        dependency_review_rows = db.query(CareDependencyReassessment).filter(
+            CareDependencyReassessment.person_id == str(person_id),
+            CareDependencyReassessment.dependent_type == "care_decision",
+        ).all()
+        reviewed_reassessment_ids = {
+            str(item.supersedes_id)
+            for item in dependency_review_rows
+            if item.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
+            and item.supersedes_id
+        }
+        review_required_decision_ids = {
+            str(item.dependent_id)
+            for item in dependency_review_rows
+            if item.outcome_status == "review_required"
+            and str(item.id) not in reviewed_reassessment_ids
+        }
         superseded_ids = select(decisions.c.supersedes_decision_id).where(
             decisions.c.person_id == str(person_id),
             decisions.c.decision_engine_version.is_not(None),
@@ -1247,6 +1263,10 @@ def load_current_cide_decision_context(
             decisions.c.person_id == str(person_id),
             decisions.c.decision_engine_version.is_not(None),
             ~decisions.c.id.in_(superseded_ids),
+            *(
+                [~decisions.c.id.in_(review_required_decision_ids)]
+                if review_required_decision_ids else []
+            ),
         ).order_by(
             urgency_order, decisions.c.created_at.desc(), decisions.c.id.desc(),
         ).limit(max(1, min(int(limit), 6)))).mappings().all()
@@ -1327,8 +1347,13 @@ def load_current_cide_decision_context(
                 ),
             })
         return {
-            "status": "available" if summaries else "no_current_decisions",
+            "status": (
+                "available" if summaries
+                else "review_required_decisions_only" if review_required_decision_ids
+                else "no_current_decisions"
+            ),
             "decisions": summaries,
+            "review_required_decision_count": len(review_required_decision_ids),
             "source_scan_truncated": any(item["source_scan_truncated"] for item in summaries),
             "interpretation_limit": (
                 "These are advisory care decisions, not diagnoses or accepted LCR facts. "
