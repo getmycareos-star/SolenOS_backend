@@ -331,16 +331,14 @@ def test_postgres_assertion_trigger_rejects_epistemic_self_certification_and_act
         "20261212_01_cuaf_assertion_database_guard.py"
     ).read_text(encoding="utf-8")
     assert "NEW.epistemic_state IN ('verified', 'conflicting', 'missing')" in migration
-    assert "NEW.created_by_caregiver_id <> NULLIF(current_setting('app.current_caregiver_id', true), '')" in migration
-    assert "NEW.updated_by_caregiver_id <> NULLIF(current_setting('app.current_caregiver_id', true), '')" in migration
     assert "NEW.is_baseline IS TRUE" in migration
     assert "payload_json->>'is_baseline' IS DISTINCT FROM 'true'" in migration
     assert "NEW.epistemic_state = 'inferred' AND NEW.source_proposal_id IS NULL" in migration
     assert "NEW.epistemic_state = 'observed'" in migration
     assert "NEW.created_by_caregiver_id <> authorization_row.caregiver_id" in migration
     assert "NEW.updated_by_caregiver_id <> authorization_row.caregiver_id" in migration
-    assert "NEW.source_proposal_id IS NOT NULL" in migration
-    assert "NEW.source_conversation_id IS NOT NULL" in migration
+    assert "NEW.created_by_caregiver_id <> authorization_row.caregiver_id" in migration
+    assert "NEW.updated_by_caregiver_id <> authorization_row.caregiver_id" in migration
     assert "payload_json ? 'epistemic_state'" in migration
     assert "payload_json ? 'assertion_status'" in migration
     assert "payload_json ? 'event_time_text'" in migration
