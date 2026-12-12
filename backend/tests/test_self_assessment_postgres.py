@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL"),
@@ -17,6 +17,7 @@ from app.core.database import SessionLocal, engine
 from app.models.care import Correction
 from app.models.care_continuity import CareAssertion, CareStateRevision, CareContinuityExecutionReceipt
 from app.models.self_assessment import SelfAssessmentInvalidationEvent
+from app.services.lcr_context import SOURCE_SPECS
 
 
 
@@ -72,6 +73,24 @@ def test_migration_enforces_rls_and_installs_persisted_invalidation_triggers():
               )
         """)).scalars().all()
         assert len(triggers) == 14
+
+        installed = set(connection.execute(text("""
+            SELECT tgname FROM pg_trigger WHERE NOT tgisinternal
+        """)).scalars().all())
+        inspector = inspect(connection)
+        for source in SOURCE_SPECS.values():
+            table_name = source["table"]
+            if not inspector.has_table(table_name):
+                continue
+            columns = {column["name"] for column in inspector.get_columns(table_name)}
+            if "person_id" not in columns:
+                continue
+            expected_trigger = (
+                "trg_self_assessment_invalidate_care_revision"
+                if table_name == "care_state_revisions"
+                else f"trg_sa_inv_{table_name}"
+            )
+            assert expected_trigger in installed, f"missing invalidation trigger for {table_name}"
 
 
 def _new_scoped_caregiver(client):
