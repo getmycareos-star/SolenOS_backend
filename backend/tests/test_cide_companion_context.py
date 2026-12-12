@@ -68,10 +68,18 @@ def test_companion_cide_context_returns_only_current_person_scoped_decisions_and
         "care_dependency_reassessments", metadata,
         Column("id", String(36), primary_key=True),
         Column("person_id", String(36), nullable=False),
+        Column("correction_id", String(36), nullable=False),
+        Column("changed_record_type", String(80), nullable=False),
+        Column("changed_record_id", String(160), nullable=False),
         Column("dependent_type", String(80), nullable=False),
         Column("dependent_id", String(160), nullable=False),
+        Column("consumer_kind", String(48), nullable=False),
+        Column("dependency_path", JSON, nullable=False),
+        Column("prerequisite_revision_vector", JSON, nullable=False),
         Column("outcome_status", String(32), nullable=False),
         Column("supersedes_id", String(36)),
+        Column("reason_code", String(80), nullable=False),
+        Column("created_by_caregiver_id", String(36)),
         Column("created_at", DateTime(timezone=True)),
     )
     outcomes = Table(
