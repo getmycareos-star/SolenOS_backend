@@ -29,6 +29,7 @@ def _inputs(*, test_status="passed", gaps=None, state="verified"):
         "quality_contract_register_sha256": "b" * 64,
         "expected_nodeids": [NODE],
         "test_results": {NODE: test_status},
+        "overall_result": "passed" if test_status == "passed" else "failed",
     }
     return registry, report
 
@@ -98,3 +99,43 @@ def test_layer_evidence_must_match_exact_commit_and_have_reference():
     )
     assert result["decision"] == "BLOCKED"
     assert result["layer_decisions"]["browser"]["reason"] == "layer_commit_sha_mismatch"
+
+
+def test_registry_digest_mismatch_is_blocked():
+    registry, report = _inputs()
+    report["quality_contract_register_sha256"] = "c" * 64
+    result = MODULE.decide_quality_state(
+        registry=registry, test_report=report, commit_sha=SHA,
+        expected_registry_sha256="b" * 64, expected_run_id=99,
+    )
+    assert result["decision"] == "BLOCKED"
+
+
+def test_workflow_run_mismatch_is_blocked():
+    registry, report = _inputs()
+    report["workflow_run_id"] = 100
+    result = MODULE.decide_quality_state(
+        registry=registry, test_report=report, commit_sha=SHA,
+        expected_registry_sha256="b" * 64, expected_run_id=99,
+    )
+    assert result["decision"] == "BLOCKED"
+
+
+def test_node_inventory_mismatch_is_blocked():
+    registry, report = _inputs()
+    report["expected_nodeids"] = []
+    result = MODULE.decide_quality_state(
+        registry=registry, test_report=report, commit_sha=SHA,
+        expected_registry_sha256="b" * 64, expected_run_id=99,
+    )
+    assert result["decision"] == "BLOCKED"
+
+
+def test_failed_overall_result_cannot_be_overridden_by_passing_node_map():
+    registry, report = _inputs()
+    report["overall_result"] = "failed"
+    result = MODULE.decide_quality_state(
+        registry=registry, test_report=report, commit_sha=SHA,
+        expected_registry_sha256="b" * 64, expected_run_id=99,
+    )
+    assert result["decision"] == "BLOCKED"
