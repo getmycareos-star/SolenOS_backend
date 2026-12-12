@@ -22,7 +22,7 @@ This is one orchestration subsystem. It consumes evidence from existing LCR, Per
 
 - `backend/app/services/self_assessment.py`: single capability registry, assessment evaluator, deterministic fingerprinting, evidence adapter, metric contracts, source-to-capability dependency map.
 - `backend/app/api/self_assessment.py`: authorization-bound API, snapshot reuse/full rebuild, freshness reporting, and reviewer-only strategic evolution evidence.
-- `backend/app/models/self_assessment.py`: immutable assessment snapshots and minimal invalidation-event records.
+- `backend/app/models/self_assessment.py`: immutable caregiver-scoped assessment snapshots, invalidation records and system-level Quality Engine evidence.
 - `backend/app/services/quality_engine_evidence.py`: GitHub OIDC verification, exact-SHA seven-workflow validation and artifact digest checking.
 - `backend/alembic/versions/20261212_11_quality_engine_evidence.py`: append-only system-level evidence table, forced RLS and least-privilege runtime grants.
 - `.github/workflows/quality-engine-release-certification.yml`: exact-SHA workflow aggregation, source artifact download, certification-envelope retention and optional OIDC-authenticated PostgreSQL ingestion.
@@ -67,7 +67,7 @@ A database row is not proof of service integration. A traceable row is not proof
 | 11 | Trust and Reliability Improvement | Care-state revisions, corrections, provenance and evidence reviews | Database integrity evidence does not by itself prove cross-person isolation or recovery reliability. |
 | 12 | Capability Gap Detection | Existing improvement-intelligence projection plus versioned registry | The registry and returned gaps are evidence; empty gap output is not proof of no gaps. |
 | 13 | Care Continuity Improvement | Handoffs, open loops, questions and action outcomes | Transfer completeness and unresolved matters remain distinct. |
-| 14 | Autonomous Quality Assurance | Existing Quality Engine CI workflow and exact-commit evidence artifact builder | Runtime ingestion of CI artifacts is not connected; caregiver-scoped state remains unknown until that evidence is available. |
+| 14 | Autonomous Quality Assurance | Exact-main Quality Engine artifact, seven-workflow certification envelope, GitHub OIDC ingestion and reviewer-only system evidence endpoint | System-level software evidence is `partial` after successful ingestion; it is not clinical validation. The caregiver-scoped snapshot remains unknown because CI evidence is not a care-recipient source. |
 | 15 | Strategic Capability Evolution | Existing k-anonymous aggregates, LearningDecision, LearningImprovement and LearningChangeExecution | Exposed only through the reviewer-authenticated system-level endpoint; individual caregiver records are never joined. |
 
 ## Measurement contracts
