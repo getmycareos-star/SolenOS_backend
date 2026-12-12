@@ -158,6 +158,43 @@ def get_latest_quality_engine_evidence(
         "ingested_at": row.ingested_at,
         "artifact": row.artifact,
         "certification_manifest": row.certification_manifest,
+        "capability": {
+            "key": "autonomous_quality_assurance",
+            "status": "partial",
+            "exists": True,
+            "integrated": True,
+            "reliably_operational": False,
+            "clinical_validity_established": False,
+            "evidence": [{
+                "source": "github_actions_quality_engine",
+                "ref": f"workflow_run:{row.source_workflow_run_id}",
+                "observed_at": row.ingested_at.isoformat() if row.ingested_at else None,
+                "revision": row.commit_sha,
+                "artifact_sha256": row.artifact_sha256,
+            }],
+            "dimensions": {
+                "contract_coverage": {
+                    "status": "partial",
+                    "contract_count": (
+                        row.artifact.get("quality_test_evidence", {}).get("contract_count", 0)
+                        if isinstance(row.artifact, dict) else 0
+                    ),
+                    "mapped_node_count": (
+                        row.artifact.get("quality_test_evidence", {}).get("mapped_node_count", 0)
+                        if isinstance(row.artifact, dict) else 0
+                    ),
+                    "reason": "passing_mapped_contract_tests_do_not_prove_all_failure_modes_are_covered",
+                },
+                "latest_test_run": {
+                    "status": "partial",
+                    "gate_result": row.gate_result,
+                    "quality_test_result": row.quality_test_result,
+                    "required_workflow_count": len(row.certification_manifest.get("workflow_runs", [])),
+                    "exact_commit_sha": row.commit_sha,
+                    "reason": "workflow_success_is_software_evidence_not_independent_clinical_validation",
+                },
+            },
+        },
         "scope": "system_level_software_quality_not_clinical_validity",
     }
 
