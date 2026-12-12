@@ -110,22 +110,14 @@ def get_assessment_history(limit: int = 20, db: Session = Depends(get_db)):
 
 
 @router.post("/run")
-def run_self_assessment(
-    as_of: datetime | None = None,
-    db: Session = Depends(get_db),
-):
+def run_self_assessment(db: Session = Depends(get_db)):
     """Build and persist a read-only assessment from real PostgreSQL evidence."""
     person_id = db.info.get("scal_person_id")
     caregiver_id = db.info.get("scal_caregiver_id")
     if not person_id or not caregiver_id:
         raise HTTPException(status_code=401, detail="A scoped caregiver session is required")
     try:
-        assessed_at = as_of or datetime.now(timezone.utc)
-        if assessed_at.tzinfo is None:
-            assessed_at = assessed_at.replace(tzinfo=timezone.utc)
-        assessed_at = assessed_at.astimezone(timezone.utc)
-        if assessed_at > datetime.now(timezone.utc):
-            raise HTTPException(status_code=422, detail="Assessment time cannot be in the future")
+        assessed_at = datetime.now(timezone.utc)
         evidence, metrics, evidence_context = collect_lcr_capability_evidence(
             db, person_id=str(person_id), caregiver_id=str(caregiver_id),
             as_of=assessed_at,
