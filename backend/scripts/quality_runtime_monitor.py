@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import sys
 from collections import Counter, defaultdict
@@ -35,6 +36,15 @@ FORBIDDEN_FRAGMENTS = {
     "phone", "person_id", "caregiver_id", "patient", "source_text", "content",
     "record_id", "token",
 }
+
+
+def _finite_number(value: Any) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError):
+        return False
 
 
 def _sha256(path: Path) -> str:
@@ -105,7 +115,7 @@ def _validate_event(event: Any, expected_sha: str) -> dict[str, Any]:
         raise ValueError("invalid HTTP status code")
     for field in ("duration_ms", "db_duration_ms", "db_connection_lease_ms"):
         value = event.get(field)
-        if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
+        if not _finite_number(value) or value < 0:
             raise ValueError(f"{field} must be a non-negative number")
     for field in ("db_query_count", "db_connection_checkout_count"):
         value = event.get(field)
@@ -230,7 +240,7 @@ def evaluate_runtime_window(
 
     count = len(events)
     minimum = policy.get("minimum_sample_size")
-    if not isinstance(minimum, int) or minimum <= 0:
+    if not isinstance(minimum, int) or isinstance(minimum, bool) or minimum <= 0:
         raise ValueError("minimum_sample_size must be a positive integer")
     approved = policy.get("status") == "approved"
     approval = policy.get("approval")
@@ -248,7 +258,7 @@ def evaluate_runtime_window(
             raise ValueError("approved runtime thresholds are required")
         for key in ("max_server_error_rate", "max_p95_duration_ms", "max_p95_db_duration_ms"):
             value = thresholds.get(key)
-            if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
+            if not _finite_number(value) or value < 0:
                 raise ValueError(f"approved threshold {key} must be non-negative")
         if thresholds["max_server_error_rate"] > 1:
             raise ValueError("max_server_error_rate must be between zero and one")
