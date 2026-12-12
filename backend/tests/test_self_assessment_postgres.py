@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL"),
@@ -390,3 +391,41 @@ def test_shared_invalidation_is_visible_but_private_caregiver_events_are_not():
             SelfAssessmentInvalidationEvent.person_id == str(person_id),
         ).all()
         assert {event.source_record_id for event in visible_to_owner} == {"shared-event", "private-event"}
+
+
+def test_postgres_enforces_single_running_assessment_per_caregiver_scope():
+    client = TestClient(app)
+    created, _headers = _new_scoped_caregiver(client)
+    person_id = created["person"]["id"]
+    caregiver_id = created["caregiver"]["id"]
+    with SessionLocal() as db:
+        db.info["scal_person_id"] = str(person_id)
+        db.info["scal_caregiver_id"] = str(caregiver_id)
+        db.add(SelfAssessmentRun(
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            idempotency_key=uuid.uuid4().hex + uuid.uuid4().hex,
+            status="running",
+            attempt_count=1,
+            force_full=False,
+            engine_version="test-engine",
+            registry_version="test-registry",
+        ))
+        db.commit()
+
+    with SessionLocal() as db:
+        db.info["scal_person_id"] = str(person_id)
+        db.info["scal_caregiver_id"] = str(caregiver_id)
+        db.add(SelfAssessmentRun(
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            idempotency_key=uuid.uuid4().hex + uuid.uuid4().hex,
+            status="running",
+            attempt_count=1,
+            force_full=False,
+            engine_version="test-engine",
+            registry_version="test-registry",
+        ))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
