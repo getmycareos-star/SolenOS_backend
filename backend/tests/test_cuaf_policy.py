@@ -352,3 +352,17 @@ def test_postgres_assertion_trigger_rejects_epistemic_self_certification_and_act
     assert '"source_proposal_id": companion_proposal_id' in companion
     assert 'id=companion_proposal_id' in companion
     assert 'uuid.uuid5(uuid.NAMESPACE_URL, f"solenos:companion-care-correction:' in companion
+
+
+def test_caregiver_correction_approval_binds_both_assertion_rows():
+    from pathlib import Path
+
+    source = (Path(__file__).parents[1] / "app" / "services" / "learning.py").read_text(encoding="utf-8")
+    payload_start = source.index("cuaf_correction_payload = {")
+    payload_end = source.index("\n            }", payload_start)
+    payload = source[payload_start:payload_end]
+    for key in (
+        '"previous_assertion_id"', '"expected_asserted_value"', '"asserted_value"',
+        '"subject_id"', '"subject_type"', '"field"', '"assertion_kind"',
+    ):
+        assert key in payload
