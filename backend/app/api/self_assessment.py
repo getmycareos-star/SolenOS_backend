@@ -5,6 +5,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, text
+from sqlalchemy.exc import IntegrityError
 from app.core.database import get_db
 from app.api.collaboration import _scope
 from app.models.self_assessment import SelfAssessmentSnapshot, SelfAssessmentInvalidationEvent, SelfAssessmentRun
@@ -220,7 +221,7 @@ def run_self_assessment(
         SelfAssessmentInvalidationEvent.id.desc(),
     ).first()
     run_started_at = db.execute(text("SELECT clock_timestamp()")).scalar_one()
-    stale_before = run_started_at - timedelta(minutes=30)
+    stale_before = run_started_at - timedelta(hours=2)
     stale_runs = db.query(SelfAssessmentRun).filter(
         SelfAssessmentRun.person_id == str(person_id),
         SelfAssessmentRun.caregiver_id == str(caregiver_id),
@@ -321,7 +322,14 @@ def run_self_assessment(
     db.flush()
     run_id = str(run.id)
     run_attempt_count = int(run.attempt_count)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "self_assessment_run_already_in_progress", "retry_after_seconds": 30},
+        ) from exc
 
     dependencies_unchanged = (
         latest_snapshot is not None
@@ -483,6 +491,42 @@ def run_self_assessment(
             "attempt_count": run_attempt_count,
             "idempotency_key": run_idempotency_key,
         },
+    }
+
+
+
+
+@router.get("/runs")
+def get_assessment_runs(
+    request: Request,
+    limit: int = 50,
+    db: Session = Depends(get_db),
+):
+    person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
+    bounded_limit = max(1, min(int(limit), 100))
+    rows = db.query(SelfAssessmentRun).filter(
+        SelfAssessmentRun.person_id == str(person_id),
+        SelfAssessmentRun.caregiver_id == str(caregiver_id),
+    ).order_by(
+        SelfAssessmentRun.created_at.desc(),
+        SelfAssessmentRun.id.desc(),
+    ).limit(bounded_limit).all()
+    return {
+        "items": [{
+            "id": row.id,
+            "status": row.status,
+            "attempt_count": row.attempt_count,
+            "force_full": row.force_full,
+            "engine_version": row.engine_version,
+            "registry_version": row.registry_version,
+            "source_event_cursor": row.source_event_cursor,
+            "snapshot_id": row.snapshot_id,
+            "started_at": row.started_at,
+            "completed_at": row.completed_at,
+            "failed_at": row.failed_at,
+            "error_code": row.error_code,
+            "created_at": row.created_at,
+        } for row in rows],
     }
 
 
