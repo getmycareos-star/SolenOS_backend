@@ -62,7 +62,7 @@ def decide_quality_state(
     contract_nodeids: dict[str, list[str]] = {}
     for contract in contracts:
         nodes = contract.get("test_nodeids")
-        if not isinstance(nodes, list) or any(not isinstance(node, str) or not node.strip() for node in nodes):
+        if not isinstance(nodes, list) or not nodes or any(not isinstance(node, str) or not node.strip() for node in nodes):
             raise ValueError(f"{contract['id']} has malformed test node IDs")
         if len(nodes) != len(set(nodes)):
             raise ValueError(f"{contract['id']} has duplicate test node IDs")
@@ -128,6 +128,8 @@ def decide_quality_state(
                         break
 
     report_integrity = "PASS" if report_reason is None else "BLOCKED"
+    if required_layers is not None and not isinstance(required_layers, dict):
+        raise ValueError("required_layers must be an object")
     layer_inputs = required_layers or {}
     layer_decisions = {
         name: _layer_state(value, commit_sha)
