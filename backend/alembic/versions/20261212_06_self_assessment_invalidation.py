@@ -31,6 +31,7 @@ DIRECT_SOURCES = (
     "care_follow_up_links", "care_reconciliation_records", "care_conflicts",
     "record_provenance", "caregiver_observations", "caregiver_contexts",
     "caregiver_perspectives", "corrections", "appointments",
+    "care_continuity_execution_receipts",
     "appointment_workspace_records", "appointment_workspace_revisions",
 )
 PRIVATE_DIRECT_SOURCES = {"caregiver_contexts", "caregiver_perspectives"}
