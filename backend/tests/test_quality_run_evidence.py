@@ -163,3 +163,39 @@ def test_not_ready_accuracy_dataset_is_explicit_and_never_reported_as_a_score(tm
     assert report["accuracy_evaluation_evidence"]["case_count"] == 0
     assert "accuracy_score" not in report
     assert report["gate_result"] == "passed"
+
+
+def test_scenario_evidence_builder_binds_full_matrix_to_exact_run_and_contract_gaps(tmp_path):
+    registry_path = ROOT / "backend/quality/quality_contracts.json"
+    matrix_path = ROOT / "backend/quality/quality_scenario_matrix.json"
+    registry = json.loads(registry_path.read_text(encoding="utf-8"))
+    registry_hash = hashlib.sha256(registry_path.read_bytes()).hexdigest()
+    nodeids = sorted({
+        node for contract in registry["contracts"]
+        for node in contract["test_nodeids"]
+    })
+    plugin_path = ROOT / "backend/scripts/quality_pytest_plugin.py"
+    plugin_spec = importlib.util.spec_from_file_location("quality_pytest_plugin_for_scenario_test", plugin_path)
+    assert plugin_spec and plugin_spec.loader
+    plugin = importlib.util.module_from_spec(plugin_spec)
+    plugin_spec.loader.exec_module(plugin)
+    report = plugin.build_report(
+        registry,
+        {node: "passed" for node in nodeids},
+        commit_sha="a" * 40,
+        workflow_run_id=901,
+        registry_sha256=registry_hash,
+    )
+    report_path = tmp_path / "quality-test-results.json"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    result = MODULE.build_quality_scenario_evidence(
+        matrix_path=matrix_path,
+        registry_path=registry_path,
+        test_report_path=report_path,
+        commit_sha="a" * 40,
+        run_id=901,
+    )
+    assert result["scenario_count"] == 7
+    assert result["decision"] == "PARTIAL"
+    assert all(item["state"] == "PASS" for item in result["scenario_results"])
+    assert result["scope"]["scenario_pass_is_not_full_contract_certification"] is True
