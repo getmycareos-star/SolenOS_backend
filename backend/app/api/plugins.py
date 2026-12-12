@@ -27,15 +27,16 @@ def _google_calendar_available() -> bool:
     settings = get_settings()
     if not settings.google_calendar_enabled:
         return False
-    if not all((
+    required_values = (
         settings.google_oauth_client_id,
         settings.google_oauth_client_secret,
         settings.google_oauth_redirect_uri,
         settings.plugin_token_encryption_key,
-    )):
+    )
+    if not all(isinstance(value, str) and value.strip() for value in required_values):
         return False
     try:
-        Fernet(settings.plugin_token_encryption_key.encode("ascii"))
+        Fernet(settings.plugin_token_encryption_key.strip().encode("ascii"))
     except (ValueError, UnicodeEncodeError):
         return False
     return True
@@ -83,7 +84,7 @@ def _settings():
     s = get_settings()
     if not s.google_calendar_enabled:
         raise HTTPException(503, "Google Calendar is temporarily unavailable.")
-    if not all((s.google_oauth_client_id, s.google_oauth_client_secret, s.google_oauth_redirect_uri, s.plugin_token_encryption_key)):
+    if not _google_calendar_available():
         raise HTTPException(503, "Google Calendar is not configured yet.")
     return s
 
