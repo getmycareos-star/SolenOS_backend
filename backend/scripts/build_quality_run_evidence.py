@@ -92,6 +92,8 @@ def build_quality_decision(
     registry: dict[str, Any],
     test_report: dict[str, Any],
     commit_sha: str,
+    expected_registry_sha256: str,
+    expected_run_id: int,
     workflow_run_url: str,
     job_results: dict[str, str],
     required_jobs: list[str],
@@ -115,6 +117,8 @@ def build_quality_decision(
         registry=registry,
         test_report=test_report,
         commit_sha=commit_sha,
+        expected_registry_sha256=expected_registry_sha256,
+        expected_run_id=expected_run_id,
         required_layers=layers,
     )
 
@@ -175,6 +179,8 @@ def build_report(
                 registry=registry_payload,
                 test_report=test_report_payload,
                 commit_sha=commit_sha,
+                expected_registry_sha256=hashlib.sha256(registry_path.read_bytes()).hexdigest(),
+                expected_run_id=run_id,
                 workflow_run_url=f"{server_url.rstrip('/')}/{repository}/actions/runs/{run_id}",
                 job_results=normalized,
                 required_jobs=required,
