@@ -324,6 +324,7 @@ SOURCE_CAPABILITY_DEPENDENCIES = {
     "caregiver_workflow_baselines": ("caregiver_burden_reduction",),
     "product_usage_events": ("caregiver_burden_reduction",),
     "caregiver_consents": ("caregiver_adaptation", "caregiver_burden_reduction"),
+    "caregiver_access_grants": ("caregiver_adaptation", "trust_and_reliability"),
     "caregiver_perspectives": ("caregiver_adaptation", "caregiver_burden_reduction"),
     "caregiver_contexts": ("caregiver_adaptation",),
     "capture_analyses": ("information_quality", "information_integration", "trust_and_reliability"),
