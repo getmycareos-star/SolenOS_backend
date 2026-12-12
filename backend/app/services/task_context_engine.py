@@ -26,6 +26,7 @@ def seed_task_context_contract(
     change_reason: str,
     owner_caregiver_id: str | None = None,
     due_at: datetime | None = None,
+    replace_system_default_expectations: bool = False,
 ) -> OpenLoopIntelligence:
     """Create revision 1 for a newly accepted responsibility in the caller transaction.
 
@@ -49,11 +50,31 @@ def seed_task_context_contract(
             and (str(ref.get("type")), str(ref.get("id"))) not in existing_keys
         ]
         owner_changed = existing.owner_caregiver_id is None and owner_caregiver_id is not None
-        if additions or owner_changed:
+        is_replaceable_default = (
+            replace_system_default_expectations
+            and len(existing.expectations or []) == 1
+            and isinstance((existing.expectations or [{}])[0], dict)
+            and (existing.expectations or [{}])[0].get("system_default") is True
+        )
+        if additions or owner_changed or is_replaceable_default:
             if additions:
                 existing.context_refs = existing_refs + additions
             if owner_changed:
                 existing.owner_caregiver_id = owner_caregiver_id
+            if is_replaceable_default:
+                existing.expectations = [{
+                    "id": str(item["id"]),
+                    "outcome": str(item["outcome"]),
+                    "acceptance_criteria": [
+                        str(value) for value in item.get("acceptance_criteria", [])
+                        if isinstance(value, str) and value.strip()
+                    ],
+                    "status": "pending",
+                    "evidence_ids": [],
+                    "rationale": None,
+                } for item in expectations if isinstance(item, dict)]
+                if not existing.expectations:
+                    raise ValueError("A source-specific responsibility requires at least one intended outcome.")
             existing.revision += 1
             existing.updated_at = datetime.now(timezone.utc)
             db.add(OpenLoopIntelligenceRevision(
