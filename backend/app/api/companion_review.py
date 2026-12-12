@@ -353,7 +353,15 @@ def create_companion_care_update_from_message(
             detail="SolenOS could not verify the relevant Care Record context. No care-report proposal was created; retry after refreshing.",
         )
 
-    companion_proposal_id = str(uuid.uuid4())
+    existing = db.query(AIOutputLCRProposal).filter(
+        AIOutputLCRProposal.person_id == person_id,
+        AIOutputLCRProposal.caregiver_id == caregiver_id,
+        AIOutputLCRProposal.proposal_type == "companion_care_observation",
+        AIOutputLCRProposal.source_message_id == source_message.id,
+        AIOutputLCRProposal.candidate_index == 0,
+        AIOutputLCRProposal.proposal_version == 1,
+    ).first()
+    companion_proposal_id = str(existing.id) if existing is not None else str(uuid.uuid4())
     cuaf_action = create_action_proposal(
         db, interaction=cuaf_interaction, person_id=person_id, caregiver_id=caregiver_id,
         operation="lcr.assertion.create",
@@ -373,14 +381,6 @@ def create_companion_care_update_from_message(
         idempotency_key="companion-care-report:" + str(source_message.id),
     )
 
-    existing = db.query(AIOutputLCRProposal).filter(
-        AIOutputLCRProposal.person_id == person_id,
-        AIOutputLCRProposal.caregiver_id == caregiver_id,
-        AIOutputLCRProposal.proposal_type == "companion_care_observation",
-        AIOutputLCRProposal.source_message_id == source_message.id,
-        AIOutputLCRProposal.candidate_index == 0,
-        AIOutputLCRProposal.proposal_version == 1,
-    ).first()
     if existing is not None:
         existing_change = dict(existing.proposed_change_json or {})
         if not existing_change.get("cuaf_interaction_id") or not existing_change.get("cuaf_action_proposal_id"):
@@ -726,7 +726,7 @@ def review_companion_care_update(
         )
         if corrected_context.get("status") == "unavailable":
             raise HTTPException(status_code=503, detail="The corrected report could not be checked against the Care Record. No corrected proposal was created.")
-        corrected_proposal_id = str(uuid.uuid4())
+        corrected_proposal_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"solenos:companion-care-correction:{proposal.id}:{int(proposal.proposal_version or 1) + 1}"))
         corrected_action = create_action_proposal(
             db, interaction=corrected_interaction, person_id=person_id, caregiver_id=caregiver_id,
             operation="lcr.assertion.create",
