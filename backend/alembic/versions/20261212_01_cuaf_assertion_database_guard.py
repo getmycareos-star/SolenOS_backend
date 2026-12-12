@@ -306,7 +306,7 @@ def upgrade():
             allowed_writes := CASE WHEN operation_name = 'lcr.assertion.correct' THEN 2 ELSE 1 END;
             SELECT count(*) INTO used_writes
             FROM cuaf_assertion_write_receipts
-            WHERE authorization_id = authorization_row.id;
+            WHERE cuaf_assertion_write_receipts.authorization_id = authorization_row.id;
             IF used_writes >= allowed_writes THEN
                 RAISE EXCEPTION 'The CUAF authorization has already been consumed';
             END IF;
