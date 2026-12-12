@@ -22,8 +22,8 @@ def upgrade():
         op.create_table(
             "cuaf_context_verifications",
             sa.Column("id", sa.String(36), primary_key=True),
-            sa.Column("interaction_id", sa.String(36), sa.ForeignKey("cuaf_interactions.id", ondelete="RESTRICT"), nullable=False),
-            sa.Column("interpretation_id", sa.String(36), sa.ForeignKey("cuaf_interpretations.id", ondelete="RESTRICT"), nullable=False),
+            sa.Column("interaction_id", sa.String(36), sa.ForeignKey("cuaf_interactions.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("interpretation_id", sa.String(36), sa.ForeignKey("cuaf_interpretations.id", ondelete="CASCADE"), nullable=False),
             sa.Column("person_id", sa.String(), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
             sa.Column("caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False),
             sa.Column("verification_revision", sa.Integer(), nullable=False),
@@ -69,8 +69,14 @@ def upgrade():
     bind.execute(sa.text("DROP TRIGGER IF EXISTS trg_cuaf_context_verifications_immutable ON cuaf_context_verifications"))
     bind.execute(sa.text("""
         CREATE TRIGGER trg_cuaf_context_verifications_immutable
-        BEFORE UPDATE OR DELETE ON cuaf_context_verifications
+        BEFORE UPDATE ON cuaf_context_verifications
         FOR EACH ROW EXECUTE FUNCTION reject_cuaf_context_verification_mutation()
+    """))
+    bind.execute(sa.text("DROP TRIGGER IF EXISTS trg_cuaf_context_verifications_no_truncate ON cuaf_context_verifications"))
+    bind.execute(sa.text("""
+        CREATE TRIGGER trg_cuaf_context_verifications_no_truncate
+        BEFORE TRUNCATE ON cuaf_context_verifications
+        FOR EACH STATEMENT EXECUTE FUNCTION reject_cuaf_context_verification_mutation()
     """))
 
 
