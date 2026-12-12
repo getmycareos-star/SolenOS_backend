@@ -662,6 +662,8 @@ jobs:
             };
             const qwenRequired = context.eventName === "push" || context.eventName === "workflow_dispatch";
             const qualityTestResult = "${{ steps.quality_evidence.outputs.quality_test_result }}";
+            const qualityDecision = "${{ steps.quality_evidence.outputs.quality_engine_decision }}";
+            const scenarioDecision = "${{ steps.quality_evidence.outputs.quality_scenario_decision }}";
             const success = results.backend === "success"
               && results.postgres_migration === "success"
               && qualityTestResult === "passed"
@@ -673,6 +675,28 @@ jobs:
               state: success ? "success" : "failure",
               context: "backend-tests-main-validation",
               description: `backend=${results.backend}; postgres_migration=${results.postgres_migration}; quality_tests=${qualityTestResult}; qwen=${results.qwen_image_build}; qwen_required=${qwenRequired}`,
+              target_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+            });
+
+            const decisionToState = value => {
+              if (value === "PASS") return "success";
+              if (value === "FAIL") return "failure";
+              if (value === "BLOCKED" || value === "not_provided") return "error";
+              if (value === "PARTIAL") return "pending";
+              return "error";
+            };
+            const decisionStates = [decisionToState(qualityDecision), decisionToState(scenarioDecision)];
+            const qualityState = decisionStates.includes("failure") ? "failure"
+              : decisionStates.includes("error") ? "error"
+              : decisionStates.includes("pending") ? "pending"
+              : "success";
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: context.sha,
+              state: qualityState,
+              context: "solenos-quality-engine-contract-decision",
+              description: `contracts=${qualityDecision}; scenarios=${scenarioDecision}`,
               target_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
             });
   qwen-image-build:
