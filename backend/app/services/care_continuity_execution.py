@@ -804,16 +804,6 @@ def _persist_correction_dependency_reassessments(
         dependent_id = str(item.get("record_id") or "").strip()
         if not dependent_type or not dependent_id:
             continue
-        existing = db.query(CareDependencyReassessment.id).filter(
-            CareDependencyReassessment.person_id == person_id,
-            CareDependencyReassessment.correction_id == correction.id,
-            CareDependencyReassessment.dependent_type == dependent_type,
-            CareDependencyReassessment.dependent_id == dependent_id,
-        ).first()
-        if existing is not None:
-            existing_count += 1
-            continue
-
         path = item.get("dependency_path") if isinstance(item.get("dependency_path"), list) else []
         revision_vector = []
         for node in path:
@@ -882,6 +872,16 @@ def _persist_correction_dependency_reassessments(
                     idempotency_key=event_key,
                     actor="correction_reassessment",
                 ))
+
+        existing = db.query(CareDependencyReassessment.id).filter(
+            CareDependencyReassessment.person_id == person_id,
+            CareDependencyReassessment.correction_id == correction.id,
+            CareDependencyReassessment.dependent_type == dependent_type,
+            CareDependencyReassessment.dependent_id == dependent_id,
+        ).first()
+        if existing is not None:
+            existing_count += 1
+            continue
 
         db.add(CareDependencyReassessment(
             id=str(uuid.uuid4()),
