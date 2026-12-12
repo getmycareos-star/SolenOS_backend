@@ -123,6 +123,9 @@ jobs:
       - name: Upgrade legacy PostgreSQL schema to head
         working-directory: backend
         run: python -m alembic upgrade head
+      - name: Verify CUAF rejects raw SQL assertion writes and truncate bypasses
+        working-directory: backend
+        run: python -m pytest tests/test_cuaf_assertion_database_guard_postgres.py -q -vv
 
       - name: Verify consent-gated continuous learning, feedback isolation and erasure on PostgreSQL
         working-directory: backend
