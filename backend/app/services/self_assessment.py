@@ -148,6 +148,43 @@ def assess_capability_registry(
     }
 
 
+def merge_incremental_capability_evidence(
+    previous_assessment: dict[str, Any],
+    current_evidence: dict[str, dict[str, Any]],
+    affected_capabilities: list[str] | tuple[str, ...],
+) -> dict[str, dict[str, Any]]:
+    """Reuse prior evidence only for capabilities outside the invalidated dependency set.
+
+    Source collection may still be full while the LCR projection remains the
+    authoritative shared dependency. This function makes capability-state
+    recomposition incremental and deterministic; unknown dependencies must
+    select all capabilities rather than calling this with an incomplete set.
+    """
+    previous = previous_assessment.get("capabilities")
+    if not isinstance(previous, dict):
+        return current_evidence
+    affected = set(affected_capabilities)
+    merged: dict[str, dict[str, Any]] = {}
+    for capability, current in current_evidence.items():
+        prior = previous.get(capability)
+        if capability in affected or not isinstance(prior, dict):
+            merged[capability] = current
+            continue
+        merged[capability] = {
+            "status": prior.get("status", "unknown"),
+            "exists": bool(prior.get("exists")),
+            "integrated": bool(prior.get("integrated")),
+            "evidence": list(prior.get("evidence") or []),
+            "source_revision": prior.get("source_revision"),
+            "reasons": list(prior.get("reasons") or []),
+            "dimensions": dict(prior.get("dimensions") or {}),
+            "demonstrated_improvement": bool(prior.get("demonstrated_improvement")),
+            "improvement_evidence": list(prior.get("improvement_evidence") or []),
+            "reliability_verified": bool(prior.get("reliably_operational")),
+        }
+    return merged
+
+
 def persist_assessment_snapshot(
     db: Any,
     *,
