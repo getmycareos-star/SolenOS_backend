@@ -2083,6 +2083,48 @@ def build_lcr_context(
             field_names.insert(0, "id")
         selected_columns = [table.c[name] for name in field_names]
         statement = select(*selected_columns).where(table.c.person_id == str(person_id))
+        if source_name == "decisions":
+            reassessment_table = metadata.tables.get("care_dependency_reassessments")
+            required_reassessment_columns = {
+                "id", "person_id", "dependent_type", "dependent_id",
+                "outcome_status", "supersedes_id",
+            }
+            if (
+                reassessment_table is None
+                or not required_reassessment_columns.issubset(reassessment_table.c.keys())
+            ):
+                sources[source_name] = {
+                    "status": "unavailable_dependency_review",
+                    "table": table_name,
+                    "items": [],
+                    "returned_count": 0,
+                    "candidate_count": 0,
+                    "candidate_scan_complete": False,
+                    "returned_history_complete": False,
+                    "has_more": False,
+                    "limit": limit,
+                    "interpretation_limit": (
+                        "Care decisions were withheld because correction-dependent review status "
+                        "could not be checked."
+                    ),
+                }
+                missing_required.append(source_name)
+                continue
+            reviewed_reassessment_ids = select(reassessment_table.c.supersedes_id).where(
+                reassessment_table.c.person_id == str(person_id),
+                reassessment_table.c.dependent_type == "care_decision",
+                reassessment_table.c.outcome_status.in_(
+                    ("reviewed_current", "reviewed_rejected", "reviewed_corrected")
+                ),
+                reassessment_table.c.supersedes_id.is_not(None),
+            )
+            pending_decision_ids = select(reassessment_table.c.dependent_id).where(
+                reassessment_table.c.person_id == str(person_id),
+                reassessment_table.c.dependent_type == "care_decision",
+                reassessment_table.c.outcome_status == "review_required",
+                ~reassessment_table.c.id.in_(reviewed_reassessment_ids),
+            )
+            statement = statement.where(~table.c.id.in_(pending_decision_ids))
         if source_name == "contradiction_resolution_events":
             # person_id on the history row is necessary but not sufficient:
             # a malformed/orphaned row could point at a contradiction owned by
