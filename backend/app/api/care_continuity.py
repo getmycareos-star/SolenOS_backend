@@ -3563,10 +3563,7 @@ def review_medication_change_question(
         }
         expected_answer = (
             f"Medication status: {replay_status}."
-            if replay_status is not None else
-            "Medication instructions: Confirmed instructions: " + "; ".join(
-                f"{field}: {value}" for field, value in normalized_replay_instructions.items()
-            )
+            if replay_status is not None else "Medication instructions:"
         )
         if normalized_replay_instructions:
             expected_answer += " Confirmed instructions: " + "; ".join(
