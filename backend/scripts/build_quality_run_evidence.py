@@ -123,6 +123,34 @@ def build_quality_decision(
     )
 
 
+def build_quality_scenario_evidence(
+    *,
+    matrix_path: Path,
+    registry_path: Path,
+    test_report_path: Path,
+    commit_sha: str,
+    run_id: int,
+) -> dict[str, Any]:
+    """Build exact-run longitudinal scenario outcomes from registered pytest nodes."""
+    runner_path = Path(__file__).resolve().parent / "run_quality_scenario_matrix.py"
+    spec = importlib.util.spec_from_file_location("solenos_quality_scenario_runner", runner_path)
+    if spec is None or spec.loader is None:
+        raise ValueError("quality scenario runner could not be loaded")
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    matrix = json.loads(matrix_path.read_text(encoding="utf-8"))
+    registry = json.loads(registry_path.read_text(encoding="utf-8"))
+    test_report = json.loads(test_report_path.read_text(encoding="utf-8"))
+    return runner.evaluate_scenarios(
+        matrix=matrix,
+        registry=registry,
+        test_report=test_report,
+        commit_sha=commit_sha,
+        registry_sha256=hashlib.sha256(registry_path.read_bytes()).hexdigest(),
+        workflow_run_id=run_id,
+    )
+
+
 def build_report(
     *,
     commit_sha: str,
@@ -136,6 +164,7 @@ def build_report(
     quality_test_report_path: Path | None = None,
     accuracy_policy_path: Path | None = None,
     accuracy_dataset_path: Path | None = None,
+    scenario_matrix_path: Path | None = None,
 ) -> dict[str, Any]:
     if not SHA.fullmatch(commit_sha):
         raise ValueError("GITHUB_SHA must be a full 40-character commit SHA")
@@ -191,6 +220,29 @@ def build_report(
                 "reason": "quality_decision_evaluation_failed",
                 "errors": [str(exc)],
             }
+    scenario_evidence: dict[str, Any] = {"decision": "not_provided"}
+    if (
+        scenario_matrix_path is not None
+        and scenario_matrix_path.is_file()
+        and quality_test_report_path is not None
+        and quality_test_report_path.is_file()
+        and registry_path.is_file()
+    ):
+        try:
+            scenario_evidence = build_quality_scenario_evidence(
+                matrix_path=scenario_matrix_path,
+                registry_path=registry_path,
+                test_report_path=quality_test_report_path,
+                commit_sha=commit_sha,
+                run_id=run_id,
+            )
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            scenario_evidence = {
+                "decision": "BLOCKED",
+                "reason": "scenario_evidence_evaluation_failed",
+                "errors": [str(exc)],
+            }
+
     passed = all(normalized[name] == "success" for name in required)
     passed = passed and quality_test_result == "passed" and accuracy_evaluation_status != "invalid"
 
@@ -217,6 +269,7 @@ def build_report(
         "accuracy_evaluation_evidence": accuracy_evaluation_evidence,
         "gate_result": "passed" if passed else "not_certified",
         "quality_decision": quality_decision,
+        "quality_scenario_evidence": scenario_evidence,
         "scope": {
             "workflow_level_only": True,
             "individual_contracts_verified": False,
@@ -248,6 +301,7 @@ def main() -> int:
             quality_test_report_path=ROOT / "reports" / "quality-test-results.json",
             accuracy_policy_path=ROOT / "backend" / "quality" / "accuracy_evaluation_policy.json",
             accuracy_dataset_path=ROOT / "backend" / "quality" / "accuracy_evaluation_dataset.json",
+            scenario_matrix_path=ROOT / "backend" / "quality" / "quality_scenario_matrix.json",
         )
         OUTPUT.parent.mkdir(parents=True, exist_ok=True)
         OUTPUT.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
