@@ -2,8 +2,8 @@
 
 PASS requires complete, exact-revision evidence for every required layer and no
 known gaps. PARTIAL means valid evidence exists but coverage remains incomplete.
-BLOCKED means evidence needed to make a decision is absent, stale or malformed.
-FAIL means a verified required check failed. No model-generated judgement enters.
+BLOCKED means evidence needed to decide is absent, stale or malformed.
+FAIL means a valid, exact-run required check failed. No model judgement enters.
 """
 from __future__ import annotations
 
@@ -11,18 +11,19 @@ import re
 from typing import Any
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
+DIGEST = re.compile(r"^[0-9a-f]{64}$")
 STATES = {"PASS", "PARTIAL", "BLOCKED", "FAIL"}
 
 
 def _layer_state(value: Any, expected_sha: str) -> tuple[str, str | None]:
     if not isinstance(value, dict):
         return "BLOCKED", "layer_evidence_missing"
-    if value.get("commit_sha") != expected_sha or not SHA.fullmatch(str(value.get("commit_sha", ""))):
+    candidate_sha = value.get("commit_sha")
+    if not isinstance(candidate_sha, str) or not SHA.fullmatch(candidate_sha) or candidate_sha != expected_sha:
         return "BLOCKED", "layer_commit_sha_mismatch"
-    status = value.get("status")
-    if status == "failed":
+    if value.get("status") == "failed":
         return "FAIL", "required_layer_failed"
-    if status != "passed":
+    if value.get("status") != "passed":
         return "BLOCKED", "required_layer_not_passed"
     if not isinstance(value.get("evidence_ref"), str) or not value["evidence_ref"].strip():
         return "BLOCKED", "layer_evidence_reference_missing"
@@ -30,91 +31,103 @@ def _layer_state(value: Any, expected_sha: str) -> tuple[str, str | None]:
 
 
 def decide_quality_state(
-    *, registry: dict[str, Any], test_report: dict[str, Any],
-    commit_sha: str, expected_registry_sha256: str, expected_run_id: int,
+    *,
+    registry: dict[str, Any],
+    test_report: dict[str, Any],
+    commit_sha: str,
+    expected_registry_sha256: str,
+    expected_run_id: int,
     required_layers: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Derive per-contract and system states without hiding unknown coverage."""
-    if not SHA.fullmatch(commit_sha):
+    """Derive contract and system decisions from exact, internally consistent evidence."""
+    if not isinstance(commit_sha, str) or not SHA.fullmatch(commit_sha):
         raise ValueError("decision requires a full exact commit SHA")
+    if not isinstance(expected_registry_sha256, str) or not DIGEST.fullmatch(expected_registry_sha256):
+        raise ValueError("decision requires the exact quality register SHA-256")
+    if not isinstance(expected_run_id, int) or expected_run_id <= 0:
+        raise ValueError("decision requires a positive workflow run ID")
+    if not isinstance(registry, dict) or not isinstance(test_report, dict):
+        raise ValueError("registry and test report must be objects")
+
     contracts = registry.get("contracts")
     if not isinstance(contracts, list) or not contracts:
         raise ValueError("quality contract register must contain contracts")
-    if not isinstance(test_report, dict):
-        raise ValueError("quality test report must be an object")
+    if any(not isinstance(item, dict) or not isinstance(item.get("id"), str) for item in contracts):
+        raise ValueError("quality contract register contains malformed contracts")
+    contract_ids = [item["id"] for item in contracts]
+    if len(contract_ids) != len(set(contract_ids)):
+        raise ValueError("quality contract register contains duplicate contract IDs")
 
-    report_sha = test_report.get("commit_sha")
-    registry_sha = test_report.get("quality_contract_register_sha256")
-    expected_nodes = sorted({
-        nodeid for contract in contracts if isinstance(contract, dict)
-        for nodeid in (contract.get("test_nodeids") or [])
-        if isinstance(nodeid, str)
-    })
+    expected_nodes: set[str] = set()
+    contract_nodeids: dict[str, list[str]] = {}
+    for contract in contracts:
+        nodes = contract.get("test_nodeids")
+        if not isinstance(nodes, list) or any(not isinstance(node, str) or not node.strip() for node in nodes):
+            raise ValueError(f"{contract['id']} has malformed test node IDs")
+        if len(nodes) != len(set(nodes)):
+            raise ValueError(f"{contract['id']} has duplicate test node IDs")
+        contract_nodeids[contract["id"]] = nodes
+        expected_nodes.update(nodes)
+    expected_nodes_sorted = sorted(expected_nodes)
+
+    report_reason: str | None = None
     results = test_report.get("test_results")
     if not isinstance(results, dict):
         results = {}
-    if report_sha != commit_sha:
-        report_integrity, report_reason = "BLOCKED", "test_report_commit_sha_mismatch"
-    elif registry_sha != expected_registry_sha256 or not re.fullmatch(r"[0-9a-f]{64}", str(registry_sha)):
-        report_integrity, report_reason = "BLOCKED", "test_report_registry_digest_mismatch"
-    elif test_report.get("workflow_run_id") != expected_run_id:
-        report_integrity, report_reason = "BLOCKED", "test_report_workflow_run_mismatch"
-    elif test_report.get("expected_nodeids") != expected_nodes:
-        report_integrity, report_reason = "BLOCKED", "test_report_node_inventory_mismatch"
-    elif test_report.get("overall_result") != (
-        "failed" if any(results.get(nodeid) == "failed" for nodeid in expected_nodes)
-        else "passed" if all(results.get(nodeid) == "passed" for nodeid in expected_nodes)
-        else "incomplete"
+        report_reason = "test_report_outcomes_malformed"
+    if report_reason is None and test_report.get("commit_sha") != commit_sha:
+        report_reason = "test_report_commit_sha_mismatch"
+    if report_reason is None and test_report.get("quality_contract_register_sha256") != expected_registry_sha256:
+        report_reason = "test_report_registry_digest_mismatch"
+    if report_reason is None and test_report.get("workflow_run_id") != expected_run_id:
+        report_reason = "test_report_workflow_run_mismatch"
+    if report_reason is None and test_report.get("expected_nodeids") != expected_nodes_sorted:
+        report_reason = "test_report_node_inventory_mismatch"
+    if report_reason is None and set(results) != expected_nodes:
+        report_reason = "test_report_outcome_inventory_mismatch"
+    if report_reason is None and any(
+        not isinstance(results.get(node), str)
+        or results.get(node) not in {"passed", "failed", "skipped", "not_collected"}
+        for node in expected_nodes
     ):
-        report_integrity, report_reason = "BLOCKED", "test_report_overall_result_inconsistent"
-    else:
-        expected_contract_ids = [
-            item.get("id") for item in contracts if isinstance(item, dict)
-        ]
+        report_reason = "test_report_contains_unknown_outcome"
+
+    expected_overall = (
+        "failed" if any(results.get(node) == "failed" for node in expected_nodes)
+        else "passed" if expected_nodes and all(results.get(node) == "passed" for node in expected_nodes)
+        else "incomplete"
+    )
+    if report_reason is None and test_report.get("overall_result") != expected_overall:
+        report_reason = "test_report_overall_result_inconsistent"
+
+    if report_reason is None:
         contract_results = test_report.get("contract_results")
         if not isinstance(contract_results, list) or any(not isinstance(item, dict) for item in contract_results):
-            report_integrity, report_reason = "BLOCKED", "test_report_contract_results_malformed"
+            report_reason = "test_report_contract_results_malformed"
         else:
-            observed_contract_ids = [item.get("contract_id") for item in contract_results]
-            by_contract = {
-                item.get("contract_id"): item for item in contract_results
-                if isinstance(item.get("contract_id"), str)
-            }
-            if (
-                len(observed_contract_ids) != len(set(observed_contract_ids))
-                or set(observed_contract_ids) != set(expected_contract_ids)
-            ):
-                report_integrity, report_reason = "BLOCKED", "test_report_contract_inventory_mismatch"
+            observed_ids = [item.get("contract_id") for item in contract_results]
+            if len(observed_ids) != len(set(observed_ids)) or set(observed_ids) != set(contract_ids):
+                report_reason = "test_report_contract_inventory_mismatch"
             else:
-                report_integrity, report_reason = "PASS", None
-                for contract in contracts:
-                    contract_id = contract["id"]
-                    expected_contract_nodes = set(contract.get("test_nodeids") or [])
-                    item = by_contract[contract_id]
-                    mapped_results = item.get("test_results")
-                    expected_mapped_result = (
-                        "passed" if expected_contract_nodes and all(results.get(n) == "passed" for n in expected_contract_nodes)
-                        else "failed" if any(results.get(n) == "failed" for n in expected_contract_nodes)
+                by_id = {item["contract_id"]: item for item in contract_results}
+                for contract_id, nodes in contract_nodeids.items():
+                    item = by_id[contract_id]
+                    mapped = item.get("test_results")
+                    expected_mapped = (
+                        "passed" if nodes and all(results.get(node) == "passed" for node in nodes)
+                        else "failed" if any(results.get(node) == "failed" for node in nodes)
                         else "incomplete"
                     )
                     if (
-                        not isinstance(mapped_results, dict)
-                        or set(mapped_results) != expected_contract_nodes
-                        or any(mapped_results.get(n) != results.get(n) for n in expected_contract_nodes)
-                        or item.get("mapped_test_result") != expected_mapped_result
+                        not isinstance(mapped, dict)
+                        or set(mapped) != set(nodes)
+                        or any(mapped.get(node) != results.get(node) for node in nodes)
+                        or item.get("mapped_test_result") != expected_mapped
                     ):
-                        report_integrity, report_reason = "BLOCKED", "test_report_contract_outcome_mismatch"
+                        report_reason = "test_report_contract_outcome_mismatch"
                         break
-    elif test_report.get("overall_result") != (
-        "failed" if any(results.get(nodeid) == "failed" for nodeid in expected_nodes)
-        else "passed" if all(results.get(nodeid) == "passed" for nodeid in expected_nodes)
-        else "incomplete"
-    ):
-        report_integrity, report_reason = "BLOCKED", "test_report_overall_result_inconsistent"
-    elif any(not isinstance(results.get(nodeid), str) or results.get(nodeid) not in {"passed", "failed", "skipped", "not_collected"} for nodeid in expected_nodes):
-        report_integrity, report_reason = "BLOCKED", "test_report_contains_unknown_outcome"
-    else:
-        report_integrity, report_reason = "PASS", None
+
+    report_integrity = "PASS" if report_reason is None else "BLOCKED"
     layer_inputs = required_layers or {}
     layer_decisions = {
         name: _layer_state(value, commit_sha)
@@ -125,21 +138,12 @@ def decide_quality_state(
 
     per_contract: dict[str, Any] = {}
     for contract in contracts:
-        if not isinstance(contract, dict) or not isinstance(contract.get("id"), str):
-            raise ValueError("contract register contains malformed contract")
         contract_id = contract["id"]
-        nodeids = contract.get("test_nodeids")
-        if not isinstance(nodeids, list) or not nodeids:
-            per_contract[contract_id] = {
-                "state": "BLOCKED", "reasons": ["contract_test_inventory_missing"],
-                "passed_node_count": 0, "required_node_count": 0,
-                "known_gap_count": len(contract.get("known_gaps") or []),
-                "uncovered_failure_mode_count": len(contract.get("uncovered_failure_modes") or []),
-            }
-            continue
-        statuses = [results.get(nodeid) for nodeid in nodeids]
-        passed = sum(status == "passed" for status in statuses)
-        failed = sum(status == "failed" for status in statuses)
+        nodes = contract_nodeids[contract_id]
+        passed = sum(results.get(node) == "passed" for node in nodes)
+        failed = sum(results.get(node) == "failed" for node in nodes)
+        known_gaps = contract.get("known_gaps")
+        uncovered = contract.get("uncovered_failure_modes")
         reasons: list[str] = []
         if report_integrity != "PASS":
             state = "BLOCKED"
@@ -147,7 +151,7 @@ def decide_quality_state(
         elif failed:
             state = "FAIL"
             reasons.append("one_or_more_mapped_tests_failed")
-        elif passed != len(nodeids):
+        elif passed != len(nodes):
             state = "BLOCKED"
             reasons.append("mapped_test_evidence_incomplete")
         elif failed_layer:
@@ -156,7 +160,7 @@ def decide_quality_state(
         elif blocked_layer:
             state = "BLOCKED"
             reasons.append("required_quality_layer_evidence_incomplete")
-        elif contract.get("known_gaps") or contract.get("uncovered_failure_modes"):
+        elif known_gaps or uncovered:
             state = "PARTIAL"
             reasons.append("known_coverage_gaps_remain")
         elif contract.get("verification_state") != "verified":
@@ -168,25 +172,27 @@ def decide_quality_state(
             "state": state,
             "reasons": reasons,
             "passed_node_count": passed,
-            "required_node_count": len(nodeids),
-            "known_gap_count": len(contract.get("known_gaps") or []),
-            "uncovered_failure_mode_count": len(contract.get("uncovered_failure_modes") or []),
+            "failed_node_count": failed,
+            "required_node_count": len(nodes),
+            "known_gap_count": len(known_gaps or []),
+            "uncovered_failure_mode_count": len(uncovered or []),
         }
 
     states = [item["state"] for item in per_contract.values()]
-    if "FAIL" in states:
-        overall = "FAIL"
-    elif "BLOCKED" in states:
-        overall = "BLOCKED"
-    elif "PARTIAL" in states:
-        overall = "PARTIAL"
-    else:
-        overall = "PASS"
+    overall = (
+        "FAIL" if "FAIL" in states
+        else "BLOCKED" if "BLOCKED" in states
+        else "PARTIAL" if "PARTIAL" in states
+        else "PASS"
+    )
     return {
         "schema_version": 1,
         "artifact_type": "solenos_quality_decision",
         "commit_sha": commit_sha,
+        "workflow_run_id": expected_run_id,
         "decision": overall,
+        "report_integrity": report_integrity,
+        "report_block_reason": report_reason,
         "contract_decisions": per_contract,
         "layer_decisions": {
             name: {"state": state, "reason": reason}
