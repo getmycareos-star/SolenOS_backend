@@ -227,6 +227,7 @@ def test_approved_runtime_failure_propagates_to_quality_decision_and_gate(tmp_pa
         "deployment_commit_sha": sha,
         "status": "FAIL",
         "policy_status": "approved",
+        "approval": {"reviewer_id": "ops-reviewer-1", "approved_at": "2026-12-12T09:00:00+00:00", "change_reference": "OPS-123"},
         "log_sha256": "a" * 64,
         "policy_sha256": "b" * 64,
         "request_count": 40,
