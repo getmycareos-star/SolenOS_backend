@@ -2,7 +2,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.routing import APIRoute
 
-from app.api import calendar_intelligence, plugins
+from app.api import calendar_intelligence, cuaf, plugins
 from app.core.config import Settings
 
 
@@ -83,6 +83,17 @@ def test_every_calendar_intelligence_route_has_the_pause_guard():
     routes = [route for route in calendar_intelligence.router.routes if isinstance(route, APIRoute)]
     assert routes
     assert all(guard in _dependency_calls(route) for route in routes)
+
+
+def test_cuaf_cannot_create_new_calendar_grants_while_paused_but_can_revoke():
+    routes = [route for route in cuaf.router.routes if isinstance(route, APIRoute)]
+    guard = plugins.require_google_calendar_enabled
+    grant = next(route for route in routes if route.path == "/cuaf/permissions" and "POST" in route.methods)
+    listing = next(route for route in routes if route.path == "/cuaf/permissions" and "GET" in route.methods)
+    revoke = next(route for route in routes if route.path == "/cuaf/permissions/{permission_id}/revoke")
+    assert guard in _dependency_calls(grant)
+    assert guard not in _dependency_calls(listing)
+    assert guard not in _dependency_calls(revoke)
 
 
 def test_enabling_google_calendar_is_an_explicit_operator_choice():
