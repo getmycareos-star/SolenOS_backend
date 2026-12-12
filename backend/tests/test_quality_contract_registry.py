@@ -177,3 +177,13 @@ def test_register_rejects_invalid_failure_mode_mapping_key(tmp_path: Path):
     payload["contracts"][0]["uncovered_failure_modes"] = ["negative_case"]
     errors = MODULE.validate_registry(tmp_path, _write_fixture(tmp_path, payload))
     assert any("invalid failure-mode key" in error for error in errors)
+
+
+def test_register_rejects_duplicate_json_object_keys(tmp_path: Path):
+    register = _write_fixture(tmp_path, _payload())
+    register.write_text(
+        '{"schema_version":1,"schema_version":1,"contracts":[]}',
+        encoding="utf-8",
+    )
+    errors = MODULE.validate_registry(tmp_path, register)
+    assert any("duplicate JSON object key" in error for error in errors)
