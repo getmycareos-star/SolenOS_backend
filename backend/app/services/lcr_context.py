@@ -2003,6 +2003,23 @@ def build_lcr_context(
             ).limit(1)
         ).scalar_one_or_none()
 
+    caregiver_labels: dict[str, str] = {}
+    caregivers_table = metadata.tables.get("caregivers")
+    if (
+        caregivers_table is not None
+        and {"id", "person_id", "name"}.issubset(caregivers_table.c.keys())
+    ):
+        caregiver_labels = {
+            str(row.id): str(row.name)
+            for row in db.execute(
+                select(caregivers_table.c.id, caregivers_table.c.name).where(
+                    caregivers_table.c.person_id == str(person_id)
+                )
+            ).all()
+            if row.id and row.name
+        }
+
+    loop_owner_labels: dict[str, str | None] = {}
     sources: dict[str, dict[str, Any]] = {}
     missing_required: list[str] = []
     missing_optional: list[str] = []
@@ -2579,6 +2596,18 @@ def build_lcr_context(
                     if not query_scan and candidate_count > limit:
                         continue
                     item = {key: _safe_value(value, key) for key, value in row_values.items()}
+                    if source_name == "open_loop_records":
+                        assigned_id = str(item.pop("assigned_caregiver_id", "") or "")
+                        owner_label = caregiver_labels.get(assigned_id) or item.get("owner_label")
+                        item["owner_label"] = owner_label
+                        if item.get("id"):
+                            loop_owner_labels[str(item["id"])] = owner_label
+                    if source_name == "open_loop_intelligence":
+                        owner_id = str(item.pop("owner_caregiver_id", "") or "")
+                        item["owner_label"] = (
+                            caregiver_labels.get(owner_id)
+                            or loop_owner_labels.get(str(item.get("loop_id") or ""))
+                        )
                     if source_name == "open_loop_intelligence" and isinstance(item.get("expectations"), list):
                         item["expectations"] = [
                             {key: value for key, value in expectation.items() if key != "system_default"}
