@@ -14,7 +14,7 @@ from app.models.learning_system import ProductUsageEvent
 from app.services.self_assessment import (
     CAPABILITY_REGISTRY, ENGINE_VERSION, REGISTRY_VERSION,
     assess_capability_registry, collect_lcr_capability_evidence,
-    persist_assessment_snapshot,
+    persist_assessment_snapshot, SOURCE_CAPABILITY_DEPENDENCIES,
 )
 
 router = APIRouter(prefix="/self-assessment", tags=["self-assessment"])
@@ -199,14 +199,52 @@ def run_self_assessment(
                 "mode": "incremental_noop",
                 "reason": "no_dependency_events_since_last_snapshot",
                 "reused_snapshot": True,
+                "affected_capabilities": [],
+                "source_event_count": 0,
             },
         }
+    source_events = []
+    if latest_snapshot is not None:
+        source_events = db.query(SelfAssessmentInvalidationEvent).filter(
+            SelfAssessmentInvalidationEvent.person_id == str(person_id),
+            or_(
+                SelfAssessmentInvalidationEvent.caregiver_id.is_(None),
+                SelfAssessmentInvalidationEvent.caregiver_id == str(caregiver_id),
+            ),
+            SelfAssessmentInvalidationEvent.occurred_at > latest_snapshot.assessed_at,
+        ).order_by(
+            SelfAssessmentInvalidationEvent.occurred_at.asc(),
+            SelfAssessmentInvalidationEvent.id.asc(),
+        ).limit(501).all()
+    source_tables = sorted({event.source_table for event in source_events})
+    affected = {
+        capability
+        for source_table in source_tables
+        for capability in SOURCE_CAPABILITY_DEPENDENCIES.get(source_table, ())
+    }
+    all_capabilities = [item[0] for item in CAPABILITY_REGISTRY]
+    dependency_unknown = any(
+        source_table not in SOURCE_CAPABILITY_DEPENDENCIES
+        for source_table in source_tables
+    )
+    if latest_snapshot is None or force_full or len(source_events) > 500 or dependency_unknown:
+        affected_capabilities = all_capabilities
+    else:
+        affected_capabilities = sorted(affected)
     try:
         assessed_at = datetime.now(timezone.utc)
         evidence, metrics, evidence_context = collect_lcr_capability_evidence(
             db, person_id=str(person_id), caregiver_id=str(caregiver_id),
             as_of=assessed_at,
         )
+        evidence_context["refresh_scope"] = {
+            "mode": "full_rebuild",
+            "affected_capabilities": affected_capabilities,
+            "source_tables": source_tables,
+            "source_event_count": len(source_events),
+            "source_event_scan_truncated": len(source_events) > 500,
+            "dependency_mapping_unknown": dependency_unknown,
+        }
         source_revision = evidence_context.get("source_revision")
         assessment = assess_capability_registry(
             evidence, source_revision=source_revision, as_of=assessed_at,
@@ -240,5 +278,7 @@ def run_self_assessment(
             "mode": "full_rebuild",
             "reason": "forced_rebuild" if force_full else "dependency_events_or_engine_version_changed",
             "reused_snapshot": False,
+            "affected_capabilities": affected_capabilities,
+            "source_event_count": len(source_events),
         },
     }
