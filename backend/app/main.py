@@ -96,6 +96,7 @@ from app.services.capture_review import persist_capture_analysis
 from app.models.qwen_background_job import QwenBackgroundJob, QwenJobEvent  # register durable job tables
 from app.models.operational_worker_heartbeat import OperationalWorkerHeartbeat  # register migration-owned worker health table
 from app.services.qwen_background_worker import qwen_worker_loop
+from app.services.qwen_gateway import QwenRequestBudgetMiddleware
 from app.services.reminder_delivery import reminder_delivery_loop
 from app.services.privacy_export_expiry import expire_privacy_exports_once
 
@@ -2771,3 +2772,8 @@ app.routes[:] = [
     route for route in app.routes
     if not getattr(route, "path", "").lower().startswith("/api/v1/community")
 ]
+
+# All synchronous HTTP inference routes share the Netlify proxy request budget.
+# The production evaluation endpoint is excluded inside the middleware because
+# it is a workflow-authorized synthetic acceptance run, not a caregiver request.
+app.add_middleware(QwenRequestBudgetMiddleware)
