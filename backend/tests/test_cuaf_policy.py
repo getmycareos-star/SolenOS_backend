@@ -337,3 +337,10 @@ def test_postgres_assertion_trigger_rejects_epistemic_self_certification_and_act
     assert "payload_json->>'is_baseline' IS DISTINCT FROM 'true'" in migration
     assert "NEW.epistemic_state = 'inferred' AND NEW.source_proposal_id IS NULL" in migration
     assert "NEW.epistemic_state = 'observed'" in migration
+    assert "NEW.created_by_caregiver_id <> authorization_row.caregiver_id" in migration
+    assert "NEW.updated_by_caregiver_id <> authorization_row.caregiver_id" in migration
+    assert "NEW.source_proposal_id IS NOT NULL" in migration
+    assert "NEW.source_conversation_id IS NOT NULL" in migration
+    assert "payload_json ? 'epistemic_state'" in migration
+    assert "payload_json ? 'assertion_status'" in migration
+    assert "payload_json ? 'event_time_text'" in migration
