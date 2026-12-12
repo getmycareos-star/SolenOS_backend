@@ -1,7 +1,5 @@
 name: Quality Engine — exact-main backend system certification
 
-# Changes to this gate also trigger the two expensive exact-SHA evidence workflows.
-
 on:
   workflow_run:
     workflows:
@@ -18,6 +16,7 @@ permissions:
   actions: read
   contents: read
   statuses: write
+  id-token: write
 
 jobs:
   certify:
@@ -25,8 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Evaluate all required workflow runs for the exact main SHA
+        id: certify
         uses: actions/github-script@v7
-        continue-on-error: true
         with:
           script: |
             const sha = context.payload.workflow_run.head_sha;
@@ -58,17 +57,19 @@ jobs:
                 )
                 .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
               const run = candidates[0];
-              if (!run) {
-                results.push({ name: workflow.name, result: "missing", url: null });
-              } else if (run.status !== "completed") {
-                results.push({ name: workflow.name, result: "pending", url: run.html_url });
-              } else {
-                results.push({
-                  name: workflow.name,
-                  result: run.conclusion || "unknown",
-                  url: run.html_url,
-                });
-              }
+              results.push({
+                workflow_id: workflow.id,
+                name: workflow.name,
+                run_id: run ? run.id : null,
+                head_sha: run ? run.head_sha : null,
+                head_branch: run ? run.head_branch : null,
+                event: run ? run.event : null,
+                status: run ? run.status : "missing",
+                conclusion: run ? run.conclusion : null,
+                url: run ? run.html_url : null,
+                result: !run ? "missing" : run.status !== "completed"
+                  ? "pending" : (run.conclusion || "unknown"),
+              });
             }
 
             const pendingStates = ["missing", "pending", "queued", "in_progress", "unknown"];
@@ -94,7 +95,105 @@ jobs:
               target_url: target,
             });
 
+            core.setOutput("certification_state", state);
+            core.setOutput("source_sha", sha);
+            core.setOutput("workflow_runs_json", JSON.stringify(results));
+            const backendRun = results.find(item => item.workflow_id === 390605466);
+            if (backendRun && backendRun.run_id) {
+              core.setOutput("backend_run_id", String(backendRun.run_id));
+            }
+
             core.notice("Quality Engine backend certification for " + sha + ": " + state);
             for (const item of results) {
               core.notice(item.name + ": " + item.result + (item.url ? " (" + item.url + ")" : ""));
             }
+
+      - name: Download exact-SHA Quality Engine source artifact
+        if: steps.certify.outputs.certification_state == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: solenos-quality-engine-evidence-\${{ steps.certify.outputs.source_sha }}
+          run-id: \${{ steps.certify.outputs.backend_run_id }}
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          path: reports
+
+      - name: Build exact-SHA certification envelope
+        if: steps.certify.outputs.certification_state == 'success'
+        id: envelope
+        uses: actions/github-script@v7
+        env:
+          SOURCE_SHA: \${{ steps.certify.outputs.source_sha }}
+          WORKFLOW_RUNS_JSON: \${{ steps.certify.outputs.workflow_runs_json }}
+        with:
+          script: |
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const path = "reports/quality-engine-run-evidence.json";
+            const artifactJson = fs.readFileSync(path, "utf8");
+            const artifact = JSON.parse(artifactJson);
+            if (artifact.commit_sha !== process.env.SOURCE_SHA) {
+              throw new Error("Downloaded Quality Engine artifact belongs to a different commit.");
+            }
+            const workflowRuns = JSON.parse(process.env.WORKFLOW_RUNS_JSON);
+            const certification = {
+              repository: process.env.GITHUB_REPOSITORY,
+              commit_sha: process.env.SOURCE_SHA,
+              workflow_runs: workflowRuns,
+              ingestion_run_id: Number(process.env.GITHUB_RUN_ID),
+              ingestion_run_attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+              ingestion_run_url: \`\${process.env.GITHUB_SERVER_URL}/\${process.env.GITHUB_REPOSITORY}/actions/runs/\${process.env.GITHUB_RUN_ID}\`,
+              workflow_ref: process.env.GITHUB_WORKFLOW_REF,
+            };
+            const envelope = {
+              schema_version: 1,
+              artifact_json: artifactJson,
+              artifact_sha256: crypto.createHash("sha256").update(artifactJson, "utf8").digest("hex"),
+              certification,
+            };
+            fs.mkdirSync("reports", { recursive: true });
+            fs.writeFileSync(
+              "reports/quality-engine-certification-envelope.json",
+              JSON.stringify(envelope, null, 2) + "\n",
+              "utf8"
+            );
+            core.setOutput("artifact_sha256", envelope.artifact_sha256);
+
+      - name: Upload verified exact-SHA certification envelope
+        if: steps.certify.outputs.certification_state == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: solenos-quality-engine-certification-\${{ steps.certify.outputs.source_sha }}
+          path: reports/quality-engine-certification-envelope.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Ingest verified evidence into PostgreSQL
+        if: steps.certify.outputs.certification_state == 'success' && vars.SOLENOS_QUALITY_EVIDENCE_INGEST_URL != ''
+        uses: actions/github-script@v7
+        env:
+          INGEST_URL: \${{ vars.SOLENOS_QUALITY_EVIDENCE_INGEST_URL }}
+        with:
+          script: |
+            const fs = require("fs");
+            const envelope = JSON.parse(
+              fs.readFileSync("reports/quality-engine-certification-envelope.json", "utf8")
+            );
+            const token = await core.getIDToken("api://solenos-quality-evidence");
+            const response = await fetch(process.env.INGEST_URL, {
+              method: "POST",
+              headers: {
+                "Authorization": \`Bearer \${token}\`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(envelope),
+            });
+            const responseText = await response.text();
+            if (!response.ok) {
+              throw new Error(\`Quality evidence ingestion failed (\${response.status}): \${responseText.slice(0, 500)}\`);
+            }
+            core.notice("Exact-main Quality Engine evidence persisted: " + responseText.slice(0, 500));
+
+      - name: Report pending PostgreSQL evidence endpoint configuration
+        if: steps.certify.outputs.certification_state == 'success' && vars.SOLENOS_QUALITY_EVIDENCE_INGEST_URL == ''
+        run: |
+          echo "::warning::Exact-SHA certification envelope was uploaded, but PostgreSQL ingestion is not activated. Set repository variable SOLENOS_QUALITY_EVIDENCE_INGEST_URL to the deployed /api/v1/self-assessment/quality-evidence endpoint."
