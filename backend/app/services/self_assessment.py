@@ -435,6 +435,115 @@ def collect_lcr_capability_evidence(
             reasons.append("unavailable_sources:" + ",".join(sorted(unavailable)))
         if not integrated:
             reasons.append("owning_service_integration_not_demonstrated")
+        dimension_sources = {
+            "continuous_care_understanding": {
+                "dimensions": ("assertions", "evidence_observations"),
+                "freshness": ("evidence_freshness_assessments",),
+                "retrieval": ("assertions", "evidence_observations", "claim_assessments"),
+            },
+            "personal_baseline_refinement": {
+                "coverage": ("baselines",),
+                "stability": ("baselines",),
+                "uncertainty": ("baselines", "uncertainty_assessments"),
+            },
+            "information_quality": {
+                "provenance": ("evidence", "provenance"),
+                "conflicts": ("contradictions", "conflicts"),
+                "missing_information": ("missing_information", "information_gaps"),
+            },
+            "care_coordination": {
+                "responsibilities": ("open_loop_records", "open_loop_intelligence"),
+                "questions": ("open_questions",),
+                "outcomes": ("action_outcomes", "decision_outcomes"),
+            },
+            "intelligence_quality": {
+                "grounding": ("claim_assessments", "evidence_reviews"),
+                "detection": ("change_analyses", "evidence_observations"),
+                "unsupported_conclusions": (),
+            },
+            "caregiver_adaptation": {
+                "authorization": (),
+                "integration": ("caregiver_adaptation_profiles", "caregiver_adaptation_events"),
+                "usefulness": (),
+            },
+            "early_identification": {
+                "longitudinal_evidence": ("evidence_observations", "events"),
+                "reviewed_changes": ("change_analyses", "evidence_reviews"),
+            },
+            "caregiver_burden_reduction": {
+                "effort": (),
+                "duplication": (),
+                "repeated_entry": (),
+            },
+            "information_integration": {
+                "source_coverage": ("evidence", "assertions", "evidence_observations"),
+                "reconciliation": ("reconciliations", "care_state_revisions"),
+                "lineage": ("provenance", "evidence_reviews"),
+            },
+            "relationship_discovery": {
+                "evidence_links": ("provenance", "evidence_observations"),
+                "uncertainty": ("uncertainty_assessments",),
+                "review": ("evidence_reviews",),
+            },
+            "trust_and_reliability": {
+                "integrity": ("care_state_revisions",),
+                "isolation": (),
+                "correction_propagation": ("corrections", "care_state_revisions"),
+            },
+            "capability_gap_detection": {
+                "registry_coverage": (),
+                "unsupported_capabilities": (),
+            },
+            "care_continuity": {
+                "transfer_completeness": ("handoffs",),
+                "unresolved_matters": ("open_loop_records", "open_questions"),
+            },
+            "autonomous_quality_assurance": {
+                "contract_coverage": (),
+                "latest_test_run": (),
+            },
+            "strategic_capability_evolution": {
+                "recurring_weaknesses": (),
+                "verified_experiments": (),
+            },
+        }
+        dimension_assessments = {}
+        required = next(item[2] for item in CAPABILITY_REGISTRY if item[0] == capability)
+        for dimension_name in required:
+            names = dimension_sources.get(capability, {}).get(dimension_name, ())
+            dimension_refs = []
+            available_names = []
+            missing_names = []
+            for name in names:
+                if name in {"caregiver_adaptation_profiles", "caregiver_adaptation_events"}:
+                    dimension_refs.extend(adaptation_refs if "adaptation_refs" in locals() else [])
+                    available_names.append(name)
+                    continue
+                state = _source_state(context, name)
+                if state == "unknown":
+                    missing_names.append(name)
+                else:
+                    available_names.append(name)
+                    dimension_refs.extend(_evidence_refs(_source_rows(context, name), name))
+            if not names:
+                dimension_status = "insufficient_evidence"
+            elif dimension_refs:
+                dimension_status = "partial"
+            elif available_names:
+                dimension_status = "insufficient_evidence"
+            else:
+                dimension_status = "unknown"
+            dimension_assessments[dimension_name] = {
+                "status": dimension_status,
+                "evidence_count": len({(item["source"], item["ref"]) for item in dimension_refs}),
+                "sources": list(names),
+                "reasons": (
+                    ["independent_evaluation_contract_not_connected"] if not names else
+                    ["source_rows_found_reliability_not_proven"] if dimension_refs else
+                    ["connected_source_has_no_eligible_rows"] if available_names else
+                    ["required_source_unavailable"]
+                ) + (["unavailable_sources:" + ",".join(sorted(missing_names))] if missing_names else []),
+            }
         evidence_by_capability[capability] = {
             "status": status,
             "exists": bool(connected),
@@ -442,7 +551,7 @@ def collect_lcr_capability_evidence(
             "evidence": refs,
             "source_revision": source_revision,
             "reasons": reasons,
-            "dimensions": {},
+            "dimensions": dimension_assessments,
         }
 
     # Caregiver adaptation is deliberately caregiver-private and is queried
