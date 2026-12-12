@@ -9,12 +9,18 @@ depends_on = None
 
 
 def upgrade():
-    if op.get_bind().dialect.name != "postgresql":
+    bind = op.get_bind()
+    if bind.dialect.name != "postgresql":
         raise RuntimeError("Calendar intelligence requires PostgreSQL.")
-    op.add_column("external_calendar_events", sa.Column("caregiver_note_ciphertext", sa.Text(), nullable=True))
+    columns = {item["name"] for item in sa.inspect(bind).get_columns("external_calendar_events")}
+    if "caregiver_note_ciphertext" not in columns:
+        op.add_column(
+            "external_calendar_events",
+            sa.Column("caregiver_note_ciphertext", sa.Text(), nullable=True),
+        )
 
 
 def downgrade():
-    if op.get_bind().dialect.name != "postgresql":
-        raise RuntimeError("Calendar intelligence requires PostgreSQL.")
-    op.drop_column("external_calendar_events", "caregiver_note_ciphertext")
+    # The durable-schema baseline may have created this ORM column before
+    # this feature revision. Preserve ownership-ambiguous schema and data.
+    pass
