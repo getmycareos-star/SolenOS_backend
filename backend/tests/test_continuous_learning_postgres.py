@@ -269,10 +269,30 @@ def test_k_anonymous_aggregate_and_human_verified_improvement(monkeypatch):
     reviewer_headers = {"X-SolenOS-Learning-Reviewer-Token": approver_token}
     evidence = {
         "repository": "getmycareos-star/SolenOS_backend", "commit_sha": "b" * 40,
-        "workflow_name": "Postgres migration validation", "workflow_run_id": 42, "run_conclusion": "success",
+        "workflow_name": "Backend tests — main validation", "workflow_run_id": 42, "run_conclusion": "success",
         "completed_at": datetime.now(timezone.utc).isoformat(),
         "tests": [{"test_id": "backend/tests/test_continuous_learning_postgres.py::test_k_anonymous_aggregate_and_human_verified_improvement", "outcome": "passed"}],
     }
+    # This test covers reviewer lifecycle and evidence binding. The dedicated
+    # verifier suite exercises live GitHub API and artifact validation.
+    monkeypatch.setattr(
+        "app.api.learning_system.verify_github_actions_evidence",
+        lambda submitted, required_test_ids: {
+            "verified": True,
+            "repository": submitted.repository,
+            "workflow_path": ".github/workflows/backend-tests.yml",
+            "workflow_name": submitted.workflow_name,
+            "workflow_run_id": submitted.workflow_run_id,
+            "commit_sha": submitted.commit_sha,
+            "run_conclusion": "success",
+            "completed_at": submitted.completed_at.isoformat(),
+            "verified_at": datetime.now(timezone.utc).isoformat(),
+            "artifact_name": f"solenos-quality-contract-tests-{submitted.commit_sha}",
+            "artifact_id": 1,
+            "verified_test_count": len(required_test_ids),
+            "verified_test_ids": sorted(required_test_ids),
+        },
+    )
     metrics = {"failure_rate_pct": 6, "save_failure_rate_pct": 3, "error_rate_pct": 6}
     for status in ("approved", "testing", "verified"):
         body = {"status": status}
