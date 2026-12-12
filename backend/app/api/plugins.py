@@ -16,7 +16,10 @@ from app.models.cuaf import CuafAuditEvent, CuafPermissionGrant
 from app.models.plugins import PluginConnection, PluginOAuthState
 from app.models.calendar_intelligence import CalendarSyncState, ExternalCalendarEvent
 from app.services.caregiver_permissions import require_request_caregiver_permission
-from app.services.cuaf import (\n    grant_standing_permission, require_standing_permission, renew_standing_permission, revoke_standing_permission,\n)
+from app.services.cuaf import (
+    grant_standing_permission, require_standing_permission,
+    renew_standing_permission, revoke_standing_permission,
+)
 from app.services.google_calendar_availability import (
     google_calendar_enabled as _google_calendar_enabled,
     google_calendar_available as _google_calendar_available,
