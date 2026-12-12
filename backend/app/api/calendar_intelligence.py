@@ -555,7 +555,7 @@ def create_appointment_from_calendar_event(event_id: str, request: Request, db: 
     if row.start_at is None:
         raise HTTPException(422, "This event has no specific start time. Add the appointment manually so its date and time can be recorded accurately.")
     now = datetime.now(timezone.utc)
-    if row.end_at and row.end_at < now:
+    if (row.end_at or row.start_at) < now:
         raise HTTPException(409, "This calendar event is in the past. Link it to an existing appointment or add it manually; SolenOS will not assume the visit took place.")
     try:
         normalized = json.loads(_dec(row.normalized_ciphertext))
