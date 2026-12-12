@@ -242,6 +242,20 @@ QUALITY_METRIC_NAMES = (
     "correction_propagation", "caregiver_effort",
     "persistence_reliability", "unsupported_inference_rate",
 )
+QUALITY_METRIC_SOURCES = {
+    "information_completeness": "lcr.evidence_completeness_assessments",
+    "provenance_coverage": "lcr.evidence",
+    "contradiction_resolution": "lcr.contradictions",
+    "baseline_stability": "lcr.baselines_and_observation_coverage",
+    "change_detection_precision": "independently_labelled_change_evaluation_cases",
+    "missed_change_rate": "independently_labelled_change_evaluation_cases",
+    "retrieval_accuracy": "versioned_retrieval_evaluation_cases",
+    "handoff_completeness": "lcr.caregiver_handoffs",
+    "correction_propagation": "correction_receipts_and_downstream_convergence_checks",
+    "caregiver_effort": "consented_product_usage_and_caregiver_workflow_baselines",
+    "persistence_reliability": "postgresql_persistence_and_restore_verification_runs",
+    "unsupported_inference_rate": "independently_reviewed_ai_output_evaluations",
+}
 
 
 def _source_rows(context: dict[str, Any], source_name: str) -> list[dict[str, Any]]:
@@ -577,11 +591,13 @@ def collect_lcr_capability_evidence(
         CaregiverAdaptationProfile.caregiver_id == str(caregiver_id),
         CaregiverAdaptationProfile.updated_at <= assessment_time,
     ).one_or_none()
-    adaptation_events = db.query(CaregiverAdaptationEvent).filter(
+    adaptation_event_rows = db.query(CaregiverAdaptationEvent).filter(
         CaregiverAdaptationEvent.person_id == str(person_id),
         CaregiverAdaptationEvent.caregiver_id == str(caregiver_id),
         CaregiverAdaptationEvent.recorded_at <= assessment_time,
-    ).order_by(CaregiverAdaptationEvent.recorded_at.desc(), CaregiverAdaptationEvent.id.desc()).limit(200).all()
+    ).order_by(CaregiverAdaptationEvent.recorded_at.desc(), CaregiverAdaptationEvent.id.desc()).limit(201).all()
+    adaptation_events_truncated = len(adaptation_event_rows) > 200
+    adaptation_events = adaptation_event_rows[:200]
     adaptation_refs = []
     if profile is not None and profile.updated_at is not None:
         adaptation_refs.append({"source": "caregiver_adaptation_profiles", "ref": str(profile.id), "observed_at": profile.updated_at.isoformat(), "revision": str(profile.revision_version)})
@@ -705,7 +721,7 @@ def collect_lcr_capability_evidence(
         "revision": row.occurred_at.isoformat(),
     } for row in effort_feedback if row.recorded_at is not None]
     capacity_assessment = build_caregiver_capacity_assessment(
-        adaptation_events, now=assessment_time,
+        adaptation_events, now=assessment_time, sample_truncated=adaptation_events_truncated,
     )
     evidence_by_capability["caregiver_adaptation"] = {
         "status": "partial" if adaptation_refs else "insufficient_evidence",
@@ -810,7 +826,7 @@ def collect_lcr_capability_evidence(
     # treating model output as its own ground truth.
     source_rows = {name: _source_rows(context, name) for name in sources}
     metrics: dict[str, dict[str, Any]] = {
-        name: _measurement(name, None, None, source=None, limitations=["independent_measurement_dataset_not_connected"], measured_at=assessment_time)
+        name: _measurement(name, None, None, source=QUALITY_METRIC_SOURCES[name], limitations=["independent_measurement_dataset_not_connected"], measured_at=assessment_time)
         for name in QUALITY_METRIC_NAMES
     }
 
@@ -936,6 +952,7 @@ def collect_lcr_capability_evidence(
         },
         "caregiver_experience_measurement": {
             "learning_consent_active": learning_consent_active,
+            "adaptation_event_sample_truncated": adaptation_events_truncated,
             "workflow_baseline_count": len(workflow_baselines),
             "matched_task_event_count": usage_event_count,
             "duration_comparison_count": len(duration_comparisons),
