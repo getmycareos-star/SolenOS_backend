@@ -2,6 +2,12 @@
 
 Google Calendar is the first SolenOS plugin. The initial integration is read-only: it lists calendars, reads events from calendars the caregiver explicitly approves, and records access decisions in the CUAF audit ledger. Calendar events remain external, unreviewed information and are not written into the Living Care Record.
 
+## Paused by default
+
+Google Calendar is disabled by default in SolenOS. The backend setting `GOOGLE_CALENDAR_ENABLED` defaults to `false`; do not add Google OAuth credentials or enable this flag while the integration is paused. The plugin registry reports `available: false` and `status: unavailable`, the caregiver UI does not offer authorization, and OAuth/synchronization endpoints return HTTP 503. Existing encrypted connection and event records are retained; disabling the feature does not delete caregiver data. Core SolenOS startup and care workflows do not depend on Google credentials.
+
+To deliberately resume a future rollout, first complete the release gate below, then set `GOOGLE_CALENDAR_ENABLED=true` alongside all four required secrets in Railway. Do not enable it merely to remove the paused message.
+
 ## Required Google Cloud configuration
 
 1. Create or select a Google Cloud project.
