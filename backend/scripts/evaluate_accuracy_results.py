@@ -43,6 +43,15 @@ def _value_at_path(payload: Any, path: str) -> tuple[bool, Any]:
     return True, current
 
 
+def _finite_number(value: Any) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError):
+        return False
+
+
 def _check(observed: Any, operator: str, expected: Any) -> bool:
     if operator == "exists":
         return observed is not _MISSING
@@ -71,9 +80,9 @@ def _check(observed: Any, operator: str, expected: Any) -> bool:
             for value in expected
         )
     if operator == "numeric_gte":
-        return isinstance(observed, (int, float)) and not isinstance(observed, bool) and math.isfinite(observed) and isinstance(expected, (int, float)) and not isinstance(expected, bool) and math.isfinite(expected) and observed >= expected
+        return _finite_number(observed) and _finite_number(expected) and observed >= expected
     if operator == "numeric_lte":
-        return isinstance(observed, (int, float)) and not isinstance(observed, bool) and math.isfinite(observed) and isinstance(expected, (int, float)) and not isinstance(expected, bool) and math.isfinite(expected) and observed <= expected
+        return _finite_number(observed) and _finite_number(expected) and observed <= expected
     return False
 
 
@@ -183,6 +192,9 @@ def evaluate(
                 continue
             metric = check.get("metric")
             operator = check.get("operator")
+            if "critical" in check and not isinstance(check["critical"], bool):
+                check_errors.append(f"{prefix}: critical must be boolean")
+                continue
             path = check.get("path")
             if not isinstance(metric, str) or metric not in domains_policy[domain]["metrics"]:
                 check_errors.append(f"{prefix}: metric is not declared for domain {domain}")
