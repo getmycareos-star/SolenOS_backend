@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 ENGINE_VERSION = "solenos-self-assessment.v2"
@@ -308,7 +308,7 @@ def _measurement(
         "evaluation_version": evaluation_version,
         "measured_at": (measured_at or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(),
         "observation_window": {
-            "start": ((measured_at or datetime.now(timezone.utc)).astimezone(timezone.utc) - __import__("datetime").timedelta(days=window_days)).isoformat(),
+            "start": ((measured_at or datetime.now(timezone.utc)).astimezone(timezone.utc) - timedelta(days=window_days)).isoformat(),
             "end": (measured_at or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(),
         },
         "confidence": "not_established",
@@ -340,6 +340,8 @@ def collect_lcr_capability_evidence(
     from app.services.lcr_context import build_lcr_context
     from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
 
+    if db.get_bind().dialect.name != "postgresql":
+        raise RuntimeError("self_assessment_requires_postgresql")
     assessment_time = (as_of or datetime.now(timezone.utc)).astimezone(timezone.utc)
     context = build_lcr_context(
         db, str(person_id), caregiver_id=str(caregiver_id),
