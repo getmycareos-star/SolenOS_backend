@@ -109,6 +109,7 @@ def upgrade():
         ("trg_self_assessment_invalidate_adaptation_profile", "caregiver_adaptation_profiles", "AFTER INSERT OR UPDATE", "caregiver_adaptation_profile"),
         ("trg_self_assessment_invalidate_workflow_baseline", "caregiver_workflow_baselines", "AFTER INSERT", "caregiver_workflow_baseline"),
         ("trg_self_assessment_invalidate_product_usage", "product_usage_events", "AFTER INSERT", "consented_product_usage_event"),
+        ("trg_self_assessment_invalidate_consent", "caregiver_consents", "AFTER INSERT OR UPDATE", "caregiver_consent_changed"),
     )
     for trigger_name, table_name, timing, reason in triggers:
         if not sa.inspect(bind).has_table(table_name):
@@ -130,6 +131,7 @@ def downgrade():
         ("trg_self_assessment_invalidate_adaptation_profile", "caregiver_adaptation_profiles"),
         ("trg_self_assessment_invalidate_workflow_baseline", "caregiver_workflow_baselines"),
         ("trg_self_assessment_invalidate_product_usage", "product_usage_events"),
+        ("trg_self_assessment_invalidate_consent", "caregiver_consents"),
     ):
         if sa.inspect(bind).has_table(table_name):
             bind.execute(sa.text(f"DROP TRIGGER IF EXISTS {trigger_name} ON {table_name}"))
