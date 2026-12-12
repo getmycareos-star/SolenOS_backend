@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL"),
@@ -553,7 +553,7 @@ def test_quality_engine_evidence_is_append_only_in_postgresql():
         db.add(row)
         db.commit()
         row.gate_result = "not_certified"
-        with pytest.raises(Exception):
+        with pytest.raises(SQLAlchemyError):
             db.commit()
         db.rollback()
         db.execute(text("SELECT set_config('app.quality_evidence_ingestion', 'true', true)"))
