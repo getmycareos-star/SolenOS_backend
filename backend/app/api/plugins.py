@@ -27,16 +27,27 @@ def _google_calendar_available() -> bool:
     settings = get_settings()
     if not settings.google_calendar_enabled:
         return False
-    required_values = (
+    provider_values = (
         settings.google_oauth_client_id,
         settings.google_oauth_client_secret,
         settings.google_oauth_redirect_uri,
-        settings.plugin_token_encryption_key,
     )
-    if not all(isinstance(value, str) and value.strip() for value in required_values):
+    if not all(
+        isinstance(value, str) and value.strip() and value == value.strip()
+        for value in provider_values
+    ):
+        return False
+    encryption_keys = [settings.plugin_token_encryption_key.strip()]
+    encryption_keys.extend(
+        value.strip()
+        for value in settings.plugin_token_encryption_previous_keys.split(",")
+        if value.strip()
+    )
+    if not encryption_keys[0]:
         return False
     try:
-        Fernet(settings.plugin_token_encryption_key.strip().encode("ascii"))
+        for key in encryption_keys:
+            Fernet(key.encode("ascii"))
     except (ValueError, UnicodeEncodeError):
         return False
     return True
