@@ -82,7 +82,8 @@ _MISSING = object()
 
 def evaluate(
     *, policy: dict[str, Any], dataset: dict[str, Any], outputs: dict[str, Any],
-    dataset_sha256: str, policy_sha256: str, outputs_sha256: str, now: datetime | None = None,
+    dataset_sha256: str, policy_sha256: str, outputs_sha256: str,
+    evaluated_commit_sha: str, now: datetime | None = None,
     fixture_root: Path | None = None,
 ) -> dict[str, Any]:
     """Return per-domain/per-metric measurements; no cross-domain aggregation."""
@@ -118,6 +119,8 @@ def evaluate(
         raise ValueError("held-out dataset is not valid and ready: " + "; ".join(errors or [dataset_status]))
     if not all(SHA256.fullmatch(value) for value in (dataset_sha256, policy_sha256, outputs_sha256)):
         raise ValueError("dataset, policy and model-output SHA-256 digests are required")
+    if not isinstance(evaluated_commit_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", evaluated_commit_sha):
+        raise ValueError("evaluation requires a full 40-character code commit SHA")
     if not isinstance(outputs, dict) or type(outputs.get("schema_version")) is not int or outputs.get("schema_version") != 1:
         raise ValueError("model outputs must use schema_version=1")
     versions = outputs.get("versions")
@@ -247,6 +250,7 @@ def evaluate(
         "schema_version": 1,
         "artifact_type": "solenos_heldout_accuracy_evaluation",
         "evaluator_version": EVALUATOR_VERSION,
+        "evaluated_commit_sha": evaluated_commit_sha,
         "generated_at": generated.isoformat(),
         "dataset_id": dataset.get("dataset_id"),
         "dataset_version": dataset.get("dataset_version"),
@@ -276,6 +280,7 @@ def main() -> int:
     parser.add_argument("--policy", type=Path, default=Path("backend/quality/accuracy_evaluation_policy.json"))
     parser.add_argument("--dataset", type=Path, default=Path("backend/quality/accuracy_evaluation_dataset.json"))
     parser.add_argument("--outputs", type=Path, required=True, help="Versioned model outputs for the held-out case IDs")
+    parser.add_argument("--commit", required=True, help="Exact code commit used for the evaluation run")
     parser.add_argument("--output", type=Path, required=True, help="Destination evaluation report JSON")
     args = parser.parse_args()
     try:
@@ -286,6 +291,7 @@ def main() -> int:
             policy=policy, dataset=dataset, outputs=outputs,
             dataset_sha256=_sha256(args.dataset), policy_sha256=_sha256(args.policy),
             outputs_sha256=_sha256(args.outputs),
+            evaluated_commit_sha=args.commit,
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
