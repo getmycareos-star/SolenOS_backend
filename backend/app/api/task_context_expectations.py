@@ -279,6 +279,88 @@ def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
     return result
 
 
+def _combined_context_refs_bulk(
+    db: Session,
+    person_id: str,
+    loops: list[OpenLoopRecord],
+    plans_by_loop: dict[str, OpenLoopIntelligence],
+    occurrences_by_loop: dict[str, list[OpenLoopOccurrence]],
+):
+    refs_by_loop: dict[str, list[dict]] = {}
+    pending_by_loop: dict[str, list[tuple[str, str]]] = {}
+    candidate_refs: dict[tuple[str, str], dict] = {}
+    for loop in loops:
+        plan = plans_by_loop.get(loop.id)
+        refs = list(plan.context_refs or []) if plan else []
+        seen = {
+            (str(ref.get("type") or ""), str(ref.get("id") or ""))
+            for ref in refs if isinstance(ref, dict)
+        }
+        inferred = open_loop_context_refs(
+            source_type=loop.source_type,
+            source_id=loop.source_id,
+            evidence=loop.evidence or [],
+        )
+        for occurrence in occurrences_by_loop.get(loop.id, []):
+            inferred.extend(open_loop_context_refs(
+                source_type=occurrence.source_type,
+                source_id=occurrence.source_id,
+                evidence=occurrence.evidence or [],
+            ))
+        unique_inferred = {
+            (ref["type"], ref["id"]): ref for ref in inferred
+            if isinstance(ref, dict) and ref.get("type") and ref.get("id")
+        }
+        pending = []
+        for key, ref in unique_inferred.items():
+            if key in seen or ref["type"] not in CONTEXT_SOURCE_TYPES:
+                continue
+            candidate_refs[key] = ref
+            pending.append(key)
+        refs_by_loop[loop.id] = refs
+        pending_by_loop[loop.id] = pending
+
+    candidate_states = _current_context_sources(
+        db, person_id, list(candidate_refs.values())
+    ) if candidate_refs else []
+    candidate_state_by_key = {
+        (item.get("type"), item.get("id")): item for item in candidate_states
+    }
+    for loop in loops:
+        refs = refs_by_loop[loop.id]
+        seen = {
+            (str(ref.get("type") or ""), str(ref.get("id") or ""))
+            for ref in refs if isinstance(ref, dict)
+        }
+        for key in pending_by_loop[loop.id]:
+            state = candidate_state_by_key.get(key, {})
+            if state.get("availability") in {"available", "historical", "retired"} and key not in seen:
+                refs.append(candidate_refs[key])
+                seen.add(key)
+
+    all_refs_by_key = {}
+    for refs in refs_by_loop.values():
+        for ref in refs:
+            if isinstance(ref, dict) and ref.get("type") and ref.get("id"):
+                all_refs_by_key[(str(ref["type"]), str(ref["id"]))] = ref
+    all_states = _current_context_sources(
+        db, person_id, list(all_refs_by_key.values())
+    ) if all_refs_by_key else []
+    state_by_key = {
+        (item.get("type"), item.get("id")): item for item in all_states
+    }
+    sources_by_loop = {
+        loop_id: [
+            state_by_key[(str(ref["type"]), str(ref["id"]))]
+            for ref in refs
+            if isinstance(ref, dict)
+            and (str(ref.get("type") or ""), str(ref.get("id") or "")) in state_by_key
+        ]
+        for loop_id, refs in refs_by_loop.items()
+    }
+    return refs_by_loop, sources_by_loop
+
+
 def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectations: list[dict]):
     seen_refs = set()
     for ref in refs:
@@ -434,6 +516,9 @@ def get_task_context_intelligence_board(
         OpenLoopIntelligence.loop_id.in_(loop_ids or ["__none__"]),
     ).all()
     plan_by_loop = {row.loop_id: row for row in plans}
+    context_refs_by_loop, context_sources_by_loop = _combined_context_refs_bulk(
+        db, person_id, loops, plan_by_loop, occurrences_by_loop,
+    )
     owner_ids = {
         str((plan_by_loop.get(loop.id).owner_caregiver_id if plan_by_loop.get(loop.id) else None) or loop.assigned_caregiver_id)
         for loop in loops
@@ -466,12 +551,8 @@ def get_task_context_intelligence_board(
     now = datetime.now(timezone.utc)
     for loop in loops:
         plan = plan_by_loop.get(loop.id)
-        loop_occurrences = occurrences_by_loop.get(loop.id, [])
-        context_refs = _combined_context_refs(
-            db, person_id, loop, (plan.context_refs or []) if plan else [],
-            occurrences=loop_occurrences,
-        )
-        context_sources = _current_context_sources(db, person_id, context_refs)
+        context_refs = context_refs_by_loop.get(loop.id, [])
+        context_sources = context_sources_by_loop.get(loop.id, [])
         supporting = supporting_by_loop.get(loop.id, []) if plan else []
         evaluation = evaluate_expectations(plan, supporting) if plan else {
             "state": "not_defined", "completion_is_proven": False,
