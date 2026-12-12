@@ -91,6 +91,8 @@ def evaluate(
         raise ValueError("accuracy dataset validator could not be loaded")
     validator = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(validator)
+    if not isinstance(dataset, dict) or not isinstance(policy, dict):
+        raise ValueError("policy and dataset must be JSON objects")
     errors, dataset_status = validator.validate_dataset(
         dataset, policy, root=(fixture_root or Path.cwd()),
     )
@@ -160,10 +162,10 @@ def evaluate(
             metric = check.get("metric")
             operator = check.get("operator")
             path = check.get("path")
-            if metric not in domains_policy[domain]["metrics"]:
+            if not isinstance(metric, str) or metric not in domains_policy[domain]["metrics"]:
                 check_errors.append(f"{prefix}: metric is not declared for domain {domain}")
                 continue
-            if operator not in ALLOWED_OPERATORS:
+            if not isinstance(operator, str) or operator not in ALLOWED_OPERATORS:
                 check_errors.append(f"{prefix}: unsupported operator")
                 continue
             if not isinstance(path, str) or not path.strip():
