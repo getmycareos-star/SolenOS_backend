@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from sqlalchemy import func, inspect, or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Literal
 from pydantic import BaseModel, Field
 from datetime import datetime, date, timezone, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -2946,6 +2946,131 @@ def list_appointments(person_id: str, request: Request, db: Session = Depends(ge
         .order_by(AppointmentModel.scheduled_at.asc().nullslast())
         .all()
     )
+
+
+class AppointmentDependencyReview(BaseModel):
+    outcome: Literal["still_valid", "reschedule", "cancel"]
+    reason: str = Field(min_length=3, max_length=2000)
+    expected_created_at: datetime
+    expected_updated_at: Optional[datetime] = None
+    scheduled_at: Optional[datetime] = None
+    scheduled_at_timezone: Optional[str] = Field(default=None, max_length=80)
+
+
+@router.post("/appointments/{appointment_id}/review-dependency", response_model=AppointmentSchema)
+def review_appointment_dependency(
+    appointment_id: str,
+    payload: AppointmentDependencyReview,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    appointment = db.query(AppointmentModel).filter(
+        AppointmentModel.id == appointment_id,
+    ).with_for_update().first()
+    if appointment is None:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+    _require_session_scope(request, db, appointment.person_id)
+    require_request_caregiver_permission(request, db, "correct_records")
+    if payload.expected_created_at.tzinfo is None or payload.expected_created_at.utcoffset() is None:
+        raise HTTPException(status_code=422, detail="Expected appointment creation time must include a timezone offset")
+    if appointment.created_at is None:
+        raise HTTPException(status_code=409, detail="Appointment creation time cannot be verified")
+    created_at = appointment.created_at
+    if created_at.tzinfo is None or created_at.utcoffset() is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    if created_at.astimezone(timezone.utc) != payload.expected_created_at.astimezone(timezone.utc):
+        raise HTTPException(status_code=409, detail="Appointment changed after it was loaded; refresh before reviewing")
+    current_updated_at = appointment.updated_at
+    expected_updated_at = payload.expected_updated_at
+    if current_updated_at is not None:
+        if expected_updated_at is None:
+            raise HTTPException(status_code=409, detail="Appointment changed after it was loaded; refresh before reviewing")
+        if current_updated_at.tzinfo is None or current_updated_at.utcoffset() is None:
+            current_updated_at = current_updated_at.replace(tzinfo=timezone.utc)
+        if expected_updated_at.tzinfo is None or expected_updated_at.utcoffset() is None:
+            raise HTTPException(status_code=422, detail="Expected appointment update time must include a timezone offset")
+        if current_updated_at.astimezone(timezone.utc) != expected_updated_at.astimezone(timezone.utc):
+            raise HTTPException(status_code=409, detail="Appointment changed after it was loaded; refresh before reviewing")
+    elif expected_updated_at is not None:
+        raise HTTPException(status_code=409, detail="Appointment changed after it was loaded; refresh before reviewing")
+    if not has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=appointment.person_id,
+        dependent_type="appointment",
+        dependent_id=appointment.id,
+    ):
+        raise HTTPException(status_code=409, detail="This appointment has no pending correction-dependent review")
+    now = datetime.now(timezone.utc)
+    if payload.outcome == "reschedule":
+        scheduled_at = payload.scheduled_at
+        if scheduled_at is None or scheduled_at.tzinfo is None or scheduled_at.utcoffset() is None:
+            raise HTTPException(status_code=422, detail="A replacement appointment date must include a timezone offset")
+        if scheduled_at.astimezone(timezone.utc) <= now:
+            raise HTTPException(status_code=422, detail="A replacement appointment date must be in the future")
+    elif payload.scheduled_at is not None or payload.scheduled_at_timezone is not None:
+        raise HTTPException(status_code=422, detail="A replacement date is only accepted for a reschedule review")
+    try:
+        record_care_dependency_reassessment_review(
+            db,
+            person_id=appointment.person_id,
+            dependent_type="appointment",
+            dependent_id=appointment.id,
+            caregiver_id=_require_session_scope(request, db, appointment.person_id),
+            review_outcome={
+                "still_valid": "reviewed_current",
+                "reschedule": "reviewed_corrected",
+                "cancel": "reviewed_rejected",
+            }[payload.outcome],
+            review_rationale=payload.reason,
+        )
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="The care information this appointment depends on changed again. Refresh and review the latest record.",
+        ) from exc
+    before = {
+        "status": appointment.status,
+        "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+        "scheduled_at_timezone": appointment.scheduled_at_timezone,
+    }
+    if payload.outcome == "reschedule":
+        appointment.status = "rescheduled"
+        appointment.scheduled_at = payload.scheduled_at
+        appointment.scheduled_at_timezone = payload.scheduled_at_timezone
+        appointment.time_provenance = "caregiver_reviewed"
+    elif payload.outcome == "cancel":
+        appointment.status = "cancelled"
+        appointment.resolved_at = now
+    appointment.updated_at = now
+    actor_id = _require_session_scope(request, db, appointment.person_id)
+    record_caregiver_authored_operation(
+        db,
+        person_id=appointment.person_id,
+        caregiver_id=actor_id,
+        channel="appointments",
+        intent="review_correction_dependent_appointment",
+        operation="appointment.dependency_review",
+        source_text=payload.reason,
+        payload={
+            "appointment_id": appointment.id,
+            "outcome": payload.outcome,
+            "reason": payload.reason,
+            "before": before,
+            "after": {
+                "status": appointment.status,
+                "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+                "scheduled_at_timezone": appointment.scheduled_at_timezone,
+            },
+        },
+        idempotency_key=f"appointment-dependency-review:{appointment.id}:{appointment.updated_at.isoformat()}",
+        result={"appointment_id": appointment.id, "outcome": payload.outcome},
+        context_status="not_required",
+        execute_now=False,
+    )
+    db.commit()
+    db.refresh(appointment)
+    return appointment
 
 
 @router.patch("/appointments/{appointment_id}/lifecycle")
