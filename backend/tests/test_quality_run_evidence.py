@@ -341,3 +341,22 @@ def test_runtime_pass_claim_with_draft_threshold_policy_is_blocked(tmp_path):
     assert report["runtime_quality_evidence"]["status"] == "BLOCKED"
     assert report["quality_decision"]["decision"] == "BLOCKED"
     assert report["gate_result"] == "not_certified"
+
+
+def test_approved_runtime_claim_without_reviewer_provenance_is_blocked(tmp_path):
+    sha = "7" * 40
+    runtime = tmp_path / "runtime.json"
+    runtime.write_text(json.dumps({
+        "schema_version": 1,
+        "artifact_type": "solenos_runtime_quality_window",
+        "deployment_commit_sha": sha,
+        "status": "PASS",
+        "policy_status": "approved",
+        "log_sha256": "a" * 64,
+        "policy_sha256": "b" * 64,
+        "request_count": 40,
+        "window": {"start": "2026-12-12T10:00:00+00:00", "end": "2026-12-12T11:00:00+00:00"},
+    }), encoding="utf-8")
+    report = _build_with_optional_layer(tmp_path, sha=sha, run_id=306, runtime_path=runtime)
+    assert report["runtime_quality_evidence"]["status"] == "BLOCKED"
+    assert report["quality_decision"]["decision"] == "BLOCKED"
