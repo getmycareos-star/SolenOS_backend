@@ -24,7 +24,7 @@ from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_lates
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence
 from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs, OpenLoopDependency
-from app.models.open_loop_intelligence import OpenLoopIntelligence
+from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 
 router = APIRouter(prefix="/open-loops", tags=["open-loops"])
 
@@ -1399,6 +1399,70 @@ def close_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Sess
     ).with_for_update().first()
     if intelligence is not None:
         expectations = intelligence.expectations or []
+        # The generic default is a continuity contract, not a clinical target.
+        # It can be satisfied only by the caregiver's explicit verified outcome
+        # transition plus persisted, current source evidence supplied at closure.
+        if (
+            len(expectations) == 1
+            and isinstance(expectations[0], dict)
+            and expectations[0].get("system_default") is True
+        ):
+            if loop.outcome_status != "outcome_verified":
+                raise HTTPException(
+                    status_code=409,
+                    detail="Record and verify the actual outcome before closing this responsibility.",
+                )
+            default_evidence_ids = _validate_source_evidence_references(
+                db, person_id, payload.evidence, required=True,
+            )
+            default_rows = db.query(Evidence).filter(
+                Evidence.person_id == person_id,
+                Evidence.id.in_(sorted(default_evidence_ids)),
+            ).all()
+            if any(
+                str(source.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES
+                for source in default_rows
+            ):
+                raise HTTPException(status_code=409, detail="A retired source cannot support this responsibility's outcome.")
+            default_reviews = db.query(EvidenceReviewRecord).filter(
+                EvidenceReviewRecord.person_id == person_id,
+                EvidenceReviewRecord.evidence_id.in_(sorted(default_evidence_ids)),
+                EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+            ).all()
+            if blocked_by_latest_source_reviews(default_reviews, default_evidence_ids):
+                raise HTTPException(status_code=409, detail="A source supporting this responsibility has an adverse latest review.")
+            verified_expectation = {
+                key: value for key, value in expectations[0].items()
+                if key != "system_default"
+            }
+            verified_expectation.update({
+                "status": "satisfied",
+                "evidence_ids": sorted(default_evidence_ids),
+                "rationale": None,
+            })
+            intelligence.expectations = [verified_expectation]
+            intelligence.revision += 1
+            intelligence.updated_at = datetime.now(timezone.utc)
+            db.add(OpenLoopIntelligenceRevision(
+                person_id=person_id,
+                loop_id=loop.id,
+                intelligence_id=intelligence.id,
+                caregiver_id=caregiver_id,
+                revision=intelligence.revision,
+                change_reason="Caregiver explicitly verified the responsibility outcome with current saved care-record evidence.",
+                snapshot={
+                    "task_statement": intelligence.task_statement,
+                    "context_note": intelligence.context_note,
+                    "context_refs": intelligence.context_refs or [],
+                    "expectations": intelligence.expectations,
+                    "owner_caregiver_id": intelligence.owner_caregiver_id,
+                    "due_at": intelligence.due_at.isoformat() if intelligence.due_at else None,
+                    "revision": intelligence.revision,
+                },
+                created_at=intelligence.updated_at,
+            ))
+            db.flush()
+            expectations = intelligence.expectations
         supported = [
             item for item in expectations
             if isinstance(item, dict)
