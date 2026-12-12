@@ -1161,6 +1161,7 @@ def get_task_context_context_options(
         ("handoff_draft", HandoffDraft, HandoffDraft.created_at),
         ("care_record_relationship", CareRecordRelationship, CareRecordRelationship.created_at),
         ("care_action_outcome", CareActionOutcome, CareActionOutcome.created_at),
+        ("care_state_revision", CareStateRevision, CareStateRevision.changed_at),
     ]
     refs = []
     for source_type, model, timestamp_column in source_queries:
