@@ -21,7 +21,7 @@ def upgrade() -> None:
             "daily_intelligence",
             sa.Column(
                 "source_revision_vector",
-                sa.JSON(),
+                sa.Text(),
                 nullable=False,
                 server_default=sa.text("'[]'"),
             ),
