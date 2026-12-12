@@ -273,3 +273,34 @@ def test_standing_permission_updates_require_shared_service_permit():
     permit_cuaf_governed_update(session, grant)
     _cuaf_governed_rows_require_service_permits(session, None, None)
     assert id(grant) not in session.info["cuaf_governed_update_permits"]
+
+
+def test_permission_renewal_revokes_old_grant_and_creates_new_immutable_grant():
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from app.services.cuaf import renew_standing_permission
+
+    old_expiry = datetime.now(timezone.utc) + timedelta(days=10)
+    grant = SimpleNamespace(
+        id="permission-old", person_id="person-1", caregiver_id="caregiver-1",
+        integration="google_calendar", capability="calendar.read",
+        resource_scope={"calendar_id": "calendar-1"},
+        expires_at=old_expiry, revoked_at=None, revocation_reason=None,
+    )
+    db = MagicMock()
+    db.info = {}
+
+    new_expiry = datetime.now(timezone.utc) + timedelta(days=90)
+    renewed = renew_standing_permission(
+        db, grant=grant, person_id="person-1", caregiver_id="caregiver-1",
+        expires_at=new_expiry,
+    )
+
+    assert renewed is not grant
+    assert grant.revoked_at is not None
+    assert grant.revocation_reason == "permission_regranted"
+    assert grant.expires_at == old_expiry
+    assert renewed.resource_scope == {"calendar_id": "calendar-1"}
+    assert renewed.expires_at == new_expiry
