@@ -354,6 +354,17 @@ def test_postgres_assertion_trigger_rejects_epistemic_self_certification_and_act
     assert 'uuid.uuid5(uuid.NAMESPACE_URL, f"solenos:companion-care-correction:' in companion
 
 
+
+
+def test_person_voice_inference_is_explicitly_approved_and_remains_review_required():
+    from pathlib import Path
+    root = Path(__file__).parents[1]
+    route = (root / "app" / "api" / "person_voice.py").read_text(encoding="utf-8")
+    migration = (root / "alembic" / "versions" / "20261212_01_cuaf_assertion_database_guard.py").read_text(encoding="utf-8")
+    assert '"epistemic_state": (' in route
+    assert '"assertion_status": "review_required" if payload.source_kind == "ai_interpretation" else "reported"' in route
+    assert "payload_json->>'source_kind' = 'ai_interpretation'" in migration
+    assert "NEW.assertion_status = 'review_required'" in migration
 def test_caregiver_correction_approval_binds_both_assertion_rows():
     from pathlib import Path
 
