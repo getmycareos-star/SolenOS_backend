@@ -489,8 +489,16 @@ def decide_action(
     db: Session, *, proposal: CuafActionProposal, person_id: str, caregiver_id: str,
     decision: str, approved_payload_sha256: str, reason: str | None = None,
 ) -> CuafAuthorization:
-    if proposal.person_id != person_id or proposal.caregiver_id != caregiver_id:
+    # Approval/rejection is a single-writer transition. A stale ORM object
+    # must not allow two concurrent reviewers to create conflicting decisions.
+    locked_proposal = db.query(CuafActionProposal).filter(
+        CuafActionProposal.id == proposal.id,
+        CuafActionProposal.person_id == person_id,
+        CuafActionProposal.caregiver_id == caregiver_id,
+    ).populate_existing().with_for_update().first()
+    if locked_proposal is None:
         raise HTTPException(status_code=404, detail="Action proposal not found")
+    proposal = locked_proposal
     if decision not in {"approved", "rejected"}:
         raise HTTPException(status_code=422, detail="Decision must be approved or rejected")
     policy = OPERATION_POLICIES.get(proposal.operation)
