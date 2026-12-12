@@ -275,7 +275,8 @@
         "backend/tests/test_historical_understanding.py",
         "backend/tests/test_information_integrity.py",
         "backend/tests/test_unified_care_spine_capture.py",
-        "backend/tests/test_correction_retry_postgres.py"
+        "backend/tests/test_correction_retry_postgres.py",
+        "backend/tests/test_daily_care_review_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
