@@ -194,9 +194,10 @@ def _purge_expired_calendar_grants(db, person: str, caregiver: str) -> int:
 @router.get("")
 def registry(request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db, "view_lcr")
-    _purge_expired_calendar_grants(db, person, caregiver)
     if not _google_calendar_enabled():
+        # Do not run expiry cleanup or mutate existing grants/data while paused.
         return {"plugins":[{**PLUGIN_MANIFEST,"status":"unavailable","available":False,"unavailable_reason":"temporarily_paused","connected_at":None,"last_sync_at":None}],"marketplace_enabled":False}
+    _purge_expired_calendar_grants(db, person, caregiver)
     row = db.query(PluginConnection).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION).first()
     return {"plugins":[{**PLUGIN_MANIFEST,"status":row.status if row else "not_connected","available":True,"connected_at":row.connected_at.isoformat() if row and row.connected_at else None,"last_sync_at":row.last_sync_at.isoformat() if row and row.last_sync_at else None}],"marketplace_enabled":False}
 
