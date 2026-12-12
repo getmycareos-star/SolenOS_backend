@@ -1230,7 +1230,8 @@
         "unsupported_check_operator_rejected",
         "unknown_output_case_rejected",
         "boolean_dataset_schema_rejected",
-        "malformed_policy_metric_registry_rejected"
+        "malformed_policy_metric_registry_rejected",
+        "evaluation_code_commit_sha_required"
       ],
       "test_files": [
         "backend/tests/test_accuracy_evaluation_dataset.py",
@@ -1254,7 +1255,8 @@
         "backend/tests/test_accuracy_evaluation_results.py::test_unsupported_check_operator_is_rejected",
         "backend/tests/test_accuracy_evaluation_results.py::test_unknown_output_case_is_rejected",
         "backend/tests/test_accuracy_evaluation_results.py::test_boolean_schema_version_is_not_accepted_as_integer_version",
-        "backend/tests/test_accuracy_evaluation_results.py::test_policy_domain_metric_declaration_must_be_unique_and_typed"
+        "backend/tests/test_accuracy_evaluation_results.py::test_policy_domain_metric_declaration_must_be_unique_and_typed",
+        "backend/tests/test_accuracy_evaluation_results.py::test_evaluator_requires_full_code_commit_sha"
       ],
       "failure_mode_coverage": {
         "empty_dataset_reported_as_zero_accuracy": [
@@ -1313,6 +1315,9 @@
         ],
         "malformed_policy_metric_registry_rejected": [
           "backend/tests/test_accuracy_evaluation_results.py::test_policy_domain_metric_declaration_must_be_unique_and_typed"
+        ],
+        "evaluation_code_commit_sha_required": [
+          "backend/tests/test_accuracy_evaluation_results.py::test_evaluator_requires_full_code_commit_sha"
         ]
       },
       "uncovered_failure_modes": [
