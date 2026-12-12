@@ -469,7 +469,7 @@ def list_synced_events(calendar_id: str, request: Request, limit: int = 100, db:
         raise HTTPException(422, "Choose between 1 and 250 events.")
     rows = db.query(ExternalCalendarEvent).filter_by(
         person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id,
-    ).filter(ExternalCalendarEvent.deleted_at.is_(None)).order_by(ExternalCalendarEvent.start_at.asc().nullslast()).limit(limit).all()
+    ).order_by(ExternalCalendarEvent.start_at.asc().nullslast()).limit(limit).all()
     overlaps = _event_overlaps(rows)
     items = []
     for row in rows:
@@ -486,7 +486,9 @@ def list_synced_events(calendar_id: str, request: Request, limit: int = 100, db:
             "end_at": row.end_at.isoformat() if row.end_at else None,
             "timezone": row.event_timezone, "all_day": row.all_day,
             "location": normalized.get("location", ""),
-            "status": row.event_status, "classification": row.classification,
+            "status": row.event_status, "is_removed": row.deleted_at is not None or row.event_status == "cancelled",
+            "removed_at": row.deleted_at.isoformat() if row.deleted_at else None,
+            "classification": row.classification,
             "confidence": row.classification_confidence,
             "classification_evidence": row.classification_evidence or [],
             "understanding_status": row.understanding_status,
@@ -533,7 +535,7 @@ def list_appointment_calendar_events(appointment_id: str, request: Request, db: 
     rows = db.query(ExternalCalendarEvent).filter_by(
         person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
         appointment_id=appointment_id,
-    ).filter(ExternalCalendarEvent.deleted_at.is_(None)).order_by(ExternalCalendarEvent.start_at.asc().nullslast()).all()
+    ).order_by(ExternalCalendarEvent.start_at.asc().nullslast()).all()
     items = []
     for row in rows:
         try:
@@ -565,6 +567,9 @@ def list_appointment_calendar_events(appointment_id: str, request: Request, db: 
             "location": normalized.get("location", ""),
             "classification": row.caregiver_confirmed_category or row.classification,
             "understanding_status": row.understanding_status,
+            "status": row.event_status,
+            "is_removed": row.deleted_at is not None or row.event_status == "cancelled",
+            "removed_at": row.deleted_at.isoformat() if row.deleted_at else None,
             "source": "Google Calendar",
             "verification": "external_unverified",
             "schedule_mismatch": schedule_mismatch,
