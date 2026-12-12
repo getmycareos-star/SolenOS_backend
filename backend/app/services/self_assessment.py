@@ -967,7 +967,7 @@ def collect_lcr_capability_evidence(
     }
 
     completeness = source_rows.get("evidence_completeness_assessments", [])
-    if completeness and _source_state(context, "evidence_completeness_assessments") == "available":
+    if _source_state(context, "evidence_completeness_assessments") == "available":
         latest_by_requirement: dict[tuple[Any, ...], dict[str, Any]] = {}
         for row in completeness:
             requirement_key = (
@@ -995,7 +995,7 @@ def collect_lcr_capability_evidence(
         )
 
     evidence_rows = source_rows.get("evidence", [])
-    if evidence_rows and _source_state(context, "evidence") == "available":
+    if _source_state(context, "evidence") == "available":
         evidence_rows = [r for r in evidence_rows if _within_observation_window(r, assessment_time)]
         attributed = [r for r in evidence_rows if r.get("source_type") or r.get("original_source_reference") or r.get("reported_by_caregiver_id") or r.get("reported_by_label")]
         metrics["provenance_coverage"] = _measurement(
@@ -1005,7 +1005,7 @@ def collect_lcr_capability_evidence(
         )
 
     contradictions = source_rows.get("contradictions", [])
-    if contradictions and _source_state(context, "contradictions") == "available":
+    if _source_state(context, "contradictions") == "available":
         eligible = [r for r in contradictions if r.get("resolution_status") and _within_observation_window(r, assessment_time)]
         resolved = [r for r in eligible if str(r.get("resolution_status")).casefold() not in {"unresolved", "open", "pending"} and not r.get("unresolved_remainder")]
         metrics["contradiction_resolution"] = _measurement(
@@ -1015,7 +1015,7 @@ def collect_lcr_capability_evidence(
         )
 
     baselines = source_rows.get("baselines", [])
-    if baselines and _source_state(context, "baselines") == "available":
+    if _source_state(context, "baselines") == "available":
         window_start = assessment_time - timedelta(days=30)
         eligible = []
         for baseline in baselines:
@@ -1039,7 +1039,7 @@ def collect_lcr_capability_evidence(
         )
 
     handoffs = source_rows.get("handoffs", [])
-    if handoffs and _source_state(context, "handoffs") == "available":
+    if _source_state(context, "handoffs") == "available":
         handoffs = [r for r in handoffs if _within_observation_window(r, assessment_time)]
         complete = [r for r in handoffs if r.get("is_completed") is True and r.get("completion_evidence")]
         metrics["handoff_completeness"] = _measurement(
