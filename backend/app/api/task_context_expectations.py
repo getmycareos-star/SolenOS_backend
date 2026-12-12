@@ -440,6 +440,33 @@ def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
         ).all()
         rows_by_type[source_type] = {str(row.id): row for row in rows}
 
+    latest_relationship_ids: set[str] = set()
+    linked_relationship_rows = list(rows_by_type.get("care_record_relationship", {}).values())
+    if linked_relationship_rows:
+        relationship_pairs = {
+            (
+                str(row.source_type), str(row.source_id),
+                str(row.target_type), str(row.target_id),
+            )
+            for row in linked_relationship_rows
+        }
+        relationship_predicates = [
+            and_(
+                CareRecordRelationship.source_type == source_type,
+                CareRecordRelationship.source_id == source_id,
+                CareRecordRelationship.target_type == target_type,
+                CareRecordRelationship.target_id == target_id,
+            )
+            for source_type, source_id, target_type, target_id in relationship_pairs
+        ]
+        current_relationship_rows = db.query(CareRecordRelationship).filter(
+            CareRecordRelationship.person_id == str(person_id),
+            or_(*relationship_predicates),
+        ).all()
+        latest_relationship_ids = {
+            str(row.id) for row in _latest_relationship_versions(current_relationship_rows)
+        }
+
     evidence_ids = sorted(ids_by_type.get("evidence", set()))
     blocked_evidence_ids: set[str] = set()
     if evidence_ids:
@@ -462,6 +489,15 @@ def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
             continue
         row = rows_by_type.get(source_type, {}).get(source_id)
         projection = _source_projection(source_type, row, source_id)
+        if (
+            source_type == "care_record_relationship"
+            and row is not None
+            and source_id not in latest_relationship_ids
+        ):
+            projection["availability"] = "historical"
+            projection["is_latest_version"] = False
+        elif source_type == "care_record_relationship" and row is not None:
+            projection["is_latest_version"] = True
         if row is not None:
             source_changed_at = (
                 getattr(row, "updated_at", None)
