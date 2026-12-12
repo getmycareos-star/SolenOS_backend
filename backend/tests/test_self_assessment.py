@@ -222,11 +222,13 @@ def test_incremental_capability_recomposition_converges_with_full_assessment():
         incremental_evidence,
         source_revision="global-revision-2",
         as_of=as_of,
+        evidence_context={"refresh_scope": {"mode": "incremental_recompute", "events": [{"id": "evt-1"}]}},
     )
     full = assess_capability_registry(
         current_evidence,
         source_revision="global-revision-2",
         as_of=as_of,
+        evidence_context={"refresh_scope": {"mode": "full_rebuild", "events": []}},
     )
     assert incremental["fingerprint"] == full["fingerprint"]
     assert incremental["capabilities"] == full["capabilities"]
