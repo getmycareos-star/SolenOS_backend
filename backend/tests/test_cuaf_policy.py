@@ -249,3 +249,28 @@ def test_governance_authorizations_and_execution_receipts_require_shared_cuaf_se
             session.flush()
     finally:
         session.close()
+
+
+def test_standing_permission_updates_require_shared_service_permit():
+    from datetime import datetime, timezone
+    from unittest.mock import MagicMock
+
+    import pytest
+    from app.models.cuaf import (
+        CuafPermissionGrant, _cuaf_governed_rows_require_service_permits,
+        permit_cuaf_governed_update,
+    )
+
+    grant = CuafPermissionGrant(id="permission-1")
+    session = MagicMock()
+    session.info = {}
+    session.new = []
+    session.dirty = [grant]
+    session.is_modified.return_value = True
+
+    with pytest.raises(ValueError, match="must be renewed or revoked through the shared CUAF service"):
+        _cuaf_governed_rows_require_service_permits(session, None, None)
+
+    permit_cuaf_governed_update(session, grant)
+    _cuaf_governed_rows_require_service_permits(session, None, None)
+    assert id(grant) not in session.info["cuaf_governed_update_permits"]
