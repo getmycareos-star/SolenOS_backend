@@ -344,3 +344,13 @@ def test_postgres_assertion_trigger_rejects_epistemic_self_certification_and_act
     assert "payload_json ? 'epistemic_state'" in migration
     assert "payload_json ? 'assertion_status'" in migration
     assert "payload_json ? 'event_time_text'" in migration
+    assert "payload_json->>'source_event_id' IS DISTINCT FROM NEW.source_event_id" in migration
+    assert "payload_json->>'source_message_id' IS DISTINCT FROM NEW.source_message_id" in migration
+    assert "COALESCE(payload_json->>'source_proposal_id', payload_json->>'proposal_id')" in migration
+    assert "COALESCE(payload_json->>'source_conversation_id', '')" not in migration
+    assert "COALESCE(payload_json->'evidence_ids'" in migration
+    companion = (Path(__file__).parents[1] / "app" / "api" / "companion_review.py").read_text(encoding="utf-8")
+    assert '"source_conversation_id": str(session.id)' in companion
+    assert '"source_proposal_id": companion_proposal_id' in companion
+    assert 'id=companion_proposal_id' in companion
+    assert 'uuid.uuid5(uuid.NAMESPACE_URL, f"solenos:companion-care-correction:' in companion
