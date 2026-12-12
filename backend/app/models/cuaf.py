@@ -232,3 +232,30 @@ def _cuaf_audit_is_append_only(session, flush_context, instances):
         raise ValueError("CUAF audit events are append-only")
     if any(isinstance(row, CuafAuditEvent) for row in session.deleted):
         raise ValueError("CUAF audit events cannot be deleted")
+
+
+_CUAF_GOVERNED_INSERT_TYPES = (
+    CuafActionProposal, CuafAuthorization, CuafExecutionRecord, CuafContextVerification,
+)
+
+
+def permit_cuaf_governed_insert(session: Session, row) -> None:
+    """Issue a one-use in-process permit to a shared CUAF service operation."""
+    session.info.setdefault("cuaf_governed_insert_permits", set()).add(id(row))
+
+
+@event.listens_for(Session, "before_flush")
+def _cuaf_governed_rows_require_service_permits(session, flush_context, instances):
+    permits = session.info.get("cuaf_governed_insert_permits", set())
+    governed = [
+        row for row in session.new
+        if isinstance(row, _CUAF_GOVERNED_INSERT_TYPES)
+    ]
+    unauthorized = [row for row in governed if id(row) not in permits]
+    if unauthorized:
+        raise ValueError(
+            "CUAF proposals, authorizations, execution receipts and context snapshots "
+            "must be created through the shared CUAF service."
+        )
+    for row in governed:
+        permits.remove(id(row))
