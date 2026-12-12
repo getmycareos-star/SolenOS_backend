@@ -687,8 +687,10 @@ def qwen_chat(
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         method="POST",
     )
-    started = time.monotonic()
-    queue_started = started
+    # Preserve the original gateway start for end-to-end latency metrics;
+    # queue wait has its own timestamp so audit persistence is not mislabeled
+    # as semaphore contention.
+    queue_started = time.monotonic()
     # Recompute after the audit commit: PostgreSQL latency is part of the
     # original HTTP request budget, not free time outside the deadline.
     if request_deadline is not None:
