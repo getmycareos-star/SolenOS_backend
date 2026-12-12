@@ -13,6 +13,7 @@ from app.api.care_continuity import _build_situation_understanding_assessment
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
 from app.models.care import Caregiver, Evidence
+from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.change import Change
 from app.core.change_enums import ChangeType
 
@@ -322,6 +323,19 @@ def test_action_loop_cannot_close_until_outcome_is_verified():
     assert closure.status_code == 200, closure.text
     assert closure.json()["verification"] == "verified"
     assert closure.json()["loop"]["status"] == "closed"
+    db = TestSessionLocal()
+    try:
+        plan = db.query(OpenLoopIntelligence).filter_by(loop_id=loop["id"]).one()
+        assert plan.expectations[0]["id"] == "caregiver-follow-through"
+        assert plan.expectations[0]["status"] == "satisfied"
+        assert set(plan.expectations[0]["evidence_ids"]) == {source_id, second_source_id}
+        assert "system_default" not in plan.expectations[0]
+        revisions = db.query(OpenLoopIntelligenceRevision).filter_by(
+            loop_id=loop["id"]
+        ).order_by(OpenLoopIntelligenceRevision.revision.asc()).all()
+        assert [item.revision for item in revisions] == [1, 2]
+    finally:
+        db.close()
 
 
 def test_open_loop_create_and_update_reject_cross_person_source_ids():
