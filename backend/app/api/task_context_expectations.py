@@ -356,7 +356,14 @@ def _combined_context_refs_bulk(
     return refs_by_loop, sources_by_loop
 
 
-def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectations: list[dict]):
+def _validate_evidence(
+    db: Session,
+    person_id: str,
+    refs: list[dict],
+    expectations: list[dict],
+    *,
+    allow_missing_context_refs: set[tuple[str, str]] | None = None,
+):
     seen_refs = set()
     for ref in refs:
         if not isinstance(ref, dict) or set(ref) - {"type", "id", "label"}:
@@ -374,7 +381,7 @@ def _validate_evidence(db: Session, person_id: str, refs: list[dict], expectatio
         model = CONTEXT_SOURCE_TYPES[source_type]
         if db.query(model.id).filter(
             model.person_id == str(person_id), model.id == source_id.strip()
-        ).first() is None:
+        ).first() is None and identity not in (allow_missing_context_refs or set()):
             raise HTTPException(status_code=404, detail="One or more context sources are not in this care record.")
 
     supporting_ids = set()
@@ -652,8 +659,16 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
     expectations = [item.model_dump() for item in payload.expectations]
     if len({item["id"] for item in expectations}) != len(expectations):
         raise HTTPException(status_code=422, detail="Expectation identifiers must be unique.")
+    inherited_context_refs = _combined_context_refs(db, person_id, loop, [])
+    inherited_context_keys = {
+        (str(ref.get("type") or ""), str(ref.get("id") or ""))
+        for ref in inherited_context_refs if isinstance(ref, dict)
+    }
     context_refs = _combined_context_refs(db, person_id, loop, payload.context_refs)
-    _validate_evidence(db, person_id, context_refs, expectations)
+    _validate_evidence(
+        db, person_id, payload.context_refs, expectations,
+        allow_missing_context_refs=inherited_context_keys,
+    )
     if payload.due_at is not None and payload.due_at.tzinfo is None:
         raise HTTPException(status_code=422, detail="Due dates must include a timezone.")
     if payload.owner_caregiver_id:
