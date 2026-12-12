@@ -9,8 +9,14 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column("learning_change_executions", sa.Column("implementation_evidence", sa.JSON(), nullable=True))
+    bind = op.get_bind()
+    existing = {column["name"] for column in sa.inspect(bind).get_columns("learning_change_executions")}
+    if "implementation_evidence" not in existing:
+        op.add_column("learning_change_executions", sa.Column("implementation_evidence", sa.JSON(), nullable=True))
 
 
 def downgrade():
-    op.drop_column("learning_change_executions", "implementation_evidence")
+    bind = op.get_bind()
+    existing = {column["name"] for column in sa.inspect(bind).get_columns("learning_change_executions")}
+    if "implementation_evidence" in existing:
+        op.drop_column("learning_change_executions", "implementation_evidence")
