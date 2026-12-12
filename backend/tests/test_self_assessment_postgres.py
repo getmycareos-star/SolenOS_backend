@@ -16,7 +16,7 @@ pytestmark = pytest.mark.skipif(
 from app.main import app
 from app.core.database import SessionLocal, engine
 from app.models.care import CareEvent, Correction
-from app.models.care_continuity import CareStateRevision, CareContinuityExecutionReceipt
+from app.models.care_continuity import CareStateRevision, CareContinuityExecutionReceipt, CareDependencyReassessment
 from app.models.self_assessment import SelfAssessmentInvalidationEvent, SelfAssessmentRun
 from app.services.lcr_context import SOURCE_SPECS
 
@@ -181,21 +181,83 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
                 processed_at=now if index < 3 else None,
                 created_at=now,
             ))
-        for correction_id in correction_ids[:3]:
+        dependent_ref = {
+            "record_type": "open_loop_record",
+            "record_id": f"self-assessment-dependent-{suffix}",
+        }
+        for index, correction_id in enumerate(correction_ids[:4]):
+            has_dependent = index in {2, 3}
+            impact = {
+                "impact_complete": True,
+                "endpoint_integrity_complete": True,
+                "invalid_endpoint_count": 0,
+                "invalid_impacted_records": [],
+                "discovered_impacted_record_count": 1 if has_dependent else 0,
+                "impacted_record_count": 1 if has_dependent else 0,
+                "impacted_records": [dependent_ref] if has_dependent else [],
+            }
+            dependency_status = "review_required" if has_dependent else "no_declared_dependents"
             db.add(CareContinuityExecutionReceipt(
                 id=str(uuid.uuid4()),
                 person_id=str(person_id),
                 workflow="caregiver_correction_applied",
                 idempotency_key=uuid.uuid4().hex,
                 request_fingerprint=uuid.uuid4().hex + uuid.uuid4().hex,
-                source_refs={"correction_id": correction_id},
-                stage_statuses={"reconciliation": "completed_in_caller_transaction"},
-                status="completed_in_caller_transaction",
+                source_refs={
+                    "correction_id": correction_id,
+                    "correction_dependency_impact": impact,
+                },
+                stage_statuses={
+                    "reconciliation": "completed_in_caller_transaction",
+                    "typed_dependency_impact": "complete",
+                    "dependent_reassessment": dependency_status,
+                },
+                status=(
+                    "completed_with_dependent_review_required"
+                    if has_dependent else "completed_in_caller_transaction"
+                ),
                 reconciliation_requested=True,
                 reconciliation_staged_at=now,
                 completed_in_caller_transaction_at=now,
                 transaction_owner="caller",
             ))
+            if has_dependent:
+                reassessment_id = str(uuid.uuid4())
+                db.add(CareDependencyReassessment(
+                    id=reassessment_id,
+                    person_id=str(person_id),
+                    correction_id=correction_id,
+                    changed_record_type="care_event",
+                    changed_record_id=str(event.id),
+                    dependent_type="open_loop_record",
+                    dependent_id=dependent_ref["record_id"],
+                    consumer_kind="open_loop",
+                    dependency_path=[dependent_ref],
+                    prerequisite_revision_vector=[],
+                    outcome_status="review_required",
+                    reason_code="prerequisite_corrected",
+                    created_by_caregiver_id=str(caregiver_id),
+                    created_at=now,
+                ))
+                if index == 2:
+                    db.add(CareDependencyReassessment(
+                        id=str(uuid.uuid4()),
+                        person_id=str(person_id),
+                        correction_id=correction_id,
+                        changed_record_type="care_event",
+                        changed_record_id=str(event.id),
+                        dependent_type="open_loop_record",
+                        dependent_id=dependent_ref["record_id"],
+                        consumer_kind="open_loop",
+                        dependency_path=[dependent_ref],
+                        prerequisite_revision_vector=[],
+                        outcome_status="reviewed_current",
+                        supersedes_id=reassessment_id,
+                        review_rationale="Caregiver rechecked the dependent responsibility.",
+                        reason_code="caregiver_reviewed_current_output",
+                        created_by_caregiver_id=str(caregiver_id),
+                        created_at=now,
+                    ))
         db.commit()
 
     run = client.post("/api/v1/self-assessment/run", headers=headers)
