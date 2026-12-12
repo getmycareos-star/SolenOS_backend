@@ -7,6 +7,9 @@ from app.api.collaboration import _scope
 from app.models.self_assessment import SelfAssessmentSnapshot
 from app.models.care_continuity import CareStateRevision
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
+from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
+from app.models.collaboration import ConsentRecord
+from app.models.learning_system import ProductUsageEvent
 from app.services.self_assessment import (
     CAPABILITY_REGISTRY, ENGINE_VERSION, REGISTRY_VERSION,
     assess_capability_registry, collect_lcr_capability_evidence,
@@ -66,12 +69,31 @@ def get_latest_assessment(request: Request, db: Session = Depends(get_db)):
     ).order_by(CaregiverAdaptationEvent.recorded_at.desc(), CaregiverAdaptationEvent.id.desc()).first()
     if latest_adaptation_event is not None and latest_adaptation_event.recorded_at > row.assessed_at:
         stale_reasons.append("caregiver_adaptation_event_after_assessment")
+    latest_baseline = db.query(CaregiverWorkflowBaseline).filter(
+        CaregiverWorkflowBaseline.person_id == str(person_id),
+        CaregiverWorkflowBaseline.caregiver_id == str(caregiver_id),
+    ).order_by(CaregiverWorkflowBaseline.recorded_at.desc(), CaregiverWorkflowBaseline.id.desc()).first()
+    if latest_baseline is not None and latest_baseline.recorded_at > row.assessed_at:
+        stale_reasons.append("caregiver_workflow_baseline_after_assessment")
+    consent = db.query(ConsentRecord).filter_by(
+        person_id=str(person_id), caregiver_id=str(caregiver_id),
+    ).first()
+    if consent is not None and consent.updated_at is not None and consent.updated_at > row.assessed_at:
+        stale_reasons.append("caregiver_consent_changed_after_assessment")
+    experience = (row.assessment.get("evidence_context") or {}).get("caregiver_experience_measurement") or {}
+    if experience.get("learning_consent_active") is True:
+        latest_usage = db.query(ProductUsageEvent).filter(
+            ProductUsageEvent.person_id == str(person_id),
+            ProductUsageEvent.caregiver_id == str(caregiver_id),
+        ).order_by(ProductUsageEvent.received_at.desc(), ProductUsageEvent.id.desc()).first()
+        if latest_usage is not None and latest_usage.received_at > row.assessed_at:
+            stale_reasons.append("consented_product_usage_after_assessment")
     freshness = {
         "status": "stale" if stale_reasons else "fresh",
         "checked_at": datetime.now(timezone.utc),
         "invalidated_at": row.invalidated_at,
         "reasons": sorted(set(stale_reasons)),
-        "invalidation_source": "care_state_revisions_and_caregiver_adaptation_events",
+        "invalidation_source": "postgresql_event_triggers_and_scoped_revision_cursors",
     }
     return {
         "id": row.id,
