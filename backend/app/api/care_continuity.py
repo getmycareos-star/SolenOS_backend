@@ -3545,7 +3545,13 @@ def review_medication_change_question(
             str(field).strip().lower(): str(value or "").strip()
             for field, value in replay_instructions.items()
         }
-        expected_answer = f"Medication status: {replay_status}." if replay_status is not None else "Medication instructions: " + "; ".join(f"{field}: {value}" for field, value in normalized_replay_instructions.items())
+        expected_answer = (
+            f"Medication status: {replay_status}."
+            if replay_status is not None else
+            "Medication instructions: Confirmed instructions: " + "; ".join(
+                f"{field}: {value}" for field, value in normalized_replay_instructions.items()
+            )
+        )
         if normalized_replay_instructions:
             expected_answer += " Confirmed instructions: " + "; ".join(
                 f"{field}: {value}" for field, value in normalized_replay_instructions.items()
