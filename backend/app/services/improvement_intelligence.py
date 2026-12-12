@@ -191,6 +191,7 @@ def build_improvement_intelligence(
         capability_states["continuous_care_understanding"]["status"] = understanding_readiness
 
     manifest = projection.get("dependency_manifest") if isinstance(projection.get("dependency_manifest"), dict) else {}
+    manifest_complete = manifest.get("status") == "complete"
     capability_states["trust_and_reliability"].update({
         "status": "partial",
         "evidence_count": len(manifest.get("historical_sources") or {}),
