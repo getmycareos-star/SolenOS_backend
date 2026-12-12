@@ -654,6 +654,23 @@ def qwen_chat(
     audit_metadata["attempt_count"] = 0
     audit_metadata["transient_http_retry_used"] = False
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    # Reject an already-expired HTTP request before performing the synchronous
+    # PostgreSQL audit-start commit. That commit is required before Ollama is
+    # called, but must not be allowed to consume time after the request has
+    # already lost its usable inference budget.
+    effective_queue_timeout = _resolve_inference_queue_timeout(queue_timeout)
+    request_deadline = _QWEN_REQUEST_DEADLINE.get()
+    if request_deadline is not None:
+        try:
+            effective_timeout, effective_queue_timeout = _apply_request_deadline_limits(
+                effective_timeout,
+                effective_queue_timeout,
+                request_deadline,
+            )
+        except HTTPException:
+            raise
+
     audit_id = _begin_inference_metric(model, audit_metadata)
     if audit_id is None:
         _mark_inference_unverified(model)
@@ -672,8 +689,8 @@ def qwen_chat(
     )
     started = time.monotonic()
     queue_started = started
-    effective_queue_timeout = _resolve_inference_queue_timeout(queue_timeout)
-    request_deadline = _QWEN_REQUEST_DEADLINE.get()
+    # Recompute after the audit commit: PostgreSQL latency is part of the
+    # original HTTP request budget, not free time outside the deadline.
     if request_deadline is not None:
         try:
             effective_timeout, effective_queue_timeout = _apply_request_deadline_limits(
