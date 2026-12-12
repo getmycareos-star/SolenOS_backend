@@ -253,6 +253,24 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             finally:
                 instruction_question_db.close()
 
+            empty_instruction_review = client.post(
+                f"/api/v1/care-continuity/medications/{medication_id}/instruction-questions/{instruction_question_id}/review",
+                headers=headers,
+                json={
+                    "confirmation_source": "prescriber",
+                    "confirmation_details": "The prescriber was contacted about the medicine.",
+                },
+            )
+            assert empty_instruction_review.status_code == 422, empty_instruction_review.text
+            still_open_db = test_session_local()
+            try:
+                still_open = still_open_db.query(OpenQuestion).filter_by(
+                    id=instruction_question_id, person_id=person_id
+                ).one()
+                assert still_open.status == "open"
+            finally:
+                still_open_db.close()
+
             instruction_only = client.post(
                 f"/api/v1/care-continuity/medications/{medication_id}/instruction-questions/{instruction_question_id}/review",
                 headers=headers,
