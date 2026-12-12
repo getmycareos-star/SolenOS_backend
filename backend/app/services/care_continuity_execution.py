@@ -800,25 +800,29 @@ def has_unresolved_care_dependency_reassessment(
     dependent_type: str,
     dependent_id: str,
 ) -> bool:
-    """Return true when a correction invalidation lacks a superseding caregiver review."""
-    rows = db.query(CareDependencyReassessment).filter(
-        CareDependencyReassessment.person_id == person_id,
-        CareDependencyReassessment.dependent_type == dependent_type,
-        CareDependencyReassessment.dependent_id == dependent_id,
-    ).order_by(
-        CareDependencyReassessment.created_at.asc(),
-        CareDependencyReassessment.id.asc(),
-    ).all()
-    reviewed_ids = {
-        str(row.supersedes_id)
-        for row in rows
-        if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
-        and row.supersedes_id
-    }
-    return any(
-        row.outcome_status == "review_required" and str(row.id) not in reviewed_ids
-        for row in rows
-    )
+    """Return true when invalidation is pending or the ledger cannot be checked."""
+    try:
+        rows = db.query(CareDependencyReassessment).filter(
+            CareDependencyReassessment.person_id == person_id,
+            CareDependencyReassessment.dependent_type == dependent_type,
+            CareDependencyReassessment.dependent_id == dependent_id,
+        ).order_by(
+            CareDependencyReassessment.created_at.asc(),
+            CareDependencyReassessment.id.asc(),
+        ).all()
+        reviewed_ids = {
+            str(row.supersedes_id)
+            for row in rows
+            if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
+            and row.supersedes_id
+        }
+        return any(
+            row.outcome_status == "review_required" and str(row.id) not in reviewed_ids
+            for row in rows
+        )
+    except Exception:
+        logger.exception("Care dependency reassessment ledger could not be checked")
+        return True
 
 
 def record_care_dependency_reassessment_review(
