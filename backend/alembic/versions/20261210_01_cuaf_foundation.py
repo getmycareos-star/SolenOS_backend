@@ -320,7 +320,7 @@ def upgrade():
                OR NEW.caregiver_id IS DISTINCT FROM OLD.caregiver_id
                OR NEW.interaction_id IS DISTINCT FROM OLD.interaction_id
                OR NEW.operation IS DISTINCT FROM OLD.operation
-               OR NEW.payload IS DISTINCT FROM OLD.payload
+               OR NEW.payload::jsonb IS DISTINCT FROM OLD.payload::jsonb
                OR NEW.payload_sha256 IS DISTINCT FROM OLD.payload_sha256
                OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key
                OR NEW.policy_version IS DISTINCT FROM OLD.policy_version THEN
