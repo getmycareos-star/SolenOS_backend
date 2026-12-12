@@ -275,10 +275,10 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert recovered.json()["run"]["status"] == "completed"
 
     # A later canonical revision invalidates the saved derived assessment.
-    later = datetime.now(timezone.utc) + timedelta(milliseconds=100)
     with SessionLocal() as db:
         db.info["scal_person_id"] = str(person_id)
         db.info["scal_caregiver_id"] = str(caregiver_id)
+        later = db.execute(text("SELECT clock_timestamp() + interval '100 milliseconds'")).scalar_one()
         db.add(CareStateRevision(
             id=str(uuid.uuid4()),
             person_id=str(person_id),
