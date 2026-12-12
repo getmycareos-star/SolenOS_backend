@@ -28,12 +28,26 @@ def test_migration_enforces_rls_and_installs_persisted_invalidation_triggers():
         assert security.relrowsecurity is True
         assert security.relforcerowsecurity is True
 
+        event_security = connection.execute(text("""
+            SELECT relrowsecurity, relforcerowsecurity
+            FROM pg_class
+            WHERE oid = 'self_assessment_invalidation_events'::regclass
+        """)).one()
+        assert event_security.relrowsecurity is True
+        assert event_security.relforcerowsecurity is True
+
         policies = connection.execute(text("""
             SELECT policyname FROM pg_policies
             WHERE schemaname = current_schema()
               AND tablename = 'self_assessment_snapshots'
         """)).scalars().all()
         assert "self_assessment_snapshots_scope_policy" in policies
+        event_policies = connection.execute(text("""
+            SELECT policyname FROM pg_policies
+            WHERE schemaname = current_schema()
+              AND tablename = 'self_assessment_invalidation_events'
+        """)).scalars().all()
+        assert "self_assessment_invalidation_events_scope_policy" in event_policies
 
         triggers = connection.execute(text("""
             SELECT tgname FROM pg_trigger
