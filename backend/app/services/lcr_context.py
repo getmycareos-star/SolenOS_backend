@@ -3606,6 +3606,19 @@ def build_lcr_context(
                     item["information_status"], item["interpretation_limit"] = _information_status(
                         "claim_assessments", item
                     )
+    # Preserve the canonical source envelope for downstream projections.
+    # This is deliberately created only after all source enrichment is complete.
+    result: dict[str, Any] = {
+        "person_id": str(person_id),
+        "caregiver_id": str(caregiver_id) if caregiver_id else None,
+        "sources": sources,
+        "query": query,
+        "temporal_query": temporal_query,
+        "temporal_window": temporal_window,
+        "include_all_history": bool(include_all_history),
+        "retrieval_limit_per_source": limit,
+    }
+
     # Behavioural intelligence consumes only source-attributed, non-retired
     # observations. It is descriptive and never promotes a care assertion.
     observation_source = sources.get("evidence_observations")
