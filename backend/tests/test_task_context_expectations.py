@@ -346,6 +346,12 @@ def test_new_responsibility_gets_default_contract_and_inherits_its_person_scoped
     assert response.json()["expectations"][0]["id"] == "caregiver-follow-through"
     assert "system_default" not in response.json()["expectations"][0]
     assert response.json()["context_sources"][0]["availability"] == "available"
+    history = client.get(
+        f"/api/v1/open-loops/{loop['id']}/intelligence/history",
+        headers=headers,
+    )
+    assert history.status_code == 200, history.text
+    assert "system_default" not in history.json()[0]["snapshot"]["expectations"][0]
 
     db = TestSessionLocal()
     try:
