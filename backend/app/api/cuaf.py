@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.cuaf import (
-    CuafActionProposal, CuafAuthorization, CuafInteraction, CuafInterpretation,
+    CuafActionProposal, CuafAuthorization, CuafContextVerification, CuafInteraction, CuafInterpretation,
     CuafPermissionGrant,
 )
 from app.services.caregiver_permissions import require_request_caregiver_permission
@@ -189,7 +189,20 @@ Rules:
         )
 
 
-def _interaction_out(row: CuafInteraction, interpretation: CuafInterpretation | None = None) -> dict[str, Any]:
+def _latest_context_verification(db: Session, row: CuafInteraction) -> dict[str, Any]:
+    saved = db.query(CuafContextVerification).filter(
+        CuafContextVerification.interaction_id == row.id,
+        CuafContextVerification.person_id == row.person_id,
+        CuafContextVerification.caregiver_id == row.caregiver_id,
+    ).order_by(CuafContextVerification.verification_revision.desc()).first()
+    return saved.verification if saved and isinstance(saved.verification, dict) else {}
+
+
+def _interaction_out(
+    row: CuafInteraction,
+    interpretation: CuafInterpretation | None = None,
+    context_verification: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     return {
         "id": row.id,
         "channel": row.channel,
@@ -200,7 +213,7 @@ def _interaction_out(row: CuafInteraction, interpretation: CuafInterpretation | 
         "interpretation_status": interpretation.understanding_status if interpretation else None,
         "state": row.state,
         "context_status": row.context_status,
-        "context_verification": interpretation.context_verification if interpretation and isinstance(interpretation.context_verification, dict) else {},
+        "context_verification": context_verification if isinstance(context_verification, dict) else {},
         "version": row.version,
         "confirmed_at": row.confirmed_at.isoformat() if row.confirmed_at else None,
         "interpretation": interpretation.interpretation if interpretation else None,
@@ -255,7 +268,7 @@ async def create_cuaf_interaction(payload: InteractionCreate, request: Request, 
     db.commit()
     db.refresh(row)
     current = db.query(CuafInterpretation).filter(CuafInterpretation.id == row.current_interpretation_id).first()
-    return _interaction_out(row, current)
+    return _interaction_out(row, current, _latest_context_verification(db, row))
 
 
 @router.get("/interactions/{interaction_id}")
@@ -298,7 +311,7 @@ def confirm_cuaf_understanding(
     db.commit()
     db.refresh(updated)
     current = db.query(CuafInterpretation).filter(CuafInterpretation.id == updated.current_interpretation_id).first()
-    return _interaction_out(updated, current)
+    return _interaction_out(updated, current, _latest_context_verification(db, updated))
 
 
 @router.post("/interactions/{interaction_id}/verify-context")
