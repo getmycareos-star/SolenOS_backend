@@ -2627,6 +2627,18 @@ def build_lcr_context(
                     information_status, interpretation_limit = _information_status(source_name, item)
                     item["information_status"] = information_status
                     item["interpretation_limit"] = interpretation_limit
+                    if source_name == "open_loop_records":
+                        item["interpretation_limit"] = (
+                            "This is a caregiver coordination record. Its lifecycle or closure status does not "
+                            "establish a clinical fact or independent verification; interpret it alongside the "
+                            "recorded outcome status and linked source evidence."
+                        )
+                    elif source_name == "open_loop_intelligence":
+                        item["interpretation_limit"] = (
+                            "These are caregiver-authored intended outcomes and success conditions. A satisfied "
+                            "status means the caregiver marked the outcome as addressed; it is not independent "
+                            "clinical verification and must not be used to infer a medical target or fact."
+                        )
                     score = (
                         _retrieval_score(item, query or "", direct_terms, expanded_only)
                         if direct_terms else 0
