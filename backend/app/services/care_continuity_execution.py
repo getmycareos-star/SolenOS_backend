@@ -22,7 +22,7 @@ from app.models.action import Action
 from app.models.change import Change, Pattern, Situation
 from app.models.time_location import CareTransition, DailyIntelligence
 from app.models.significance import SignificanceAssessment
-from app.models.open_loop import OpenLoopRecord, OpenLoopDependency
+from app.models.open_loop import OpenLoopRecord, OpenLoopDependency, OpenLoopEvent
 from app.models.open_loop_intelligence import OpenLoopIntelligence
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome)
@@ -831,6 +831,58 @@ def _persist_correction_dependency_reassessments(
                     "known" if (table_name, record_id) in latest_revisions else "no_revision_record"
                 ),
             })
+        if dependent_type == "open_loop_record":
+            loop = db.query(OpenLoopRecord).filter(
+                OpenLoopRecord.person_id == person_id,
+                OpenLoopRecord.id == dependent_id,
+            ).with_for_update().first()
+            if loop is None:
+                raise CareContinuityExecutionError(
+                    "An impacted open care responsibility could not be revalidated"
+                )
+            event_key = f"correction:{correction.id}:open-loop:{loop.id}"
+            existing_event = db.query(OpenLoopEvent.id).filter(
+                OpenLoopEvent.person_id == person_id,
+                OpenLoopEvent.idempotency_key == event_key,
+            ).first()
+            if existing_event is None:
+                actor_id = str(caregiver_id or correction.caregiver_id or "").strip()
+                if not actor_id:
+                    raise CareContinuityExecutionError(
+                        "The correction actor is required to record downstream open-loop review"
+                    )
+                now = datetime.now(timezone.utc)
+                before_state = {
+                    "status": loop.status,
+                    "review_at": loop.review_at.isoformat() if loop.review_at else None,
+                    "dependency_review_required": bool(loop.dependency_review_required),
+                    "version": int(loop.version or 0),
+                }
+                loop.review_at = now
+                loop.dependency_review_required = True
+                loop.updated_at = now
+                loop.version = int(loop.version or 0) + 1
+                after_state = {
+                    "status": loop.status,
+                    "review_at": now.isoformat(),
+                    "dependency_review_required": True,
+                    "version": loop.version,
+                    "reason": "linked_care_information_was_corrected",
+                    "correction_id": str(correction.id),
+                }
+                db.add(OpenLoopEvent(
+                    id=str(uuid.uuid4()),
+                    loop_id=loop.id,
+                    person_id=person_id,
+                    caregiver_id=actor_id,
+                    event_type="source_dependency_corrected",
+                    before_state=before_state,
+                    after_state=after_state,
+                    evidence=[],
+                    idempotency_key=event_key,
+                    actor="correction_reassessment",
+                ))
+
         db.add(CareDependencyReassessment(
             id=str(uuid.uuid4()),
             person_id=person_id,
