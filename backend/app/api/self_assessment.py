@@ -244,6 +244,14 @@ def run_self_assessment(
             "source_event_count": len(source_events),
             "source_event_scan_truncated": len(source_events) > 500,
             "dependency_mapping_unknown": dependency_unknown,
+            "events": [{
+                "id": str(event.id),
+                "source_table": event.source_table,
+                "source_record_id": event.source_record_id,
+                "change_kind": event.change_kind,
+                "occurred_at": event.occurred_at.isoformat(),
+                "scope": "shared" if event.caregiver_id is None else "caregiver",
+            } for event in source_events[:500]],
         }
         source_revision = evidence_context.get("source_revision")
         assessment = assess_capability_registry(
