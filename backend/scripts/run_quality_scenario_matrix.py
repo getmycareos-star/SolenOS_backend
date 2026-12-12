@@ -19,6 +19,8 @@ def validate_matrix(matrix: dict[str, Any], registry: dict[str, Any]) -> list[st
     errors: list[str] = []
     if not isinstance(matrix, dict) or matrix.get("schema_version") != 1:
         return ["scenario matrix must be an object with schema_version=1"]
+    if not isinstance(registry, dict):
+        return ["quality contract register must be an object"]
     scenarios = matrix.get("scenarios")
     if not isinstance(scenarios, list) or not scenarios:
         return ["scenario matrix must contain a non-empty scenarios array"]
@@ -48,15 +50,21 @@ def validate_matrix(matrix: dict[str, Any], registry: dict[str, Any]) -> list[st
         elif len(nodes) != len(set(nodes)):
             errors.append(f"{prefix}.test_nodeids contains duplicates")
         contract_ids = scenario.get("contract_ids")
-        if not isinstance(contract_ids, list) or not contract_ids:
-            errors.append(f"{prefix}.contract_ids must be non-empty")
+        if not isinstance(contract_ids, list) or not contract_ids or any(not isinstance(value, str) for value in contract_ids):
+            errors.append(f"{prefix}.contract_ids must be non-empty strings")
             contract_ids = []
+        elif len(contract_ids) != len(set(contract_ids)):
+            errors.append(f"{prefix}.contract_ids contains duplicates")
         for contract_id in contract_ids:
             contract = contracts.get(contract_id)
             if contract is None:
                 errors.append(f"{prefix} references unknown contract {contract_id!r}")
                 continue
-            registered = set(contract.get("test_nodeids") or [])
+            contract_nodes = contract.get("test_nodeids")
+            if not isinstance(contract_nodes, list) or any(not isinstance(node, str) for node in contract_nodes):
+                errors.append(f"{prefix} references contract {contract_id} with malformed test node IDs")
+                continue
+            registered = set(contract_nodes)
             if not set(nodes).intersection(registered):
                 errors.append(f"{prefix} has no mapped test nodes in contract {contract_id}")
         registered_nodes = {
