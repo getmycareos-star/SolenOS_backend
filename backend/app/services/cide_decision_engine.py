@@ -24,7 +24,7 @@ from app.core.evidence_status import (
     latest_unique_rows_by_scope,
 )
 from app.models.care import CareEvent, Evidence
-from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceReviewRecord
+from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceReviewRecord, CareRecordRelationship
 from app.models.change import Baseline, Change, Pattern, Situation
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
 
@@ -1155,6 +1155,38 @@ def _persist_candidate(db: Session, candidate: dict[str, Any], now: datetime, de
         # the caller's larger LCR transaction.
         with db.begin_nested():
             db.execute(insert(decisions).values(**{key: value for key, value in values.items() if key in allowed}))
+        # Persist explicit prerequisite edges for every source event/evidence
+        # used by this decision. Corrections can then invalidate the decision
+        # through the same typed dependency graph as appointments and handoffs.
+        dependency_candidates = [
+            ("care_event", str(source_id), "supports_decision")
+            for source_id in (candidate.get("source_event_ids") or [])
+            if source_id
+        ] + [
+            ("evidence", str(evidence_id), "uses_as_evidence")
+            for evidence_id in (candidate.get("evidence_ids") or [])
+            if evidence_id
+        ]
+        for target_type, target_id, relationship_type in dependency_candidates:
+            existing_link = db.query(CareRecordRelationship.id).filter(
+                CareRecordRelationship.person_id == candidate["person_id"],
+                CareRecordRelationship.source_type == "care_decision",
+                CareRecordRelationship.source_id == values["id"],
+                CareRecordRelationship.relationship_type == relationship_type,
+                CareRecordRelationship.target_type == target_type,
+                CareRecordRelationship.target_id == target_id,
+            ).first()
+            if existing_link is None:
+                db.add(CareRecordRelationship(
+                    person_id=candidate["person_id"],
+                    source_type="care_decision",
+                    source_id=values["id"],
+                    relationship_type=relationship_type,
+                    target_type=target_type,
+                    target_id=target_id,
+                    provenance="CIDE decision prerequisite captured from its persisted source snapshot.",
+                ))
+        db.flush()
         return values["id"], True
     except IntegrityError:
         existing = db.execute(select(decisions.c.id).where(
