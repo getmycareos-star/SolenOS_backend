@@ -184,6 +184,7 @@ def record_care_dependency_reassessment_review(
     dependent_type: str,
     dependent_id: str,
     caregiver_id: str,
+    review_outcome: str = "reviewed_current",
 ) -> dict[str, Any]:
     """Append caregiver review events for current dependent outputs.
 
@@ -191,6 +192,8 @@ def record_care_dependency_reassessment_review(
     prerequisite revision (excluding the dependent output being reviewed)
     still matches the vector captured when the correction was processed.
     """
+    if review_outcome not in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}:
+        raise CareContinuityExecutionError("Unsupported dependent reassessment review outcome")
     rows = db.query(CareDependencyReassessment).filter(
         CareDependencyReassessment.person_id == person_id,
         CareDependencyReassessment.dependent_type == dependent_type,
@@ -272,9 +275,13 @@ def record_care_dependency_reassessment_review(
             consumer_kind=row.consumer_kind,
             dependency_path=_stable_value(row.dependency_path or []),
             prerequisite_revision_vector=_stable_value(row.prerequisite_revision_vector or []),
-            outcome_status="reviewed_current",
+            outcome_status=review_outcome,
             supersedes_id=row.id,
-            reason_code="caregiver_reviewed_current_output",
+            reason_code={
+                "reviewed_current": "caregiver_reviewed_current_output",
+                "reviewed_rejected": "caregiver_rejected_dependent_output",
+                "reviewed_corrected": "caregiver_corrected_dependent_output",
+            }[review_outcome],
             created_by_caregiver_id=caregiver_id,
         ))
     db.flush()
