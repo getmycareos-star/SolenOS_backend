@@ -75,6 +75,8 @@ def test_missing_runtime_events_block_window():
     result = _evaluate([])
     assert result["status"] == "BLOCKED"
     assert result["request_count"] == 0
+    assert result["policy_status"] == "draft"
+    assert len(result["policy_sha256"]) == 64
 
 
 def test_commit_mismatch_is_rejected():
