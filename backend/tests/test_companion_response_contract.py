@@ -5713,11 +5713,11 @@ def test_every_companion_repair_inference_uses_the_shared_request_deadline():
     calls = [
         node for node in ast.walk(tree)
         if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "to_thread"
-        and node.args
-        and isinstance(node.args[0], ast.Name)
-        and node.args[0].id == "_ollama_chat"
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_await_companion_inference"
+        and len(node.args) > 1
+        and isinstance(node.args[1], ast.Name)
+        and node.args[1].id == "_ollama_chat"
     ]
 
     assert len(calls) == 5
