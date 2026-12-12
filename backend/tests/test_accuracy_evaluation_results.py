@@ -98,7 +98,7 @@ def test_missing_model_output_makes_domain_incomplete_and_does_not_score_missing
     policy, dataset, outputs, _ = _inputs(tmp_path, output_case_count=0)
     report = MODULE.evaluate(
         policy=policy, dataset=dataset, outputs=outputs,
-        dataset_sha256="a" * 64, policy_sha256="b" * 64, outputs_sha256="c" * 64, fixture_root=tmp_path,
+        dataset_sha256="a" * 64, policy_sha256="b" * 64, outputs_sha256="c" * 64, evaluated_commit_sha="a" * 40, fixture_root=tmp_path,
     )
     domain = report["domain_results"][DOMAIN]
     assert domain["status"] == "incomplete"
@@ -122,7 +122,7 @@ def test_evaluator_rejects_missing_model_prompt_or_runtime_versions(tmp_path):
     policy, dataset, outputs, _ = _inputs(tmp_path)
     del outputs["versions"]["prompt"]
     try:
-        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64, outputs_sha256="c"*64, fixture_root=tmp_path)
+        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64, outputs_sha256="c"*64, evaluated_commit_sha="a"*40, fixture_root=tmp_path)
     except ValueError as exc:
         assert "versions" in str(exc)
     else:
@@ -146,7 +146,7 @@ def test_unregistered_metric_cannot_be_smuggled_into_a_domain(tmp_path):
     try:
         MODULE.evaluate(
             policy=policy, dataset=dataset, outputs=outputs,
-            dataset_sha256="a" * 64, policy_sha256="b" * 64, fixture_root=tmp_path,
+            dataset_sha256="a" * 64, policy_sha256="b" * 64, outputs_sha256="c" * 64, evaluated_commit_sha="a" * 40, fixture_root=tmp_path,
         )
     except ValueError as exc:
         assert "metric is not declared" in str(exc)
