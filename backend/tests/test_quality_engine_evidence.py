@@ -38,12 +38,22 @@ def _envelope():
         "workflow_run_id": backend_run["run_id"],
         "workflow_run_url": backend_run["url"],
         "quality_contract_register_sha256": "b" * 64,
+        "job_results": {
+            "backend_tests": "success",
+            "postgres_migration": "success",
+            "qwen_image_build": "success",
+        },
+        "required_jobs": ["backend_tests", "postgres_migration", "qwen_image_build"],
         "quality_test_evidence": {
             "available": True,
             "result": "passed",
+            "mapped_node_count": 8,
+            "contract_count": 5,
+            "errors": [],
             "report_sha256": "c" * 64,
         },
         "quality_test_result": "passed",
+        "accuracy_evaluation_status": "not_provided",
         "gate_result": "passed",
     }
     artifact_json = json.dumps(artifact, separators=(",", ":"), sort_keys=True)
