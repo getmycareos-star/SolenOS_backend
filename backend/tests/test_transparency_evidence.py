@@ -84,6 +84,7 @@ def test_transparency_evidence_is_authenticated_and_person_scoped():
     db = TestSessionLocal()
     try:
         _set_transaction_identity(db, person_id, caregiver_id)
+        db.info["cuaf_enforcement_enabled"] = True
         evidence = Evidence(
             person_id=person_id,
             type="document",
