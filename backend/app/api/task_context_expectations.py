@@ -391,6 +391,37 @@ def _combined_context_refs(
     return _expand_relationship_context_refs(db, person_id, refs)
 
 
+def _parse_context_timestamp(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+        except ValueError:
+            return None
+    return None
+
+
+def _apply_context_review_state(
+    sources: list[dict],
+    plan: OpenLoopIntelligence | None,
+) -> list[dict]:
+    if plan is None or plan.updated_at is None:
+        return sources
+    reviewed_at = _parse_context_timestamp(plan.updated_at)
+    if reviewed_at is None:
+        return sources
+    for source in sources:
+        if source.get("availability") != "available":
+            continue
+        changed_at = _parse_context_timestamp(source.get("source_changed_at"))
+        if changed_at is not None and changed_at > reviewed_at:
+            source["availability"] = "changed_since_review"
+            source["changed_since_review"] = True
+    return sources
+
+
 def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
     ids_by_type: dict[str, set[str]] = {}
     for ref in refs:
@@ -430,6 +461,16 @@ def _current_context_sources(db: Session, person_id: str, refs: list[dict]):
             continue
         row = rows_by_type.get(source_type, {}).get(source_id)
         projection = _source_projection(source_type, row, source_id)
+        if row is not None:
+            source_changed_at = (
+                getattr(row, "updated_at", None)
+                or getattr(row, "recorded_at", None)
+                or getattr(row, "created_at", None)
+                or getattr(row, "uploaded_at", None)
+                or getattr(row, "asked_at", None)
+                or getattr(row, "changed_at", None)
+            )
+            projection["source_changed_at"] = _iso(source_changed_at)
         if (
             source_type == "evidence"
             and row is not None
@@ -660,7 +701,7 @@ def _responsibility_deviations(
     if loop.missing_information:
         deviations.append({"kind": "missing_information", "severity": "review", "detail": "Information required to address this responsibility is still missing."})
     if any(item.get("availability") != "available" for item in context_sources):
-        deviations.append({"kind": "context_source_changed", "severity": "review", "detail": "One or more related sources are missing or historical; review the context."})
+        deviations.append({"kind": "context_source_changed", "severity": "review", "detail": "One or more related sources changed, are missing or are historical; review the context."})
     if any(item.get("availability") != "available" for item in supporting_sources):
         deviations.append({"kind": "outcome_evidence_changed", "severity": "review", "detail": "Outcome evidence is missing, retired or blocked by its latest review."})
     if plan is None:
@@ -787,7 +828,9 @@ def get_task_context_intelligence_board(
     for loop in loops:
         plan = plan_by_loop.get(loop.id)
         context_refs = context_refs_by_loop.get(loop.id, [])
-        context_sources = context_sources_by_loop.get(loop.id, [])
+        context_sources = _apply_context_review_state(
+            context_sources_by_loop.get(loop.id, []), plan,
+        )
         supporting = supporting_by_loop.get(loop.id, []) if plan else []
         evaluation = evaluate_expectations(plan, supporting) if plan else {
             "state": "not_defined", "completion_is_proven": False,
@@ -855,13 +898,16 @@ def get_task_context_expectations(loop_id: str, request: Request, db: Session = 
             "context_sources": _current_context_sources(db, person_id, inherited_refs),
         }
     context_refs = _combined_context_refs(db, person_id, loop, row.context_refs or [])
+    context_sources = _apply_context_review_state(
+        _current_context_sources(db, person_id, context_refs), row,
+    )
     return {
         "configured": True,
         **_snapshot(row),
         "owner_caregiver_id": row.owner_caregiver_id or loop.assigned_caregiver_id,
         "due_at": _iso(row.due_at or loop.deadline_at),
         "context_refs": context_refs,
-        "context_sources": _current_context_sources(db, person_id, context_refs),
+        "context_sources": context_sources,
         "supporting_sources": _supporting_evidence_state(db, person_id, row.expectations or []),
         "evaluation": evaluate_expectations(row, _supporting_evidence_state(db, person_id, row.expectations or [])),
     }
@@ -944,13 +990,17 @@ def put_task_context_expectations(loop_id: str, payload: IntelligenceUpsert, req
     ))
     db.commit()
     db.refresh(row)
+    saved_context_refs = _combined_context_refs(db, person_id, loop, row.context_refs or [])
+    saved_context_sources = _apply_context_review_state(
+        _current_context_sources(db, person_id, saved_context_refs), row,
+    )
     return {
         "saved": True,
         **_snapshot(row),
         "owner_caregiver_id": row.owner_caregiver_id or loop.assigned_caregiver_id,
         "due_at": _iso(row.due_at or loop.deadline_at),
-        "context_refs": _combined_context_refs(db, person_id, loop, row.context_refs or []),
-        "context_sources": _current_context_sources(db, person_id, _combined_context_refs(db, person_id, loop, row.context_refs or [])),
+        "context_refs": saved_context_refs,
+        "context_sources": saved_context_sources,
         "supporting_sources": _supporting_evidence_state(db, person_id, row.expectations or []),
         "evaluation": evaluate_expectations(row, _supporting_evidence_state(db, person_id, row.expectations or [])),
     }
