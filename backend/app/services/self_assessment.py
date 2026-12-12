@@ -580,6 +580,26 @@ def collect_lcr_capability_evidence(
         "source_revision": str(profile.revision_version) if profile is not None else None,
         "reasons": ["caregiver_scoped_adaptation_records_found_usefulness_not_independently_measured"] if adaptation_refs else ["no_caregiver_scoped_adaptation_records"],
     }
+    evidence_by_capability["caregiver_adaptation"]["dimensions"] = {
+        "authorization": {
+            "status": "insufficient_evidence",
+            "evidence_count": 0,
+            "sources": [],
+            "reasons": ["authorization_decision_evidence_not_yet_connected_to_assessment"],
+        },
+        "integration": {
+            "status": "partial" if adaptation_refs else "insufficient_evidence",
+            "evidence_count": len(adaptation_refs),
+            "sources": ["caregiver_adaptation_profiles", "caregiver_adaptation_events"],
+            "reasons": ["caregiver_scoped_adaptation_state_found"] if adaptation_refs else ["no_caregiver_scoped_adaptation_state"],
+        },
+        "usefulness": {
+            "status": "insufficient_evidence",
+            "evidence_count": 0,
+            "sources": [],
+            "reasons": ["caregiver_outcome_feedback_not_independently_measured"],
+        },
+    }
 
     # Burden is never inferred from event volume or profile capacity. Only
     # caregiver-reported burden events count as a signal, not a measured effort
