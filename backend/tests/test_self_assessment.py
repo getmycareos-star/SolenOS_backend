@@ -5,6 +5,10 @@ from app.services.self_assessment import (
     ENGINE_VERSION,
     assess_capability_registry,
     _measurement,
+    _evidence_refs,
+    QUALITY_METRIC_NAMES,
+    QUALITY_METRIC_SOURCES,
+    SOURCE_CAPABILITY_DEPENDENCIES,
 )
 
 
@@ -150,3 +154,31 @@ def test_metric_rejects_invalid_numerator_and_denominator():
     )
     assert result["status"] == "insufficient_evidence"
     assert result["rate"] is None
+
+
+def test_all_twelve_metrics_have_declared_sources_and_no_missing_ground_truth_is_scored():
+    assert len(QUALITY_METRIC_NAMES) == 12
+    assert set(QUALITY_METRIC_NAMES) == set(QUALITY_METRIC_SOURCES)
+    result = assess_capability_registry({})
+    assert set(result["quality_metrics"]) == set()
+    assert "overall_health_score" not in result
+
+
+def test_evidence_references_preserve_source_time_and_exclude_future_or_untimed_rows():
+    as_of = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    refs = _evidence_refs([
+        {"id": "past", "recorded_at": "2026-12-11T10:00:00+00:00"},
+        {"id": "future", "recorded_at": "2026-12-13T10:00:00+00:00"},
+        {"id": "untimed"},
+    ], "care_assertions", as_of)
+    assert len(refs) == 1
+    assert refs[0]["ref"] == "past"
+    assert refs[0]["observed_at"] == "2026-12-11T10:00:00+00:00"
+
+
+def test_dependency_map_covers_primary_care_and_caregiver_change_sources():
+    assert "care_assertions" in SOURCE_CAPABILITY_DEPENDENCIES
+    assert "care_state_revisions" in SOURCE_CAPABILITY_DEPENDENCIES
+    assert "caregiver_adaptation_events" in SOURCE_CAPABILITY_DEPENDENCIES
+    assert "product_usage_events" in SOURCE_CAPABILITY_DEPENDENCIES
+    assert "care_continuity" in SOURCE_CAPABILITY_DEPENDENCIES["care_state_revisions"]
