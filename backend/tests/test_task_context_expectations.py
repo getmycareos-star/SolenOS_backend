@@ -111,12 +111,12 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
         }],
         "owner_caregiver_id": identity["caregiver"]["id"],
         "due_at": "2026-12-15T12:00:00+00:00",
-        "expected_revision": None,
+        "expected_revision": 1,
         "change_reason": "Initial caregiver review",
     }
     saved = client.put(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers, json=payload)
     assert saved.status_code == 200, saved.text
-    assert saved.json()["revision"] == 1
+    assert saved.json()["revision"] == 2
     assert saved.json()["owner_caregiver_id"] == identity["caregiver"]["id"]
     assert saved.json()["due_at"] == "2026-12-15T12:00:00+00:00"
     assert saved.json()["evaluation"]["completion_is_proven"] is False
@@ -146,7 +146,7 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
 
     revised_payload = {
         **payload,
-        "expected_revision": 1,
+        "expected_revision": 2,
         "expectations": [{
             **payload["expectations"][0],
             "status": "satisfied",
@@ -156,7 +156,7 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
     }
     revised = client.put(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers, json=revised_payload)
     assert revised.status_code == 200, revised.text
-    assert revised.json()["revision"] == 2
+    assert revised.json()["revision"] == 3
     assert revised.json()["evaluation"]["completion_is_proven"] is True
 
     db = TestSessionLocal()
@@ -204,9 +204,9 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
 
     history = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence/history", headers=headers)
     assert history.status_code == 200, history.text
-    assert [item["revision"] for item in history.json()] == [2, 1]
+    assert [item["revision"] for item in history.json()] == [3, 2, 1]
 
-    stale = client.put(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers, json=payload | {"expected_revision": 1})
+    stale = client.put(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers, json=payload | {"expected_revision": 2})
     assert stale.status_code == 409
 
 
@@ -223,6 +223,7 @@ def test_satisfied_expectation_requires_person_scoped_persisted_evidence():
             "status": "satisfied",
             "evidence_ids": ["not-a-real-evidence-id"],
         }],
+        "expected_revision": 1,
         "change_reason": "Caregiver attempted to link outcome evidence",
     }
     response = client.put(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers, json=payload)
@@ -249,19 +250,30 @@ def test_source_revision_inheritance_appends_context_without_overwriting_caregiv
         )
         db.add(event)
         db.flush()
-        seed_task_context_contract(
-            db, loop=loop, caregiver_id=identity["caregiver"]["id"],
-            context_refs=[{"type": "evidence", "id": evidence_id}],
-            context_note="Original source context.",
-            expectations=[{
+        event_id = event.id
+        db.commit()
+    finally:
+        db.close()
+
+    caregiver_plan = client.put(
+        f"/api/v1/open-loops/{loop_payload['id']}/intelligence",
+        headers=headers,
+        json={
+            "task_statement": "Follow up on the caregiver-reported concern.",
+            "context_note": "Original source context.",
+            "context_refs": [],
+            "expectations": [{
                 "id": "caregiver-defined-outcome",
                 "outcome": "The caregiver-defined follow-up is addressed.",
                 "acceptance_criteria": ["The outcome is recorded."],
+                "status": "pending",
+                "evidence_ids": [],
             }],
-            change_reason="Initial source-linked responsibility.",
-        )
-        db.commit()
-        event_id = event.id
+            "expected_revision": 1,
+            "change_reason": "Caregiver defined the intended outcome.",
+        },
+    )
+    assert caregiver_plan.status_code == 200, caregiver_plan.text
     finally:
         db.close()
 
@@ -289,19 +301,19 @@ def test_source_revision_inheritance_appends_context_without_overwriting_caregiv
         revisions = db.query(OpenLoopIntelligenceRevision).filter_by(
             loop_id=loop_payload["id"]
         ).order_by(OpenLoopIntelligenceRevision.revision.asc()).all()
-        assert plan.revision == 2
+        assert plan.revision == 4
         assert {tuple((ref["type"], ref["id"])) for ref in plan.context_refs} == {
             ("evidence", evidence_id), ("care_event", event_id),
         }
         assert plan.context_note == "Original source context."
         assert plan.expectations[0]["id"] == "caregiver-defined-outcome"
-        assert [row.revision for row in revisions] == [1, 2]
+        assert [row.revision for row in revisions] == [1, 2, 3, 4]
     finally:
         db.close()
 
 
 
-def test_unconfigured_responsibility_inherits_its_person_scoped_lcr_origin_context():
+def test_new_responsibility_gets_default_contract_and_inherits_its_person_scoped_lcr_origin_context():
     client = TestClient(app)
     identity, headers = _session(client, "Care recipient")
     db = TestSessionLocal()
@@ -322,6 +334,8 @@ def test_unconfigured_responsibility_inherits_its_person_scoped_lcr_origin_conte
     loop = _loop(client, headers, source_type="care_event", source_id=event_id)
     response = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers)
     assert response.status_code == 200, response.text
-    assert response.json()["configured"] is False
+    assert response.json()["configured"] is True
     assert {"type": "care_event", "id": event_id} in response.json()["context_refs"]
+    assert response.json()["expectations"][0]["id"] == "caregiver-follow-through"
+    assert "system_default" not in response.json()["expectations"][0]
     assert response.json()["context_sources"][0]["availability"] == "available"
