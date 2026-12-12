@@ -4,6 +4,7 @@ from app.services.self_assessment import (
     CAPABILITY_REGISTRY,
     ENGINE_VERSION,
     assess_capability_registry,
+    _measurement,
 )
 
 
@@ -95,3 +96,57 @@ def test_demonstrated_improvement_requires_separate_traceable_improvement_eviden
     capability = result["capabilities"][key]
     assert capability["demonstrated_improvement"] is False
     assert capability["improvement_evidence"] == []
+
+
+def test_assessment_fingerprint_includes_metrics_and_is_reproducible_for_same_as_of():
+    as_of = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    metric = {
+        "provenance_coverage": {
+            "status": "measurable",
+            "numerator": 8,
+            "denominator": 10,
+            "rate": 0.8,
+            "observation_window_days": 30,
+            "minimum_evidence_threshold": 5,
+            "measurement_source": "lcr.evidence",
+            "evaluation_version": "metrics.v1",
+            "measured_at": as_of.isoformat(),
+            "confidence": "descriptive_only",
+            "limitations": ["source_presence_is_not_authenticity"],
+        }
+    }
+    first = assess_capability_registry({}, as_of=as_of, quality_metrics=metric)
+    second = assess_capability_registry({}, as_of=as_of, quality_metrics=metric)
+    changed = assess_capability_registry({}, as_of=as_of, quality_metrics={
+        **metric, "provenance_coverage": {**metric["provenance_coverage"], "numerator": 9, "rate": 0.9}
+    })
+    assert first["fingerprint"] == second["fingerprint"]
+    assert first["fingerprint"] != changed["fingerprint"]
+    assert first["quality_metrics"] == metric
+    assert "overall_health_score" not in first
+    assert "score" not in first
+
+
+def test_metric_requires_minimum_denominator_and_never_fabricates_zero():
+    measured_at = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    insufficient = _measurement(
+        "handoff_completeness", 0, 2, source="lcr.handoffs",
+        minimum=5, measured_at=measured_at,
+    )
+    assert insufficient["status"] == "insufficient_evidence"
+    assert insufficient["numerator"] is None
+    assert insufficient["denominator"] is None
+    assert insufficient["rate"] is None
+    assert insufficient["measurement_source"] == "lcr.handoffs"
+    assert insufficient["observation_window"]["start"] == "2026-11-12T00:00:00+00:00"
+
+
+def test_metric_rejects_invalid_numerator_and_denominator():
+    result = _measurement(
+        "provenance_coverage", 6, 5,
+        source="lcr.evidence",
+        minimum=5,
+        measured_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+    )
+    assert result["status"] == "insufficient_evidence"
+    assert result["rate"] is None
