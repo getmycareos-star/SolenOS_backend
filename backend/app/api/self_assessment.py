@@ -66,7 +66,7 @@ def get_latest_assessment(request: Request, db: Session = Depends(get_db)):
             SelfAssessmentSnapshot.person_id == str(person_id),
             SelfAssessmentSnapshot.caregiver_id == str(caregiver_id),
         )
-        .order_by(SelfAssessmentSnapshot.created_at.desc())
+        .order_by(SelfAssessmentSnapshot.created_at.desc(), SelfAssessmentSnapshot.id.desc())
         .first()
     )
     if row is None:
@@ -160,7 +160,7 @@ def get_assessment_history(request: Request, limit: int = 20, db: Session = Depe
             SelfAssessmentSnapshot.person_id == str(person_id),
             SelfAssessmentSnapshot.caregiver_id == str(caregiver_id),
         )
-        .order_by(SelfAssessmentSnapshot.created_at.desc())
+        .order_by(SelfAssessmentSnapshot.created_at.desc(), SelfAssessmentSnapshot.id.desc())
         .limit(bounded_limit)
         .all()
     )
