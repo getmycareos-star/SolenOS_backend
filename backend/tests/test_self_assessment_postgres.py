@@ -185,6 +185,8 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert refreshed.status_code == 200, refreshed.text
     assert refreshed.json()["refresh"]["mode"] == "full_rebuild"
     assert "care_continuity" in refreshed.json()["refresh"]["affected_capabilities"]
+    refresh_events = refreshed.json()["assessment"]["evidence_context"]["refresh_scope"]["events"]
+    assert any(event["source_table"] == "care_state_revisions" for event in refresh_events)
     assert refreshed.json()["id"] != payload["id"]
     latest_refreshed = client.get("/api/v1/self-assessment/latest", headers=headers)
     assert latest_refreshed.status_code == 200, latest_refreshed.text
