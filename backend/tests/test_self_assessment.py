@@ -311,6 +311,10 @@ def test_correction_propagation_fails_closed_for_incomplete_or_unverified_depend
     assert _correction_downstream_converged(
         _correction_receipt(), [reviewed],
     ) is False
+    inconsistent_stage = _correction_receipt(dependency_status="no_declared_dependents")
+    assert _correction_downstream_converged(
+        inconsistent_stage, [pending, reviewed],
+    ) is False
 
 
 def test_correction_without_declared_dependents_requires_complete_graph_proof():
