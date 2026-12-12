@@ -1,0 +1,131 @@
+"""Real PostgreSQL integration for scoped self-assessment and invalidation."""
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+pytestmark = pytest.mark.skipif(
+    not os.getenv("DATABASE_URL"),
+    reason="requires migrated PostgreSQL DATABASE_URL; SQLite is not an acceptable substitute",
+)
+
+from app.main import app
+from app.core.database import SessionLocal
+from app.models.care_continuity import CareAssertion, CareStateRevision
+
+
+def _new_scoped_caregiver(client):
+    response = client.post(
+        "/api/v1/sessions/anonymous",
+        json={
+            "name": "Assessment person " + uuid.uuid4().hex[:8],
+            "caregiver_name": "Assessment caregiver",
+        },
+    )
+    assert response.status_code == 201, response.text
+    data = response.json()
+    return data, {"Authorization": f"Bearer {data['access_token']}"}
+
+
+def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
+    client = TestClient(app)
+    created, headers = _new_scoped_caregiver(client)
+    person_id = created["person"]["id"]
+    caregiver_id = created["caregiver"]["id"]
+    now = datetime.now(timezone.utc)
+
+    # Seed real canonical PostgreSQL records under the same SCAL/RLS identity
+    # used by the authenticated request. No mocked repository or SQLite path.
+    with SessionLocal() as db:
+        db.info["scal_person_id"] = str(person_id)
+        db.info["scal_caregiver_id"] = str(caregiver_id)
+        assertion = CareAssertion(
+            id=str(uuid.uuid4()),
+            person_id=str(person_id),
+            subject_type="person",
+            subject_id=str(person_id),
+            field="care_context",
+            assertion_kind="current_state",
+            asserted_value="Caregiver-reported routine detail.",
+            source_label="Caregiver",
+            assertion_status="reported",
+            epistemic_state="reported",
+            observed_at=now,
+            recorded_at=now,
+            created_by_caregiver_id=str(caregiver_id),
+        )
+        db.add(assertion)
+        db.flush()
+        db.add(CareStateRevision(
+            id=str(uuid.uuid4()),
+            person_id=str(person_id),
+            target_type="care_assertions",
+            target_id=str(assertion.id),
+            revision_number=1,
+            change_kind="created",
+            evidence_ids=[],
+            changed_by_caregiver_id=str(caregiver_id),
+            changed_at=now,
+        ))
+        db.commit()
+
+    run = client.post("/api/v1/self-assessment/run", headers=headers)
+    assert run.status_code == 200, run.text
+    payload = run.json()
+    assessment = payload["assessment"]
+    assert assessment["capability_count"] == 15
+    assert assessment["capabilities"]["continuous_care_understanding"]["evidence_count"] >= 1
+    assert assessment["capabilities"]["continuous_care_understanding"]["status"] == "partial"
+    assert set(assessment["quality_metrics"]) == {
+        "information_completeness", "provenance_coverage",
+        "contradiction_resolution", "baseline_stability",
+        "change_detection_precision", "missed_change_rate",
+        "retrieval_accuracy", "handoff_completeness",
+        "correction_propagation", "caregiver_effort",
+        "persistence_reliability", "unsupported_inference_rate",
+    }
+    assert assessment["quality_metrics"]["retrieval_accuracy"]["status"] == "insufficient_evidence"
+    assert assessment["safety"]["lcr_is_sole_source_of_truth"] is True
+
+    latest = client.get("/api/v1/self-assessment/latest", headers=headers)
+    assert latest.status_code == 200, latest.text
+    assert latest.json()["freshness"]["status"] == "fresh"
+
+    # A later canonical revision invalidates the saved derived assessment.
+    later = now + timedelta(seconds=2)
+    with SessionLocal() as db:
+        db.info["scal_person_id"] = str(person_id)
+        db.info["scal_caregiver_id"] = str(caregiver_id)
+        db.add(CareStateRevision(
+            id=str(uuid.uuid4()),
+            person_id=str(person_id),
+            target_type="care_assertions",
+            target_id=str(assertion.id),
+            revision_number=2,
+            change_kind="updated",
+            evidence_ids=[],
+            changed_by_caregiver_id=str(caregiver_id),
+            changed_at=later,
+        ))
+        db.commit()
+
+    latest_after_change = client.get("/api/v1/self-assessment/latest", headers=headers)
+    assert latest_after_change.status_code == 200, latest_after_change.text
+    assert latest_after_change.json()["freshness"]["status"] == "stale"
+    assert "care_state_revision_after_assessment" in latest_after_change.json()["freshness"]["reasons"]
+
+
+def test_self_assessment_is_not_visible_across_person_scopes():
+    client = TestClient(app)
+    first, first_headers = _new_scoped_caregiver(client)
+    second, second_headers = _new_scoped_caregiver(client)
+
+    created = client.post("/api/v1/self-assessment/run", headers=first_headers)
+    assert created.status_code == 200, created.text
+
+    other_latest = client.get("/api/v1/self-assessment/latest", headers=second_headers)
+    assert other_latest.status_code == 200, other_latest.text
+    assert other_latest.json()["assessment"] is None
+    assert other_latest.json()["status"] == "unknown"
