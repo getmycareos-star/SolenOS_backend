@@ -559,6 +559,8 @@ def _correction_downstream_converged(receipt: Any, reassessments: list[Any]) -> 
 
     if not expected_dependents:
         return stages.get("dependent_reassessment") == "no_declared_dependents"
+    if stages.get("dependent_reassessment") != "review_required":
+        return False
 
     reviewed_ids = {
         str(getattr(row, "supersedes_id", ""))
