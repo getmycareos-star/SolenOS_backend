@@ -4253,3 +4253,56 @@ def test_correction_invalidated_appointment_requires_explicit_dependency_review(
         assert "remains valid" in review.review_rationale
     finally:
         db.close()
+
+
+def test_daily_intelligence_revision_vector_captures_latest_source_revisions(client):
+    _test_client, first, _second = client
+    person_id = first["person"]["id"]
+    db = TestSessionLocal()
+    try:
+        db.add_all([
+            CareStateRevision(
+                person_id=person_id, target_type="care_events", target_id="event-vector",
+                revision_number=1, change_kind="created",
+            ),
+            CareStateRevision(
+                person_id=person_id, target_type="care_events", target_id="event-vector",
+                revision_number=2, change_kind="updated",
+            ),
+            CareStateRevision(
+                person_id=person_id, target_type="appointments", target_id="appointment-vector",
+                revision_number=3, change_kind="created",
+            ),
+            CareStateRevision(
+                person_id=person_id, target_type="care_windows", target_id="window-vector",
+                revision_number=4, change_kind="created",
+            ),
+        ])
+        db.commit()
+        from app.api.v1 import _daily_intelligence_source_revision_vector
+        vector = _daily_intelligence_source_revision_vector(
+            db,
+            person_id=person_id,
+            event_ids=["event-vector"],
+            appointment_ids=["appointment-vector"],
+            care_window_ids=["window-vector"],
+        )
+        assert vector == [
+            {
+                "record_type": "care_event", "record_id": "event-vector",
+                "revision_table": "care_events", "revision_number": 2,
+                "revision_status": "known",
+            },
+            {
+                "record_type": "appointment", "record_id": "appointment-vector",
+                "revision_table": "appointments", "revision_number": 3,
+                "revision_status": "known",
+            },
+            {
+                "record_type": "care_window", "record_id": "window-vector",
+                "revision_table": "care_windows", "revision_number": 4,
+                "revision_status": "known",
+            },
+        ]
+    finally:
+        db.close()
