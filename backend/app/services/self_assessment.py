@@ -280,6 +280,9 @@ QUALITY_METRIC_NAMES = (
     "persistence_reliability", "unsupported_inference_rate",
 )
 SOURCE_CAPABILITY_DEPENDENCIES = {
+    "evidence_freshness_policies": ("continuous_care_understanding", "information_quality"),
+    "evidence_completeness_policies": ("information_quality",),
+    "baselines": ("personal_baseline_refinement", "continuous_care_understanding", "early_identification"),
     "living_care_records": ("continuous_care_understanding", "personal_baseline_refinement", "information_quality", "information_integration", "trust_and_reliability", "care_continuity"),
     "evidence_freshness_assessments": ("continuous_care_understanding", "information_quality"),
     "evidence_completeness_assessments": ("information_quality",),
