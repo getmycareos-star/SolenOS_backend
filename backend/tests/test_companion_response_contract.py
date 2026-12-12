@@ -1,5 +1,7 @@
 """Behavioral contract tests for the dynamic, evidence-grounded AI Companion."""
+import ast
 import importlib
+import inspect
 import json
 import os
 import pytest
@@ -5657,3 +5659,66 @@ def test_client_runtime_error_report_rate_limit_is_bounded_and_expires():
         )
     finally:
         collaboration._CLIENT_ERROR_REPORT_TIMES.clear()
+
+
+
+def test_companion_repair_inference_recomputes_remaining_request_deadline(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(collaboration._time, "perf_counter", lambda: 10.0)
+
+    def fake_qwen_chat(messages, **kwargs):
+        captured.update(kwargs)
+        return "bounded reply"
+
+    monkeypatch.setattr(collaboration, "qwen_chat", fake_qwen_chat)
+    reply = collaboration._ollama_chat(
+        "",
+        "qwen-test",
+        [{"role": "user", "content": "synthetic repair"}],
+        request_started=0.0,
+    )
+
+    assert reply == "bounded reply"
+    assert captured["timeout"] == pytest.approx(6.8)
+    assert captured["queue_timeout"] == pytest.approx(1.2)
+
+    called = False
+
+    def forbidden_qwen_chat(messages, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("inference must not start after the shared request budget expires")
+
+    monkeypatch.setattr(collaboration._time, "perf_counter", lambda: 20.5)
+    monkeypatch.setattr(collaboration, "qwen_chat", forbidden_qwen_chat)
+    with pytest.raises(HTTPException) as error:
+        collaboration._ollama_chat(
+            "",
+            "qwen-test",
+            [{"role": "user", "content": "synthetic late repair"}],
+            request_started=0.0,
+        )
+
+    assert error.value.status_code == 503
+    assert error.value.detail["code"] == "companion_request_budget_exhausted"
+    assert called is False
+
+
+def test_every_companion_repair_inference_uses_the_shared_request_deadline():
+    source = inspect.getsource(collaboration.companion_message)
+    tree = ast.parse(source)
+    calls = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "to_thread"
+        and node.args
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id == "_ollama_chat"
+    ]
+
+    assert len(calls) == 5
+    assert all(
+        any(keyword.arg == "request_started" for keyword in call.keywords)
+        for call in calls
+    ), "every repair inference must recompute the original request's remaining deadline"
