@@ -121,12 +121,12 @@ def upgrade():
     """))
 
     triggers = (
-        ("trg_self_assessment_invalidate_care_revision", "care_state_revisions", "AFTER INSERT", "care_state_revision"),
-        ("trg_self_assessment_invalidate_adaptation_event", "caregiver_adaptation_events", "AFTER INSERT", "caregiver_adaptation_event"),
-        ("trg_self_assessment_invalidate_adaptation_profile", "caregiver_adaptation_profiles", "AFTER INSERT OR UPDATE", "caregiver_adaptation_profile"),
-        ("trg_self_assessment_invalidate_workflow_baseline", "caregiver_workflow_baselines", "AFTER INSERT", "caregiver_workflow_baseline"),
-        ("trg_self_assessment_invalidate_product_usage", "product_usage_events", "AFTER INSERT", "consented_product_usage_event"),
-        ("trg_self_assessment_invalidate_consent", "caregiver_consents", "AFTER INSERT OR UPDATE", "caregiver_consent_changed"),
+        ("trg_self_assessment_invalidate_care_revision", "care_state_revisions", "AFTER INSERT OR DELETE", "care_state_revision"),
+        ("trg_self_assessment_invalidate_adaptation_event", "caregiver_adaptation_events", "AFTER INSERT OR DELETE", "caregiver_adaptation_event"),
+        ("trg_self_assessment_invalidate_adaptation_profile", "caregiver_adaptation_profiles", "AFTER INSERT OR UPDATE OR DELETE", "caregiver_adaptation_profile"),
+        ("trg_self_assessment_invalidate_workflow_baseline", "caregiver_workflow_baselines", "AFTER INSERT OR UPDATE OR DELETE", "caregiver_workflow_baseline"),
+        ("trg_self_assessment_invalidate_product_usage", "product_usage_events", "AFTER INSERT OR UPDATE OR DELETE", "consented_product_usage_event"),
+        ("trg_self_assessment_invalidate_consent", "caregiver_consents", "AFTER INSERT OR UPDATE OR DELETE", "caregiver_consent_changed"),
     )
     for trigger_name, table_name, timing, reason in triggers:
         if not sa.inspect(bind).has_table(table_name):
