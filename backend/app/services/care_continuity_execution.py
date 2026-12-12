@@ -1477,9 +1477,24 @@ def execute_care_continuity_reconciliation(
             stages["reconciliation"] = "completed_in_caller_transaction"
             lifecycle_status = "completed_in_caller_transaction"
 
+    if (
+        should_reconcile
+        and lifecycle_status == "completed_in_caller_transaction"
+        and correction_dependency_reassessment
+        and correction_dependency_reassessment.get("status") == "review_required"
+    ):
+        # The corrected source and LCR reconciliation are committed, but every
+        # explicitly linked downstream output remains invalid until its own
+        # caregiver/domain review is appended.
+        lifecycle_status = "completed_with_dependent_review_required"
+        stages["dependent_reassessment"] = "review_required"
+
     completion_time = (
         datetime.now(timezone.utc)
-        if should_reconcile and lifecycle_status == "completed_in_caller_transaction"
+        if should_reconcile and lifecycle_status in {
+            "completed_in_caller_transaction",
+            "completed_with_dependent_review_required",
+        }
         else None
     )
     receipt = CareContinuityExecutionReceipt(
