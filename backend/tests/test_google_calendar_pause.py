@@ -31,7 +31,7 @@ def test_enabled_feature_still_requires_all_oauth_and_encryption_secrets(monkeyp
 
 
 def test_plugin_registry_and_activity_remain_readable_while_paused():
-    routes = {route.path: route for route in plugins.router.routes if isinstance(route, APIRoute)}
+    routes = {route.path.removeprefix("/plugins"): route for route in plugins.router.routes if isinstance(route, APIRoute)}
     guard = plugins.require_google_calendar_enabled
     assert guard not in _dependency_calls(routes[""])
     assert guard not in _dependency_calls(routes["/activity"])
@@ -46,7 +46,7 @@ def test_every_operational_plugin_route_has_the_pause_guard():
         "/google/events",
         "/google/connection",
     }
-    routes = {route.path: route for route in plugins.router.routes if isinstance(route, APIRoute)}
+    routes = {route.path.removeprefix("/plugins"): route for route in plugins.router.routes if isinstance(route, APIRoute)}
     guard = plugins.require_google_calendar_enabled
     for path in operational_paths:
         assert guard in _dependency_calls(routes[path]), path
