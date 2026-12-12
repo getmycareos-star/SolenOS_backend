@@ -7664,6 +7664,7 @@ async def qwen_support_assist(payload: QwenAssistRequest, request: Request, db: 
         },
     }
     reply, context_lines, prompt_context_lines, prompt_context_truncated = await _qwen_chat_with_bounded_context(
+                request=request,
         prompt_prefix,
         payload.text.strip(),
         context_lines,
@@ -7799,6 +7800,7 @@ async def qwen_support_assist(payload: QwenAssistRequest, request: Request, db: 
         )
         reply, context_lines, prompt_context_lines, repair_context_truncated = (
             await _qwen_chat_with_bounded_context(
+                request=request,
                 repair_prompt_prefix,
                 repair_user_text,
                 context_lines,
@@ -8247,6 +8249,7 @@ async def _qwen_chat_with_bounded_context(
     user_text: str,
     context_lines: list[str],
     *,
+    request: Request,
     options: dict,
     allow_output_budget_fallback: bool = True,
     audit_context: dict | None = None,
@@ -8301,8 +8304,7 @@ async def _qwen_chat_with_bounded_context(
                     "disclose when relevant information may be missing."
                 )
             try:
-                reply = await asyncio.to_thread(
-                    qwen_chat,
+                reply = await _await_companion_inference(request, qwen_chat,
                     [
                         {"role": "system", "content": prompt},
                         {"role": "user", "content": user_text},
