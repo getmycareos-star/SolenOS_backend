@@ -175,20 +175,22 @@ def upgrade():
             -- Keep raw-SQL writes inside the same epistemic and actor boundary
             -- as create_assertion(). A valid approval is not permission to
             -- self-certify a report or attribute it to another caregiver.
+            -- Actor attribution is never caller-controlled, including on UPDATE.
+            IF NEW.created_by_caregiver_id IS NOT NULL
+               AND NEW.created_by_caregiver_id <> authorization_row.caregiver_id THEN
+                RAISE EXCEPTION 'A care assertion cannot be attributed to another caregiver';
+            END IF;
+            IF NEW.updated_by_caregiver_id IS NOT NULL
+               AND NEW.updated_by_caregiver_id <> authorization_row.caregiver_id THEN
+                RAISE EXCEPTION 'A care assertion update cannot be attributed to another caregiver';
+            END IF;
+
             IF TG_OP = 'INSERT' THEN
                 IF NEW.epistemic_state IN ('verified', 'conflicting', 'missing') THEN
                     RAISE EXCEPTION 'A CUAF assertion cannot self-assign a verified or derived epistemic state';
                 END IF;
                 IF NEW.assertion_status NOT IN ('reported', 'accepted', 'review_required', 'caregiver_reviewed') THEN
                     RAISE EXCEPTION 'The requested initial assertion status is not permitted';
-                END IF;
-                IF NEW.created_by_caregiver_id IS NOT NULL
-                   AND NEW.created_by_caregiver_id <> NULLIF(current_setting('app.current_caregiver_id', true), '') THEN
-                    RAISE EXCEPTION 'A care assertion cannot be attributed to another caregiver';
-                END IF;
-                IF NEW.updated_by_caregiver_id IS NOT NULL
-                   AND NEW.updated_by_caregiver_id <> NULLIF(current_setting('app.current_caregiver_id', true), '') THEN
-                    RAISE EXCEPTION 'A care assertion update cannot be attributed to another caregiver';
                 END IF;
                 IF NEW.is_baseline IS TRUE
                    AND payload_json->>'is_baseline' IS DISTINCT FROM 'true' THEN
@@ -228,6 +230,26 @@ def upgrade():
                 IF payload_json ? 'source_message_id'
                    AND payload_json->>'source_message_id' IS DISTINCT FROM NEW.source_message_id THEN
                     RAISE EXCEPTION 'The assertion source message differs from the approved CUAF payload';
+                END IF;
+                IF NEW.source_proposal_id IS NOT NULL
+                   AND payload_json->>'source_proposal_id' IS DISTINCT FROM NEW.source_proposal_id THEN
+                    RAISE EXCEPTION 'The assertion source proposal differs from the approved CUAF payload';
+                END IF;
+                IF NEW.source_conversation_id IS NOT NULL
+                   AND payload_json->>'source_conversation_id' IS DISTINCT FROM NEW.source_conversation_id THEN
+                    RAISE EXCEPTION 'The assertion source conversation differs from the approved CUAF payload';
+                END IF;
+                IF payload_json ? 'epistemic_state'
+                   AND payload_json->>'epistemic_state' IS DISTINCT FROM NEW.epistemic_state THEN
+                    RAISE EXCEPTION 'The assertion epistemic state differs from the approved CUAF payload';
+                END IF;
+                IF payload_json ? 'assertion_status'
+                   AND payload_json->>'assertion_status' IS DISTINCT FROM NEW.assertion_status THEN
+                    RAISE EXCEPTION 'The assertion review status differs from the approved CUAF payload';
+                END IF;
+                IF payload_json ? 'event_time_text'
+                   AND payload_json->>'event_time_text' IS DISTINCT FROM NEW.event_time_text THEN
+                    RAISE EXCEPTION 'The assertion event-time description differs from the approved CUAF payload';
                 END IF;
                 IF payload_json ? 'evidence_ids'
                    AND NOT (
