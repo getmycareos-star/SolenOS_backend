@@ -71,23 +71,24 @@ def upgrade():
         LANGUAGE plpgsql
         AS $function$
         DECLARE
+            row_data jsonb;
             event_person_id text;
             event_at timestamptz;
             actor_caregiver_id text;
         BEGIN
-            event_person_id := to_jsonb(NEW)->>'person_id';
+            IF TG_OP = 'DELETE' THEN
+                row_data := to_jsonb(OLD);
+            ELSE
+                row_data := to_jsonb(NEW);
+            END IF;
+            event_person_id := row_data->>'person_id';
             actor_caregiver_id := NULLIF(current_setting('app.current_caregiver_id', true), '');
-            event_at := COALESCE(
-                NULLIF(to_jsonb(NEW)->>'changed_at', '')::timestamptz,
-                NULLIF(to_jsonb(NEW)->>'recorded_at', '')::timestamptz,
-                NULLIF(to_jsonb(NEW)->>'updated_at', '')::timestamptz,
-                NULLIF(to_jsonb(NEW)->>'received_at', '')::timestamptz,
-                NULLIF(to_jsonb(NEW)->>'created_at', '')::timestamptz,
-                now()
-            );
+            -- Database arrival time, not caregiver event time, invalidates
+            -- snapshots. This also catches late-arriving and backdated records.
+            event_at := clock_timestamp();
 
             IF event_person_id IS NULL OR actor_caregiver_id IS NULL THEN
-                RETURN NEW;
+                IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
             END IF;
 
             -- Usage telemetry is an improvement signal only while the
@@ -114,7 +115,7 @@ def upgrade():
               AND assessed_at < event_at
               AND invalidated_at IS NULL;
 
-            RETURN NEW;
+            IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
         END;
         $function$;
     """))
@@ -136,6 +137,38 @@ def upgrade():
             f"FOR EACH ROW EXECUTE FUNCTION solenos_invalidate_self_assessment_snapshot('{reason}')"
         ))
 
+    # The revision stream is the primary shared-care invalidation cursor. These
+    # direct source triggers cover persisted LCR changes that may not yet emit a
+    # CareStateRevision, including late-arriving evidence and document lifecycle.
+    direct_sources = (
+        "living_care_records", "care_events", "evidence", "evidence_review_records",
+        "evidence_claim_assessments", "evidence_freshness_assessments",
+        "evidence_completeness_assessments", "evidence_observations", "care_facts",
+        "capture_analyses", "care_assertions", "care_decisions", "decision_outcomes",
+        "care_action_outcomes", "care_delta_runs", "open_loop_events",
+        "open_loop_occurrences", "open_loop_dependencies", "caregiver_handoffs",
+        "care_timeline_entries", "contradictions", "contradiction_resolution_events",
+        "care_uncertainties", "uncertainty_assessments", "care_missing_information",
+        "open_questions", "open_question_answer_events", "open_question_review_events",
+        "open_loop_records", "open_loop_intelligence", "information_gaps",
+        "care_follow_up_links", "care_reconciliation_records", "care_conflicts",
+        "record_provenance", "caregiver_observations", "caregiver_contexts",
+        "caregiver_perspectives", "corrections", "appointments",
+        "appointment_workspace_records", "appointment_workspace_revisions",
+    )
+    for table_name in direct_sources:
+        if not sa.inspect(bind).has_table(table_name):
+            continue
+        columns = {item["name"] for item in sa.inspect(bind).get_columns(table_name)}
+        if "person_id" not in columns:
+            continue
+        trigger_name = f"trg_sa_inv_{table_name}"
+        bind.execute(sa.text(f"DROP TRIGGER IF EXISTS {trigger_name} ON {table_name}"))
+        bind.execute(sa.text(
+            f"CREATE TRIGGER {trigger_name} AFTER INSERT OR UPDATE OR DELETE ON {table_name} "
+            f"FOR EACH ROW EXECUTE FUNCTION solenos_invalidate_self_assessment_snapshot('lcr_source:{table_name}')"
+        ))
+
 
 def downgrade():
     bind = op.get_bind()
@@ -151,6 +184,25 @@ def downgrade():
     ):
         if sa.inspect(bind).has_table(table_name):
             bind.execute(sa.text(f"DROP TRIGGER IF EXISTS {trigger_name} ON {table_name}"))
+    direct_sources = (
+        "living_care_records", "care_events", "evidence", "evidence_review_records",
+        "evidence_claim_assessments", "evidence_freshness_assessments",
+        "evidence_completeness_assessments", "evidence_observations", "care_facts",
+        "capture_analyses", "care_assertions", "care_decisions", "decision_outcomes",
+        "care_action_outcomes", "care_delta_runs", "open_loop_events",
+        "open_loop_occurrences", "open_loop_dependencies", "caregiver_handoffs",
+        "care_timeline_entries", "contradictions", "contradiction_resolution_events",
+        "care_uncertainties", "uncertainty_assessments", "care_missing_information",
+        "open_questions", "open_question_answer_events", "open_question_review_events",
+        "open_loop_records", "open_loop_intelligence", "information_gaps",
+        "care_follow_up_links", "care_reconciliation_records", "care_conflicts",
+        "record_provenance", "caregiver_observations", "caregiver_contexts",
+        "caregiver_perspectives", "corrections", "appointments",
+        "appointment_workspace_records", "appointment_workspace_revisions",
+    )
+    for table_name in direct_sources:
+        if sa.inspect(bind).has_table(table_name):
+            bind.execute(sa.text(f"DROP TRIGGER IF EXISTS trg_sa_inv_{table_name} ON {table_name}"))
     bind.execute(sa.text("DROP FUNCTION IF EXISTS solenos_invalidate_self_assessment_snapshot()"))
     bind.execute(sa.text(
         "DROP POLICY IF EXISTS self_assessment_snapshots_scope_policy ON self_assessment_snapshots"
