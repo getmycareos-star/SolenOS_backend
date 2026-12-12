@@ -3536,7 +3536,7 @@ def review_medication_change_question(
     if question is None:
         raise HTTPException(status_code=404, detail="Medication clarification question not found")
     if question.status not in {"open", "unresolved"}:
-        replay_status = normalize_medication_assertion_value("medication_status", payload.get("confirmed_status"))
+        replay_status = normalize_medication_assertion_value("medication_status", payload.get("confirmed_status")) if payload.get("confirmed_status") is not None else None
         replay_source = str(payload.get("confirmation_source") or "").strip().lower()
         replay_details = str(payload.get("confirmation_details") or "").strip()
         replay_instructions = payload.get("confirmed_instructions")
@@ -3545,7 +3545,7 @@ def review_medication_change_question(
             str(field).strip().lower(): str(value or "").strip()
             for field, value in replay_instructions.items()
         }
-        expected_answer = f"Medication status: {replay_status}."
+        expected_answer = f"Medication status: {replay_status}." if replay_status is not None else "Medication instructions: " + "; ".join(f"{field}: {value}" for field, value in normalized_replay_instructions.items())
         if normalized_replay_instructions:
             expected_answer += " Confirmed instructions: " + "; ".join(
                 f"{field}: {value}" for field, value in normalized_replay_instructions.items()
@@ -3618,11 +3618,12 @@ def review_medication_change_question(
     if source_claim is None:
         raise HTTPException(status_code=409, detail="The medication record linked to this question is no longer current")
 
-    confirmed_status = normalize_medication_assertion_value(
-        "medication_status", payload.get("confirmed_status")
+    confirmed_status = (
+        normalize_medication_assertion_value("medication_status", payload.get("confirmed_status"))
+        if payload.get("confirmed_status") is not None else None
     )
     allowed_statuses = {"active", "discontinued", "stopped", "held", "paused", "on_hold"}
-    if confirmed_status not in allowed_statuses:
+    if confirmed_status is not None and confirmed_status not in allowed_statuses:
         raise HTTPException(
             status_code=422,
             detail="Choose the status the prescriber or pharmacist confirmed: active, discontinued, stopped, held, or paused",
@@ -3682,6 +3683,8 @@ def review_medication_change_question(
     }
     required_fields = {field for field in required_fields if field in instruction_aliases}
     missing_required_fields = sorted(required_fields - set(confirmed_instructions))
+    if confirmed_status is None and not confirmed_instructions:
+        raise HTTPException(status_code=422, detail="Confirm a medicine status or at least one exact medicine instruction.")
     if missing_required_fields:
         raise HTTPException(
             status_code=422,
@@ -3702,7 +3705,7 @@ def review_medication_change_question(
     if {str(row.id) for row in evidence_rows} != set(evidence_ids):
         raise HTTPException(status_code=409, detail="Some source evidence is no longer available in this care record")
 
-    fields_to_supersede = {"medication_status", "status"}
+    fields_to_supersede = {"medication_status", "status"} if confirmed_status is not None else set()
     for field in confirmed_instructions:
         fields_to_supersede.update(instruction_aliases[field])
     live_status_claims = db.query(CareAssertion).filter(
@@ -3716,7 +3719,8 @@ def review_medication_change_question(
         CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
     ).order_by(CareAssertion.recorded_at.asc(), CareAssertion.id.asc()).with_for_update().all()
     if (
-        source_claim.assertion_status in {"accepted", "caregiver_reviewed"}
+        confirmed_status is not None
+        and source_claim.assertion_status in {"accepted", "caregiver_reviewed"}
         and not any(str(row.id) == str(source_claim.id) for row in live_status_claims)
     ):
         raise HTTPException(status_code=409, detail="The current medication status changed before this review")
@@ -3766,9 +3770,11 @@ def review_medication_change_question(
         db.add(audit_event)
         db.flush()
 
-        new_assertion = create_assertion(
-            db,
-            CareAssertionCreate(
+        new_assertion = None
+        if confirmed_status is not None:
+            new_assertion = create_assertion(
+                db,
+                CareAssertionCreate(
                 person_id=person_id,
                 subject_type="medication",
                 subject_id=subject_id,
@@ -3798,8 +3804,8 @@ def review_medication_change_question(
             },
             assertion_status="accepted",
         )
-        db.flush()
-        new_assertions = [new_assertion]
+            db.flush()
+        new_assertions = [new_assertion] if new_assertion is not None else []
 
         # Several open questions can legitimately refer to the same medication
         # status. Once one review supersedes that shared assertion, keep the
@@ -3880,6 +3886,11 @@ def review_medication_change_question(
             )
             db.flush()
             new_assertions.append(instruction_assertion)
+            if new_assertion is None:
+                new_assertion = instruction_assertion
+
+        if new_assertion is None:
+            raise HTTPException(status_code=422, detail="No medicine change was confirmed.")
 
         latest_answer_version = db.query(func.max(OpenQuestionAnswerEvent.answer_version)).filter(
             OpenQuestionAnswerEvent.question_id == question_id,
@@ -3890,7 +3901,7 @@ def review_medication_change_question(
             f"Caregiver reports confirmation with the {confirmation_source}. "
             "This is a caregiver-reported account, not independent clinical verification."
         )
-        answer_text = f"Medication status: {confirmed_status}."
+        answer_text = f"Medication status: {confirmed_status}." if confirmed_status is not None else "Medication instructions:"
         if confirmed_instructions:
             answer_text += " Confirmed instructions: " + "; ".join(
                 f"{field}: {value}" for field, value in confirmed_instructions.items()
@@ -3959,7 +3970,11 @@ def review_medication_change_question(
             "care_continuity_execution": execution,
             "record_status": "caregiver_reviewed_report",
             "clinical_verification": "not_independently_verified",
-            "message": "The care record now reflects the status you said the prescriber or pharmacist confirmed. This does not independently verify the prescription.",
+            "message": (
+                "The care record now reflects the status and instructions you reported."
+                if confirmed_status is not None else
+                "The care record now reflects the medicine instructions you reported. The medicine status was not changed."
+            ) + " SolenOS has not independently verified the prescription.",
         }
     except HTTPException:
         db.rollback()
