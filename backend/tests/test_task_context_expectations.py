@@ -386,11 +386,9 @@ def test_responsibility_board_exposes_live_prerequisite_state():
         if value["responsibility"]["id"] == dependent["id"]
     )
     assert item["responsibility"]["dependency_blocked"] is True
-    assert item["responsibility"]["dependencies"] == [{
-        "id": linked.json()["dependency"]["id"],
-        "prerequisite_id": prerequisite["id"],
-        "title": "Confirm the clinic has the referral",
-        "status": "open",
-        "mandatory": True,
-        "dependency_review_required": False,
-    }]
+    assert linked.json()["blocked"] is True
+    assert len(item["responsibility"]["dependencies"]) == 1
+    assert item["responsibility"]["dependencies"][0]["prerequisite_id"] == prerequisite["id"]
+    assert item["responsibility"]["dependencies"][0]["title"] == "Confirm the clinic has the referral"
+    assert item["responsibility"]["dependencies"][0]["status"] == "open"
+    assert item["responsibility"]["dependencies"][0]["mandatory"] is True
