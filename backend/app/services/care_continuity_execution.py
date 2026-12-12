@@ -40,6 +40,8 @@ _DEPENDENCY_TARGET_TABLES = {
     "care_event": "care_events",
     "care_assertion": "care_assertions",
     "appointment": "appointments",
+    "care_transition": "care_transitions",
+    "daily_intelligence": "daily_intelligence",
     "significance_assessment": "significance_assessments",
     "open_loop_record": "open_loop_records",
     "open_loop_intelligence": "open_loop_intelligence",
