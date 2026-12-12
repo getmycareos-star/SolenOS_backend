@@ -3,6 +3,8 @@ import hashlib
 import os
 import uuid
 from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
@@ -350,6 +352,70 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
             assert instruction_retry.status_code == 200, instruction_retry.text
             assert instruction_retry.json()["idempotent_replay"] is True
             assert instruction_retry.json()["assertion_id"] == instruction_result["assertion_id"]
+            concurrent_question_db = test_session_local()
+            try:
+                concurrent_question = OpenQuestion(
+                    person_id=person_id,
+                    question="Confirm the exact dose with the prescriber or pharmacist.",
+                    subject_type="medication",
+                    subject_id=medication_id,
+                    claim_id=name_assertion_id,
+                    intended_answerer_role="professional",
+                    intended_answerer_label="Prescribing professional or pharmacist",
+                    necessity="necessary",
+                    necessity_rationale="Synthetic concurrent review fixture",
+                    status="open",
+                    priority=Priority.HIGH,
+                    evidence_ids=[evidence_id],
+                    context=[{"reported_change_fields": ["dose"]}],
+                    created_by_caregiver_id=caregiver_id,
+                )
+                concurrent_question_db.add(concurrent_question)
+                concurrent_question_db.commit()
+                concurrent_question_id = concurrent_question.id
+            finally:
+                concurrent_question_db.close()
+
+            concurrent_barrier = Barrier(2)
+            concurrent_payload = {
+                "confirmation_source": "prescriber",
+                "confirmation_details": "The prescriber confirmed the updated daily dose.",
+                "confirmed_instructions": {"dose": "20 mg"},
+            }
+            def submit_concurrent_instruction_review(_):
+                concurrent_barrier.wait(timeout=15)
+                with TestClient(app) as concurrent_client:
+                    concurrent_response = concurrent_client.post(
+                        f"/api/v1/care-continuity/medications/{medication_id}/instruction-questions/{concurrent_question_id}/review",
+                        headers=headers,
+                        json=concurrent_payload,
+                    )
+                    return concurrent_response.status_code, concurrent_response.json()
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                concurrent_results = list(pool.map(submit_concurrent_instruction_review, range(2)))
+            assert [status for status, _ in concurrent_results] == [200, 200], concurrent_results
+            concurrent_bodies = [body for _, body in concurrent_results]
+            assert sorted(body["idempotent_replay"] for body in concurrent_bodies) == [False, True]
+            assert len({body["assertion_id"] for body in concurrent_bodies}) == 1
+            concurrent_verify_db = test_session_local()
+            try:
+                assert concurrent_verify_db.query(CareAssertion).filter_by(
+                    person_id=person_id,
+                    subject_id=medication_id,
+                    field="dose",
+                    asserted_value="20 mg",
+                    assertion_status="accepted",
+                ).count() == 1
+                assert concurrent_verify_db.query(OpenQuestionAnswerEvent).filter_by(
+                    question_id=concurrent_question_id, person_id=person_id
+                ).count() == 1
+                assert concurrent_verify_db.query(OpenQuestionReviewEvent).filter_by(
+                    question_id=concurrent_question_id, person_id=person_id
+                ).count() == 1
+            finally:
+                concurrent_verify_db.close()
+
             changed_instruction_retry = client.post(
                 f"/api/v1/care-continuity/medications/{medication_id}/instruction-questions/{instruction_question_id}/review",
                 headers=headers,
