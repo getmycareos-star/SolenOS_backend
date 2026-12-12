@@ -323,6 +323,7 @@ def _expand_relationship_context_refs(
         CareRecordRelationship.person_id == str(person_id),
         or_(*predicates),
     ).order_by(
+        CareRecordRelationship.relationship_version.desc(),
         CareRecordRelationship.created_at.desc(),
         CareRecordRelationship.id.desc(),
     ).limit(limit).all())
@@ -518,6 +519,7 @@ def _combined_context_refs_bulk(
             CareRecordRelationship.person_id == str(person_id),
             or_(*relationship_predicates),
         ).order_by(
+            CareRecordRelationship.relationship_version.desc(),
             CareRecordRelationship.created_at.desc(),
             CareRecordRelationship.id.desc(),
         ).limit(500).all())
@@ -1167,12 +1169,21 @@ def get_task_context_context_options(
     ]
     refs = []
     for source_type, model, timestamp_column in source_queries:
-        rows = db.query(model.id).filter(
+        source_query = db.query(model.id).filter(
             model.person_id == str(person_id),
-        ).order_by(
-            timestamp_column.desc().nullslast(),
-            model.id.desc(),
-        ).limit(50).all()
+        )
+        if source_type == "care_record_relationship":
+            source_query = source_query.order_by(
+                CareRecordRelationship.relationship_version.desc(),
+                timestamp_column.desc().nullslast(),
+                model.id.desc(),
+            )
+        else:
+            source_query = source_query.order_by(
+                timestamp_column.desc().nullslast(),
+                model.id.desc(),
+            )
+        rows = source_query.limit(50).all()
         refs.extend({"type": source_type, "id": str(row_id)} for (row_id,) in rows)
 
     states = _current_context_sources(db, person_id, refs) if refs else []
