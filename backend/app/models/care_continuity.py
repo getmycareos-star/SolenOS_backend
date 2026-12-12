@@ -92,8 +92,8 @@ class CareDependencyReassessment(Base):
     __tablename__ = "care_dependency_reassessments"
     __table_args__ = (
         UniqueConstraint(
-            "person_id", "correction_id", "dependent_type", "dependent_id",
-            name="uq_care_dependency_reassessment_consumer",
+            "person_id", "correction_id", "dependent_type", "dependent_id", "outcome_status",
+            name="uq_care_dependency_reassessment_consumer_status",
         ),
         Index(
             "ix_care_dependency_reassessments_person_consumer",
@@ -116,6 +116,7 @@ class CareDependencyReassessment(Base):
     dependency_path = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))
     prerequisite_revision_vector = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))
     outcome_status = Column(String(32), nullable=False, default="review_required", server_default="review_required")
+    supersedes_id = Column(String(36), ForeignKey("care_dependency_reassessments.id", ondelete="RESTRICT"), nullable=True)
     reason_code = Column(String(80), nullable=False, default="prerequisite_corrected", server_default="prerequisite_corrected")
     created_by_caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
