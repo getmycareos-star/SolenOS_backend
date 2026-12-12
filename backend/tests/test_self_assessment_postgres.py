@@ -14,7 +14,8 @@ pytestmark = pytest.mark.skipif(
 
 from app.main import app
 from app.core.database import SessionLocal, engine
-from app.models.care_continuity import CareAssertion, CareStateRevision
+from app.models.care import Correction
+from app.models.care_continuity import CareAssertion, CareStateRevision, CareContinuityExecutionReceipt
 from app.models.self_assessment import SelfAssessmentInvalidationEvent
 
 
@@ -125,6 +126,38 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
             changed_by_caregiver_id=str(caregiver_id),
             changed_at=now,
         ))
+        correction_ids = [str(uuid.uuid4()) for _ in range(5)]
+        for index, correction_id in enumerate(correction_ids):
+            db.add(Correction(
+                id=correction_id,
+                person_id=str(person_id),
+                target_type="care_assertion",
+                target_id=str(assertion.id),
+                original_text="Caregiver-reported original value.",
+                corrected_text=f"Caregiver correction {index + 1}.",
+                reason="Caregiver supplied a correction.",
+                caregiver_id=str(caregiver_id),
+                idempotency_key="self-assessment-correction-" + uuid.uuid4().hex,
+                request_sha256=uuid.uuid4().hex + uuid.uuid4().hex,
+                processing_status="completed" if index < 3 else "pending",
+                processed_at=now if index < 3 else None,
+                created_at=now,
+            ))
+        for correction_id in correction_ids[:3]:
+            db.add(CareContinuityExecutionReceipt(
+                id=str(uuid.uuid4()),
+                person_id=str(person_id),
+                workflow="caregiver_correction_applied",
+                idempotency_key=uuid.uuid4().hex,
+                request_fingerprint=uuid.uuid4().hex + uuid.uuid4().hex,
+                source_refs={"correction_id": correction_id},
+                stage_statuses={"reconciliation": "completed_in_caller_transaction"},
+                status="completed_in_caller_transaction",
+                reconciliation_requested=True,
+                reconciliation_staged_at=now,
+                completed_in_caller_transaction_at=now,
+                transaction_owner="caller",
+            ))
         db.commit()
 
     run = client.post("/api/v1/self-assessment/run", headers=headers)
@@ -143,6 +176,12 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
         "persistence_reliability", "unsupported_inference_rate",
     }
     assert assessment["quality_metrics"]["retrieval_accuracy"]["status"] == "insufficient_evidence"
+    correction_metric = assessment["quality_metrics"]["correction_propagation"]
+    assert correction_metric["status"] == "measurable"
+    assert correction_metric["numerator"] == 3
+    assert correction_metric["denominator"] == 5
+    assert correction_metric["rate"] == 0.6
+    assert len(correction_metric["evidence"]) == 8
     assert assessment["safety"]["lcr_is_sole_source_of_truth"] is True
     with SessionLocal() as db:
         db.info["scal_person_id"] = str(person_id)
