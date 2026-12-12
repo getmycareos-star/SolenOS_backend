@@ -478,6 +478,38 @@ def list_appointment_calendar_events(appointment_id: str, request: Request, db: 
     return {"events": items, "lcr_assertions_created": 0}
 
 
+@router.get("/events/{event_id}/history")
+def calendar_event_history(event_id: str, request: Request, db: Session = Depends(get_db)):
+    person, caregiver = _identity(request, db)
+    row = db.query(ExternalCalendarEvent).filter_by(
+        id=event_id, person_id=person, caregiver_id=caregiver,
+    ).first()
+    if row is None:
+        raise HTTPException(404, "Calendar event not found.")
+    _require_calendar_grant(db, person, caregiver, row.calendar_id)
+    versions = db.query(ExternalCalendarEventVersion).filter_by(
+        event_id=row.id, person_id=person, caregiver_id=caregiver,
+    ).order_by(ExternalCalendarEventVersion.version_number.asc()).limit(100).all()
+    history = []
+    for version in versions:
+        try:
+            source = json.loads(_dec(version.source_payload_ciphertext))
+            normalized = _normalize(source)
+        except (ValueError, TypeError):
+            continue
+        history.append({
+            "version": version.version_number,
+            "recorded_at": version.recorded_at.isoformat() if version.recorded_at else None,
+            "title": normalized.get("title", "Calendar event"),
+            "start": normalized.get("start", {}),
+            "end": normalized.get("end", {}),
+            "location": normalized.get("location", ""),
+            "status": normalized.get("status", "unknown"),
+            "verification": "external_unverified",
+        })
+    return {"versions": history, "history_complete": len(versions) < 100}
+
+
 @router.post("/events/{event_id}/understanding")
 def confirm_event_understanding(event_id: str, payload: UnderstandingInput, request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db)
