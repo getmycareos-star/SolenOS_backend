@@ -4313,3 +4313,92 @@ def test_daily_intelligence_revision_vector_captures_latest_source_revisions(cli
         ]
     finally:
         db.close()
+
+
+def test_invalidated_appointment_workspace_requires_acknowledged_revision_and_closes_ledger(client):
+    test_client, session, _ = client
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    created = test_client.post(
+        "/api/v1/appointment-workspaces",
+        headers=headers,
+        json={
+            "status": "preparation",
+            "payload": {"visit_purpose": "Review corrected care instructions"},
+            "change_reason": "Initial preparation",
+        },
+    )
+    assert created.status_code == 201, created.text
+    record_id = created.json()["id"]
+    person_id = session["person"]["id"]
+    caregiver_id = session["caregiver"]["id"]
+
+    db = TestSessionLocal()
+    try:
+        correction = Correction(
+            id="correction-workspace-review",
+            person_id=person_id,
+            target_type="care_event",
+            target_id="event-workspace-review",
+            original_text="Old instruction",
+            corrected_text="Corrected instruction",
+            reason="Caregiver correction",
+            caregiver_id=caregiver_id,
+            processing_status="completed",
+            processing_attempts=1,
+        )
+        db.add(correction)
+        db.flush()
+        db.add(CareDependencyReassessment(
+            id="reassessment-workspace-review",
+            person_id=person_id,
+            correction_id=correction.id,
+            changed_record_type="care_event",
+            changed_record_id="event-workspace-review",
+            dependent_type="appointment_workspace_record",
+            dependent_id=record_id,
+            consumer_kind="appointment",
+            dependency_path=[
+                {"record_type": "care_event", "record_id": "event-workspace-review"},
+                {"record_type": "appointment_workspace_record", "record_id": record_id},
+            ],
+            prerequisite_revision_vector=[],
+            outcome_status="review_required",
+            reason_code="prerequisite_corrected",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    update_payload = {
+        "expected_version": 1,
+        "status": "preparation",
+        "payload": {"visit_purpose": "Updated using the corrected care instructions"},
+        "change_reason": "Reviewed the correction and rebuilt the appointment preparation",
+    }
+    blocked = test_client.patch(
+        f"/api/v1/appointment-workspaces/{record_id}",
+        headers=headers,
+        json=update_payload,
+    )
+    assert blocked.status_code == 409, blocked.text
+
+    reviewed = test_client.patch(
+        f"/api/v1/appointment-workspaces/{record_id}",
+        headers=headers,
+        json={**update_payload, "dependency_review_acknowledged": True},
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["version_number"] == 2
+
+    db = TestSessionLocal()
+    try:
+        review = db.query(CareDependencyReassessment).filter_by(
+            person_id=person_id,
+            dependent_type="appointment_workspace_record",
+            dependent_id=record_id,
+            outcome_status="reviewed_corrected",
+        ).one()
+        assert review.supersedes_id == "reassessment-workspace-review"
+        assert "rebuilt the appointment preparation" in review.review_rationale
+    finally:
+        db.close()
