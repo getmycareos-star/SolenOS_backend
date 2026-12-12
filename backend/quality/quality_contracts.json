@@ -747,7 +747,9 @@
         "registry_digest_mismatch_blocks",
         "workflow_run_mismatch_blocks",
         "node_inventory_mismatch_blocks",
-        "contradictory_overall_test_result_blocks"
+        "contradictory_overall_test_result_blocks",
+        "empty_contract_test_inventory_blocked",
+        "contract_outcome_tampering_blocked"
       ],
       "test_files": [
         "backend/tests/test_quality_contract_registry.py",
@@ -779,7 +781,9 @@
         "backend/tests/test_quality_decision_engine.py::test_registry_digest_mismatch_is_blocked",
         "backend/tests/test_quality_decision_engine.py::test_workflow_run_mismatch_is_blocked",
         "backend/tests/test_quality_decision_engine.py::test_node_inventory_mismatch_is_blocked",
-        "backend/tests/test_quality_decision_engine.py::test_failed_overall_result_cannot_be_overridden_by_passing_node_map"
+        "backend/tests/test_quality_decision_engine.py::test_failed_overall_result_cannot_be_overridden_by_passing_node_map",
+        "backend/tests/test_quality_decision_engine.py::test_empty_contract_test_inventory_is_rejected",
+        "backend/tests/test_quality_decision_engine.py::test_contract_level_outcome_tampering_blocks_decision"
       ],
       "failure_mode_coverage": {
         "missing_contract_anchor": [
@@ -853,6 +857,12 @@
         ],
         "contradictory_overall_test_result_blocks": [
           "backend/tests/test_quality_decision_engine.py::test_failed_overall_result_cannot_be_overridden_by_passing_node_map"
+        ],
+        "empty_contract_test_inventory_blocked": [
+          "backend/tests/test_quality_decision_engine.py::test_empty_contract_test_inventory_is_rejected"
+        ],
+        "contract_outcome_tampering_blocked": [
+          "backend/tests/test_quality_decision_engine.py::test_contract_level_outcome_tampering_blocks_decision"
         ]
       },
       "uncovered_failure_modes": [
