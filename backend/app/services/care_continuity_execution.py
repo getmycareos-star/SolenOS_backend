@@ -7,6 +7,7 @@ commits or rolls back: the API caller owns the surrounding transaction.
 from __future__ import annotations
 
 import hashlib
+import logging
 import json
 import uuid
 from datetime import datetime, timezone
@@ -25,6 +26,9 @@ from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, 
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
 from app.services.care_record_dependency_impact import build_typed_record_dependency_impact
+logger = logging.getLogger(__name__)
+
+
 from app.services.change_intelligence_reconciliation import (
     reconcile_person_change_intelligence,
 )
