@@ -603,6 +603,12 @@ def _run_self_assessment_locked(
                 "affected_capabilities": [],
                 "source_event_count": 0,
             },
+            "run": {
+                "id": str(run_record.id),
+                "status": run_record.status,
+                "attempt_count": int(run_record.attempt_count or 0),
+                "idempotency_key": run_record.idempotency_key,
+            },
         }
     source_events = []
     if latest_snapshot is not None:
