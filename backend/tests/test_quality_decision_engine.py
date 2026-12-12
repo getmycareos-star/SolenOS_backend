@@ -181,3 +181,16 @@ def test_non_string_contract_result_id_is_blocked_without_type_error():
     )
     assert result["decision"] == "BLOCKED"
     assert result["report_block_reason"] == "test_report_contract_ids_malformed"
+
+
+def test_valid_partial_quality_layer_produces_partial_not_blocked():
+    registry, report = _inputs()
+    result = MODULE.decide_quality_state(
+        registry=registry, test_report=report, commit_sha=SHA,
+        expected_registry_sha256="b" * 64, expected_run_id=99,
+        required_layers={"production_runtime": {
+            "commit_sha": SHA, "status": "partial", "evidence_ref": "sha256:" + "c" * 64,
+        }},
+    )
+    assert result["decision"] == "PARTIAL"
+    assert result["layer_decisions"]["production_runtime"]["state"] == "PARTIAL"
