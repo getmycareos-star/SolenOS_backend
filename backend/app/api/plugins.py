@@ -259,7 +259,7 @@ async def calendars(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/google/calendars/{calendar_id}/permission" , dependencies=[Depends(require_google_calendar_enabled)])
 async def grant_calendar(calendar_id: str, request: Request, db: Session = Depends(get_db)):
-    person, caregiver=_identity(request,db); connection=_connection(db,person,caregiver)
+    person, caregiver=_identity(request,db,"manage_members"); connection=_connection(db,person,caregiver)
     if not calendar_id or len(calendar_id)>240: raise HTTPException(422,"Choose a valid calendar.")
     provider_calendars=await _google_get(f"{GOOGLE_API}/users/me/calendarList",await _token(db,connection),{"maxResults":250})
     if not any(isinstance(item,dict) and str(item.get("id"))==calendar_id for item in provider_calendars.get("items",[])):
@@ -289,7 +289,7 @@ def _require_calendar_grant(db, person, caregiver, calendar_id):
 
 @router.delete("/google/calendars/{calendar_id}/permission" , dependencies=[Depends(require_google_calendar_enabled)])
 def revoke_calendar(calendar_id: str, request: Request, db: Session = Depends(get_db)):
-    person,caregiver=_identity(request,db)
+    person,caregiver=_identity(request,db,"manage_members")
     row=db.query(CuafPermissionGrant).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",revoked_at=None).filter(CuafPermissionGrant.resource_scope["calendar_id"].astext==calendar_id).with_for_update().first()
     if row is None: raise HTTPException(404,"Calendar permission not found.")
     revoke_standing_permission(
