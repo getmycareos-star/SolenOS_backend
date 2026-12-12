@@ -22,8 +22,8 @@ from app.models.anonymous_session import AnonymousSession
 from app.models.care import Evidence
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care_continuity import EvidenceReviewRecord
-from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence
-from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs, OpenLoopDependency
+from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
+from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 
 router = APIRouter(prefix="/open-loops", tags=["open-loops"])
