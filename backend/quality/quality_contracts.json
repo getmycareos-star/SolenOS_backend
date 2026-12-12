@@ -1022,7 +1022,8 @@
         "heldout_accuracy_is_partial_not_certified",
         "stale_accuracy_commit_blocks_decision",
         "draft_runtime_threshold_pass_claim_blocked",
-        "approved_runtime_requires_reviewer_provenance"
+        "approved_runtime_requires_reviewer_provenance",
+        "duplicate_json_registry_keys_rejected"
       ],
       "test_files": [
         "backend/tests/test_quality_contract_registry.py",
@@ -1073,7 +1074,8 @@
         "backend/tests/test_quality_run_evidence.py::test_heldout_accuracy_report_is_exact_commit_bound_and_never_promoted_to_pass",
         "backend/tests/test_quality_run_evidence.py::test_heldout_accuracy_report_from_another_commit_blocks_decision",
         "backend/tests/test_quality_run_evidence.py::test_runtime_pass_claim_with_draft_threshold_policy_is_blocked",
-        "backend/tests/test_quality_run_evidence.py::test_approved_runtime_claim_without_reviewer_provenance_is_blocked"
+        "backend/tests/test_quality_run_evidence.py::test_approved_runtime_claim_without_reviewer_provenance_is_blocked",
+        "backend/tests/test_quality_contract_registry.py::test_register_rejects_duplicate_json_object_keys"
       ],
       "failure_mode_coverage": {
         "missing_contract_anchor": [
@@ -1201,6 +1203,9 @@
         ],
         "approved_runtime_requires_reviewer_provenance": [
           "backend/tests/test_quality_run_evidence.py::test_approved_runtime_claim_without_reviewer_provenance_is_blocked"
+        ],
+        "duplicate_json_registry_keys_rejected": [
+          "backend/tests/test_quality_contract_registry.py::test_register_rejects_duplicate_json_object_keys"
         ]
       },
       "uncovered_failure_modes": [
