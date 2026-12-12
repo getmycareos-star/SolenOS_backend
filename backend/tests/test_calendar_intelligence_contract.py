@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 from types import SimpleNamespace
 
 from app.api.calendar_intelligence import (
-    _classify, _normalize, _event_overlaps, _cancelled_event_projection, _CATEGORIES,
+    _classify, _normalize, _event_overlaps, _cancelled_event_projection, _understanding_basis_changed, _CATEGORIES,
     confirm_event_understanding, create_appointment_from_calendar_event, link_event_to_appointment,
 )
 from app.services.cuaf import OPERATION_POLICIES
@@ -170,3 +170,24 @@ def test_sparse_calendar_cancellation_preserves_last_known_event_details():
     assert result["status"] == "cancelled"
     assert result["provider_cancellation_received_at"] == now.isoformat()
     assert previous["status"] == "confirmed"
+
+
+
+def test_schedule_only_calendar_edits_do_not_force_reclassification():
+    previous = {
+        "title": "Neurology appointment",
+        "description": "Bring care notes",
+        "location": "Clinic",
+        "start": {"dateTime": "2026-12-15T10:00:00-05:00"},
+    }
+    rescheduled = {
+        **previous,
+        "start": {"dateTime": "2026-12-16T10:00:00-05:00"},
+    }
+    assert _understanding_basis_changed(previous, rescheduled) is False
+
+
+def test_calendar_meaning_changes_require_reconfirmation():
+    previous = {"title": "Neurology appointment", "description": "", "location": "Clinic"}
+    edited = {"title": "Family dinner", "description": "", "location": "Restaurant"}
+    assert _understanding_basis_changed(previous, edited) is True
