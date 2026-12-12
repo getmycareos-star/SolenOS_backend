@@ -430,3 +430,25 @@ def test_responsibility_board_orders_by_effective_plan_due_time():
     assert [item["responsibility"]["id"] for item in board.json()["items"]] == [
         sooner["id"], later["id"],
     ]
+
+
+
+def test_missing_origin_source_remains_visible_in_task_context():
+    client = TestClient(app)
+    _, headers = _session(client, "Care recipient")
+    loop = _loop(
+        client, headers,
+        source_type="care_event",
+        source_id="source-event-no-longer-present",
+    )
+    response = client.get(
+        f"/api/v1/open-loops/{loop['id']}/intelligence",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    missing = next(
+        item for item in response.json()["context_sources"]
+        if item["type"] == "care_event"
+    )
+    assert missing["id"] == "source-event-no-longer-present"
+    assert missing["availability"] == "missing"
