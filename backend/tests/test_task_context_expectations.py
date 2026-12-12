@@ -183,6 +183,11 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
     assert refreshed.status_code == 200, refreshed.text
     assert refreshed.json()["evaluation"]["completion_is_proven"] is False
     assert refreshed.json()["supporting_sources"][0]["availability"] == "review_blocked"
+    linked_context_evidence = next(
+        item for item in refreshed.json()["context_sources"]
+        if item["type"] == "evidence" and item["id"] == source_id
+    )
+    assert linked_context_evidence["availability"] == "review_blocked"
     blocked_options = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence/evidence-options", headers=headers)
     blocked_source = next(item for item in blocked_options.json()["items"] if item["id"] == source_id)
     assert blocked_source["availability"] == "review_blocked"
