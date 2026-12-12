@@ -123,3 +123,4 @@ def test_cuaf_context_verification_migration_is_reachable_from_canonical_head():
     reachable = {revision.revision for revision in script.walk_revisions(head=heads[0])}
     assert "20261212_01_cuaf_assertion_database_guard" in reachable
     assert "20261212_02_cuaf_context_verification" in reachable
+    assert "20261212_03_merge_calendar_cuaf" in reachable
