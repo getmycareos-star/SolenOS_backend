@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
@@ -468,14 +469,23 @@ def get_task_context_intelligence_board(
     # Open responsibilities are person-scoped care continuity records. Any
     # caregiver with LCR access must see unresolved items regardless of who
     # created or currently owns them; ownership never hides an unresolved risk.
-    query = db.query(OpenLoopRecord).filter(
+    effective_due_at = func.coalesce(
+        OpenLoopIntelligence.due_at, OpenLoopRecord.deadline_at,
+    )
+    query = db.query(OpenLoopRecord).outerjoin(
+        OpenLoopIntelligence,
+        and_(
+            OpenLoopIntelligence.person_id == OpenLoopRecord.person_id,
+            OpenLoopIntelligence.loop_id == OpenLoopRecord.id,
+        ),
+    ).filter(
         OpenLoopRecord.person_id == person_id,
         OpenLoopRecord.status.notin_({"closed", "cancelled"}),
     )
     total = query.count()
     loops = query.order_by(
-        OpenLoopRecord.deadline_at.is_(None),
-        OpenLoopRecord.deadline_at.asc(),
+        effective_due_at.is_(None),
+        effective_due_at.asc(),
         OpenLoopRecord.created_at.asc(),
         OpenLoopRecord.id.asc(),
     ).offset(offset).limit(limit).all()
