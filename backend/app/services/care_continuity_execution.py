@@ -20,8 +20,10 @@ from sqlalchemy.orm import Session
 from app.models.care import CareEvent, Correction, Evidence, Person
 from app.models.action import Action
 from app.models.change import Change, Pattern, Situation
+from app.models.time_location import CareTransition, DailyIntelligence
+from app.models.significance import SignificanceAssessment
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency)
+from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome)
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
@@ -138,6 +140,18 @@ def _load_correction_dependency_edges(
     action_rows = db.query(Action).filter(
         Action.person_id == person_id,
     ).order_by(Action.created_at.asc(), Action.id.asc()).limit(bounded_limit + 1).all()
+    transition_rows = db.query(CareTransition).filter(
+        CareTransition.person_id == person_id,
+    ).order_by(CareTransition.created_at.asc(), CareTransition.id.asc()).limit(bounded_limit + 1).all()
+    daily_intelligence_rows = db.query(DailyIntelligence).filter(
+        DailyIntelligence.person_id == person_id,
+    ).order_by(DailyIntelligence.created_at.asc(), DailyIntelligence.id.asc()).limit(bounded_limit + 1).all()
+    significance_rows = db.query(SignificanceAssessment).filter(
+        SignificanceAssessment.person_id == person_id,
+    ).order_by(SignificanceAssessment.created_at.asc(), SignificanceAssessment.id.asc()).limit(bounded_limit + 1).all()
+    action_outcome_rows = db.query(CareActionOutcome).filter(
+        CareActionOutcome.person_id == person_id,
+    ).order_by(CareActionOutcome.created_at.asc(), CareActionOutcome.id.asc()).limit(bounded_limit + 1).all()
 
     truncated = any(
         len(rows) > bounded_limit
@@ -145,7 +159,8 @@ def _load_correction_dependency_edges(
             relationship_rows, assertion_rows, claim_dependency_rows,
             claim_assessment_rows, event_rows, change_rows, pattern_rows,
             situation_rows, contradiction_rows, gap_rows, question_rows,
-            uncertainty_rows, action_rows,
+            uncertainty_rows, action_rows, transition_rows,
+            daily_intelligence_rows, significance_rows, action_outcome_rows,
         )
     )
     legacy_decision_edges: list[Any] = []
@@ -299,6 +314,56 @@ def _load_correction_dependency_edges(
                     source_type="situation", source_id=str(situation.id),
                     relationship_type="derived_from",
                     target_type="pattern", target_id=pattern_id.strip(),
+                ))
+    for transition in transition_rows[:bounded_limit]:
+        if transition.triggered_by_event_id:
+            edges.append(SimpleNamespace(
+                id=f"transition-event:{transition.id}",
+                source_type="care_transition", source_id=str(transition.id),
+                relationship_type="informed_by",
+                target_type="care_event", target_id=str(transition.triggered_by_event_id),
+            ))
+    for intelligence in daily_intelligence_rows[:bounded_limit]:
+        for event_id in (intelligence.source_event_ids or []):
+            if isinstance(event_id, str) and event_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"daily-intelligence-event:{intelligence.id}:{event_id}",
+                    source_type="daily_intelligence", source_id=str(intelligence.id),
+                    relationship_type="summarizes",
+                    target_type="care_event", target_id=event_id.strip(),
+                ))
+    for significance in significance_rows[:bounded_limit]:
+        subject_type = str(significance.subject_type or "").strip()
+        subject_id = str(significance.subject_id or "").strip()
+        if subject_type in supported_subject_types and subject_id:
+            edges.append(SimpleNamespace(
+                id=f"significance-subject:{significance.id}",
+                source_type="significance_assessment", source_id=str(significance.id),
+                relationship_type="informed_by",
+                target_type=subject_type, target_id=subject_id,
+            ))
+        for evidence_id in (significance.evidence_ids or []):
+            if isinstance(evidence_id, str) and evidence_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"significance-evidence:{significance.id}:{evidence_id}",
+                    source_type="significance_assessment", source_id=str(significance.id),
+                    relationship_type="uses_as_evidence",
+                    target_type="evidence", target_id=evidence_id.strip(),
+                ))
+    for action_outcome in action_outcome_rows[:bounded_limit]:
+        edges.append(SimpleNamespace(
+            id=f"action-outcome:{action_outcome.id}",
+            source_type="care_action_outcome", source_id=str(action_outcome.id),
+            relationship_type="informed_by",
+            target_type="action", target_id=str(action_outcome.action_id),
+        ))
+        for evidence_id in (action_outcome.evidence_ids or []):
+            if isinstance(evidence_id, str) and evidence_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"action-outcome-evidence:{action_outcome.id}:{evidence_id}",
+                    source_type="care_action_outcome", source_id=str(action_outcome.id),
+                    relationship_type="uses_as_evidence",
+                    target_type="evidence", target_id=evidence_id.strip(),
                 ))
     for contradiction in contradiction_rows[:bounded_limit]:
         if contradiction.event_id:
