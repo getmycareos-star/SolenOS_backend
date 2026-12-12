@@ -149,7 +149,7 @@ def _load_correction_dependency_edges(
     ).order_by(CareTransition.created_at.asc(), CareTransition.id.asc()).limit(bounded_limit + 1).all()
     daily_intelligence_rows = db.query(DailyIntelligence).filter(
         DailyIntelligence.person_id == person_id,
-    ).order_by(DailyIntelligence.created_at.asc(), DailyIntelligence.id.asc()).limit(bounded_limit + 1).all()
+    ).order_by(DailyIntelligence.generated_at.asc(), DailyIntelligence.id.asc()).limit(bounded_limit + 1).all()
     significance_rows = db.query(SignificanceAssessment).filter(
         SignificanceAssessment.person_id == person_id,
     ).order_by(SignificanceAssessment.created_at.asc(), SignificanceAssessment.id.asc()).limit(bounded_limit + 1).all()
