@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 from types import SimpleNamespace
 
 from app.api.calendar_intelligence import (
-    _classify, _normalize, _event_overlaps, _CATEGORIES,
+    _classify, _normalize, _event_overlaps, _cancelled_event_projection, _CATEGORIES,
     confirm_event_understanding, create_appointment_from_calendar_event, link_event_to_appointment,
 )
 from app.services.cuaf import OPERATION_POLICIES
@@ -150,3 +150,23 @@ def test_calendar_overlap_detection_ignores_cancelled_and_invalid_intervals():
     ]
     overlaps = _event_overlaps(rows)
     assert overlaps["a"] == []
+
+
+
+def test_sparse_calendar_cancellation_preserves_last_known_event_details():
+    now = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
+    previous = {
+        "title": "Neurology appointment",
+        "description": "Bring the latest care notes",
+        "location": "Clinic",
+        "start": {"dateTime": "2026-12-15T10:00:00-05:00"},
+        "end": {"dateTime": "2026-12-15T10:45:00-05:00"},
+        "status": "confirmed",
+    }
+    result = _cancelled_event_projection(previous, now)
+    assert result["title"] == previous["title"]
+    assert result["location"] == previous["location"]
+    assert result["start"] == previous["start"]
+    assert result["status"] == "cancelled"
+    assert result["provider_cancellation_received_at"] == now.isoformat()
+    assert previous["status"] == "confirmed"
