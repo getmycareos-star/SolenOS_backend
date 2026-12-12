@@ -37,7 +37,7 @@ from app.models.care_continuity import EvidenceSourceRelationship, CareAssertion
 from app.services.qwen_gateway import get_ollama_config, qwen_chat, qwen_prompt_context_budget
 from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from app.services.response_length_policy import resolve_response_length_policy, count_response_words
-from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review
 from app.services.lcr_context import build_lcr_context
 
 router = APIRouter(prefix="/handoff-drafts", tags=["care handoff drafts"])
@@ -1618,6 +1618,20 @@ def approve_handoff_draft(
     scope = list(dict.fromkeys(payload.scope))
     if not scope:
         raise HTTPException(status_code=422, detail="At least one sharing scope is required")
+    try:
+        dependency_review = record_care_dependency_reassessment_review(
+            db,
+            person_id=person_id,
+            dependent_type="handoff_draft",
+            dependent_id=draft.id,
+            caregiver_id=caregiver_id,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="This handoff depends on care information that changed. Regenerate or revise the handoff before approval.",
+        ) from exc
+
     content_hash = _draft_content_hash(draft.structured_content or {})
     approval_parameters = {
         "recipient_caregiver_ids": sorted(recipients),
@@ -1732,6 +1746,7 @@ def approve_handoff_draft(
             "semantic_review_acknowledged": True,
             "model_context_omissions_acknowledged": payload.model_context_omissions_acknowledged is True,
             "model_context_omitted_source_count": len(omitted_model_sources),
+            "dependency_reassessment_reviewed_count": dependency_review.get("reviewed_count", 0),
         },
     ))
     db.add(CuafAuditEvent(
