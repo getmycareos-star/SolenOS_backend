@@ -169,6 +169,14 @@ def _normalize(item: dict) -> dict:
     }
 
 
+def _cancelled_event_projection(previous: dict, now: datetime) -> dict:
+    """Keep last-known event details when Google sends a sparse cancellation tombstone."""
+    preserved = dict(previous) if isinstance(previous, dict) else {}
+    preserved["status"] = "cancelled"
+    preserved["provider_cancellation_received_at"] = now.isoformat()
+    return preserved
+
+
 def _event_overlaps(rows: list[ExternalCalendarEvent]) -> dict[str, list[dict]]:
     """Return only definite timed overlaps; all-day and incomplete events stay unclassified."""
     timed = [
@@ -283,10 +291,7 @@ def _upsert_event(db: Session, *, person: str, caregiver: str, calendar_id: str,
                 previous_normalized = json.loads(_dec(row.normalized_ciphertext))
             except (ValueError, TypeError, HTTPException):
                 previous_normalized = {}
-            preserved = previous_normalized if isinstance(previous_normalized, dict) else {}
-            preserved["status"] = "cancelled"
-            preserved["provider_cancellation_received_at"] = now.isoformat()
-            normalized = preserved
+            normalized = _cancelled_event_projection(previous_normalized, now)
             row.normalized_ciphertext = _enc(json.dumps(normalized, ensure_ascii=False))
         else:
             row.normalized_ciphertext = _enc(json.dumps(normalized, ensure_ascii=False))
