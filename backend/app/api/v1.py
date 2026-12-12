@@ -42,6 +42,7 @@ from app.models.care_continuity import (
     EvidenceFreshnessAssessment,
     EvidenceCompletenessAssessment,
     CareAssertion,
+    CareStateRevision,
 )
 from app.models.care import (
     Person as PersonModel,
@@ -3258,6 +3259,58 @@ def get_enriched_locations(person_id: str, request: Request, timezone: Optional[
 
 
 @router.get("/daily-intelligence/{person_id}", response_model=DailyIntelligenceSchema)
+def _daily_intelligence_source_revision_vector(
+    db: Session,
+    *,
+    person_id: str,
+    event_ids: list[str],
+    appointment_ids: list[str],
+    care_window_ids: list[str],
+) -> list[dict[str, Any]]:
+    """Capture the exact canonical source revisions represented by a daily projection."""
+    source_groups = (
+        ("care_event", "care_events", event_ids),
+        ("appointment", "appointments", appointment_ids),
+        ("care_window", "care_windows", care_window_ids),
+    )
+    pairs = {
+        (table_name, str(record_id))
+        for _record_type, table_name, record_ids in source_groups
+        for record_id in record_ids
+        if record_id
+    }
+    if not pairs:
+        return []
+    table_names = sorted({table for table, _record_id in pairs})
+    record_ids = sorted({record_id for _table, record_id in pairs})
+    rows = db.query(CareStateRevision).filter(
+        CareStateRevision.person_id == person_id,
+        CareStateRevision.target_type.in_(table_names),
+        CareStateRevision.target_id.in_(record_ids),
+    ).order_by(
+        CareStateRevision.target_type.asc(),
+        CareStateRevision.target_id.asc(),
+        CareStateRevision.revision_number.desc(),
+    ).all()
+    latest: dict[tuple[str, str], int] = {}
+    for row in rows:
+        key = (str(row.target_type), str(row.target_id))
+        if key in pairs and key not in latest:
+            latest[key] = int(row.revision_number)
+    vector = []
+    for record_type, table_name, record_ids_for_type in source_groups:
+        for record_id in sorted({str(value) for value in record_ids_for_type if value}):
+            revision = latest.get((table_name, record_id))
+            vector.append({
+                "record_type": record_type,
+                "record_id": record_id,
+                "revision_table": table_name,
+                "revision_number": revision,
+                "revision_status": "known" if revision is not None else "no_revision_record",
+            })
+    return vector
+
+
 def get_daily_intelligence(person_id: str, request: Request, db: Session = Depends(get_db)):
     _require_session_scope(request, db, person_id)
 
@@ -3349,6 +3402,13 @@ def get_daily_intelligence(person_id: str, request: Request, db: Session = Depen
     db_intel.source_event_ids = [item["id"] for item in event_dicts]
     db_intel.source_appointment_ids = [item["id"] for item in appointment_dicts]
     db_intel.source_care_window_ids = [item["id"] for item in window_dicts]
+    db_intel.source_revision_vector = _daily_intelligence_source_revision_vector(
+        db,
+        person_id=person_id,
+        event_ids=db_intel.source_event_ids or [],
+        appointment_ids=db_intel.source_appointment_ids or [],
+        care_window_ids=db_intel.source_care_window_ids or [],
+    )
     db_intel.generated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(db_intel)
@@ -3427,6 +3487,26 @@ def review_daily_intelligence_dependency(
         raise HTTPException(
             status_code=409,
             detail="The daily summary's source set is no longer current. Regenerate it before reviewing.",
+        )
+    captured_vector = summary.source_revision_vector or []
+    current_vector = _daily_intelligence_source_revision_vector(
+        db,
+        person_id=person_id,
+        event_ids=event_ids,
+        appointment_ids=appointment_ids,
+        care_window_ids=care_window_ids,
+    )
+    if (
+        not captured_vector
+        or any(
+            not isinstance(item, dict) or item.get("revision_status") != "known"
+            for item in captured_vector
+        )
+        or captured_vector != current_vector
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="A care source changed after this summary was generated, or its source revision could not be verified. Regenerate the summary before reviewing.",
         )
     try:
         review = record_care_dependency_reassessment_review(
