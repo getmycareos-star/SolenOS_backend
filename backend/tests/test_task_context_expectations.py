@@ -405,13 +405,28 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
             description="The caregiver report and the written record disagree.",
             resolution_status="unresolved",
         )
+        event = CareEvent(
+            person_id=person_id,
+            event_type="medication_review",
+            title="Medication review recorded",
+            description="The caregiver recorded a medication review.",
+            created_by_caregiver_id=identity["caregiver"]["id"],
+        )
+        evidence = Evidence(
+            person_id=person_id,
+            type="caregiver_note",
+            source_text="The pharmacy confirmed the medication list was reviewed.",
+            uploaded_by_caregiver_id=identity["caregiver"]["id"],
+        )
+        db.add_all([event, evidence])
+        db.flush()
         relationship = CareRecordRelationship(
             person_id=person_id,
-            source_type="care_assertion",
-            source_id="assertion-medication",
-            relationship_type="conflicts_with",
+            source_type="care_event",
+            source_id=event.id,
+            relationship_type="supported_by",
             target_type="evidence",
-            target_id="evidence-medication",
+            target_id=evidence.id,
             created_by_caregiver_id=identity["caregiver"]["id"],
         )
         outcome = CareActionOutcome(
@@ -440,6 +455,7 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
         db.add_all([question, contradiction, relationship, outcome, handoff])
         db.commit()
         question_id, contradiction_id = question.id, contradiction.id
+        event_id, evidence_id = event.id, evidence.id
         relationship_id, outcome_id, handoff_id = relationship.id, outcome.id, handoff.id
     finally:
         db.close()
@@ -447,11 +463,11 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
     loop = _loop(
         client,
         headers,
-        source_type="open_question",
-        source_id=question_id,
+        source_type="care_event",
+        source_id=event_id,
         evidence=[
+            {"open_question_id": question_id},
             {"contradiction_id": contradiction_id},
-            {"care_record_relationship_id": relationship_id},
             {"care_action_outcome_id": outcome_id},
             {"handoff_draft_id": handoff_id},
         ],
@@ -468,7 +484,8 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
     assert sources["open_question"]["status"] == "open"
     assert "specialist" in sources["open_question"]["label"]
     assert sources["contradiction"]["status"] == "unresolved"
-    assert sources["care_record_relationship"]["status"] == "conflicts_with"
+    assert sources["care_record_relationship"]["status"] == "supported_by"
+    assert sources["evidence"]["id"] == evidence_id
     assert sources["care_action_outcome"]["status"] == "reported"
     assert "independent confirmation" in sources["care_action_outcome"]["label"]
     assert sources["handoff_draft"]["status"] == "pending_review"
