@@ -3242,7 +3242,30 @@ def _ollama_chat(
     audit_context: dict | None = None,
     timeout_seconds: float | None = None,
     queue_timeout_seconds: float | None = None,
+    request_started: float | None = None,
 ) -> str:
+    # Every initial and corrective Companion inference shares the same
+    # request-start deadline. Recompute before each queue acquisition so a
+    # repair pass cannot restart the full model allowance.
+    if request_started is not None:
+        deadlines = _companion_inference_deadlines(request_started)
+        if deadlines is None:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "companion_request_budget_exhausted",
+                    "message": "The care record took too long to prepare a safe response. No care information was changed. Please try again.",
+                },
+            )
+        remaining_timeout, remaining_queue_timeout = deadlines
+        timeout_seconds = (
+            remaining_timeout if timeout_seconds is None
+            else min(timeout_seconds, remaining_timeout)
+        )
+        queue_timeout_seconds = (
+            remaining_queue_timeout if queue_timeout_seconds is None
+            else min(queue_timeout_seconds, remaining_queue_timeout)
+        )
     # Companion must not block a caregiver for the much longer background
     # extraction timeout. If the model is slow or unavailable, the route uses
     # its bounded, source-grounded deterministic response instead.
@@ -12934,6 +12957,7 @@ async def companion_message(
                         retry_messages,
                         {"temperature": 0.1, "num_predict": response_token_budget},
                         audit_context=companion_audit_context,
+                        request_started=companion_request_started,
                     )
                 except Exception as exc:
                     raise HTTPException(
@@ -12987,6 +13011,7 @@ async def companion_message(
                         retry_messages,
                         {"temperature": 0.1, "num_predict": response_token_budget},
                         audit_context=companion_audit_context,
+                        request_started=companion_request_started,
                     )
                 except Exception as exc:
                     raise HTTPException(
@@ -13032,6 +13057,7 @@ async def companion_message(
                         retry_messages,
                         {"temperature": 0.1, "num_predict": response_token_budget},
                         audit_context=companion_audit_context,
+                        request_started=companion_request_started,
                     )
                 except Exception as exc:
                     raise HTTPException(
@@ -13084,6 +13110,7 @@ async def companion_message(
                         retry_messages,
                         {"temperature": 0.1, "num_predict": response_token_budget},
                         audit_context=companion_audit_context,
+                        request_started=companion_request_started,
                     )
                 except Exception as exc:
                     raise HTTPException(
@@ -13258,6 +13285,7 @@ async def companion_message(
                         retry_messages,
                         {"temperature": 0.1, "num_predict": response_token_budget},
                         audit_context=companion_audit_context,
+                        request_started=companion_request_started,
                     )
                 except Exception as exc:
                     raise HTTPException(
