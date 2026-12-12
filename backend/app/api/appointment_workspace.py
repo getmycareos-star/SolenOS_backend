@@ -37,7 +37,7 @@ from app.models.care_continuity import EvidenceSourceRelationship, EvidenceFresh
 from app.models.ai_output_governance import AIOutputLCRProposal, AIOutputLCRDecision
 from app.models.uncertainty import Contradiction, OpenQuestion
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
-from app.models.open_loop import OpenLoopRecord
+from app.models.open_loop import OpenLoopRecord, OpenLoopOccurrence
 from app.models.open_loop_intelligence import OpenLoopIntelligence
 from app.api.task_context_expectations import (
     _snapshot as _task_context_snapshot,
@@ -958,11 +958,19 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             ).all()
             intelligence_by_loop = {row.loop_id: row for row in intelligence_rows}
             loop_models_by_id = {str(loop.id): loop for loop in open_loop_models}
+            occurrence_rows = db.query(OpenLoopOccurrence).filter(
+                OpenLoopOccurrence.person_id == person_id,
+                OpenLoopOccurrence.loop_id.in_(loop_ids or ["__none__"]),
+            ).all()
+            occurrences_by_loop: dict[str, list[OpenLoopOccurrence]] = {}
+            for occurrence in occurrence_rows:
+                occurrences_by_loop.setdefault(occurrence.loop_id, []).append(occurrence)
             for item in open_loops:
                 loop = loop_models_by_id[item["source_id"]]
                 plan = intelligence_by_loop.get(item["source_id"])
                 context_refs = _combined_context_refs(
                     db, person_id, loop, (plan.context_refs or []) if plan else [],
+                    occurrences=occurrences_by_loop.get(loop.id, []),
                 )
                 context_sources = _current_context_sources(db, person_id, context_refs)
                 supporting_sources = _supporting_evidence_state(
