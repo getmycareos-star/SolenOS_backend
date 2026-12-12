@@ -193,12 +193,28 @@ def test_github_oidc_verifier_accepts_only_the_trusted_main_certification_workfl
     assert claims["repository"] == EXPECTED_REPOSITORY
     assert claims["workflow_ref"] == EXPECTED_WORKFLOW_REF
 
-    token, _ = _signed_github_token(ref="refs/heads/feature/untrusted")
+    token, jwk = _signed_github_token(ref="refs/heads/feature/untrusted")
+    monkeypatch.setattr(
+        quality_evidence.httpx,
+        "get",
+        lambda *args, **kwargs: SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"keys": [jwk]},
+        ),
+    )
     quality_evidence._github_signing_keys.cache_clear()
     with pytest.raises(ValueError, match="ref_not_authorized"):
         verify_github_actions_oidc_token(token)
 
-    token, _ = _signed_github_token(workflow_ref="attacker/repository/.github/workflows/other.yml@refs/heads/main")
+    token, jwk = _signed_github_token(workflow_ref="attacker/repository/.github/workflows/other.yml@refs/heads/main")
+    monkeypatch.setattr(
+        quality_evidence.httpx,
+        "get",
+        lambda *args, **kwargs: SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"keys": [jwk]},
+        ),
+    )
     quality_evidence._github_signing_keys.cache_clear()
     with pytest.raises(ValueError, match="workflow_not_authorized"):
         verify_github_actions_oidc_token(token)
