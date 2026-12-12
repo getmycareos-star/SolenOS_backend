@@ -11,7 +11,7 @@ from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopInte
 from app.models.care import Evidence, CareEvent, Caregiver
 from app.models.action import Action
 from app.models.care_continuity import (
-    CareAssertion, CareActionOutcome, CareRecordRelationship, EvidenceReviewRecord,
+    CareAssertion, CareActionOutcome, CareRecordRelationship, CareStateRevision, EvidenceReviewRecord,
 )
 from app.models.uncertainty import OpenQuestion, Contradiction
 from app.models.privacy_delivery import HandoffDraft
@@ -126,6 +126,7 @@ CONTEXT_SOURCE_TYPES = {
     "handoff_draft": HandoffDraft,
     "care_record_relationship": CareRecordRelationship,
     "care_action_outcome": CareActionOutcome,
+    "care_state_revision": CareStateRevision,
 }
 CONTEXT_SOURCE_TERMINAL_STATES = {
     "care_event": {"deleted", "retracted", "superseded", "historical"},
@@ -226,6 +227,16 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
             "generation_status": row.generation_status,
             "occurred_at": _iso(row.created_at), "recorded_at": _iso(row.created_at),
             "approved_at": _iso(row.approved_at),
+        }
+    if source_type == "care_state_revision":
+        return {
+            "type": source_type, "id": source_id, "availability": "available",
+            "status": row.change_kind,
+            "label": f"{row.target_type.replace('_', ' ')} {row.change_kind} revision {row.revision_number}",
+            "target_type": row.target_type, "target_id": row.target_id,
+            "revision": row.revision_number, "evidence_ids": row.evidence_ids or [],
+            "occurred_at": _iso(row.changed_at), "recorded_at": _iso(row.changed_at),
+            "changed_by_caregiver_id": row.changed_by_caregiver_id,
         }
     if source_type == "care_record_relationship":
         return {
