@@ -725,11 +725,46 @@ def collect_lcr_capability_evidence(
             measured_at=assessment_time,
         )
 
+    from app.models.care_continuity import CareStateRevision
+    latest_revision = (
+        db.query(CareStateRevision)
+        .filter(CareStateRevision.person_id == str(person_id))
+        .order_by(CareStateRevision.changed_at.desc(), CareStateRevision.id.desc())
+        .first()
+    )
+    revision_cursor = None if latest_revision is None else {
+        "id": str(latest_revision.id),
+        "target_type": str(latest_revision.target_type),
+        "target_id": str(latest_revision.target_id),
+        "revision_number": int(latest_revision.revision_number),
+        "change_kind": str(latest_revision.change_kind),
+        "changed_at": latest_revision.changed_at.isoformat(),
+    }
+    adaptation_cursor = None
+    if adaptation_events:
+        latest_adaptation = max(adaptation_events, key=lambda row: row.recorded_at or row.occurred_at)
+        adaptation_cursor = {
+            "id": str(latest_adaptation.id),
+            "event_type": latest_adaptation.event_type,
+            "recorded_at": latest_adaptation.recorded_at.isoformat() if latest_adaptation.recorded_at else None,
+        }
+    dependency_revision = _digest({
+        "person_understanding": manifest.get("dependency_snapshot_sha256"),
+        "care_state_revision_cursor": revision_cursor,
+        "caregiver_adaptation_cursor": adaptation_cursor,
+        "caregiver_adaptation_profile_revision": profile.revision_version if profile is not None else None,
+    })
     return evidence_by_capability, metrics, {
         "person_understanding_engine": person_understanding.get("engine_version"),
         "improvement_intelligence_engine": improvement.get("engine_version"),
         "dependency_snapshot_sha256": manifest.get("dependency_snapshot_sha256"),
         "dependency_manifest_status": manifest.get("status"),
+        "source_revision": dependency_revision,
+        "invalidation_cursor": {
+            "care_state_revision": revision_cursor,
+            "caregiver_adaptation_event": adaptation_cursor,
+            "scope": {"person_id": str(person_id), "caregiver_id": str(caregiver_id)},
+        },
         "lcr_source_coverage": {
             name: {
                 "status": source.get("status"),
