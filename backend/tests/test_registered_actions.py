@@ -197,6 +197,8 @@ def test_suggestion_is_not_registered_until_explicit_approval_and_persists():
         assert plan is not None
         assert plan.owner_caregiver_id == session["caregiver"]["id"]
         assert plan.expectations[0]["status"] == "pending"
+        assert plan.expectations[0]["id"] == "approved-action-outcome"
+        assert plan.expectations[0].get("system_default") is None
         assert {"type": "registered_action", "id": action["id"]} in plan.context_refs
         assert {"type": "evidence", "id": evidence["id"]} in plan.context_refs
     finally:
