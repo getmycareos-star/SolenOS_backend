@@ -1,0 +1,134 @@
+# SolenOS Self-Assessment and Improvement Intelligence
+
+## Current implementation contract
+
+This is one orchestration subsystem. It consumes evidence from existing LCR, Person Understanding, caregiver adaptation, and product-learning systems. It does not create parallel care facts, a second LCR, or autonomous production-change agents.
+
+### Runtime entry points
+
+| Endpoint | Scope | Behaviour |
+|---|---|---|
+| `GET /api/v1/self-assessment/registry` | Registry metadata | Returns the versioned 15-capability registry. |
+| `GET /api/v1/self-assessment/latest` | Authenticated caregiver + person, `view_lcr` | Returns the latest immutable snapshot and current invalidation/freshness state. |
+| `GET /api/v1/self-assessment/history` | Authenticated caregiver + person, `view_lcr` | Returns only that caregiver's snapshots. |
+| `POST /api/v1/self-assessment/run` | Authenticated caregiver + person, `view_lcr` | Reuses an unchanged snapshot; rebuilds when a dependency event or engine/registry version changes. |
+| `POST /api/v1/self-assessment/run?force_full=true` | Authenticated caregiver + person, `view_lcr` | Forces a full rebuild even when the dependency cursor is unchanged. |
+| `GET /api/v1/self-assessment/strategic-evolution` | Individually authenticated learning reviewer | Reads the existing k-anonymous product-learning and governed-experiment pipeline. It never joins person-level care records. |
+
+### Core implementation
+
+- `backend/app/services/self_assessment.py`: single capability registry, assessment evaluator, deterministic fingerprinting, evidence adapter, metric contracts, source-to-capability dependency map.
+- `backend/app/api/self_assessment.py`: authorization-bound API, snapshot reuse/full rebuild, freshness reporting, and reviewer-only strategic evolution evidence.
+- `backend/app/models/self_assessment.py`: immutable assessment snapshots and minimal invalidation-event records.
+- `backend/alembic/versions/20261212_04_self_assessment_snapshots.py`: snapshot persistence.
+- `backend/alembic/versions/20261212_06_self_assessment_invalidation.py`: snapshot invalidation columns, event table, RLS policies, least-privilege runtime grants, and source mutation triggers.
+- `backend/app/services/lcr_context.py`: canonical person-scoped source envelope and retrieval coverage.
+- Existing Person Understanding projection invoked by LCR context: dimensions, baseline candidates, behavioural/change evidence, relationship evidence, and its existing improvement-intelligence projection.
+- Existing caregiver adaptation models and capacity service: private caregiver profile/events and adaptation state.
+- Existing `CaregiverWorkflowBaseline` and `ProductUsageEvent`: paired, version-aware task-duration evidence, only when improvement consent is active.
+- Existing `LearningDecision`, `LearningImprovement`, and `LearningChangeExecution`: reviewer-controlled prioritization, proposal, experiment, verification, release and rollback workflow.
+
+## Evidence and capability state rules
+
+The assessment reads the canonical LCR context rather than querying guessed table names. Evidence references contain source, source record ID, source timestamp and revision metadata. Rows without a usable source timestamp are not counted as time-bound evidence. Rows after the assessment's database timestamp are excluded from evidence references.
+
+The system distinguishes:
+- implementation exists;
+- evidence provider is integrated;
+- traceable evidence is present;
+- evidence meets the minimum measurement threshold;
+- reliability is independently verified;
+- improvement is demonstrated by separate outcome evidence.
+
+A database row is not proof of service integration. A traceable row is not proof of reliable operation. No capability is promoted to `operational` without independent reliability verification. Missing evidence is not treated as a negative care observation.
+
+### Capability provider mapping
+
+| # | Capability | Runtime evidence provider | Current boundary |
+|---:|---|---|---|
+| 1 | Continuous Care Understanding | LCR context + Person Understanding dimensions, assertions, observations and claim assessments | Partial evidence; freshness/retrieval reliability still requires independent evaluation. |
+| 2 | Personal Baseline Refinement | LCR baselines and Person Understanding baseline dimensions | Baseline evidence is scoped to the person; stability remains subject to source coverage and review. |
+| 3 | Information Quality Improvement | LCR assertions, provenance, contradictions, reviews, gaps and missing-information sources | Evidence presence is measured; completeness and conflict resolution remain thresholded. |
+| 4 | Care Coordination Improvement | Open-loop records/intelligence, questions, appointments, workspaces and action outcomes | Unresolved responsibilities and outcomes are represented as source evidence. |
+| 5 | Intelligence Quality Improvement | Claim assessments, evidence reviews and change-analysis runs | Unsupported conclusions and retrieval accuracy remain insufficient without independent labels. |
+| 6 | Caregiver Adaptation | Caregiver-private adaptation profile/events and capacity assessment | Authorization and usefulness are not inferred from profile existence. |
+| 7 | Early Identification Improvement | Longitudinal observations, care events and Person Understanding change/pattern evidence | No diagnosis or prediction; detection precision needs independent labels. |
+| 8 | Caregiver Burden Reduction | Consent-gated workflow baselines, paired start/completion events and caregiver feedback | Descriptive before/after timing only; no causal time-saved or burden-reduction claim. |
+| 9 | Information Integration Improvement | LCR source envelope, provenance and reconciliation records | Source coverage and lineage are explicit; reconciliation quality needs validation. |
+| 10 | Relationship Discovery | Person Understanding relationship evidence, observations and provenance | Relationship hypotheses retain uncertainty; no causal claim. |
+| 11 | Trust and Reliability Improvement | Care-state revisions, corrections, provenance and evidence reviews | Database integrity evidence does not by itself prove cross-person isolation or recovery reliability. |
+| 12 | Capability Gap Detection | Existing improvement-intelligence projection plus versioned registry | The registry and returned gaps are evidence; empty gap output is not proof of no gaps. |
+| 13 | Care Continuity Improvement | Handoffs, open loops, questions and action outcomes | Transfer completeness and unresolved matters remain distinct. |
+| 14 | Autonomous Quality Assurance | Existing Quality Engine CI workflow and exact-commit evidence artifact builder | Runtime ingestion of CI artifacts is not connected; caregiver-scoped state remains unknown until that evidence is available. |
+| 15 | Strategic Capability Evolution | Existing k-anonymous aggregates, LearningDecision, LearningImprovement and LearningChangeExecution | Exposed only through the reviewer-authenticated system-level endpoint; individual caregiver records are never joined. |
+
+## Measurement contracts
+
+All 12 metric names are registered with an explicit source contract, evaluation version, timestamp, 30-day observation window, minimum denominator, numerator, denominator, confidence and limitations.
+
+Metrics currently calculated when source coverage is complete and the minimum sample is met:
+- information completeness;
+- provenance coverage;
+- contradiction resolution;
+- baseline stability (source-assessed stability, not external validation);
+- handoff completeness;
+- correction propagation (completed receipt, not proof of downstream convergence);
+- caregiver effort (matched, consented workflow comparisons; descriptive only).
+
+These remain `insufficient_evidence` until independent datasets or receipts are connected:
+- change detection precision;
+- missed-change rate;
+- retrieval accuracy;
+- persistence reliability;
+- unsupported inference rate.
+
+The minimum sample threshold is five. Truncated or partial source scans do not produce a metric rate. Zero denominator is not reported as zero performance.
+
+## Invalidation and rebuild behaviour
+
+Migration `20261212_06_self_assessment_invalidation` creates a PostgreSQL event stream with person/shared versus caregiver-private scope. It adds triggers to canonical LCR source tables and caregiver adaptation, consent, workflow-baseline and consented usage tables.
+
+- Shared LCR mutations create shared invalidation events visible to authorized caregivers for the same person.
+- Caregiver perspectives, adaptation state, consent and workflow telemetry create caregiver-private invalidation events.
+- Product usage invalidation is gated by the explicit data-improvement consent contract.
+- Triggered invalidation updates only the current caregiver's snapshot; shared invalidation events let other authorized caregivers detect staleness without exposing private caregiver events.
+- Snapshot and invalidation-event tables use forced PostgreSQL RLS.
+- Runtime snapshot updates are restricted to `invalidated_at` and `invalidation_reason`.
+- Repeated assessment requests with no dependency events reuse the immutable snapshot.
+- A changed dependency cursor causes a full rebuild. The rebuild records the triggering source events and maps them to affected capabilities; unknown dependencies conservatively affect all 15.
+
+The current implementation does **not** yet perform selective per-capability database retrieval/recalculation after a source event. It records affected capability scope and performs a full rebuild. Incremental/full result-convergence remains an acceptance test to add before claiming selective incremental execution.
+
+## Improvement governance
+
+Person-scoped assessments do not automatically create global product proposals. Individual care information is not fed into population learning.
+
+The system-level strategic endpoint reuses existing k-anonymous product-learning records and the existing reviewer-governed decision/experiment/release workflow. Eligibility retains the existing minimum of five distinct people and the configured subject threshold. Proposal creation, approval, experiment execution, verification, release and rollback remain human-governed through the existing learning APIs.
+
+## PostgreSQL validation
+
+`backend/tests/test_self_assessment.py` covers deterministic assessment fingerprints, metric thresholds, evidence timestamps and dependency mapping.
+
+`backend/tests/test_self_assessment_postgres.py` is skipped unless `DATABASE_URL` points to PostgreSQL. It verifies:
+- migration-installed RLS and invalidation triggers;
+- real LCR source evidence in the assessment;
+- all 15 registered capabilities and all 12 metric contracts;
+- shared invalidation event persistence;
+- unchanged snapshot reuse;
+- stale detection after a new care-state revision;
+- full rebuild and affected-capability lineage;
+- person-scope isolation;
+- reviewer-only strategic-evolution access.
+
+SQLite is not accepted as a substitute for these integration tests.
+
+## Remaining acceptance work
+
+1. Connect exact-commit Quality Engine CI artifacts to a durable, non-production PostgreSQL evidence store or a verified artifact ingestion path; do not infer QA status from source code.
+2. Add independently labelled change-detection and retrieval evaluation datasets before reporting precision, missed-change or retrieval-accuracy rates.
+3. Add downstream correction-convergence receipts before treating correction propagation as verified.
+4. Prove incremental/full rebuild convergence and implement selective capability recomputation rather than only no-op reuse plus full rebuild.
+5. Add bounded retention/compaction for invalidation events after proving no active snapshot depends on them.
+6. Add frontend operator presentation only after backend authorization and evidence contracts are certified. Caregiver UI should expose only actionable missing/conflicting information, not the internal capability registry.
+
+No production deployment, Railway configuration change or production data mutation is part of this implementation.
