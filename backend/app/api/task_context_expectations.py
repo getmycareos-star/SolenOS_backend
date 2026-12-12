@@ -674,11 +674,16 @@ def evaluate_expectations(row: OpenLoopIntelligence, supporting_sources: list[di
     source_state = {item["evidence_id"]: item["availability"] for item in (supporting_sources or [])}
     supported, unresolved, not_applicable = [], [], []
     for item in expectations:
-        if item.get("status") == "not_applicable":
-            not_applicable.append(item)
+        if not isinstance(item, dict):
+            unresolved.append({"id": None})
+        elif item.get("status") == "not_applicable":
+            if str(item.get("rationale") or "").strip():
+                not_applicable.append(item)
+            else:
+                unresolved.append(item)
         elif item.get("status") != "satisfied":
             unresolved.append(item)
-        elif not item.get("evidence_ids") or any(
+        elif not isinstance(item.get("evidence_ids"), list) or not item.get("evidence_ids") or any(
             source_state.get(str(value)) != "available" for value in item.get("evidence_ids", [])
         ):
             unresolved.append(item)
