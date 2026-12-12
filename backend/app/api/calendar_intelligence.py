@@ -219,6 +219,15 @@ def _event_overlaps(rows: list[ExternalCalendarEvent]) -> dict[str, list[dict]]:
     return result
 
 
+def _safe_decrypt_optional(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        return _dec(value)
+    except HTTPException:
+        return None
+
+
 def _audit(db, person, caregiver, event_type, outcome, details):
     db.add(CuafAuditEvent(
         person_id=person, caregiver_id=caregiver, event_type=event_type,
@@ -541,6 +550,7 @@ def list_synced_events(calendar_id: str, request: Request, limit: int = 100, db:
             "classification_evidence": row.classification_evidence or [],
             "understanding_status": row.understanding_status,
             "caregiver_confirmed_category": row.caregiver_confirmed_category,
+            "caregiver_note": _safe_decrypt_optional(row.caregiver_note_ciphertext),
             "appointment_id": row.appointment_id,
             "source": "Google Calendar", "verification": "external_unverified",
             "requires_clarification": row.understanding_status in ("awaiting_caregiver", "source_changed_reconfirmation_required"),
@@ -693,6 +703,8 @@ def confirm_event_understanding(event_id: str, payload: UnderstandingInput, requ
         "decision": payload.decision,
         "category": row.caregiver_confirmed_category,
         "understanding_status": row.understanding_status,
+        "correction_note_sha256": hashlib.sha256(payload.correction_note.strip().encode("utf-8")).hexdigest()
+            if payload.correction_note and payload.correction_note.strip() else None,
     }
     action_fingerprint = hashlib.sha256(json.dumps(cuaf_payload, sort_keys=True).encode()).hexdigest()[:24]
     record_caregiver_authored_operation(
