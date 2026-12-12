@@ -952,6 +952,7 @@ def record_care_dependency_reassessment_review(
     caregiver_id: str,
     review_outcome: str = "reviewed_current",
     review_rationale: str | None = None,
+    refresh_prerequisite_revision_vector: bool = False,
 ) -> dict[str, Any]:
     """Append caregiver review events for current dependent outputs.
 
@@ -1025,12 +1026,32 @@ def record_care_dependency_reassessment_review(
             )
             captured = item.get("revision_number")
             current = latest_revisions.get(key)
-            if captured != current:
+            if not refresh_prerequisite_revision_vector and captured != current:
                 raise CareContinuityExecutionError(
                     "A prerequisite changed after this output was invalidated; regenerate it before review"
                 )
 
     for row in pending:
+        reviewed_vector = []
+        for item in (row.prerequisite_revision_vector or []):
+            if not isinstance(item, dict):
+                continue
+            reviewed_item = dict(item)
+            record_type = str(reviewed_item.get("record_type") or "")
+            record_id = str(reviewed_item.get("record_id") or "")
+            table_name = str(
+                reviewed_item.get("revision_table")
+                or _DEPENDENCY_TARGET_TABLES.get(record_type, record_type)
+            )
+            if refresh_prerequisite_revision_vector and record_type and record_id and not (
+                record_type == dependent_type and record_id == dependent_id
+            ):
+                revision_number = latest_revisions.get((table_name, record_id))
+                reviewed_item["revision_number"] = revision_number
+                reviewed_item["revision_status"] = (
+                    "known" if revision_number is not None else "no_revision_record"
+                )
+            reviewed_vector.append(reviewed_item)
         db.add(CareDependencyReassessment(
             id=str(uuid.uuid4()),
             person_id=person_id,
@@ -1041,7 +1062,7 @@ def record_care_dependency_reassessment_review(
             dependent_id=row.dependent_id,
             consumer_kind=row.consumer_kind,
             dependency_path=_stable_value(row.dependency_path or []),
-            prerequisite_revision_vector=_stable_value(row.prerequisite_revision_vector or []),
+            prerequisite_revision_vector=_stable_value(reviewed_vector),
             outcome_status=review_outcome,
             supersedes_id=row.id,
             review_rationale=(str(review_rationale).strip()[:2000] if review_rationale else None),
