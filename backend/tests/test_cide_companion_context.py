@@ -78,6 +78,7 @@ def test_companion_cide_context_returns_only_current_person_scoped_decisions_and
         Column("prerequisite_revision_vector", JSON, nullable=False),
         Column("outcome_status", String(32), nullable=False),
         Column("supersedes_id", String(36)),
+        Column("review_rationale", Text),
         Column("reason_code", String(80), nullable=False),
         Column("created_by_caregiver_id", String(36)),
         Column("created_at", DateTime(timezone=True)),
