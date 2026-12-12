@@ -44,6 +44,8 @@ def get_latest_assessment(request: Request, db: Session = Depends(get_db)):
     if row is None:
         return {"status": "unknown", "reason": "no_assessment_snapshot_exists", "assessment": None}
     stale_reasons = []
+    if row.invalidated_at is not None:
+        stale_reasons.append(row.invalidation_reason or "persisted_invalidation_event")
     latest_revision = (
         db.query(CareStateRevision)
         .filter(CareStateRevision.person_id == str(person_id))
@@ -67,7 +69,8 @@ def get_latest_assessment(request: Request, db: Session = Depends(get_db)):
     freshness = {
         "status": "stale" if stale_reasons else "fresh",
         "checked_at": datetime.now(timezone.utc),
-        "reasons": stale_reasons,
+        "invalidated_at": row.invalidated_at,
+        "reasons": sorted(set(stale_reasons)),
         "invalidation_source": "care_state_revisions_and_caregiver_adaptation_events",
     }
     return {
