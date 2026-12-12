@@ -110,7 +110,7 @@ def _validate_event(event: Any, expected_sha: str) -> dict[str, Any]:
         raise ValueError("db_pool contains malformed or unapproved fields")
     if any(not isinstance(value, int) or isinstance(value, bool) or value < 0 for value in pool.values()):
         raise ValueError("db_pool values must be non-negative integers")
-    if event.get("outcome") not in {"success", "client_error", "server_error", "client_disconnect"}:
+    if not isinstance(event.get("outcome"), str) or event.get("outcome") not in {"success", "client_error", "server_error", "client_disconnect"}:
         raise ValueError("invalid request outcome")
     _parse_timestamp(event["observed_at"])
     return event
@@ -136,19 +136,21 @@ def evaluate_runtime_window(
         raise ValueError("runtime log digest does not match supplied log bytes")
     if not isinstance(policy, dict) or policy.get("schema_version") != 1:
         raise ValueError("unsupported runtime quality policy")
-    if policy.get("status") not in {"draft", "approved"}:
+    if not isinstance(policy.get("status"), str) or policy.get("status") not in {"draft", "approved"}:
         raise ValueError("runtime quality policy status must be draft or approved")
     allowed_fields = policy.get("allowed_fields")
     required_fields = policy.get("required_fields")
     pool_fields = policy.get("allowed_pool_fields")
     if (
         not isinstance(allowed_fields, list)
+        or any(not isinstance(value, str) for value in allowed_fields)
         or len(allowed_fields) != len(set(allowed_fields))
         or set(allowed_fields) != ALLOWED
     ):
         raise ValueError("runtime policy must preserve the exact privacy allowlist")
     if (
         not isinstance(required_fields, list)
+        or any(not isinstance(value, str) for value in required_fields)
         or len(required_fields) != len(set(required_fields))
         or "event" not in required_fields
         or not set(required_fields).issubset(ALLOWED)
@@ -156,6 +158,7 @@ def evaluate_runtime_window(
         raise ValueError("runtime policy required_fields are invalid")
     if (
         not isinstance(pool_fields, list)
+        or any(not isinstance(value, str) for value in pool_fields)
         or len(pool_fields) != len(set(pool_fields))
         or set(pool_fields) != {"size", "checked_out", "overflow"}
     ):
