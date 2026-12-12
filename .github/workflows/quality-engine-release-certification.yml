@@ -72,6 +72,25 @@ jobs:
               });
             }
 
+            const decisionStatuses = await github.rest.repos.listCommitStatusesForRef({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: sha,
+              per_page: 100,
+            });
+            const qualityDecisionStatus = decisionStatuses.data
+              .filter(status => status.context === "solenos-quality-engine-contract-decision")
+              .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+            const decisionResult = !qualityDecisionStatus ? "missing"
+              : qualityDecisionStatus.state === "success" ? "success"
+              : qualityDecisionStatus.state === "pending" ? "pending"
+              : "failure";
+            results.push({
+              name: "Quality Engine contract and scenario decision",
+              result: decisionResult,
+              url: qualityDecisionStatus?.target_url || context.payload.workflow_run.html_url,
+            });
+
             const pendingStates = ["missing", "pending", "queued", "in_progress", "unknown"];
             const failed = results.filter(item =>
               item.result !== "success" && !pendingStates.includes(item.result)
