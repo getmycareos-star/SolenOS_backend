@@ -63,6 +63,8 @@ def decide_quality_state(
         report_integrity, report_reason = "BLOCKED", "test_report_node_inventory_mismatch"
     elif set(results) != set(expected_nodes):
         report_integrity, report_reason = "BLOCKED", "test_report_outcome_inventory_mismatch"
+    elif test_report.get("overall_result") != "passed":
+        report_integrity, report_reason = "BLOCKED", "test_report_overall_result_not_passed"
     elif any(not isinstance(results.get(nodeid), str) or results.get(nodeid) not in {"passed", "failed", "skipped", "not_collected"} for nodeid in expected_nodes):
         report_integrity, report_reason = "BLOCKED", "test_report_contains_unknown_outcome"
     else:
