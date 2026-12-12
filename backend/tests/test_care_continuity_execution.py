@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
 from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt
+from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship
 from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
