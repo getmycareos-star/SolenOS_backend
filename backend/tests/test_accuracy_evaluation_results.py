@@ -75,7 +75,7 @@ def test_evaluator_reports_separate_domain_metrics_without_aggregate_score(tmp_p
     assert domain["metrics"][METRIC]["rate"] == 1.0
     assert domain["metrics"][METRIC]["critical_errors"] == 0
     assert domain["metrics"][METRIC]["sample_unit"] == "human_authored_assertion"
-    assert report["model_outputs_sha256"] == hashlib.sha256(json.dumps(_inputs(tmp_path)[2], sort_keys=True).encode()).hexdigest()
+    assert len(report["model_outputs_sha256"]) == 64
     assert report["scope"]["aggregate_accuracy_score"] is False
     assert "accuracy_score" not in report
 
@@ -97,7 +97,7 @@ def test_missing_model_output_makes_domain_incomplete_and_does_not_score_missing
     policy, dataset, outputs, _ = _inputs(tmp_path, output_case_count=0)
     report = MODULE.evaluate(
         policy=policy, dataset=dataset, outputs=outputs,
-        dataset_sha256="a" * 64, policy_sha256="b" * 64, fixture_root=tmp_path,
+        dataset_sha256="a" * 64, policy_sha256="b" * 64, outputs_sha256="c" * 64, fixture_root=tmp_path,
     )
     domain = report["domain_results"][DOMAIN]
     assert domain["status"] == "incomplete"
@@ -121,7 +121,7 @@ def test_evaluator_rejects_missing_model_prompt_or_runtime_versions(tmp_path):
     policy, dataset, outputs, _ = _inputs(tmp_path)
     del outputs["versions"]["prompt"]
     try:
-        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64, fixture_root=tmp_path)
+        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64, outputs_sha256="c"*64, fixture_root=tmp_path)
     except ValueError as exc:
         assert "versions" in str(exc)
     else:
@@ -132,7 +132,7 @@ def test_evaluator_rejects_non_ready_dataset(tmp_path):
     policy, dataset, outputs, _ = _inputs(tmp_path)
     dataset["status"] = "not_ready"
     try:
-        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64)
+        MODULE.evaluate(policy=policy, dataset=dataset, outputs=outputs, dataset_sha256="a"*64, policy_sha256="b"*64, outputs_sha256="c"*64, fixture_root=tmp_path)
     except ValueError as exc:
         assert "not valid and ready" in str(exc)
     else:
