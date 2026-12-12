@@ -4056,9 +4056,11 @@ def review_medication_change_question(
             "record_status": "caregiver_reviewed_report",
             "clinical_verification": "not_independently_verified",
             "message": (
-                "The care record now reflects the status and instructions you reported."
-                if confirmed_status is not None else
                 "The care record now reflects the medicine instructions you reported. The medicine status was not changed."
+                if confirmed_status is None else
+                "The care record now reflects the medicine status and instructions you reported."
+                if confirmed_instructions else
+                "The care record now reflects the medicine status you reported. The medicine instructions were not changed."
             ) + " SolenOS has not independently verified the prescription.",
         }
     except HTTPException:
