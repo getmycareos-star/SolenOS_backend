@@ -100,7 +100,7 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
         "fields": [
             "id", "correction_id", "changed_record_type", "changed_record_id",
             "dependent_type", "dependent_id", "consumer_kind", "outcome_status",
-            "supersedes_id", "reason_code", "created_at",
+            "supersedes_id", "review_rationale", "reason_code", "created_at",
         ],
         "order": ["created_at"],
     },
