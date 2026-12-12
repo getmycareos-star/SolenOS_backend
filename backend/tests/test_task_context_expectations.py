@@ -364,11 +364,13 @@ def test_new_responsibility_gets_default_contract_and_inherits_its_person_scoped
         assert projected_plan["expectations"][0]["id"] == "caregiver-follow-through"
         assert "system_default" not in projected_plan["expectations"][0]
         assert "not independent clinical verification" in projected_plan["interpretation_limit"]
+        assert "owner_caregiver_id" not in projected_plan
         projected_loop = next(
             item for item in shared_context["sources"]["open_loop_records"]["items"]
             if item["id"] == loop["id"]
         )
         assert projected_loop["status"] == "open"
+        assert "assigned_caregiver_id" not in projected_loop
     finally:
         db.close()
     history = client.get(
