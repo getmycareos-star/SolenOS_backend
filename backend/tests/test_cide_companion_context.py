@@ -110,10 +110,18 @@ def test_companion_cide_context_returns_only_current_person_scoped_decisions_and
         db.execute(insert(reassessments), [{
             "id": "reassessment-stale-decision",
             "person_id": "person-a",
+            "correction_id": "correction-a",
+            "changed_record_type": "care_event",
+            "changed_record_id": "event-a",
             "dependent_type": "care_decision",
             "dependent_id": "stale-decision",
+            "consumer_kind": "decision",
+            "dependency_path": [],
+            "prerequisite_revision_vector": [],
             "outcome_status": "review_required",
             "supersedes_id": None,
+            "reason_code": "prerequisite_corrected",
+            "created_by_caregiver_id": "caregiver-a",
             "created_at": datetime(2026, 12, 6, tzinfo=timezone.utc),
         }])
         db.execute(insert(outcomes), [
