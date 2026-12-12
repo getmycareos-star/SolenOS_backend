@@ -170,3 +170,14 @@ def test_contract_level_outcome_tampering_blocks_decision():
     )
     assert result["decision"] == "BLOCKED"
     assert result["report_block_reason"] == "test_report_contract_outcome_mismatch"
+
+
+def test_non_string_contract_result_id_is_blocked_without_type_error():
+    registry, report = _inputs()
+    report["contract_results"][0]["contract_id"] = {"unexpected": "object"}
+    result = MODULE.decide_quality_state(
+        registry=registry, test_report=report, commit_sha=SHA,
+        expected_registry_sha256="b" * 64, expected_run_id=99,
+    )
+    assert result["decision"] == "BLOCKED"
+    assert result["report_block_reason"] == "test_report_contract_ids_malformed"
