@@ -1428,6 +1428,12 @@ def close_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Sess
                 for source in action.get("evidence") or []:
                     if isinstance(source, dict) and isinstance(source.get("evidence_id"), str):
                         default_evidence_ids.add(source["evidence_id"].strip())
+            for outcome in loop.outcome_evidence or []:
+                if not isinstance(outcome, dict):
+                    continue
+                for source in outcome.get("evidence") or []:
+                    if isinstance(source, dict) and isinstance(source.get("evidence_id"), str):
+                        default_evidence_ids.add(source["evidence_id"].strip())
             if not default_evidence_ids:
                 raise HTTPException(
                     status_code=409,
