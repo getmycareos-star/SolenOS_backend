@@ -3745,6 +3745,16 @@ def review_medication_change_question(
     ):
         raise HTTPException(status_code=409, detail="The current medication status changed before this review")
 
+    review_workflow = (
+        "medication_instruction_review" if confirmed_status is None else
+        "medication_change_review" if confirmed_instructions else
+        "medication_status_review"
+    )
+    review_title = (
+        "Caregiver reported confirmed medicine instructions" if confirmed_status is None else
+        "Caregiver reported a confirmed medicine status and instruction change" if confirmed_instructions else
+        "Caregiver reported a confirmed medicine status change"
+    )
     now = datetime.now(timezone.utc)
     previous_defer = db.info.get("defer_document_review_commit")
     db.info["defer_document_review_commit"] = True
@@ -3767,12 +3777,12 @@ def review_medication_change_question(
 
         audit_event = CareEvent(
             person_id=person_id,
-            event_type="medication_change_review",
+            event_type=review_workflow,
             status="recorded",
             occurred_at=None,
             occurred_at_precision="unknown",
             time_provenance="server_recorded_at",
-            title="Caregiver reported professional confirmation of a medication change",
+            title=review_title,
             description=json.dumps({
                 "medication_id": subject_id,
                 "confirmed_status": confirmed_status,
@@ -3784,7 +3794,7 @@ def review_medication_change_question(
                 "clinical_verification": "not_independently_verified",
             }, ensure_ascii=False),
             evidence_ids=evidence_ids,
-            tags=["medication", "change_review", "caregiver_reported_professional_confirmation"],
+            tags=["medication", review_workflow, "caregiver_reported_professional_confirmation"],
             created_by_caregiver_id=caregiver_id,
         )
         db.add(audit_event)
@@ -3966,7 +3976,7 @@ def review_medication_change_question(
         execution = execute_care_continuity_reconciliation(
             db,
             person_id,
-            workflow="medication_change_review",
+            workflow=review_workflow,
             source_assertion_id=new_assertion.id,
             source_evidence_ids=evidence_ids,
         )
