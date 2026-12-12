@@ -37,7 +37,7 @@ from app.models.care_continuity import EvidenceSourceRelationship, CareAssertion
 from app.services.qwen_gateway import get_ollama_config, qwen_chat, qwen_prompt_context_budget
 from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from app.services.response_length_policy import resolve_response_length_policy, count_response_words
-from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review, has_unresolved_care_dependency_reassessment
 from app.services.lcr_context import build_lcr_context
 
 router = APIRouter(prefix="/handoff-drafts", tags=["care handoff drafts"])
@@ -753,10 +753,19 @@ DAILY_CARE_EVENT_TYPES = {
 }
 
 
-def _draft_response(draft: HandoffDraft) -> dict:
+def _draft_response(draft: HandoffDraft, db: Session | None = None) -> dict:
     content = draft.structured_content if isinstance(draft.structured_content, dict) else {}
     snapshot = draft.source_snapshot if isinstance(draft.source_snapshot, dict) else {}
     records = snapshot.get("source_records", [])
+    dependency_reassessment_status = (
+        "not_checked" if db is None else
+        "review_required" if has_unresolved_care_dependency_reassessment(
+            db,
+            person_id=draft.person_id,
+            dependent_type="handoff_draft",
+            dependent_id=draft.id,
+        ) else "no_pending_reassessment"
+    )
     return {
         "draft_id": draft.id,
         "purpose": draft.purpose,
@@ -777,6 +786,7 @@ def _draft_response(draft: HandoffDraft) -> dict:
         "generation_status": draft.generation_status,
         "validation_status": draft.validation_status,
         "review_status": draft.review_status,
+        "dependency_reassessment_status": dependency_reassessment_status,
         "revision_number": draft.revision_number,
         "approval": {
             "approved_at": _iso(draft.approved_at),
@@ -1420,7 +1430,7 @@ def list_handoff_drafts(
     return {
         "items": [
             {
-                **_draft_response(draft),
+                **_draft_response(draft, db),
                 "updated_at": _iso(draft.updated_at),
             }
             for draft in drafts
@@ -4062,7 +4072,7 @@ def prepare_handoff_draft(
         if existing.request_fingerprint != request_fingerprint:
             raise HTTPException(status_code=409, detail="Draft request ID was already used for different request parameters")
         return {
-            **_draft_response(existing),
+            **_draft_response(existing, db),
             "source_freshness": _draft_source_freshness(db, existing),
         }
 
