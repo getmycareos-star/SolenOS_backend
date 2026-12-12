@@ -821,6 +821,7 @@ def _reported_medication_change_kind(source_text: str) -> str | None:
     negated_status = re.search(
         r"\b(?:not|never)\s+(?:(?:been|yet)\s+)?(?:discontinued|discontinue|stopped|stop|stopping|held|hold|holding|suspended|suspend)\b"
         r"|\b(?:don't|doesn't|didn't|shouldn't|mustn't|can't|cannot|won't|wouldn't|couldn't)\s+(?:ever\s+)?(?:be\s+)?(?:discontinued|discontinue|stopped|stop|stopping|held|hold|holding|suspended|suspend)\b"
+        r"|\b(?:isn't|aren't|wasn't|weren't|hasn't|haven't|hadn't)\s+(?:(?:been|ever)\s+)?(?:discontinued|discontinue|stopped|stop|stopping|held|hold|holding|suspended|suspend)\b"
         r"|\b(?:was|were|is|are)\s+not\s+(?:discontinued|stopped|held|suspended)\b"
         r"|\b(?:do|does|did|should|must|may|can|will|would|could)\s+not\s+(?:be\s+)?(?:discontinued|discontinue|stopped|stop|stopping|held|hold|suspended|suspend)\b"
         r"|\bnot\s+to\s+(?:be\s+)?(?:discontinued|discontinue|stopped|stop|held|hold|suspended|suspend)\b"
