@@ -271,11 +271,15 @@ def _source_state(context: dict[str, Any], source_name: str) -> str:
     if not isinstance(source, dict):
         return "unknown"
     status = str(source.get("status") or "").casefold()
-    if status in {"unavailable", "error", "blocked", "missing"}:
+    if status in {"unavailable", "error", "blocked", "missing", "unknown"}:
         return "unknown"
+    if status in {"partial", "degraded", "incomplete"}:
+        return "partial"
     if source.get("has_more") is True or source.get("candidate_scan_complete") is False:
         return "partial"
-    return "available"
+    if status in {"available", "empty", "ready"}:
+        return "available"
+    return "unknown"
 
 
 def _row_timestamp(row: dict[str, Any]) -> str | None:
