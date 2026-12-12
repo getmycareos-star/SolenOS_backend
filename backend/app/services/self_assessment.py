@@ -265,7 +265,7 @@ def _source_state(context: dict[str, Any], source_name: str) -> str:
 
 
 def _row_timestamp(row: dict[str, Any]) -> str | None:
-    for field in ("recorded_at", "observed_at", "assessed_at", "created_at", "updated_at", "occurred_at", "uploaded_at", "changed_at"):
+    for field in ("recorded_at", "observed_at", "assessed_at", "processed_at", "created_at", "updated_at", "occurred_at", "event_time", "first_observed_at", "uploaded_at", "changed_at", "window_end"):
         value = row.get(field)
         if value is not None:
             return value.isoformat() if hasattr(value, "isoformat") else str(value)
@@ -307,6 +307,10 @@ def _measurement(
         "measurement_source": source,
         "evaluation_version": evaluation_version,
         "measured_at": (measured_at or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(),
+        "observation_window": {
+            "start": ((measured_at or datetime.now(timezone.utc)).astimezone(timezone.utc) - __import__("datetime").timedelta(days=window_days)).isoformat(),
+            "end": (measured_at or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(),
+        },
         "confidence": "not_established",
         "limitations": limitations or [],
     }
@@ -397,7 +401,7 @@ def collect_lcr_capability_evidence(
         elif capability == "personal_baseline_refinement":
             integrated = "baselines" in sources and bool(person_understanding.get("engine_version"))
         elif capability in {"information_quality", "information_integration", "trust_and_reliability", "care_coordination", "early_identification", "care_continuity", "intelligence_quality"}:
-            integrated = bool(source_names) and all(name in sources for name in source_names if name not in unavailable)
+            integrated = bool(source_names) and bool(connected)
         elif capability == "relationship_discovery":
             integrated = isinstance(person_understanding.get("relationships"), dict)
         elif capability == "capability_gap_detection":
@@ -477,7 +481,7 @@ def collect_lcr_capability_evidence(
             gap_refs.append({
                 "source": "person_understanding.improvement_intelligence",
                 "ref": _digest({"index": index, "gap": gap}),
-                "observed_at": person_understanding.get("assessed_at") or context.get("retrieved_at") or datetime.now(timezone.utc).isoformat(),
+                "observed_at": assessment_time.isoformat(),
                 "revision": str(improvement.get("engine_version") or "unknown"),
             })
     evidence_by_capability["capability_gap_detection"] = {
