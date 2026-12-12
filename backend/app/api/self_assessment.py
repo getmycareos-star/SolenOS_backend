@@ -9,8 +9,13 @@ from sqlalchemy import or_, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from app.core.database import get_db
 from app.api.collaboration import _scope
-from app.models.self_assessment import SelfAssessmentSnapshot, SelfAssessmentInvalidationEvent, SelfAssessmentRun, QualityEngineEvidence
-from app.services.quality_engine_evidence import verify_github_actions_oidc_token, validate_quality_evidence_envelope
+from app.models.self_assessment import (
+    SelfAssessmentSnapshot, SelfAssessmentInvalidationEvent, SelfAssessmentRun,
+    QualityEngineEvidence,
+)
+from app.services.quality_engine_evidence import (
+    verify_github_actions_oidc_token, validate_quality_evidence_envelope,
+)
 from app.models.care_continuity import CareStateRevision
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
