@@ -168,7 +168,12 @@ def test_context_verification_appends_snapshot_without_mutating_interpretation(m
         lcr_context,
         "build_lcr_context",
         lambda *args, **kwargs: {
-            "sources": {"assertions": {"status": "complete", "items": []}},
+            "sources": {"assertions": {
+                "status": "available", "items": [],
+                "candidate_scan_complete": True,
+                "returned_history_complete": True,
+                "has_more": False, "returned_count": 0, "candidate_count": 0,
+            }},
             "source_snapshot_sha256": "a" * 64,
         },
     )
