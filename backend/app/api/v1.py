@@ -2364,7 +2364,11 @@ def _process_persisted_correction(
         stages = dict(execution.get("stages") or {})
         if (
             execution.get("transaction_owner") != "caller"
+            or execution.get("lifecycle_status") != "completed_in_caller_transaction"
             or stages.get("reconciliation") != "completed_in_caller_transaction"
+            or stages.get("typed_dependency_impact") in {
+                "incomplete", "incomplete_fail_closed", "failed", "pending",
+            }
         ):
             raise RuntimeError("care_continuity_reconciliation_not_durably_staged")
         if any(value in {"pending", "failed", "not_completed"} for value in stages.values()):
