@@ -199,7 +199,7 @@ def build_improvement_intelligence(
         "interpretation_limit": "Projection dependency completeness is not proof of persistence, authorization or correction-propagation reliability.",
     })
     if not manifest_complete:
-        add_gap("person_understanding_dependency_manifest_incomplete", "trust_and_reliability")
+        add_gap("person_understanding_dependency_manifest_incomplete", "trust_and_reliability", "The person-understanding projection does not provide a complete dependency manifest.")
 
     if isinstance(coordination_snapshot, dict):
         coordination_status = coordination_snapshot.get("status")
@@ -209,7 +209,7 @@ def build_improvement_intelligence(
             "evidence_record_ids": sorted({str(x) for x in coordination_snapshot.get("evidence_record_ids", []) if x}),
         })
     else:
-        add_gap("coordination_evidence_not_supplied", "care_coordination")
+        add_gap("coordination_evidence_not_supplied", "care_coordination", "No coordination evidence snapshot was supplied to the improvement assessment.")
 
     if isinstance(caregiver_experience_snapshot, dict):
         experience_status = caregiver_experience_snapshot.get("status")
@@ -220,7 +220,7 @@ def build_improvement_intelligence(
             "interpretation_limit": "Caregiver burden requires measured caregiver-reported or matched workflow evidence.",
         })
     else:
-        add_gap("caregiver_experience_evidence_not_supplied", "caregiver_burden_reduction")
+        add_gap("caregiver_experience_evidence_not_supplied", "caregiver_burden_reduction", "No measured caregiver-experience evidence was supplied.")
 
     # No supplied operational evidence means these capabilities remain unknown.
     # A sophisticated projection is not evidence that a workflow was executed.
@@ -230,7 +230,7 @@ def build_improvement_intelligence(
         "care_continuity", "autonomous_quality_assurance", "strategic_capability_evolution",
     ):
         if capability_states[capability]["status"] == "unknown":
-            add_gap("capability_specific_evidence_not_supplied", capability)
+            add_gap("capability_specific_evidence_not_supplied", capability, "No operational evidence was supplied for this capability.")
 
     metric_names = (
         "information_completeness", "provenance_coverage",
