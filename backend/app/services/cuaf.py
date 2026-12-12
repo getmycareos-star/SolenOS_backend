@@ -918,6 +918,14 @@ def _verify_caregiver_authored_result(
             raise ValueError("The caregiver's calendar understanding was not persisted")
         if (event.caregiver_confirmed_category or "") != str(payload.get("category") or ""):
             raise ValueError("The caregiver-confirmed calendar category does not match the approved understanding")
+        expected_note_hash = payload.get("correction_note_sha256")
+        actual_note = None
+        if event.caregiver_note_ciphertext:
+            from app.api.plugins import _dec
+            actual_note = _dec(event.caregiver_note_ciphertext)
+        actual_note_hash = hashlib.sha256(actual_note.strip().encode("utf-8")).hexdigest() if actual_note and actual_note.strip() else None
+        if actual_note_hash != expected_note_hash:
+            raise ValueError("The caregiver clarification note does not match the approved understanding")
         return {"verified": True, "event_id": event.id, "understanding_status": event.understanding_status}
 
     if operation == "calendar.event.link":
