@@ -35,8 +35,9 @@ REQUIRED_WORKFLOWS = {
 def _github_signing_keys() -> list[dict[str, Any]]:
     response = httpx.get(GITHUB_JWKS_URL, timeout=5.0)
     response.raise_for_status()
-    keys = response.json().get("keys")
-    if not isinstance(keys, list):
+    document = response.json()
+    keys = document.get("keys") if isinstance(document, dict) else None
+    if not isinstance(keys, list) or not all(isinstance(item, dict) for item in keys):
         raise ValueError("quality_evidence_oidc_keys_unavailable")
     return keys
 
