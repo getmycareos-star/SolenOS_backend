@@ -1,7 +1,9 @@
 import inspect
+from datetime import datetime, timezone, timedelta
+from types import SimpleNamespace
 
 from app.api.calendar_intelligence import (
-    _classify, _normalize, _CATEGORIES,
+    _classify, _normalize, _event_overlaps, _CATEGORIES,
     confirm_event_understanding, create_appointment_from_calendar_event, link_event_to_appointment,
 )
 from app.services.cuaf import OPERATION_POLICIES
@@ -120,3 +122,30 @@ def test_calendar_classifier_records_the_matched_term_and_field():
     assert result["category"] == "medical_appointment"
     assert result["evidence"][0]["matched_term"] == "dr."
     assert result["evidence"][0]["field"] == "title"
+
+
+
+def test_calendar_overlap_detection_requires_definite_timed_intersection():
+    start = datetime(2026, 12, 15, 10, tzinfo=timezone.utc)
+    rows = [
+        SimpleNamespace(id="a", start_at=start, end_at=start + timedelta(hours=1), deleted_at=None, event_status="confirmed"),
+        SimpleNamespace(id="b", start_at=start + timedelta(minutes=30), end_at=start + timedelta(hours=2), deleted_at=None, event_status="confirmed"),
+        SimpleNamespace(id="c", start_at=start + timedelta(hours=1), end_at=start + timedelta(hours=2), deleted_at=None, event_status="confirmed"),
+        SimpleNamespace(id="d", start_at=None, end_at=None, deleted_at=None, event_status="confirmed"),
+    ]
+    overlaps = _event_overlaps(rows)
+    assert [item["event_id"] for item in overlaps["a"]] == ["b"]
+    assert [item["event_id"] for item in overlaps["b"]] == ["a"]
+    assert overlaps["c"] == []
+    assert overlaps["d"] == []
+
+
+def test_calendar_overlap_detection_ignores_cancelled_and_invalid_intervals():
+    start = datetime(2026, 12, 15, 10, tzinfo=timezone.utc)
+    rows = [
+        SimpleNamespace(id="a", start_at=start, end_at=start + timedelta(hours=1), deleted_at=None, event_status="confirmed"),
+        SimpleNamespace(id="cancelled", start_at=start, end_at=start + timedelta(hours=1), deleted_at=None, event_status="cancelled"),
+        SimpleNamespace(id="invalid", start_at=start + timedelta(hours=2), end_at=start, deleted_at=None, event_status="confirmed"),
+    ]
+    overlaps = _event_overlaps(rows)
+    assert overlaps["a"] == []
