@@ -735,12 +735,25 @@
         "branch_protection_not_enforced",
         "artifact_tampering_after_upload",
         "duplicate_contract_result_id",
-        "non_object_contract_result"
+        "non_object_contract_result",
+        "four_state_pass_partial_blocked_fail",
+        "known_coverage_gaps_prevent_pass",
+        "missing_test_outcome_blocks",
+        "failed_test_forces_fail",
+        "stale_commit_evidence_blocks",
+        "missing_required_layer_blocks",
+        "failed_required_layer_forces_fail",
+        "stale_layer_sha_blocks",
+        "registry_digest_mismatch_blocks",
+        "workflow_run_mismatch_blocks",
+        "node_inventory_mismatch_blocks",
+        "contradictory_overall_test_result_blocks"
       ],
       "test_files": [
         "backend/tests/test_quality_contract_registry.py",
         "backend/tests/test_quality_test_evidence.py",
-        "backend/tests/test_quality_run_evidence.py"
+        "backend/tests/test_quality_run_evidence.py",
+        "backend/tests/test_quality_decision_engine.py"
       ],
       "test_nodeids": [
         "backend/tests/test_quality_contract_registry.py::test_register_rejects_missing_test_anchor",
@@ -754,7 +767,19 @@
         "backend/tests/test_quality_run_evidence.py::test_push_gate_requires_backend_postgres_qwen_and_exact_test_evidence",
         "backend/tests/test_quality_run_evidence.py::test_gate_fails_closed_when_exact_quality_test_report_is_missing",
         "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_duplicate_contract_result_ids",
-        "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_non_object_contract_result"
+        "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_non_object_contract_result",
+        "backend/tests/test_quality_decision_engine.py::test_complete_exact_evidence_and_zero_gaps_can_pass",
+        "backend/tests/test_quality_decision_engine.py::test_known_gaps_force_partial_even_when_all_mapped_tests_pass",
+        "backend/tests/test_quality_decision_engine.py::test_missing_test_outcome_is_blocked_not_passed",
+        "backend/tests/test_quality_decision_engine.py::test_failed_mapped_test_is_fail",
+        "backend/tests/test_quality_decision_engine.py::test_stale_report_sha_is_blocked",
+        "backend/tests/test_quality_decision_engine.py::test_missing_required_layer_evidence_is_blocked",
+        "backend/tests/test_quality_decision_engine.py::test_failed_required_layer_fails_system_decision",
+        "backend/tests/test_quality_decision_engine.py::test_layer_evidence_must_match_exact_commit_and_have_reference",
+        "backend/tests/test_quality_decision_engine.py::test_registry_digest_mismatch_is_blocked",
+        "backend/tests/test_quality_decision_engine.py::test_workflow_run_mismatch_is_blocked",
+        "backend/tests/test_quality_decision_engine.py::test_node_inventory_mismatch_is_blocked",
+        "backend/tests/test_quality_decision_engine.py::test_failed_overall_result_cannot_be_overridden_by_passing_node_map"
       ],
       "failure_mode_coverage": {
         "missing_contract_anchor": [
@@ -792,6 +817,42 @@
         ],
         "non_object_contract_result": [
           "backend/tests/test_quality_test_evidence.py::test_quality_report_rejects_non_object_contract_result"
+        ],
+        "four_state_pass_partial_blocked_fail": [
+          "backend/tests/test_quality_decision_engine.py::test_complete_exact_evidence_and_zero_gaps_can_pass"
+        ],
+        "known_coverage_gaps_prevent_pass": [
+          "backend/tests/test_quality_decision_engine.py::test_known_gaps_force_partial_even_when_all_mapped_tests_pass"
+        ],
+        "missing_test_outcome_blocks": [
+          "backend/tests/test_quality_decision_engine.py::test_missing_test_outcome_is_blocked_not_passed"
+        ],
+        "failed_test_forces_fail": [
+          "backend/tests/test_quality_decision_engine.py::test_failed_mapped_test_is_fail"
+        ],
+        "stale_commit_evidence_blocks": [
+          "backend/tests/test_quality_decision_engine.py::test_stale_report_sha_is_blocked"
+        ],
+        "missing_required_layer_blocks": [
+          "backend/tests/test_quality_decision_engine.py::test_missing_required_layer_evidence_is_blocked"
+        ],
+        "failed_required_layer_forces_fail": [
+          "backend/tests/test_quality_decision_engine.py::test_failed_required_layer_fails_system_decision"
+        ],
+        "stale_layer_sha_blocks": [
+          "backend/tests/test_quality_decision_engine.py::test_layer_evidence_must_match_exact_commit_and_have_reference"
+        ],
+        "registry_digest_mismatch_blocks": [
+          "backend/tests/test_quality_decision_engine.py::test_registry_digest_mismatch_is_blocked"
+        ],
+        "workflow_run_mismatch_blocks": [
+          "backend/tests/test_quality_decision_engine.py::test_workflow_run_mismatch_is_blocked"
+        ],
+        "node_inventory_mismatch_blocks": [
+          "backend/tests/test_quality_decision_engine.py::test_node_inventory_mismatch_is_blocked"
+        ],
+        "contradictory_overall_test_result_blocks": [
+          "backend/tests/test_quality_decision_engine.py::test_failed_overall_result_cannot_be_overridden_by_passing_node_map"
         ]
       },
       "uncovered_failure_modes": [
@@ -825,7 +886,11 @@
         "missing_output_not_scored",
         "duplicate_or_unknown_output_rejected",
         "model_prompt_runtime_version_required",
-        "not_ready_dataset_never_scored"
+        "not_ready_dataset_never_scored",
+        "duplicate_output_case_rejected",
+        "unregistered_metric_rejected",
+        "unsupported_check_operator_rejected",
+        "unknown_output_case_rejected"
       ],
       "test_files": [
         "backend/tests/test_accuracy_evaluation_dataset.py",
@@ -844,7 +909,10 @@
         "backend/tests/test_accuracy_evaluation_results.py::test_missing_model_output_makes_domain_incomplete_and_does_not_score_missing_case",
         "backend/tests/test_accuracy_evaluation_results.py::test_duplicate_or_unknown_output_cases_are_rejected",
         "backend/tests/test_accuracy_evaluation_results.py::test_evaluator_rejects_missing_model_prompt_or_runtime_versions",
-        "backend/tests/test_accuracy_evaluation_results.py::test_evaluator_rejects_non_ready_dataset"
+        "backend/tests/test_accuracy_evaluation_results.py::test_evaluator_rejects_non_ready_dataset",
+        "backend/tests/test_accuracy_evaluation_results.py::test_unregistered_metric_cannot_be_smuggled_into_a_domain",
+        "backend/tests/test_accuracy_evaluation_results.py::test_unsupported_check_operator_is_rejected",
+        "backend/tests/test_accuracy_evaluation_results.py::test_unknown_output_case_is_rejected"
       ],
       "failure_mode_coverage": {
         "empty_dataset_reported_as_zero_accuracy": [
@@ -885,6 +953,18 @@
         ],
         "not_ready_dataset_never_scored": [
           "backend/tests/test_accuracy_evaluation_results.py::test_evaluator_rejects_non_ready_dataset"
+        ],
+        "duplicate_output_case_rejected": [
+          "backend/tests/test_accuracy_evaluation_results.py::test_duplicate_or_unknown_output_cases_are_rejected"
+        ],
+        "unregistered_metric_rejected": [
+          "backend/tests/test_accuracy_evaluation_results.py::test_unregistered_metric_cannot_be_smuggled_into_a_domain"
+        ],
+        "unsupported_check_operator_rejected": [
+          "backend/tests/test_accuracy_evaluation_results.py::test_unsupported_check_operator_is_rejected"
+        ],
+        "unknown_output_case_rejected": [
+          "backend/tests/test_accuracy_evaluation_results.py::test_unknown_output_case_is_rejected"
         ]
       },
       "uncovered_failure_modes": [
