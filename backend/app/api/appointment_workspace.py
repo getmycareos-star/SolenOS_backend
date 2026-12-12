@@ -463,6 +463,7 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
         "status": payload.status,
         "payload": payload.payload,
         "change_reason": payload.change_reason,
+        "dependency_review_acknowledged": payload.dependency_review_acknowledged,
     })
     if payload.idempotency_key:
         existing = db.query(AppointmentWorkspaceRecord).filter(
@@ -529,6 +530,16 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
             workspace_revision_id=revision.id, workspace_revision_number=revision.revision_number,
         )
         db.flush()
+        if pending_dependency_review:
+            record_care_dependency_reassessment_review(
+                db,
+                person_id=person_id,
+                dependent_type="appointment_workspace_record",
+                dependent_id=row.id,
+                caregiver_id=caregiver_id,
+                review_outcome="reviewed_corrected",
+                review_rationale=payload.change_reason,
+            )
         execute_care_continuity_reconciliation(
             db, person_id, workflow="appointment_workspace_saved",
             source_caregiver_id=caregiver_id,
@@ -2974,6 +2985,17 @@ def update_appointment_workspace(record_id: str, payload: AppointmentWorkspaceUp
                 return _record_out(row, db)
             raise HTTPException(status_code=409, detail="This save key was already used for different appointment information")
 
+    pending_dependency_review = has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=person_id,
+        dependent_type="appointment_workspace_record",
+        dependent_id=row.id,
+    )
+    if pending_dependency_review and payload.dependency_review_acknowledged is not True:
+        raise HTTPException(
+            status_code=409,
+            detail="This appointment workspace was invalidated by a care correction. Review the corrected information and explicitly acknowledge that review before saving a new revision.",
+        )
     if row.version_number != payload.expected_version:
         raise HTTPException(status_code=409, detail={
             "code": "appointment_workspace_version_conflict",
