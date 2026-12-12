@@ -44,11 +44,12 @@ def upgrade():
 
     # The snapshot table contains caregiver-private assessment evidence. Enforce
     # the same transaction-local SCAL identity as the underlying LCR sources.
+    bind.execute(sa.text("ALTER TABLE self_assessment_snapshots ENABLE ROW LEVEL SECURITY"))
+    bind.execute(sa.text("ALTER TABLE self_assessment_snapshots FORCE ROW LEVEL SECURITY"))
+    bind.execute(sa.text(
+        "DROP POLICY IF EXISTS self_assessment_snapshots_scope_policy ON self_assessment_snapshots"
+    ))
     bind.execute(sa.text("""
-        ALTER TABLE self_assessment_snapshots ENABLE ROW LEVEL SECURITY;
-        ALTER TABLE self_assessment_snapshots FORCE ROW LEVEL SECURITY;
-        DROP POLICY IF EXISTS self_assessment_snapshots_scope_policy
-            ON self_assessment_snapshots;
         CREATE POLICY self_assessment_snapshots_scope_policy
             ON self_assessment_snapshots
             USING (
@@ -58,7 +59,7 @@ def upgrade():
             WITH CHECK (
                 person_id = NULLIF(current_setting('app.current_person_id', true), '')
                 AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
-            );
+            )
     """))
 
     # Triggers only invalidate the current caregiver's own snapshot. A shared
