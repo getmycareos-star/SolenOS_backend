@@ -104,6 +104,9 @@ def ingest_quality_engine_evidence(
     db.add(row)
     try:
         db.commit()
+        # SET LOCAL is cleared by commit; restore the narrowly scoped RLS
+        # capability for the read-back in this new transaction.
+        db.execute(text("SELECT set_config('app.quality_evidence_ingestion', 'true', true)"))
         db.refresh(row)
     except IntegrityError as exc:
         db.rollback()
@@ -131,72 +134,82 @@ def get_latest_quality_engine_evidence(
         QualityEngineEvidence.ingested_at.desc(),
         QualityEngineEvidence.id.desc(),
     ).first()
-    _audit_learning_review(
-        db, reviewer_id, "self_assessment.quality_evidence_accessed",
-        "quality_engine_evidence", str(row.id) if row is not None else "latest",
-        {
-            "available": row is not None,
-            "commit_sha": row.commit_sha if row is not None else None,
-            "source_workflow_run_id": row.source_workflow_run_id if row is not None else None,
-        },
-    )
-    db.commit()
     if row is None:
-        return {"status": "unknown", "reason": "no_quality_engine_evidence_ingested", "evidence": None}
-    return {
-        "status": "verified_workflow_evidence",
-        "commit_sha": row.commit_sha,
-        "repository": row.repository,
-        "source_workflow_run_id": row.source_workflow_run_id,
-        "source_workflow_run_url": row.source_workflow_run_url,
-        "certification_workflow_run_id": row.certification_workflow_run_id,
-        "certification_workflow_run_url": row.certification_workflow_run_url,
-        "workflow_ref": row.workflow_ref,
-        "artifact_sha256": row.artifact_sha256,
-        "gate_result": row.gate_result,
-        "quality_test_result": row.quality_test_result,
-        "ingested_at": row.ingested_at,
-        "artifact": row.artifact,
-        "certification_manifest": row.certification_manifest,
-        "capability": {
-            "key": "autonomous_quality_assurance",
-            "status": "partial",
-            "exists": True,
-            "integrated": True,
-            "reliably_operational": False,
-            "clinical_validity_established": False,
-            "evidence": [{
-                "source": "github_actions_quality_engine",
-                "ref": f"workflow_run:{row.source_workflow_run_id}",
-                "observed_at": row.ingested_at.isoformat() if row.ingested_at else None,
-                "revision": row.commit_sha,
-                "artifact_sha256": row.artifact_sha256,
-            }],
-            "dimensions": {
-                "contract_coverage": {
-                    "status": "partial",
-                    "contract_count": (
-                        row.artifact.get("quality_test_evidence", {}).get("contract_count", 0)
-                        if isinstance(row.artifact, dict) else 0
-                    ),
-                    "mapped_node_count": (
-                        row.artifact.get("quality_test_evidence", {}).get("mapped_node_count", 0)
-                        if isinstance(row.artifact, dict) else 0
-                    ),
-                    "reason": "passing_mapped_contract_tests_do_not_prove_all_failure_modes_are_covered",
-                },
-                "latest_test_run": {
-                    "status": "partial",
-                    "gate_result": row.gate_result,
-                    "quality_test_result": row.quality_test_result,
-                    "required_workflow_count": len(row.certification_manifest.get("workflow_runs", [])),
-                    "exact_commit_sha": row.commit_sha,
-                    "reason": "workflow_success_is_software_evidence_not_independent_clinical_validation",
+        response = {
+            "status": "unknown",
+            "reason": "no_quality_engine_evidence_ingested",
+            "evidence": None,
+        }
+        audit_target_id = "latest"
+        audit_metadata = {"available": False, "commit_sha": None, "source_workflow_run_id": None}
+    else:
+        response = {
+            "status": "verified_workflow_evidence",
+            "commit_sha": row.commit_sha,
+            "repository": row.repository,
+            "source_workflow_run_id": row.source_workflow_run_id,
+            "source_workflow_run_url": row.source_workflow_run_url,
+            "certification_workflow_run_id": row.certification_workflow_run_id,
+            "certification_workflow_run_url": row.certification_workflow_run_url,
+            "workflow_ref": row.workflow_ref,
+            "artifact_sha256": row.artifact_sha256,
+            "gate_result": row.gate_result,
+            "quality_test_result": row.quality_test_result,
+            "ingested_at": row.ingested_at,
+            "artifact": row.artifact,
+            "certification_manifest": row.certification_manifest,
+            "capability": {
+                "key": "autonomous_quality_assurance",
+                "status": "partial",
+                "exists": True,
+                "integrated": True,
+                "reliably_operational": False,
+                "clinical_validity_established": False,
+                "evidence": [{
+                    "source": "github_actions_quality_engine",
+                    "ref": f"workflow_run:{row.source_workflow_run_id}",
+                    "observed_at": row.ingested_at.isoformat() if row.ingested_at else None,
+                    "revision": row.commit_sha,
+                    "artifact_sha256": row.artifact_sha256,
+                }],
+                "dimensions": {
+                    "contract_coverage": {
+                        "status": "partial",
+                        "contract_count": (
+                            row.artifact.get("quality_test_evidence", {}).get("contract_count", 0)
+                            if isinstance(row.artifact, dict) else 0
+                        ),
+                        "mapped_node_count": (
+                            row.artifact.get("quality_test_evidence", {}).get("mapped_node_count", 0)
+                            if isinstance(row.artifact, dict) else 0
+                        ),
+                        "reason": "passing_mapped_contract_tests_do_not_prove_all_failure_modes_are_covered",
+                    },
+                    "latest_test_run": {
+                        "status": "partial",
+                        "gate_result": row.gate_result,
+                        "quality_test_result": row.quality_test_result,
+                        "required_workflow_count": len(row.certification_manifest.get("workflow_runs", [])),
+                        "exact_commit_sha": row.commit_sha,
+                        "reason": "workflow_success_is_software_evidence_not_independent_clinical_validation",
+                    },
                 },
             },
-        },
-        "scope": "system_level_software_quality_not_clinical_validity",
-    }
+            "scope": "system_level_software_quality_not_clinical_validity",
+        }
+        audit_target_id = str(row.id)
+        audit_metadata = {
+            "available": True,
+            "commit_sha": row.commit_sha,
+            "source_workflow_run_id": row.source_workflow_run_id,
+        }
+
+    _audit_learning_review(
+        db, reviewer_id, "self_assessment.quality_evidence_accessed",
+        "quality_engine_evidence", audit_target_id, audit_metadata,
+    )
+    db.commit()
+    return response
 
 
 @router.get("/registry")
