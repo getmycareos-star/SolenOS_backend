@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from app.core.database import get_db
 from app.api.collaboration import _scope
 from app.models.self_assessment import SelfAssessmentSnapshot, SelfAssessmentInvalidationEvent
@@ -234,7 +234,7 @@ def run_self_assessment(
     else:
         affected_capabilities = sorted(affected)
     try:
-        assessed_at = datetime.now(timezone.utc)
+        assessed_at = db.execute(text("SELECT clock_timestamp()")).scalar_one()
         evidence, metrics, evidence_context = collect_lcr_capability_evidence(
             db, person_id=str(person_id), caregiver_id=str(caregiver_id),
             as_of=assessed_at,
