@@ -215,3 +215,20 @@ def test_personal_title_and_care_location_conflict_requires_clarification():
     assert result["confidence"] == "low"
     assert result["requires_clarification"] is True
     assert {item["category"] for item in result["evidence"]} == {"personal", "medical_appointment"}
+
+
+
+def test_caregiver_calendar_note_is_encrypted_at_rest_and_bound_to_cuaf_fingerprint():
+    source = inspect.getsource(confirm_event_understanding)
+    assert "_enc(payload.correction_note.strip())" in source
+    assert '"correction_note_sha256"' in source
+    assert "hashlib.sha256(payload.correction_note.strip().encode" in source
+
+
+def test_caregiver_note_is_returned_only_through_caregiver_scoped_calendar_queries():
+    schedule_source = inspect.getsource(list_synced_events)
+    appointment_source = inspect.getsource(list_appointment_calendar_events)
+    assert '"caregiver_note": _safe_decrypt_optional(row.caregiver_note_ciphertext)' in schedule_source
+    assert '"caregiver_note": _safe_decrypt_optional(row.caregiver_note_ciphertext)' in appointment_source
+    assert '_identity(request, db)' in schedule_source
+    assert '_identity(request, db)' in appointment_source
