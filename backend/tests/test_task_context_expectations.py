@@ -456,6 +456,53 @@ def test_missing_origin_source_remains_visible_in_task_context():
     assert missing["id"] == "source-event-no-longer-present"
     assert missing["availability"] == "missing"
 
+    preserved = client.put(
+        f"/api/v1/open-loops/{loop['id']}/intelligence",
+        headers=headers,
+        json={
+            "task_statement": "Review the original care concern.",
+            "context_note": "The original source is no longer available and must remain visible.",
+            "context_refs": response.json()["context_refs"],
+            "expectations": [{
+                "id": "caregiver-follow-through",
+                "outcome": "The caregiver's next step or reason for not proceeding is recorded.",
+                "acceptance_criteria": ["The action or reason is saved with its source."],
+                "status": "pending",
+                "evidence_ids": [],
+            }],
+            "expected_revision": 1,
+            "change_reason": "Caregiver reviewed the missing original source.",
+        },
+    )
+    assert preserved.status_code == 200, preserved.text
+    assert next(
+        item for item in preserved.json()["context_sources"]
+        if item["type"] == "care_event"
+    )["availability"] == "missing"
+
+    injected = client.put(
+        f"/api/v1/open-loops/{loop['id']}/intelligence",
+        headers=headers,
+        json={
+            "task_statement": "Review the original care concern.",
+            "context_note": "Attempt to add an unrelated missing source.",
+            "context_refs": [
+                *response.json()["context_refs"],
+                {"type": "care_event", "id": "another-unrelated-missing-source"},
+            ],
+            "expectations": [{
+                "id": "caregiver-follow-through",
+                "outcome": "The caregiver's next step or reason for not proceeding is recorded.",
+                "acceptance_criteria": ["The action or reason is saved with its source."],
+                "status": "pending",
+                "evidence_ids": [],
+            }],
+            "expected_revision": 2,
+            "change_reason": "Attempted to add an unverified context source.",
+        },
+    )
+    assert injected.status_code == 404, injected.text
+
 
 
 def test_responsibility_owner_can_be_another_active_caregiver_and_revocation_is_detected():
