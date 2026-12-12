@@ -1103,6 +1103,13 @@ def collect_lcr_capability_evidence(
             ],
             measured_at=assessment_time,
         )
+    else:
+        metrics["correction_propagation"] = _measurement(
+            "correction_propagation", None, None,
+            source="care_continuity_execution_receipts",
+            limitations=["correction_or_reconciliation_receipt_source_incomplete_or_truncated"],
+            measured_at=assessment_time,
+        )
     metrics["correction_propagation"]["evidence"] = correction_refs + correction_receipt_refs
 
     from sqlalchemy import or_
