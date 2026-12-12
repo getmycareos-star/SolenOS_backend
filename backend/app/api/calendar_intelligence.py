@@ -17,6 +17,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import case
 
 from app.core.database import get_db
@@ -411,10 +412,24 @@ async def sync_calendar(calendar_id: str, request: Request, db: Session = Depend
         person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id,
     ).with_for_update().first()
     if state is None:
-        state = CalendarSyncState(person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
-                                  calendar_id=calendar_id, sync_status="never_synced")
-        db.add(state)
-        db.flush()
+        candidate = CalendarSyncState(
+            person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
+            calendar_id=calendar_id, sync_status="never_synced",
+        )
+        try:
+            # A savepoint handles two first-time sync requests racing to create
+            # the same owner/calendar checkpoint without aborting the outer tx.
+            with db.begin_nested():
+                db.add(candidate)
+                db.flush()
+            state = candidate
+        except IntegrityError:
+            state = db.query(CalendarSyncState).filter_by(
+                person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
+                calendar_id=calendar_id,
+            ).with_for_update().first()
+            if state is None:
+                raise HTTPException(409, "Calendar synchronization is already being initialized. Try again.") from None
     now = datetime.now(timezone.utc)
     state.last_attempt_at = now
     state.sync_status = "syncing"
