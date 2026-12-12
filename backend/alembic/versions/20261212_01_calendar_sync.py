@@ -132,7 +132,6 @@ def upgrade():
         sa.Column("classification_evidence", sa.JSON(), nullable=False, server_default=sa.text("'[]'::json")),
         sa.Column("understanding_status", sa.String(32), nullable=False, server_default="awaiting_caregiver"),
         sa.Column("caregiver_confirmed_category", sa.String(48), nullable=True),
-        sa.Column("caregiver_note_ciphertext", sa.Text(), nullable=True),
         sa.Column("understood_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("understood_by_caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="SET NULL"), nullable=True),
         sa.Column("appointment_id", sa.String(), sa.ForeignKey("appointments.id", ondelete="SET NULL"), nullable=True),
