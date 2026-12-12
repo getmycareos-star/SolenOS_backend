@@ -1098,3 +1098,36 @@ def test_qwen_chat_rejects_expired_http_budget_before_postgres_audit_start(monke
     assert raised.value.status_code == 503
     assert raised.value.detail["code"] == "qwen_request_budget_exhausted"
     assert called == [], "an expired HTTP request must not start a blocking PostgreSQL audit commit"
+
+def test_qwen_chat_rechecks_http_budget_after_postgres_audit_commit(monkeypatch):
+    configure_gateway(monkeypatch)
+    clock = {"now": 100.0}
+    monkeypatch.setattr(qwen_gateway.time, "monotonic", lambda: clock["now"])
+    completed = []
+    monkeypatch.setattr(
+        qwen_gateway,
+        "_begin_inference_metric",
+        lambda *args, **kwargs: clock.update(now=107.0) or "audit-id",
+    )
+    monkeypatch.setattr(
+        qwen_gateway,
+        "_log_inference_result",
+        lambda *args, **kwargs: completed.append(kwargs) or True,
+    )
+    monkeypatch.setattr(
+        qwen_gateway.urllib.request,
+        "urlopen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("Ollama must not be called after audit persistence exhausts the request budget")
+        ),
+    )
+    token = qwen_gateway.set_qwen_request_deadline(110.0)
+    try:
+        with pytest.raises(HTTPException) as raised:
+            qwen_gateway.qwen_chat([{"role": "user", "content": "Synthetic database latency test."}])
+    finally:
+        qwen_gateway.reset_qwen_request_deadline(token)
+
+    assert raised.value.status_code == 503
+    assert raised.value.detail["code"] == "qwen_request_budget_exhausted"
+    assert completed and completed[-1]["audit_id"] == "audit-id"
