@@ -3044,28 +3044,32 @@ def review_appointment_dependency(
         appointment.status = "cancelled"
         appointment.resolved_at = now
     appointment.updated_at = now
+    review_operation = "appointment.cancel" if payload.outcome == "cancel" else "appointment.update"
+    review_payload = {
+        "appointment_id": appointment.id,
+        "outcome": payload.outcome,
+        "reason": payload.reason,
+        "before": before,
+        "new_status": appointment.status,
+        "new_scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+        "after": {
+            "status": appointment.status,
+            "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+            "scheduled_at_timezone": appointment.scheduled_at_timezone,
+        },
+    }
     record_caregiver_authored_operation(
         db,
         person_id=appointment.person_id,
         caregiver_id=caregiver_id,
         channel="appointments",
         intent="review_correction_dependent_appointment",
-        operation="appointment.dependency_review",
+        operation=review_operation,
         source_text=payload.reason,
-        payload={
-            "appointment_id": appointment.id,
-            "outcome": payload.outcome,
-            "reason": payload.reason,
-            "before": before,
-            "after": {
-                "status": appointment.status,
-                "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
-                "scheduled_at_timezone": appointment.scheduled_at_timezone,
-            },
-        },
+        payload=review_payload,
         idempotency_key=f"appointment-dependency-review:{appointment.id}:{appointment.updated_at.isoformat()}",
         result={"appointment_id": appointment.id, "outcome": payload.outcome},
-        context_status="not_required",
+        context_status="retrieved_complete",
         execute_now=False,
     )
     db.flush()
@@ -3075,22 +3079,12 @@ def review_appointment_dependency(
         caregiver_id=caregiver_id,
         channel="appointments",
         intent="review_correction_dependent_appointment",
-        operation="appointment.dependency_review",
+        operation=review_operation,
         source_text=payload.reason,
-        payload={
-            "appointment_id": appointment.id,
-            "outcome": payload.outcome,
-            "reason": payload.reason,
-            "before": before,
-            "after": {
-                "status": appointment.status,
-                "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
-                "scheduled_at_timezone": appointment.scheduled_at_timezone,
-            },
-        },
+        payload=review_payload,
         idempotency_key=f"appointment-dependency-review:{appointment.id}:{appointment.updated_at.isoformat()}",
         result={"appointment_id": appointment.id, "outcome": payload.outcome},
-        context_status="not_required",
+        context_status="retrieved_complete",
         execute_now=True,
     )
     if not governed_review.get("execution") or governed_review["execution"].status != "verified":
