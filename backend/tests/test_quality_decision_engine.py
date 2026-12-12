@@ -41,7 +41,7 @@ def test_complete_exact_evidence_and_zero_gaps_can_pass():
 
 def test_known_gaps_force_partial_even_when_all_mapped_tests_pass():
     registry, report = _inputs(gaps=["concurrent revocation path not covered"])
-    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA)
+    result = MODULE.decide_quality_state(registry=registry, test_report=report, commit_sha=SHA, expected_registry_sha256="b" * 64, expected_run_id=99)
     assert result["decision"] == "PARTIAL"
 
 
@@ -80,6 +80,7 @@ def test_failed_required_layer_fails_system_decision():
     registry, report = _inputs()
     result = MODULE.decide_quality_state(
         registry=registry, test_report=report, commit_sha=SHA,
+        expected_registry_sha256="b" * 64, expected_run_id=99,
         required_layers={"postgres": {
             "commit_sha": SHA, "status": "failed", "evidence_ref": "run:123",
         }},
