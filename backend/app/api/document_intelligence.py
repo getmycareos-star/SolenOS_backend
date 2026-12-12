@@ -533,6 +533,7 @@ def _persist_document_follow_up(
             ],
         }],
         change_reason="Initial task and outcome contract inherited from a caregiver-approved document recommendation.",
+        replace_system_default_expectations=True,
     )
     occurrence = OpenLoopOccurrence(
         loop_id=loop.id,
