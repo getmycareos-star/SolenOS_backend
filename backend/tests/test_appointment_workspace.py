@@ -4228,6 +4228,13 @@ def test_correction_invalidated_appointment_requires_explicit_dependency_review(
     finally:
         db.close()
 
+    blocked_transition = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/lifecycle",
+        headers={"Authorization": f"Bearer {first['access_token']}"},
+        json={"status": "completed"},
+    )
+    assert blocked_transition.status_code == 409, blocked_transition.text
+
     response = test_client.post(
         f"/api/v1/appointments/{appointment_id}/review-dependency",
         headers={"Authorization": f"Bearer {first['access_token']}"},
