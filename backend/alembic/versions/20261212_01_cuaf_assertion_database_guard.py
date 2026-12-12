@@ -223,13 +223,20 @@ def upgrade():
                    OR payload_json->>'assertion_kind' IS DISTINCT FROM NEW.assertion_kind THEN
                     RAISE EXCEPTION 'The persisted assertion does not match the exact approved CUAF payload';
                 END IF;
-                IF payload_json ? 'source_event_id'
-                   AND payload_json->>'source_event_id' IS DISTINCT FROM NEW.source_event_id THEN
+                IF payload_json->>'source_event_id' IS DISTINCT FROM NEW.source_event_id THEN
                     RAISE EXCEPTION 'The assertion source event differs from the approved CUAF payload';
                 END IF;
-                IF payload_json ? 'source_message_id'
-                   AND payload_json->>'source_message_id' IS DISTINCT FROM NEW.source_message_id THEN
+                IF payload_json->>'source_message_id' IS DISTINCT FROM NEW.source_message_id THEN
                     RAISE EXCEPTION 'The assertion source message differs from the approved CUAF payload';
+                END IF;
+                IF payload_json->>'source_proposal_id' IS DISTINCT FROM NEW.source_proposal_id THEN
+                    RAISE EXCEPTION 'The assertion source proposal differs from the approved CUAF payload';
+                END IF;
+                IF payload_json->>'source_conversation_id' IS DISTINCT FROM NEW.source_conversation_id THEN
+                    RAISE EXCEPTION 'The assertion source conversation differs from the approved CUAF payload';
+                END IF;
+                IF COALESCE(payload_json->>'source_text', '') IS DISTINCT FROM COALESCE(NEW.source_text, '') THEN
+                    RAISE EXCEPTION 'The assertion source text differs from the approved CUAF payload';
                 END IF;
                 IF NEW.source_proposal_id IS NOT NULL
                    AND payload_json->>'source_proposal_id' IS DISTINCT FROM NEW.source_proposal_id THEN
@@ -251,11 +258,8 @@ def upgrade():
                    AND payload_json->>'event_time_text' IS DISTINCT FROM NEW.event_time_text THEN
                     RAISE EXCEPTION 'The assertion event-time description differs from the approved CUAF payload';
                 END IF;
-                IF payload_json ? 'evidence_ids'
-                   AND NOT (
-                       COALESCE(NEW.evidence_ids, '[]')::jsonb @> payload_json->'evidence_ids'
-                       AND payload_json->'evidence_ids' @> COALESCE(NEW.evidence_ids, '[]')::jsonb
-                   ) THEN
+                IF COALESCE(payload_json->'evidence_ids', '[]'::jsonb)
+                   IS DISTINCT FROM COALESCE(NEW.evidence_ids, '[]')::jsonb THEN
                     RAISE EXCEPTION 'The assertion evidence set differs from the approved CUAF payload';
                 END IF;
                 IF payload_json ? 'source_evidence_id'
