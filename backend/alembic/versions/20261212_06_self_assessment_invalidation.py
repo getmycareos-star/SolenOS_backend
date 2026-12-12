@@ -18,6 +18,7 @@ BASE_TRIGGERS = (
 
 DIRECT_SOURCES = (
     "living_care_records", "care_events", "evidence", "evidence_review_records",
+    "evidence_freshness_policies", "evidence_completeness_policies", "baselines",
     "evidence_claim_assessments", "evidence_freshness_assessments",
     "evidence_completeness_assessments", "evidence_observations", "care_facts",
     "capture_analyses", "care_assertions", "care_decisions", "decision_outcomes",
