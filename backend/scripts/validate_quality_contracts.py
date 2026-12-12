@@ -150,6 +150,10 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
                 errors.append(f"{prefix} has an invalid test node ID: {nodeid!r}")
                 continue
             relative, symbol = nodeid.split("::", 1)
+            # Pytest parameter IDs are suffixes, not part of the Python
+            # function name. Validate the declared test function while
+            # preserving the exact parameterized node ID in the registry.
+            symbol = symbol.split("[", 1)[0]
             if relative not in test_files:
                 errors.append(f"{prefix} node ID is not backed by a declared test file: {nodeid}")
                 continue
