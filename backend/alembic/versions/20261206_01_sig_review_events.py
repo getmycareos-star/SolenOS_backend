@@ -157,6 +157,9 @@ def upgrade():
     """
     bind.execute(sa.text(insert_function_sql))
     bind.execute(sa.text(
+        f"DROP TRIGGER IF EXISTS trg_significance_assessment_review_validate_insert ON {TABLE}"
+    ))
+    bind.execute(sa.text(
         f"CREATE TRIGGER trg_significance_assessment_review_validate_insert "
         f"BEFORE INSERT ON {TABLE} FOR EACH ROW "
         f"EXECUTE FUNCTION validate_significance_assessment_review_insert()"
