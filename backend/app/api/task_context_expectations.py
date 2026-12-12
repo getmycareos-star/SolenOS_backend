@@ -532,13 +532,16 @@ def get_task_context_intelligence_board(
         Caregiver.person_id == person_id, Caregiver.id.in_(owner_ids or ["__none__"])
     ).all()
     owner_names = {str(owner_id): owner_name for owner_id, owner_name in owner_rows}
+    owner_grants = db.query(CaregiverAccessGrant).filter(
+        CaregiverAccessGrant.person_id == person_id,
+        CaregiverAccessGrant.caregiver_id.in_(owner_ids or ["__none__"]),
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+    ).all()
     active_owner_ids = {
-        str(row[0]) for row in db.query(CaregiverAccessGrant.caregiver_id).filter(
-            CaregiverAccessGrant.person_id == person_id,
-            CaregiverAccessGrant.caregiver_id.in_(owner_ids or ["__none__"]),
-            CaregiverAccessGrant.status == "active",
-            CaregiverAccessGrant.revoked_at.is_(None),
-        ).all()
+        str(grant.caregiver_id)
+        for grant in owner_grants
+        if evaluate_caregiver_grant(grant, "manage_responsibilities").allowed
     }
     supporting_by_loop = _supporting_evidence_state_bulk(
         db, person_id,
