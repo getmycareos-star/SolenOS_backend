@@ -230,8 +230,8 @@ class CuafAssertionWriteReceipt(Base):
 def _cuaf_audit_is_append_only(session, flush_context, instances):
     if any(isinstance(row, CuafAuditEvent) for row in session.dirty):
         raise ValueError("CUAF audit events are append-only")
-    if any(isinstance(row, CuafAuditEvent) for row in session.deleted):
-        raise ValueError("CUAF audit events cannot be deleted")
+    if any(isinstance(row, (CuafAuditEvent, CuafPermissionGrant)) for row in session.deleted):
+        raise ValueError("CUAF audit events and standing permission grants cannot be deleted")
 
 
 _CUAF_GOVERNED_INSERT_TYPES = (
