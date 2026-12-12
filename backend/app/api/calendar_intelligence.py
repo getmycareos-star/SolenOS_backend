@@ -95,8 +95,14 @@ def _classify(normalized: dict) -> dict:
         ("location", str(normalized.get("location") or "").casefold()),
     )
     matches = []
+    non_care_title_phrases = ("doctor who", "dr who")
+    title_is_known_non_care_reference = any(
+        phrase in fields[0][1] for phrase in non_care_title_phrases
+    )
     for category, terms in _CARE_TERMS.items():
         for field_name, value in fields:
+            if field_name == "title" and title_is_known_non_care_reference:
+                continue
             for term in terms:
                 # Prefix terms intentionally match clinical specialties (e.g. neurologist).
                 pattern = re.escape(term) + (r"[a-z]*" if term.endswith(("log", "therap", "iat")) else r"")
