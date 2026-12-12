@@ -7664,10 +7664,10 @@ async def qwen_support_assist(payload: QwenAssistRequest, request: Request, db: 
         },
     }
     reply, context_lines, prompt_context_lines, prompt_context_truncated = await _qwen_chat_with_bounded_context(
-                request=request,
         prompt_prefix,
         payload.text.strip(),
         context_lines,
+        request=request,
         options={"temperature": 0, "num_predict": response_token_budget},
         # A shorter response reservation is a safe fallback for urgent
         # care questions: preserve the full safety contract and authorized
@@ -7800,10 +7800,10 @@ async def qwen_support_assist(payload: QwenAssistRequest, request: Request, db: 
         )
         reply, context_lines, prompt_context_lines, repair_context_truncated = (
             await _qwen_chat_with_bounded_context(
-                request=request,
                 repair_prompt_prefix,
                 repair_user_text,
                 context_lines,
+                request=request,
                 options={"temperature": 0, "num_predict": response_token_budget},
                 allow_output_budget_fallback=not is_critical_safety_message(payload.text),
                 audit_context=qwen_audit_context,
