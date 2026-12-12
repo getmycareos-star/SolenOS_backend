@@ -3415,7 +3415,6 @@ def get_enriched_locations(person_id: str, request: Request, timezone: Optional[
     return result
 
 
-@router.get("/daily-intelligence/{person_id}", response_model=DailyIntelligenceSchema)
 def _daily_intelligence_source_revision_vector(
     db: Session,
     *,
@@ -3468,6 +3467,7 @@ def _daily_intelligence_source_revision_vector(
     return vector
 
 
+@router.get("/daily-intelligence/{person_id}", response_model=DailyIntelligenceSchema)
 def get_daily_intelligence(person_id: str, request: Request, db: Session = Depends(get_db)):
     _require_session_scope(request, db, person_id)
 
