@@ -1117,6 +1117,10 @@ def _persist_candidate(db: Session, candidate: dict[str, Any], now: datetime, de
     source_snapshot = {
         **candidate["source_snapshot"],
         "decision_content_fingerprint": content_fingerprint,
+        "source_type": candidate["source_type"],
+        "source_id": candidate["source_id"],
+        "source_event_ids": list(candidate.get("source_event_ids") or []),
+        "source_evidence_ids": list(candidate.get("evidence_ids") or []),
     }
 
     values = {
