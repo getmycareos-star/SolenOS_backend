@@ -330,7 +330,7 @@ def test_new_responsibility_gets_default_contract_and_inherits_its_person_scoped
         event_id = event.id
     finally:
         db.close()
-    loop = _loop(client, headers, source_type="care_event", source_id=event_id)
+    loop = _loop(client, headers, source_type="daily_care_entry", source_id=event_id)
     response = client.get(f"/api/v1/open-loops/{loop['id']}/intelligence", headers=headers)
     assert response.status_code == 200, response.text
     assert response.json()["configured"] is True
