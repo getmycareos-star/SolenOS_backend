@@ -512,6 +512,7 @@ def sync_appointment_followups(
                 }],
                 change_reason="Initial task and outcome contract inherited from an explicitly saved appointment follow-up.",
                 due_at=due_at,
+                replace_system_default_expectations=True,
             )
             created += 1
             continue
@@ -608,6 +609,7 @@ def sync_appointment_followups(
             }],
             change_reason="Initial task and outcome contract inherited from an explicitly saved appointment follow-up.",
             due_at=due_at,
+            replace_system_default_expectations=True,
         )
         updated += 1
 
