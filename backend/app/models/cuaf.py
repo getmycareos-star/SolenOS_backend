@@ -67,6 +67,28 @@ class CuafInterpretation(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+
+class CuafContextVerification(Base):
+    """Immutable, versioned evidence of the LCR context snapshot checked for an interaction."""
+    __tablename__ = "cuaf_context_verifications"
+    __table_args__ = (
+        UniqueConstraint("interaction_id", "verification_revision", name="uq_cuaf_context_verification_revision"),
+        Index("ix_cuaf_context_verifications_interaction_created", "interaction_id", "created_at"),
+        Index("ix_cuaf_context_verifications_person_created", "person_id", "created_at"),
+    )
+
+    id = Column(String(36), primary_key=True, default=_id)
+    interaction_id = Column(String(36), ForeignKey("cuaf_interactions.id", ondelete="RESTRICT"), nullable=False)
+    interpretation_id = Column(String(36), ForeignKey("cuaf_interpretations.id", ondelete="RESTRICT"), nullable=False)
+    person_id = Column(String, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False)
+    verification_revision = Column(Integer, nullable=False)
+    status = Column(String(32), nullable=False)
+    verification = Column(JSON, nullable=False)
+    source_snapshot_sha256 = Column(String(64), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class CuafClarification(Base):
     __tablename__ = "cuaf_clarifications"
     __table_args__ = (Index("ix_cuaf_clarifications_interaction", "interaction_id", "created_at"),)
