@@ -22,10 +22,31 @@ def _google_calendar_enabled() -> bool:
     return bool(get_settings().google_calendar_enabled)
 
 
+def _google_calendar_available() -> bool:
+    """Only advertise availability when the operator flag and all secrets are usable."""
+    settings = get_settings()
+    if not settings.google_calendar_enabled:
+        return False
+    if not all((
+        settings.google_oauth_client_id,
+        settings.google_oauth_client_secret,
+        settings.google_oauth_redirect_uri,
+        settings.plugin_token_encryption_key,
+    )):
+        return False
+    try:
+        Fernet(settings.plugin_token_encryption_key.encode("ascii"))
+    except (ValueError, UnicodeEncodeError):
+        return False
+    return True
+
+
 def require_google_calendar_enabled() -> None:
     """Fail closed for every operational Google Calendar endpoint."""
     if not _google_calendar_enabled():
         raise HTTPException(503, "Google Calendar is temporarily unavailable.")
+    if not _google_calendar_available():
+        raise HTTPException(503, "Google Calendar is not configured yet.")
 
 
 router = APIRouter(prefix="/plugins", tags=["caregiver plugins"])
@@ -188,9 +209,10 @@ def _purge_expired_calendar_grants(db, person: str, caregiver: str) -> int:
 @router.get("")
 def registry(request: Request, db: Session = Depends(get_db)):
     person, caregiver = _identity(request, db, "view_lcr")
-    if not _google_calendar_enabled():
-        # Do not run expiry cleanup or mutate existing grants/data while paused.
-        return {"plugins":[{**PLUGIN_MANIFEST,"status":"unavailable","available":False,"unavailable_reason":"temporarily_paused","connected_at":None,"last_sync_at":None}],"marketplace_enabled":False}
+    if not _google_calendar_available():
+        # Do not run expiry cleanup or mutate existing grants/data while paused or unconfigured.
+        reason = "temporarily_paused" if not _google_calendar_enabled() else "not_configured"
+        return {"plugins":[{**PLUGIN_MANIFEST,"status":"unavailable","available":False,"unavailable_reason":reason,"connected_at":None,"last_sync_at":None}],"marketplace_enabled":False}
     _purge_expired_calendar_grants(db, person, caregiver)
     row = db.query(PluginConnection).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION).first()
     return {"plugins":[{**PLUGIN_MANIFEST,"status":row.status if row else "not_connected","available":True,"connected_at":row.connected_at.isoformat() if row and row.connected_at else None,"last_sync_at":row.last_sync_at.isoformat() if row and row.last_sync_at else None}],"marketplace_enabled":False}
