@@ -27,6 +27,15 @@ REQUIRED_FIELDS = {
 }
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
 def _inside(root: Path, candidate: Path) -> bool:
     try:
         candidate.resolve().relative_to(root.resolve())
@@ -46,8 +55,8 @@ def validate_registry(root: Path = ROOT, registry_path: Path = DEFAULT_REGISTRY)
         return [f"quality contract register is missing: {registry_path}"]
 
     try:
-        payload: Any = json.loads(registry_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        payload: Any = json.loads(registry_path.read_text(encoding="utf-8"), object_pairs_hook=_unique_json_object)
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
         return [f"quality contract register cannot be read as JSON: {exc}"]
 
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
