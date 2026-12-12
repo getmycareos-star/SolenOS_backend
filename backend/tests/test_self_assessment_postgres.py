@@ -309,10 +309,15 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert latest_refreshed.status_code == 200, latest_refreshed.text
     assert latest_refreshed.json()["freshness"]["status"] == "fresh"
 
-    forced = client.post("/api/v1/self-assessment/run?force_full=true", headers=headers)
+    force_headers = {**headers, "Idempotency-Key": "force-full-" + uuid.uuid4().hex}
+    forced = client.post("/api/v1/self-assessment/run?force_full=true", headers=force_headers)
     assert forced.status_code == 200, forced.text
     assert forced.json()["refresh"]["mode"] == "full_rebuild"
     assert forced.json()["id"] != refreshed.json()["id"]
+    forced_replay = client.post("/api/v1/self-assessment/run?force_full=true", headers=force_headers)
+    assert forced_replay.status_code == 200, forced_replay.text
+    assert forced_replay.json()["id"] == forced.json()["id"]
+    assert forced_replay.json()["run"]["id"] == forced.json()["run"]["id"]
 
 
 def test_self_assessment_is_not_visible_across_person_scopes():
