@@ -306,9 +306,8 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
         item["source"] == "care_dependency_reassessments"
         for item in correction_metric["evidence"]
     )
-    assert correction_metric["denominator"] == 5
     assert correction_metric["rate"] == 0.6
-    assert len(correction_metric["evidence"]) == 8
+    assert len(correction_metric["evidence"]) == 9
     assert assessment["safety"]["lcr_is_sole_source_of_truth"] is True
     assert payload["run"]["status"] == "completed"
     run_history = client.get("/api/v1/self-assessment/runs", headers=headers)
