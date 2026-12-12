@@ -4019,7 +4019,7 @@ def review_medication_change_question(
             decision="accepted",
             rationale=(
                 "Accepted as a caregiver-reported account of professional confirmation. "
-                "The medication status is not independently clinically verified by SolenOS."
+                "SolenOS has not independently verified the medicine status or instructions."
             ),
             reviewer_caregiver_id=caregiver_id,
             resulting_claim_id=new_assertion.id,
