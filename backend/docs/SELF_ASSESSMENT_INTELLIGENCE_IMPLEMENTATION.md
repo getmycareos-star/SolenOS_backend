@@ -8,7 +8,7 @@ This is one orchestration subsystem. It consumes evidence from existing LCR, Per
 
 | Endpoint | Scope | Behaviour |
 |---|---|---|
-| `GET /api/v1/self-assessment/registry` | Registry metadata | Returns the versioned 15-capability registry. |
+| `GET /api/v1/self-assessment/registry` | Audited learning reviewer | Returns the versioned 15-capability registry; access is reviewer-authenticated and audit-logged. |
 | `GET /api/v1/self-assessment/latest` | Authenticated caregiver + person, `view_lcr` | Returns the latest immutable snapshot and current invalidation/freshness state. |
 | `GET /api/v1/self-assessment/history` | Authenticated caregiver + person, `view_lcr` | Returns only that caregiver's snapshots. |
 | `POST /api/v1/self-assessment/run` | Authenticated caregiver + person, `view_lcr` | Reuses an unchanged snapshot; rebuilds when a dependency event or engine/registry version changes. |
