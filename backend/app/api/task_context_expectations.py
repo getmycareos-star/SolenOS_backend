@@ -411,6 +411,10 @@ def get_task_context_intelligence_board(
         Caregiver.person_id == person_id, Caregiver.id.in_(owner_ids or ["__none__"])
     ).all()
     owner_names = {str(owner_id): owner_name for owner_id, owner_name in owner_rows}
+    supporting_by_loop = _supporting_evidence_state_bulk(
+        db, person_id,
+        {loop_id: (plan.expectations or []) for loop_id, plan in plan_by_loop.items()},
+    )
     events = db.query(OpenLoopEvent).filter(
         OpenLoopEvent.person_id == person_id,
         OpenLoopEvent.loop_id.in_(loop_ids or ["__none__"]),
@@ -428,7 +432,7 @@ def get_task_context_intelligence_board(
             occurrences=loop_occurrences,
         )
         context_sources = _current_context_sources(db, person_id, context_refs)
-        supporting = _supporting_evidence_state(db, person_id, plan.expectations or []) if plan else []
+        supporting = supporting_by_loop.get(loop.id, []) if plan else []
         evaluation = evaluate_expectations(plan, supporting) if plan else {
             "state": "not_defined", "completion_is_proven": False,
             "rule": "The caregiver has not yet defined the intended outcome and its success conditions.",
@@ -609,6 +613,61 @@ def _supporting_evidence_state(db: Session, person_id: str, expectations: list[d
             "recorded_at": _iso(getattr(row, "uploaded_at", None)) if row else None,
         })
     return result
+
+def _supporting_evidence_state_bulk(
+    db: Session,
+    person_id: str,
+    expectations_by_key: dict[str, list[dict]],
+) -> dict[str, list[dict]]:
+    ids = sorted({
+        str(evidence_id)
+        for expectations in expectations_by_key.values()
+        for item in expectations
+        if isinstance(item, dict)
+        for evidence_id in (item.get("evidence_ids") or [])
+        if evidence_id
+    })
+    if not ids:
+        return {key: [] for key in expectations_by_key}
+    rows = db.query(Evidence).filter(
+        Evidence.person_id == str(person_id), Evidence.id.in_(ids)
+    ).all()
+    by_id = {str(row.id): row for row in rows}
+    reviews = db.query(EvidenceReviewRecord).filter(
+        EvidenceReviewRecord.person_id == str(person_id),
+        EvidenceReviewRecord.evidence_id.in_(ids),
+        EvidenceReviewRecord.review_type.in_(("quality", "reliability")),
+    ).all()
+    blocked = blocked_by_latest_source_reviews(reviews, ids)
+    states = {}
+    for evidence_id in ids:
+        row = by_id.get(evidence_id)
+        lifecycle = str(getattr(row, "evidence_status", None) or "active").casefold() if row else None
+        states[evidence_id] = {
+            "evidence_id": evidence_id,
+            "availability": (
+                "missing" if row is None
+                else "retired" if lifecycle in RETIRED_EVIDENCE_STATUSES
+                else "review_blocked" if evidence_id in blocked
+                else "available"
+            ),
+            "evidence_status": lifecycle,
+            "epistemic_status": getattr(row, "epistemic_status", None) if row else None,
+            "source_type": getattr(row, "source_type", None) if row else None,
+            "occurred_at": _iso(getattr(row, "occurred_at", None)) if row else None,
+            "recorded_at": _iso(getattr(row, "uploaded_at", None)) if row else None,
+        }
+    return {
+        key: [states[evidence_id] for evidence_id in sorted({
+            str(value)
+            for item in expectations
+            if isinstance(item, dict)
+            for value in (item.get("evidence_ids") or [])
+            if value
+        })]
+        for key, expectations in expectations_by_key.items()
+    }
+
 
 def evaluate_expectations(row: OpenLoopIntelligence, supporting_sources: list[dict] | None = None):
     expectations = row.expectations or []
