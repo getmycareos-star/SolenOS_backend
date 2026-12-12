@@ -49,6 +49,7 @@ The Quality Engine coordinates verification of SolenOS software behavior. It is 
 
 - `backend/scripts/quality_decision_engine.py` derives `PASS`, `PARTIAL`, `BLOCKED` or `FAIL` per contract and for the system. It verifies the exact commit SHA, raw contract-register digest, workflow run ID, complete node inventory, test outcomes, overall result and contract-level outcome map before making a decision. It separately evaluates required infrastructure-layer evidence against the same commit.
 - Decision precedence is `FAIL` for a valid observed failed check, then `BLOCKED` for missing/stale/malformed evidence, then `PARTIAL` when known gaps or uncovered failure modes remain, and `PASS` only when all evidence is complete and no known gaps remain. A failed test report is not mislabeled as missing evidence; a contradictory or stale report is blocked.
+- The evidence builder can ingest optional exact-commit runtime-window and held-out accuracy artifacts. Runtime PASS/FAIL is accepted only when the threshold policy is approved; runtime PARTIAL remains PARTIAL. Accuracy measurements remain PARTIAL because measured per-domain rates are not themselves an approved acceptance threshold or clinical-validity claim. A stale artifact SHA or invalid digest blocks the decision.
 - `backend/scripts/build_quality_run_evidence.py` embeds this decision in the exact-run evidence artifact. A passing backend workflow does not automatically mean the Quality Engine decision is `PASS`; known contract gaps remain visible as `PARTIAL`.
 
 ## Contract states
