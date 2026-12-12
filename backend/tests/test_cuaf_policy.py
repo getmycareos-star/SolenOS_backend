@@ -321,3 +321,19 @@ def test_governance_ledgers_reject_direct_deletes_and_truncates():
         assert f"BEFORE DELETE ON {table}" in migration
         assert f"BEFORE TRUNCATE ON {table}" in migration
     assert "pg_trigger_depth() > 1" in migration
+
+
+def test_postgres_assertion_trigger_rejects_epistemic_self_certification_and_actor_spoofing():
+    from pathlib import Path
+
+    migration = (
+        Path(__file__).parents[1] / "alembic" / "versions" /
+        "20261212_01_cuaf_assertion_database_guard.py"
+    ).read_text(encoding="utf-8")
+    assert "NEW.epistemic_state IN ('verified', 'conflicting', 'missing')" in migration
+    assert "NEW.created_by_caregiver_id <> NULLIF(current_setting('app.current_caregiver_id', true), '')" in migration
+    assert "NEW.updated_by_caregiver_id <> NULLIF(current_setting('app.current_caregiver_id', true), '')" in migration
+    assert "NEW.is_baseline IS TRUE" in migration
+    assert "payload_json->>'is_baseline' IS DISTINCT FROM 'true'" in migration
+    assert "NEW.epistemic_state = 'inferred' AND NEW.source_proposal_id IS NULL" in migration
+    assert "NEW.epistemic_state = 'observed'" in migration
