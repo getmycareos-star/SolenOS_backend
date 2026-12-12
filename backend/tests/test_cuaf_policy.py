@@ -102,6 +102,8 @@ def test_assertion_write_boundary_is_database_enforced_and_payload_bound():
     assert "payload_json->>'asserted_value'" in source
     assert "cuaf_assertion_write_receipts" in source
     assert "Care assertions cannot be physically deleted" in source
+    assert "BEFORE TRUNCATE ON care_assertions" in source
+    assert "pg_trigger_depth() > 1" in source
 
 
 def test_assertion_authorization_id_is_persisted_as_provenance():
