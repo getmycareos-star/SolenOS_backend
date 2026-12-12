@@ -2,9 +2,10 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 from app.core.database import get_db
 from app.api.collaboration import _scope
-from app.models.self_assessment import SelfAssessmentSnapshot
+from app.models.self_assessment import SelfAssessmentSnapshot, SelfAssessmentInvalidationEvent
 from app.models.care_continuity import CareStateRevision
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
@@ -47,6 +48,18 @@ def get_latest_assessment(request: Request, db: Session = Depends(get_db)):
     if row is None:
         return {"status": "unknown", "reason": "no_assessment_snapshot_exists", "assessment": None}
     stale_reasons = []
+    latest_invalidation_event = db.query(SelfAssessmentInvalidationEvent).filter(
+        SelfAssessmentInvalidationEvent.person_id == str(person_id),
+        or_(
+            SelfAssessmentInvalidationEvent.caregiver_id.is_(None),
+            SelfAssessmentInvalidationEvent.caregiver_id == str(caregiver_id),
+        ),
+    ).order_by(
+        SelfAssessmentInvalidationEvent.occurred_at.desc(),
+        SelfAssessmentInvalidationEvent.id.desc(),
+    ).first()
+    if latest_invalidation_event is not None and latest_invalidation_event.occurred_at > row.assessed_at:
+        stale_reasons.append("persisted_dependency_invalidation_event")
     if row.invalidated_at is not None:
         stale_reasons.append(row.invalidation_reason or "persisted_invalidation_event")
     latest_revision = (
@@ -94,6 +107,12 @@ def get_latest_assessment(request: Request, db: Session = Depends(get_db)):
         "invalidated_at": row.invalidated_at,
         "reasons": sorted(set(stale_reasons)),
         "invalidation_source": "postgresql_event_triggers_and_scoped_revision_cursors",
+        "latest_invalidation_event": ({
+            "source_table": latest_invalidation_event.source_table,
+            "change_kind": latest_invalidation_event.change_kind,
+            "occurred_at": latest_invalidation_event.occurred_at,
+            "scope": "shared" if latest_invalidation_event.caregiver_id is None else "caregiver",
+        } if latest_invalidation_event is not None else None),
     }
     return {
         "id": row.id,
