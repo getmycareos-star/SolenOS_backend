@@ -9,6 +9,7 @@ from app.services.self_assessment import (
     QUALITY_METRIC_NAMES,
     QUALITY_METRIC_SOURCES,
     SOURCE_CAPABILITY_DEPENDENCIES,
+    merge_incremental_capability_evidence,
 )
 
 
@@ -182,3 +183,49 @@ def test_dependency_map_covers_primary_care_and_caregiver_change_sources():
     assert "caregiver_adaptation_events" in SOURCE_CAPABILITY_DEPENDENCIES
     assert "product_usage_events" in SOURCE_CAPABILITY_DEPENDENCIES
     assert "care_continuity" in SOURCE_CAPABILITY_DEPENDENCIES["care_state_revisions"]
+
+
+def test_incremental_capability_recomposition_converges_with_full_assessment():
+    as_of = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    first_key = CAPABILITY_REGISTRY[0][0]
+    second_key = CAPABILITY_REGISTRY[1][0]
+    prior_evidence = {
+        first_key: {
+            "status": "partial", "exists": True, "integrated": True,
+            "evidence": [{"source": "lcr.assertions", "ref": "a1", "observed_at": as_of.isoformat()}],
+            "source_revision": "capability-revision-1",
+        },
+        second_key: {
+            "status": "partial", "exists": True, "integrated": True,
+            "evidence": [{"source": "lcr.baselines", "ref": "b1", "observed_at": as_of.isoformat()}],
+            "source_revision": "unchanged-baseline-revision",
+        },
+    }
+    prior_snapshot = assess_capability_registry(
+        prior_evidence, source_revision="global-revision-1", as_of=as_of,
+    )
+    current_evidence = {
+        first_key: {
+            **prior_evidence[first_key],
+            "evidence": [
+                {"source": "lcr.assertions", "ref": "a2", "observed_at": as_of.isoformat()},
+            ],
+            "source_revision": "capability-revision-2",
+        },
+        second_key: prior_evidence[second_key],
+    }
+    incremental_evidence = merge_incremental_capability_evidence(
+        prior_snapshot, current_evidence, [first_key],
+    )
+    incremental = assess_capability_registry(
+        incremental_evidence,
+        source_revision="global-revision-2",
+        as_of=as_of,
+    )
+    full = assess_capability_registry(
+        current_evidence,
+        source_revision="global-revision-2",
+        as_of=as_of,
+    )
+    assert incremental["fingerprint"] == full["fingerprint"]
+    assert incremental["capabilities"] == full["capabilities"]
