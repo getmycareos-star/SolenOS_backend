@@ -169,6 +169,38 @@ def _normalize(item: dict) -> dict:
     }
 
 
+def _event_overlaps(rows: list[ExternalCalendarEvent]) -> dict[str, list[dict]]:
+    """Return only definite timed overlaps; all-day and incomplete events stay unclassified."""
+    timed = [
+        row for row in rows
+        if row.deleted_at is None and row.event_status != "cancelled"
+        and row.start_at is not None and row.end_at is not None
+        and row.end_at > row.start_at
+    ]
+    result: dict[str, list[dict]] = {row.id: [] for row in rows}
+    ordered = sorted(timed, key=lambda row: row.start_at)
+    for index, current in enumerate(ordered):
+        for other in ordered[index + 1:]:
+            if other.start_at >= current.end_at:
+                break
+            if current.start_at < other.end_at and other.start_at < current.end_at:
+                result.setdefault(current.id, []).append({
+                    "event_id": other.id,
+                    "title": "Another calendar event",
+                    "start_at": other.start_at.isoformat(),
+                    "end_at": other.end_at.isoformat(),
+                    "verification": "external_unverified",
+                })
+                result.setdefault(other.id, []).append({
+                    "event_id": current.id,
+                    "title": "Another calendar event",
+                    "start_at": current.start_at.isoformat(),
+                    "end_at": current.end_at.isoformat(),
+                    "verification": "external_unverified",
+                })
+    return result
+
+
 def _audit(db, person, caregiver, event_type, outcome, details):
     db.add(CuafAuditEvent(
         person_id=person, caregiver_id=caregiver, event_type=event_type,
@@ -438,6 +470,7 @@ def list_synced_events(calendar_id: str, request: Request, limit: int = 100, db:
     rows = db.query(ExternalCalendarEvent).filter_by(
         person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id,
     ).filter(ExternalCalendarEvent.deleted_at.is_(None)).order_by(ExternalCalendarEvent.start_at.asc().nullslast()).limit(limit).all()
+    overlaps = _event_overlaps(rows)
     items = []
     for row in rows:
         try:
@@ -461,6 +494,7 @@ def list_synced_events(calendar_id: str, request: Request, limit: int = 100, db:
             "appointment_id": row.appointment_id,
             "source": "Google Calendar", "verification": "external_unverified",
             "requires_clarification": row.understanding_status in ("awaiting_caregiver", "source_changed_reconfirmation_required"),
+            "schedule_conflicts": overlaps.get(row.id, []),
         })
     state = db.query(CalendarSyncState).filter_by(
         person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id,
