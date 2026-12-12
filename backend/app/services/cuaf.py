@@ -1120,7 +1120,7 @@ def record_caregiver_authored_operation(
             "interpretation_mode": "caregiver_authored",
         },
         understanding_status="understood", ambiguity_items=[],
-        missing_context=[], conflicts=[], context_verification={},
+        missing_context=[], conflicts=[],
         origin="caregiver_authored",
     )
     db.add(interpretation)
