@@ -789,7 +789,8 @@ def collect_lcr_capability_evidence(
 
     # Gap detection uses the already-computed improvement projection, not a
     # second agent or a fabricated assessment feed.
-    gap_rows = improvement.get("capability_gaps") if isinstance(improvement.get("capability_gaps"), list) else []
+    gap_provider_connected = isinstance(improvement.get("capability_gaps"), list)
+    gap_rows = improvement.get("capability_gaps") if gap_provider_connected else []
     gap_refs = []
     for index, gap in enumerate(gap_rows):
         if isinstance(gap, dict) and gap.get("gap_code"):
@@ -801,12 +802,12 @@ def collect_lcr_capability_evidence(
                 "revision": str(improvement.get("engine_version") or "unknown"),
             })
     evidence_by_capability["capability_gap_detection"] = {
-        "status": "partial" if gap_rows else "insufficient_evidence",
+        "status": "partial" if gap_provider_connected else "unknown",
         "exists": True,
-        "integrated": bool(gap_rows),
+        "integrated": gap_provider_connected,
         "evidence": gap_refs,
         "source_revision": improvement.get("engine_version"),
-        "reasons": ["existing_improvement_intelligence_gap_projection_connected"] if gap_rows else ["no_capability_gap_records_in_projection"],
+        "reasons": ["existing_improvement_intelligence_gap_projection_connected"] if gap_provider_connected else ["improvement_intelligence_gap_projection_not_connected"],
     }
     registry_ref = {
         "source": "self_assessment.capability_registry",
