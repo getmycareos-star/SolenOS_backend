@@ -210,16 +210,22 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
     "open_loop_events": {
         "table": "open_loop_events",
         "required": False,
-        "fields": ["id", "loop_id", "caregiver_id", "event_type", "before_state",
+        "fields": ["id", "loop_id", "event_type", "before_state",
                    "after_state", "evidence", "actor", "created_at"],
         "order": ["created_at"],
     },
     "open_loop_occurrences": {
         "table": "open_loop_occurrences",
         "required": False,
-        "fields": ["id", "loop_id", "caregiver_id", "source_type", "source_id",
-                   "source_fingerprint", "evidence", "occurred_at", "created_at"],
+        "fields": ["id", "loop_id", "source_type", "source_id",
+                   "evidence", "occurred_at", "created_at"],
         "order": ["occurred_at", "created_at"],
+    },
+    "open_loop_dependencies": {
+        "table": "open_loop_dependencies",
+        "required": False,
+        "fields": ["id", "prerequisite_id", "dependent_id", "mandatory", "created_at", "removed_at"],
+        "order": ["created_at"],
     },
     "handoffs": {
         "table": "caregiver_handoffs",
@@ -2572,6 +2578,12 @@ def build_lcr_context(
                     if not query_scan and candidate_count > limit:
                         continue
                     item = {key: _safe_value(value, key) for key, value in row_values.items()}
+                    if source_name == "open_loop_intelligence" and isinstance(item.get("expectations"), list):
+                        item["expectations"] = [
+                            {key: value for key, value in expectation.items() if key != "system_default"}
+                            if isinstance(expectation, dict) else expectation
+                            for expectation in item["expectations"]
+                        ]
                     if not can_view_documents and source_name == "assertions":
                         source_context = item.get("source_context")
                         document_derived = (
