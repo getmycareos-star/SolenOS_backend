@@ -271,6 +271,8 @@ def upgrade():
                 IF operation_name = 'lcr.assertion.correct' THEN
                     IF payload_json->>'previous_assertion_id' IS DISTINCT FROM OLD.id
                        OR payload_json->>'expected_asserted_value' IS DISTINCT FROM OLD.asserted_value
+                       OR (payload_json ? 'expected_assertion_status'
+                           AND payload_json->>'expected_assertion_status' IS DISTINCT FROM OLD.assertion_status)
                        OR NEW.assertion_status <> 'superseded'
                        OR (to_jsonb(NEW) - ARRAY['assertion_status','updated_by_caregiver_id','cuaf_authorization_id'])
                           IS DISTINCT FROM
