@@ -7,6 +7,7 @@
   "required_event": "http_request",
   "required_event_prefix": "solenos_http_request ",
   "required_fields": [
+    "event",
     "observed_at",
     "request_id",
     "method",
@@ -38,7 +39,11 @@
     "error_category",
     "deployment_commit"
   ],
-  "allowed_pool_fields": ["size", "checked_out", "overflow"],
+  "allowed_pool_fields": [
+    "size",
+    "checked_out",
+    "overflow"
+  ],
   "approved_thresholds": null,
   "approval": null,
   "privacy": {
