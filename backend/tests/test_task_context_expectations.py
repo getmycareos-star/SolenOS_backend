@@ -491,6 +491,19 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
     assert sources["handoff_draft"]["status"] == "pending_review"
     assert sources["handoff_draft"]["validation_status"] == "passed"
 
+    board = client.get("/api/v1/open-loops/intelligence/board", headers=headers)
+    assert board.status_code == 200, board.text
+    board_item = next(
+        item for item in board.json()["items"]
+        if item["responsibility"]["id"] == loop["id"]
+    )
+    board_sources = {
+        item["type"]: item
+        for item in board_item["context_sources"]
+    }
+    assert board_sources["care_record_relationship"]["id"] == relationship_id
+    assert board_sources["evidence"]["id"] == evidence_id
+
 
 def test_responsibility_board_exposes_live_prerequisite_state():
     client = TestClient(app)
