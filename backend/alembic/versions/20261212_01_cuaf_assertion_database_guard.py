@@ -196,8 +196,14 @@ def upgrade():
                    AND payload_json->>'is_baseline' IS DISTINCT FROM 'true' THEN
                     RAISE EXCEPTION 'Baseline designation must be explicitly included in the approved CUAF payload';
                 END IF;
-                IF NEW.epistemic_state = 'inferred' AND NEW.source_proposal_id IS NULL THEN
-                    RAISE EXCEPTION 'An inferred assertion requires its persisted source proposal';
+                IF NEW.epistemic_state = 'inferred'
+                   AND NEW.source_proposal_id IS NULL
+                   AND NOT (
+                       payload_json->>'source_kind' = 'ai_interpretation'
+                       AND payload_json->>'epistemic_state' = 'inferred'
+                       AND NEW.assertion_status = 'review_required'
+                   ) THEN
+                    RAISE EXCEPTION 'An inferred assertion requires a persisted source proposal or an explicitly approved, review-required Person''s Voice interpretation';
                 END IF;
                 IF NEW.epistemic_state = 'observed'
                    AND (NEW.observed_at IS NULL
