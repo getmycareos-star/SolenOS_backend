@@ -31,6 +31,10 @@ FORBIDDEN_FRAGMENTS = {
 }
 
 
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def _percentile(values: list[float], percentile: float) -> float | None:
     if not values:
         return None
@@ -120,13 +124,16 @@ def evaluate_runtime_window(
     window_start: datetime,
     window_end: datetime,
     log_sha256: str,
+    policy_sha256: str,
 ) -> dict[str, Any]:
     if not isinstance(expected_commit_sha, str) or not SHA.fullmatch(expected_commit_sha):
         raise ValueError("a full expected deployment SHA is required")
     if window_start.tzinfo is None or window_end.tzinfo is None or window_start >= window_end:
         raise ValueError("runtime observation window must be timezone-aware and increasing")
-    if not re.fullmatch(r"[0-9a-f]{64}", log_sha256):
-        raise ValueError("runtime log SHA-256 is required")
+    if not re.fullmatch(r"[0-9a-f]{64}", log_sha256) or not re.fullmatch(r"[0-9a-f]{64}", policy_sha256):
+        raise ValueError("runtime log and policy SHA-256 digests are required")
+    if hashlib.sha256(log_text.encode("utf-8")).hexdigest() != log_sha256:
+        raise ValueError("runtime log digest does not match supplied log bytes")
     if not isinstance(policy, dict) or policy.get("schema_version") != 1:
         raise ValueError("unsupported runtime quality policy")
     if policy.get("status") not in {"draft", "approved"}:
@@ -157,6 +164,7 @@ def evaluate_runtime_window(
             "status": "BLOCKED",
             "reason": "no_valid_telemetry_in_requested_window",
             "log_sha256": log_sha256,
+            "policy_sha256": policy_sha256,
             "window": {"start": window_start.isoformat(), "end": window_end.isoformat()},
             "request_count": 0,
             "route_results": {},
@@ -193,6 +201,9 @@ def evaluate_runtime_window(
             for key in ("reviewer_id", "approved_at", "change_reference")
         ):
             raise ValueError("approved runtime thresholds require reviewer, timestamp and change reference")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{3,64}", approval["reviewer_id"]):
+            raise ValueError("runtime threshold reviewer ID must be an opaque identifier")
+        _parse_timestamp(approval["approved_at"])
         if not isinstance(thresholds, dict):
             raise ValueError("approved runtime thresholds are required")
         for key in ("max_server_error_rate", "max_p95_duration_ms", "max_p95_db_duration_ms"):
@@ -229,6 +240,7 @@ def evaluate_runtime_window(
         "policy_id": policy.get("policy_id"),
         "policy_status": policy.get("status"),
         "log_sha256": log_sha256,
+        "policy_sha256": policy_sha256,
         "window": {"start": window_start.isoformat(), "end": window_end.isoformat()},
         "request_count": count,
         "outcomes": dict(outcomes),
@@ -265,6 +277,7 @@ def main() -> int:
             window_start=_parse_timestamp(args.window_start),
             window_end=_parse_timestamp(args.window_end),
             log_sha256=hashlib.sha256(raw).hexdigest(),
+            policy_sha256=_sha256(args.policy),
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
