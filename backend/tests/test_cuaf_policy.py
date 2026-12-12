@@ -226,3 +226,26 @@ def test_context_verification_has_its_own_scoped_immutable_persistence_model():
     assert "BEFORE TRUNCATE ON cuaf_context_verifications" in migration
     assert "current.context_verification = verification" not in service
     assert "db.add(CuafContextVerification(" in service
+
+
+def test_governance_authorizations_and_execution_receipts_require_shared_cuaf_service():
+    import pytest
+    from sqlalchemy.orm import Session
+
+    from app.models.cuaf import (
+        CuafActionProposal, CuafAuthorization, CuafContextVerification,
+        CuafExecutionRecord,
+    )
+
+    session = Session()
+    try:
+        session.add_all([
+            CuafActionProposal(),
+            CuafAuthorization(),
+            CuafContextVerification(),
+            CuafExecutionRecord(),
+        ])
+        with pytest.raises(ValueError, match="must be created through the shared CUAF service"):
+            session.flush()
+    finally:
+        session.close()
