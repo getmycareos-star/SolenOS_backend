@@ -11,6 +11,7 @@ from app.services.self_assessment import (
     QUALITY_METRIC_SOURCES,
     SOURCE_CAPABILITY_DEPENDENCIES,
     merge_incremental_capability_evidence,
+    _correction_downstream_converged,
 )
 
 
@@ -237,3 +238,96 @@ def test_incremental_capability_recomposition_converges_with_full_assessment():
 def test_every_lcr_context_source_has_a_capability_invalidation_mapping():
     lcr_tables = {spec["table"] for spec in SOURCE_SPECS.values()}
     assert lcr_tables.issubset(set(SOURCE_CAPABILITY_DEPENDENCIES))
+
+from types import SimpleNamespace
+
+
+def _correction_receipt(*, impact_complete=True, endpoint_complete=True, impacted=None,
+                        dependency_status="review_required", reconciliation="completed_in_caller_transaction"):
+    return SimpleNamespace(
+        id="receipt-1",
+        status="completed_with_dependent_review_required" if dependency_status == "review_required" else "completed_in_caller_transaction",
+        transaction_owner="caller",
+        completed_in_caller_transaction_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+        stage_statuses={
+            "reconciliation": reconciliation,
+            "typed_dependency_impact": "complete" if impact_complete and endpoint_complete else "incomplete",
+            "dependent_reassessment": dependency_status,
+        },
+        source_refs={
+            "correction_id": "correction-1",
+            "correction_dependency_impact": {
+                "impact_complete": impact_complete and endpoint_complete,
+                "endpoint_integrity_complete": endpoint_complete,
+                "impacted_records": impacted if impacted is not None else [
+                    {"record_type": "open_loop_record", "record_id": "loop-1"},
+                ],
+            },
+        },
+    )
+
+
+def test_correction_propagation_requires_every_downstream_consumer_to_be_reviewed():
+    receipt = _correction_receipt()
+    pending = SimpleNamespace(
+        correction_id="correction-1", dependent_type="open_loop_record",
+        dependent_id="loop-1", outcome_status="review_required", id="reassessment-1",
+        supersedes_id=None, created_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+    )
+    assert _correction_downstream_converged(receipt, [pending]) is False
+
+    reviewed = SimpleNamespace(
+        correction_id="correction-1", dependent_type="open_loop_record",
+        dependent_id="loop-1", outcome_status="reviewed_current", id="review-1",
+        supersedes_id="reassessment-1", created_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+    )
+    assert _correction_downstream_converged(receipt, [pending, reviewed]) is True
+
+
+def test_correction_propagation_fails_closed_for_incomplete_or_unverified_dependency_graphs():
+    pending = SimpleNamespace(
+        correction_id="correction-1", dependent_type="open_loop_record",
+        dependent_id="loop-1", outcome_status="review_required", id="reassessment-1",
+        supersedes_id=None, created_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+    )
+    reviewed = SimpleNamespace(
+        correction_id="correction-1", dependent_type="open_loop_record",
+        dependent_id="loop-1", outcome_status="reviewed_current", id="review-1",
+        supersedes_id="reassessment-1", created_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+    )
+    assert _correction_downstream_converged(
+        _correction_receipt(impact_complete=False), [pending, reviewed],
+    ) is False
+    assert _correction_downstream_converged(
+        _correction_receipt(endpoint_complete=False), [pending, reviewed],
+    ) is False
+    assert _correction_downstream_converged(
+        _correction_receipt(), [reviewed],
+    ) is False
+
+
+def test_correction_without_declared_dependents_requires_complete_graph_proof():
+    receipt = _correction_receipt(
+        impacted=[], dependency_status="no_declared_dependents",
+    )
+    assert _correction_downstream_converged(receipt, []) is True
+    incomplete = _correction_receipt(
+        impact_complete=False, impacted=[], dependency_status="no_declared_dependents",
+    )
+    assert _correction_downstream_converged(incomplete, []) is False
+
+
+def test_correction_propagation_does_not_count_reconciliation_without_completion_receipt():
+    receipt = _correction_receipt(reconciliation="staged_in_caller_transaction")
+    pending = SimpleNamespace(
+        correction_id="correction-1", dependent_type="open_loop_record",
+        dependent_id="loop-1", outcome_status="review_required", id="reassessment-1",
+        supersedes_id=None, created_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+    )
+    reviewed = SimpleNamespace(
+        correction_id="correction-1", dependent_type="open_loop_record",
+        dependent_id="loop-1", outcome_status="reviewed_current", id="review-1",
+        supersedes_id="reassessment-1", created_at=datetime(2026, 12, 12, tzinfo=timezone.utc),
+    )
+    assert _correction_downstream_converged(receipt, [pending, reviewed]) is False
+

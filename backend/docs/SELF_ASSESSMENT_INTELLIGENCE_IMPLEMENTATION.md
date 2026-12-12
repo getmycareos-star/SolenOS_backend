@@ -75,7 +75,7 @@ Metrics currently calculated when source coverage is complete and the minimum sa
 - contradiction resolution;
 - baseline stability (source-assessed stability, not external validation);
 - handoff completeness;
-- correction propagation (append-only receipt for completed caller-transaction LCR reconciliation; not clinical correctness);
+- correction propagation (completed caller-transaction reconciliation, complete typed dependency/endpoint enumeration, and revision-checked review of every declared downstream consumer; not clinical correctness);
 - caregiver effort (matched, consented workflow comparisons; descriptive only).
 
 These remain `insufficient_evidence` until independent datasets or receipts are connected:
@@ -132,7 +132,7 @@ SQLite is not accepted as a substitute for these integration tests.
 
 1. Connect exact-commit Quality Engine CI artifacts to a durable, non-production PostgreSQL evidence store or a verified artifact ingestion path; do not infer QA status from source code.
 2. Add independently labelled change-detection and retrieval evaluation datasets before reporting precision, missed-change or retrieval-accuracy rates.
-3. Add downstream correction-convergence receipts before treating correction propagation as verified.
+3. Correction propagation now requires the append-only caller-transaction receipt, complete typed dependency/endpoint enumeration, and a revision-checked review outcome for every declared downstream consumer. It remains a workflow-convergence measure, not clinical correctness.
 4. Implement selective LCR source-query pruning only after dependency completeness is proven; current incremental capability recomposition already has a full-versus-incremental convergence test.
 5. Add bounded retention/compaction for invalidation events after proving no active snapshot depends on them.
 6. Add frontend operator presentation only after backend authorization and evidence contracts are certified. Caregiver UI should expose only actionable missing/conflicting information, not the internal capability registry.

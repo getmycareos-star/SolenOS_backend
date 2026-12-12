@@ -478,6 +478,89 @@ def _measurement(
     return result
 
 
+def _correction_downstream_converged(receipt: Any, reassessments: list[Any]) -> bool:
+    """Require complete dependency enumeration and review of every downstream consumer.
+
+    The execution receipt proves that source reconciliation committed in the
+    caller-owned transaction. It does not prove that dependent outputs were
+    re-reviewed. This predicate requires both proofs and fails closed whenever
+    the dependency graph or its endpoint validation is incomplete.
+    """
+    if receipt is None:
+        return False
+    if getattr(receipt, "transaction_owner", None) != "caller":
+        return False
+    if getattr(receipt, "completed_in_caller_transaction_at", None) is None:
+        return False
+    if getattr(receipt, "status", None) not in {
+        "completed_in_caller_transaction",
+        "completed_with_dependent_review_required",
+    }:
+        return False
+
+    stages = getattr(receipt, "stage_statuses", None)
+    refs = getattr(receipt, "source_refs", None)
+    if not isinstance(stages, dict) or not isinstance(refs, dict):
+        return False
+    if stages.get("reconciliation") != "completed_in_caller_transaction":
+        return False
+    if stages.get("typed_dependency_impact") != "complete":
+        return False
+
+    impact = refs.get("correction_dependency_impact")
+    if not isinstance(impact, dict):
+        return False
+    if impact.get("impact_complete") is not True:
+        return False
+    if impact.get("endpoint_integrity_complete") is not True:
+        return False
+    impacted_records = impact.get("impacted_records")
+    if not isinstance(impacted_records, list):
+        return False
+
+    correction_id = str((refs.get("correction_id") or "")).strip()
+    if not correction_id:
+        return False
+    expected_dependents = {
+        (str(item.get("record_type") or ""), str(item.get("record_id") or ""))
+        for item in impacted_records
+        if isinstance(item, dict) and item.get("record_type") and item.get("record_id")
+    }
+    if len(expected_dependents) != len(impacted_records):
+        return False
+
+    correction_rows = [
+        row for row in reassessments
+        if str(getattr(row, "correction_id", "")) == correction_id
+    ]
+    review_required = [
+        row for row in correction_rows
+        if getattr(row, "outcome_status", None) == "review_required"
+    ]
+    recorded_dependents = {
+        (
+            str(getattr(row, "dependent_type", "") or ""),
+            str(getattr(row, "dependent_id", "") or ""),
+        )
+        for row in review_required
+    }
+    if recorded_dependents != expected_dependents:
+        return False
+
+    if not expected_dependents:
+        return stages.get("dependent_reassessment") == "no_declared_dependents"
+
+    reviewed_ids = {
+        str(getattr(row, "supersedes_id", ""))
+        for row in correction_rows
+        if getattr(row, "outcome_status", None) in {
+            "reviewed_current", "reviewed_rejected", "reviewed_corrected",
+        }
+        and getattr(row, "supersedes_id", None)
+    }
+    return all(str(row.id) in reviewed_ids for row in review_required)
+
+
 def collect_lcr_capability_evidence(
     db: Any, *, person_id: str, caregiver_id: str,
     as_of: datetime | None = None,
@@ -496,6 +579,7 @@ def collect_lcr_capability_evidence(
     from app.models.learning_system import ProductUsageEvent
     from app.models.care import Correction
     from app.models.care_continuity import CareContinuityExecutionReceipt
+    from app.models.care_continuity import CareDependencyReassessment
     from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment
 
     if db.get_bind().dialect.name != "postgresql":
@@ -1122,16 +1206,49 @@ def collect_lcr_capability_evidence(
     ).limit(1001).all()
     execution_receipts_truncated = len(execution_receipt_rows) > 1000
     execution_receipt_rows = execution_receipt_rows[:1000]
-    completed_correction_ids = {
-        str((receipt.source_refs or {}).get("correction_id"))
-        for receipt in execution_receipt_rows
-        if isinstance(receipt.source_refs, dict)
-        and receipt.source_refs.get("correction_id")
-        and receipt.status == "completed_in_caller_transaction"
-        and receipt.completed_in_caller_transaction_at is not None
-        and receipt.reconciliation_requested is True
-        and receipt.transaction_owner == "caller"
-    }
+    correction_ids = [str(row.id) for row in correction_rows]
+    dependency_rows = []
+    dependency_rows_truncated = False
+    if correction_ids:
+        dependency_rows = db.query(CareDependencyReassessment).filter(
+            CareDependencyReassessment.person_id == str(person_id),
+            CareDependencyReassessment.correction_id.in_(correction_ids),
+            CareDependencyReassessment.created_at <= assessment_time,
+        ).order_by(
+            CareDependencyReassessment.created_at.asc(),
+            CareDependencyReassessment.id.asc(),
+        ).limit(5001).all()
+        dependency_rows_truncated = len(dependency_rows) > 5000
+        dependency_rows = dependency_rows[:5000]
+
+    receipts_by_correction: dict[str, list[Any]] = {}
+    for receipt in execution_receipt_rows:
+        refs = receipt.source_refs if isinstance(receipt.source_refs, dict) else {}
+        correction_id = str(refs.get("correction_id") or "").strip()
+        if correction_id:
+            receipts_by_correction.setdefault(correction_id, []).append(receipt)
+    dependencies_by_correction: dict[str, list[Any]] = {}
+    for dependency in dependency_rows:
+        dependencies_by_correction.setdefault(str(dependency.correction_id), []).append(dependency)
+
+    converged_correction_ids: set[str] = set()
+    converged_receipt_ids: set[str] = set()
+    for correction_id in correction_ids:
+        candidates = receipts_by_correction.get(correction_id, [])
+        candidates.sort(
+            key=lambda item: (
+                item.created_at or datetime.min.replace(tzinfo=timezone.utc),
+                str(item.id),
+            ),
+            reverse=True,
+        )
+        receipt = candidates[0] if candidates else None
+        if _correction_downstream_converged(
+            receipt, dependencies_by_correction.get(correction_id, []),
+        ):
+            converged_correction_ids.add(correction_id)
+            converged_receipt_ids.add(str(receipt.id))
+
     correction_refs = _evidence_refs([
         {"id": row.id, "created_at": row.created_at}
         for row in correction_rows
@@ -1139,37 +1256,44 @@ def collect_lcr_capability_evidence(
     correction_receipt_refs = _evidence_refs([
         {"id": row.id, "created_at": row.created_at}
         for row in execution_receipt_rows
-        if str((row.source_refs or {}).get("correction_id")) in completed_correction_ids
-        and row.status == "completed_in_caller_transaction"
-        and row.completed_in_caller_transaction_at is not None
-        and row.reconciliation_requested is True
-        and row.transaction_owner == "caller"
+        if str(row.id) in converged_receipt_ids
     ], "care_continuity_execution_receipts", assessment_time)
+    correction_dependency_refs = _evidence_refs([
+        {"id": row.id, "created_at": row.created_at}
+        for row in dependency_rows
+        if str(row.correction_id) in converged_correction_ids
+        and row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
+    ], "care_dependency_reassessments", assessment_time)
     correction_metric_eligible = (
         _source_state(context, "corrections") == "available"
         and not corrections_truncated
         and not execution_receipts_truncated
+        and not dependency_rows_truncated
     )
     if correction_metric_eligible:
         metrics["correction_propagation"] = _measurement(
             "correction_propagation",
-            sum(1 for row in correction_rows if str(row.id) in completed_correction_ids),
+            len(converged_correction_ids),
             len(correction_rows),
-            source="care_continuity_execution_receipts",
+            source="care_continuity_execution_receipts+care_dependency_reassessments",
             limitations=[
-                "completion_requires_an_append_only_receipt_with_completed_caller_transaction_reconciliation",
-                "receipt_proves_reconciliation_execution_not_clinical_correctness",
+                "completion_requires_caller_transaction_reconciliation_and_complete_typed_dependency_enumeration",
+                "every_declared_downstream_consumer_must_have_a_revision_checked_caregiver_review",
+                "no_declared_dependents_counts_only_when_dependency_enumeration_and_endpoint_validation_are_complete",
+                "convergence_proves_review_lifecycle_completion_not_clinical_correctness",
             ],
             measured_at=assessment_time,
         )
     else:
         metrics["correction_propagation"] = _measurement(
             "correction_propagation", None, None,
-            source="care_continuity_execution_receipts",
-            limitations=["correction_or_reconciliation_receipt_source_incomplete_or_truncated"],
+            source="care_continuity_execution_receipts+care_dependency_reassessments",
+            limitations=["correction_or_downstream_reassessment_source_incomplete_or_truncated"],
             measured_at=assessment_time,
         )
-    metrics["correction_propagation"]["evidence"] = correction_refs + correction_receipt_refs
+    metrics["correction_propagation"]["evidence"] = (
+        correction_refs + correction_receipt_refs + correction_dependency_refs
+    )
 
     from sqlalchemy import or_
     from app.models.self_assessment import SelfAssessmentInvalidationEvent
