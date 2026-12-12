@@ -20,6 +20,10 @@ from app.models.care import Caregiver, Correction, Evidence
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.capture_analysis import CaptureAnalysis, DocumentReviewEvent
 from app.models.care_continuity import CareAssertion, CareStateRevision
+from app.schemas.care_continuity import CareAssertionCreate
+from app.services.care_continuity import create_assertion
+from app.services.caregiver_permissions import _set_transaction_identity
+from app.services.cuaf import record_caregiver_authored_operation
 from app.models.collaboration import EvidenceUpload
 from app.models.privacy_delivery import AuditLogEvent
 from app.models.privacy_export import PrivacyExportArtifact
@@ -79,6 +83,7 @@ def test_transparency_evidence_is_authenticated_and_person_scoped():
 
     db = TestSessionLocal()
     try:
+        _set_transaction_identity(db, person_id, caregiver_id)
         evidence = Evidence(
             person_id=person_id,
             type="document",
@@ -118,20 +123,73 @@ def test_transparency_evidence_is_authenticated_and_person_scoped():
         )
         db.add(analysis)
         db.flush()
-        assertion = CareAssertion(
+        assertion_payload = {
+            "subject_id": person_id,
+            "subject_type": "person",
+            "field": "mobility",
+            "assertion_kind": "current_state",
+            "asserted_value": "uses a walking aid",
+            "source_event_id": None,
+            "source_message_id": None,
+            "source_proposal_id": None,
+            "source_conversation_id": None,
+            "source_evidence_id": evidence.id,
+            "evidence_ids": [evidence.id],
+            "epistemic_state": "reported",
+            "assertion_status": "caregiver_reviewed",
+            "event_time_text": None,
+            "review_after_days": None,
+            "is_baseline": False,
+        }
+        assertion_key = "transparency-evidence-assertion:" + secrets.token_hex(8)
+        record_caregiver_authored_operation(
+            db,
             person_id=person_id,
-            subject_type="person",
-            subject_id=person_id,
-            field="mobility",
-            asserted_value="uses a walking aid",
-            source_label="caregiver report",
-            evidence_ids=[evidence.id],
-            assertion_status="caregiver_reviewed",
-            epistemic_state="reported",
-            created_by_caregiver_id=caregiver_id,
+            caregiver_id=caregiver_id,
+            channel="daily_care",
+            intent="approve_transparency_evidence_fixture_assertion",
+            operation="lcr.assertion.create",
+            source_text="Caregiver explicitly approved the mobility report for the Living Care Record.",
+            payload=assertion_payload,
+            idempotency_key=assertion_key,
+            context_status="retrieved_partial",
+            execute_now=False,
         )
-        db.add(assertion)
+        assertion = create_assertion(
+            db,
+            CareAssertionCreate(
+                person_id=person_id,
+                subject_type="person",
+                subject_id=person_id,
+                field="mobility",
+                assertion_kind="current_state",
+                asserted_value="uses a walking aid",
+                source_label="caregiver report",
+                source_text="Caregiver reported that the person uses a walking aid.",
+                evidence_ids=[evidence.id],
+                epistemic_state="reported",
+                created_by_caregiver_id=caregiver_id,
+            ),
+            commit=False,
+            assertion_status="caregiver_reviewed",
+        )
         db.flush()
+        governed_assertion = record_caregiver_authored_operation(
+            db,
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            channel="daily_care",
+            intent="approve_transparency_evidence_fixture_assertion",
+            operation="lcr.assertion.create",
+            source_text="Caregiver explicitly approved the mobility report for the Living Care Record.",
+            payload=assertion_payload,
+            idempotency_key=assertion_key,
+            result={"assertion_id": assertion.id},
+            context_status="retrieved_partial",
+            execute_now=True,
+        )
+        assert governed_assertion["execution"] is not None
+        assert governed_assertion["execution"].status == "verified"
         db.add(DocumentReviewEvent(
             analysis_id=analysis.id,
             person_id=person_id,
