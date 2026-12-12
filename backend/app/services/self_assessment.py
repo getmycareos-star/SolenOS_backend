@@ -272,13 +272,24 @@ def _row_timestamp(row: dict[str, Any]) -> str | None:
     return None
 
 
-def _evidence_refs(rows: list[dict[str, Any]], source_name: str) -> list[dict[str, Any]]:
+def _evidence_refs(
+    rows: list[dict[str, Any]], source_name: str, as_of: datetime | None = None,
+) -> list[dict[str, Any]]:
     refs = []
     for row in rows:
         record_id = row.get("id") or row.get("record_id") or row.get("record_ref")
         observed_at = _row_timestamp(row)
-        # No timestamp means the row cannot support a time-bound assessment.
+        # No timestamp or evidence recorded after the requested snapshot time
+        # can support this time-bounded assessment.
         if record_id is None or observed_at is None:
+            continue
+        try:
+            parsed_time = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+            if parsed_time.tzinfo is None:
+                parsed_time = parsed_time.replace(tzinfo=timezone.utc)
+            if as_of is not None and parsed_time.astimezone(timezone.utc) > as_of.astimezone(timezone.utc):
+                continue
+        except (TypeError, ValueError):
             continue
         refs.append({
             "source": source_name,
@@ -390,7 +401,7 @@ def collect_lcr_capability_evidence(
                 unavailable.append(source_name)
                 continue
             connected.append(source_name)
-            refs.extend(_evidence_refs(_source_rows(context, source_name), source_name))
+            refs.extend(_evidence_refs(_source_rows(context, source_name), source_name, assessment_time))
 
         # PUE supplies subject-specific baseline/change/relationship evidence
         # that is already derived from the same authorized LCR source snapshot.
@@ -407,7 +418,7 @@ def collect_lcr_capability_evidence(
                 else:
                     rows = dimension.get("evidence") or []
                 if isinstance(rows, list):
-                    refs.extend(_evidence_refs([row for row in rows if isinstance(row, dict)], f"person_understanding:{dimension_name}"))
+                    refs.extend(_evidence_refs([row for row in rows if isinstance(row, dict)], f"person_understanding:{dimension_name}", assessment_time))
 
         refs = sorted(
             { (item["source"], item["ref"]): item for item in refs }.values(),
@@ -629,7 +640,7 @@ def collect_lcr_capability_evidence(
                 seconds = int((usage.occurred_at - started_at).total_seconds())
                 if 5 <= seconds <= 14400:
                     group_key = (usage.workflow, task_key, adaptation_version)
-                    durations.setdefault(group_key, []).append((seconds, started_id, usage.id))
+                    durations.setdefault(group_key, []).append((seconds, started_at, usage.occurred_at, started_id, usage.id))
         latest_baselines = {}
         for baseline in workflow_baselines:
             latest_baselines.setdefault((baseline.workflow, baseline.task_key), baseline)
@@ -667,12 +678,12 @@ def collect_lcr_capability_evidence(
                 "observed_at": baseline.recorded_at.isoformat(),
                 "revision": str(baseline.adaptation_version),
             })
-            for _, start_id, complete_id in samples:
-                for event_id in (start_id, complete_id):
+            for _, started_at, completed_at, start_id, complete_id in samples:
+                for event_id, occurred_at in ((start_id, started_at), (complete_id, completed_at)):
                     duration_evidence_refs.append({
                         "source": "product_usage_events",
                         "ref": str(event_id),
-                        "observed_at": assessment_time.isoformat(),
+                        "observed_at": occurred_at.isoformat(),
                         "revision": str(version),
                     })
     effort_feedback = [
