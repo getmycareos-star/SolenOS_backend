@@ -16,7 +16,7 @@ from app.models.cuaf import CuafAuditEvent, CuafPermissionGrant
 from app.models.plugins import PluginConnection, PluginOAuthState
 from app.models.calendar_intelligence import CalendarSyncState, ExternalCalendarEvent
 from app.services.caregiver_permissions import require_request_caregiver_permission
-from app.services.cuaf import (\n    grant_standing_permission, require_standing_permission, renew_standing_permission,\n)
+from app.services.cuaf import (\n    grant_standing_permission, require_standing_permission, renew_standing_permission, revoke_standing_permission,\n)
 from app.services.google_calendar_availability import (
     google_calendar_enabled as _google_calendar_enabled,
     google_calendar_available as _google_calendar_available,
@@ -287,7 +287,9 @@ def revoke_calendar(calendar_id: str, request: Request, db: Session = Depends(ge
     person,caregiver=_identity(request,db)
     row=db.query(CuafPermissionGrant).filter_by(person_id=person,caregiver_id=caregiver,integration=INTEGRATION,capability="calendar.read",revoked_at=None).filter(CuafPermissionGrant.resource_scope["calendar_id"].astext==calendar_id).with_for_update().first()
     if row is None: raise HTTPException(404,"Calendar permission not found.")
-    row.revoked_at=datetime.now(timezone.utc); row.revocation_reason="caregiver_revoked"
+    revoke_standing_permission(
+        db, grant=row, person_id=person, caregiver_id=caregiver,
+    )
     # Revoking a calendar also deletes its locally retained external event content and sync checkpoint.
     db.query(ExternalCalendarEvent).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id).delete(synchronize_session=False)
     db.query(CalendarSyncState).filter_by(person_id=person, caregiver_id=caregiver, integration=INTEGRATION, calendar_id=calendar_id).delete(synchronize_session=False)
