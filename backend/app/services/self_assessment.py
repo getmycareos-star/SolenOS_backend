@@ -11,7 +11,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-ENGINE_VERSION = "solenos-self-assessment.v1"
+ENGINE_VERSION = "solenos-self-assessment.v2"
 REGISTRY_VERSION = "1.0.0"
 STATUSES = {"unknown", "insufficient_evidence", "partial", "operational", "degraded", "blocked"}
 
@@ -42,6 +42,8 @@ def assess_capability_registry(
     *,
     source_revision: str | None = None,
     as_of: datetime | None = None,
+    quality_metrics: dict[str, dict[str, Any]] | None = None,
+    evidence_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assess all registered capabilities from provider evidence only.
 
@@ -109,6 +111,8 @@ def assess_capability_registry(
         "registry_version": REGISTRY_VERSION,
         "source_revision": source_revision,
         "capabilities": capabilities,
+        "quality_metrics": quality_metrics or {},
+        "evidence_context": evidence_context or {},
         "as_of": assessed_at.isoformat(),
     }
     statuses = [item["status"] for item in capabilities.values()]
@@ -130,6 +134,8 @@ def assess_capability_registry(
         "capabilities": capabilities,
         "capability_count": len(CAPABILITY_REGISTRY),
         "evidence_count": sum(item["evidence_count"] for item in capabilities.values()),
+        "quality_metrics": quality_metrics or {},
+        "evidence_context": evidence_context or {},
         "fingerprint": _digest(fingerprint_payload),
         "safety": {
             "derived_projection_only": True,
@@ -288,6 +294,7 @@ def _measurement(
     source: str | None, window_days: int = 30, minimum: int = 5,
     evaluation_version: str = "solenos-self-assessment-metrics.v1",
     limitations: list[str] | None = None,
+    measured_at: datetime | None = None,
 ) -> dict[str, Any]:
     result = {
         "metric": metric,
@@ -299,7 +306,7 @@ def _measurement(
         "minimum_evidence_threshold": minimum,
         "measurement_source": source,
         "evaluation_version": evaluation_version,
-        "measured_at": datetime.now(timezone.utc).isoformat(),
+        "measured_at": (measured_at or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(),
         "confidence": "not_established",
         "limitations": limitations or [],
     }
@@ -318,6 +325,7 @@ def _measurement(
 
 def collect_lcr_capability_evidence(
     db: Any, *, person_id: str, caregiver_id: str,
+    as_of: datetime | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
     """Build capability evidence from the canonical, authorized LCR retrieval.
 
@@ -328,6 +336,7 @@ def collect_lcr_capability_evidence(
     from app.services.lcr_context import build_lcr_context
     from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
 
+    assessment_time = (as_of or datetime.now(timezone.utc)).astimezone(timezone.utc)
     context = build_lcr_context(
         db, str(person_id), caregiver_id=str(caregiver_id),
         limit_per_source=200, include_all_history=True,
@@ -496,7 +505,7 @@ def collect_lcr_capability_evidence(
     # treating model output as its own ground truth.
     source_rows = {name: _source_rows(context, name) for name in sources}
     metrics: dict[str, dict[str, Any]] = {
-        name: _measurement(name, None, None, source=None, limitations=["independent_measurement_dataset_not_connected"])
+        name: _measurement(name, None, None, source=None, limitations=["independent_measurement_dataset_not_connected"], measured_at=assessment_time)
         for name in QUALITY_METRIC_NAMES
     }
 
@@ -508,6 +517,7 @@ def collect_lcr_capability_evidence(
             sum(1 for r in eligible if str(r.get("assessment_status")).casefold() in {"complete", "sufficient", "satisfied"}),
             len(eligible), source="evidence_completeness_assessments",
             limitations=["assessment_status_is_policy_scoped_not_a_universal_completeness_claim"],
+            measured_at=assessment_time,
         )
 
     evidence_rows = source_rows.get("evidence", [])
@@ -516,6 +526,7 @@ def collect_lcr_capability_evidence(
         metrics["provenance_coverage"] = _measurement(
             "provenance_coverage", len(attributed), len(evidence_rows),
             source="lcr.evidence", limitations=["source_attribution_presence_is_not_independent_source_authenticity_verification"],
+            measured_at=assessment_time,
         )
 
     contradictions = source_rows.get("contradictions", [])
@@ -525,6 +536,7 @@ def collect_lcr_capability_evidence(
         metrics["contradiction_resolution"] = _measurement(
             "contradiction_resolution", len(resolved), len(eligible),
             source="lcr.contradictions", limitations=["explicitly_unresolved_remainders_remain_unresolved"],
+            measured_at=assessment_time,
         )
 
     baselines = source_rows.get("baselines", [])
@@ -534,6 +546,7 @@ def collect_lcr_capability_evidence(
         metrics["baseline_stability"] = _measurement(
             "baseline_stability", len(stable), len(eligible), source="lcr.baselines",
             limitations=["stability_flag_is_source_assessment_not_external_validation"],
+            measured_at=assessment_time,
         )
 
     handoffs = source_rows.get("handoffs", [])
@@ -542,6 +555,7 @@ def collect_lcr_capability_evidence(
         metrics["handoff_completeness"] = _measurement(
             "handoff_completeness", len(complete), len(handoffs), source="lcr.caregiver_handoffs",
             limitations=["completion_evidence_presence_does_not_validate_transfer_quality"],
+            measured_at=assessment_time,
         )
 
     corrections = source_rows.get("corrections", [])
@@ -550,6 +564,7 @@ def collect_lcr_capability_evidence(
         metrics["correction_propagation"] = _measurement(
             "correction_propagation", len(completed), len(corrections), source="lcr.corrections",
             limitations=["completed_receipt_is_not_a_full_downstream_projection_convergence_proof"],
+            measured_at=assessment_time,
         )
 
     return evidence_by_capability, metrics, {
