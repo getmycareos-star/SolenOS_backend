@@ -838,7 +838,7 @@ def _persist_correction_dependency_reassessments(
                 OpenLoopEvent.person_id == person_id,
                 OpenLoopEvent.idempotency_key == event_key,
             ).first()
-            if existing_event is None or not loop.dependency_review_required:
+            if existing_event is None:
                 actor_id = str(caregiver_id or correction.caregiver_id or "").strip()
                 if not actor_id:
                     raise CareContinuityExecutionError(
