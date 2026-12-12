@@ -583,6 +583,19 @@ def revoke_member_access(caregiver_id: str, request: Request, db: Session = Depe
     return {"revoked": True, "caregiver_id": caregiver_id, "sessions_revoked": True}
 
 
+class ResponsibilityReconfirmation(BaseModel):
+    """Caregiver-authored confirmation of an existing legacy responsibility."""
+    confirmation: str = Field(min_length=3, max_length=1000)
+
+    @field_validator("confirmation")
+    @classmethod
+    def nonblank_confirmation(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if len(cleaned) < 3:
+            raise ValueError("A short confirmation is required")
+        return cleaned
+
+
 class ResponsibilityTransferCreate(BaseModel):
     source_responsibility_id: str = Field(min_length=1, max_length=160)
     to_caregiver_profile_id: str = Field(min_length=1, max_length=160)
@@ -647,6 +660,74 @@ def _current_profile(request: Request, db: Session) -> tuple[str, str, Caregiver
     except ValueError as exc:
         raise HTTPException(status_code=403, detail="Caregiver identity is not linked to this care record") from exc
     return person_id, caregiver_id, profile
+
+
+@router.post("/responsibilities/{responsibility_id}/confirm")
+def confirm_legacy_responsibility(
+    responsibility_id: str,
+    payload: ResponsibilityReconfirmation,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Let only the recorded caregiver explicitly accept an unconfirmed legacy duty.
+
+    This changes acceptance provenance only; it does not change assignment,
+    schedule, scope, or assert that any care task has been completed.
+    """
+    person_id, session_caregiver_id, profile = _current_profile(request, db)
+    require_caregiver_permission(db, person_id, session_caregiver_id, "manage_responsibilities")
+    responsibility = db.query(CaregiverResponsibility).filter(
+        CaregiverResponsibility.id == responsibility_id,
+        CaregiverResponsibility.person_id == person_id,
+        CaregiverResponsibility.caregiver_id == profile.id,
+    ).with_for_update().first()
+    if responsibility is None:
+        raise HTTPException(status_code=404, detail="The responsibility assigned to this caregiver was not found.")
+    status = getattr(responsibility.status, "value", responsibility.status)
+    acceptance = getattr(responsibility.acceptance_status, "value", responsibility.acceptance_status)
+    if status not in {"active", "joint", "temporary"}:
+        raise HTTPException(status_code=409, detail="Only a current responsibility can be confirmed.")
+    if acceptance == ResponsibilityAcceptanceStatus.EXPLICIT.value:
+        raise HTTPException(status_code=409, detail="This responsibility has already been explicitly confirmed.")
+    if acceptance == ResponsibilityAcceptanceStatus.REJECTED.value:
+        raise HTTPException(status_code=409, detail="A declined responsibility cannot be confirmed. Review and reassign it instead.")
+    now = datetime.now(timezone.utc)
+    previous_acceptance = acceptance or ResponsibilityAcceptanceStatus.UNKNOWN.value
+    responsibility.acceptance_status = ResponsibilityAcceptanceStatus.EXPLICIT
+    responsibility.assignment_source = "caregiver_reconfirmed"
+    prior_provenance = (responsibility.provenance or "").strip()
+    confirmation_record = (
+        f"Explicitly confirmed by assigned caregiver {session_caregiver_id} "
+        f"at {now.isoformat()}: {payload.confirmation}"
+    )
+    responsibility.provenance = (
+        f"{prior_provenance}\n{confirmation_record}" if prior_provenance else confirmation_record
+    )
+    db.add(_audit_event(
+        session_caregiver_id,
+        person_id,
+        "caregiver.responsibility.reconfirmed",
+        "caregiver_responsibility",
+        responsibility.id,
+        {
+            "previous_acceptance_status": previous_acceptance,
+            "new_acceptance_status": ResponsibilityAcceptanceStatus.EXPLICIT.value,
+            "confirmation": payload.confirmation,
+            "assignment_unchanged": True,
+            "completion_claimed": False,
+        },
+    ))
+    db.commit()
+    db.refresh(responsibility)
+    return {
+        "confirmed": True,
+        "responsibility_id": responsibility.id,
+        "caregiver_profile_id": responsibility.caregiver_id,
+        "acceptance_status": getattr(responsibility.acceptance_status, "value", responsibility.acceptance_status),
+        "assignment_source": responsibility.assignment_source,
+        "confirmed_at": now.isoformat(),
+        "completion_claimed": False,
+    }
 
 
 @router.post("/responsibility-transfers", status_code=201)

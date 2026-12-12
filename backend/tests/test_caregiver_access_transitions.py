@@ -1569,3 +1569,54 @@ def test_non_primary_grant_cannot_manage_members_even_if_admin_flag_is_set():
         json={"email": "unauthorized-third-party@example.test"},
     )
     assert attempted_invitation.status_code == 403, attempted_invitation.text
+
+
+def test_assigned_caregiver_can_explicitly_reconfirm_legacy_responsibility():
+    client = TestClient(app)
+    primary = create_primary(client)
+    headers = {"Authorization": f"Bearer {primary['access_token']}"}
+    created = client.post(
+        "/api/v1/caregiver-responsibilities",
+        headers=headers,
+        json={
+            "person_id": primary["person"]["id"],
+            "caregiver_id": primary["caregiver"]["profile_id"],
+            "responsibility_type": "medication_pickup",
+            "scope": "Pick up the monthly prescription",
+            "effective_start": "2026-11-12T09:00:00+00:00",
+            "status": "active",
+            "acceptance_status": "unknown",
+            "assignment_source": "legacy_import",
+        },
+    )
+    assert created.status_code == 200, created.text
+    responsibility_id = created.json()["id"]
+
+    confirmed = client.post(
+        f"/api/v1/caregiver-access/responsibilities/{responsibility_id}/confirm",
+        headers=headers,
+        json={"confirmation": "I still handle this pickup and understand the responsibility."},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    body = confirmed.json()
+    assert body["confirmed"] is True
+    assert body["acceptance_status"] == "explicit"
+    assert body["assignment_source"] == "caregiver_reconfirmed"
+    assert body["completion_claimed"] is False
+
+    db = TestSessionLocal()
+    try:
+        persisted = db.query(CaregiverResponsibility).filter_by(id=responsibility_id).one()
+        assert persisted.caregiver_id == primary["caregiver"]["profile_id"]
+        assert persisted.status.value == "active"
+        assert persisted.acceptance_status.value == "explicit"
+        assert "I still handle this pickup" in persisted.provenance
+    finally:
+        db.close()
+
+    replay = client.post(
+        f"/api/v1/caregiver-access/responsibilities/{responsibility_id}/confirm",
+        headers=headers,
+        json={"confirmation": "I still handle this pickup and understand the responsibility."},
+    )
+    assert replay.status_code == 409
