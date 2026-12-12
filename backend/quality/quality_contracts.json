@@ -2014,7 +2014,8 @@
         "free_text_error_category_rejected",
         "out_of_window_other_deployment_excluded",
         "runtime_event_timestamp_emitted",
-        "runtime_log_digest_mismatch_rejected"
+        "runtime_log_digest_mismatch_rejected",
+        "runtime_policy_cannot_expand_sensitive_allowlist"
       ],
       "test_files": [
         "backend/tests/test_quality_runtime_monitor.py",
@@ -2033,7 +2034,8 @@
         "backend/tests/test_quality_runtime_monitor.py::test_free_text_error_category_is_rejected",
         "backend/tests/test_quality_runtime_monitor.py::test_other_deployments_outside_window_are_not_mixed_into_requested_window",
         "backend/tests/test_request_metrics_quality_timestamp.py::test_request_middleware_emits_timezone_aware_timestamp_and_opaque_request_id",
-        "backend/tests/test_quality_runtime_monitor.py::test_runtime_log_digest_mismatch_is_rejected"
+        "backend/tests/test_quality_runtime_monitor.py::test_runtime_log_digest_mismatch_is_rejected",
+        "backend/tests/test_quality_runtime_monitor.py::test_runtime_policy_cannot_expand_sensitive_field_allowlist"
       ],
       "failure_mode_coverage": {
         "draft_threshold_cannot_pass": [
@@ -2074,6 +2076,9 @@
         ],
         "runtime_log_digest_mismatch_rejected": [
           "backend/tests/test_quality_runtime_monitor.py::test_runtime_log_digest_mismatch_is_rejected"
+        ],
+        "runtime_policy_cannot_expand_sensitive_allowlist": [
+          "backend/tests/test_quality_runtime_monitor.py::test_runtime_policy_cannot_expand_sensitive_field_allowlist"
         ]
       },
       "uncovered_failure_modes": [],
