@@ -52,6 +52,16 @@ def upgrade():
             "self_assessment_runs", ["status", "started_at"],
         )
 
+    indexes = {item["name"] for item in sa.inspect(bind).get_indexes("self_assessment_runs")}
+    if "uq_self_assessment_single_running_scope" not in indexes:
+        op.create_index(
+            "uq_self_assessment_single_running_scope",
+            "self_assessment_runs",
+            ["person_id", "caregiver_id"],
+            unique=True,
+            postgresql_where=sa.text("status = 'running'"),
+        )
+
     bind.execute(sa.text("ALTER TABLE self_assessment_runs ENABLE ROW LEVEL SECURITY"))
     bind.execute(sa.text("ALTER TABLE self_assessment_runs FORCE ROW LEVEL SECURITY"))
     bind.execute(sa.text("DROP POLICY IF EXISTS self_assessment_runs_scope_policy ON self_assessment_runs"))
