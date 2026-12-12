@@ -121,6 +121,8 @@ def test_task_context_expectations_are_person_scoped_versioned_and_gate_closure(
     assert saved.json()["due_at"] == "2026-12-15T12:00:00+00:00"
     assert saved.json()["evaluation"]["completion_is_proven"] is False
     assert {item["type"] for item in saved.json()["context_sources"]} == {"evidence", "care_event"}
+    event_source = next(item for item in saved.json()["context_sources"] if item["type"] == "care_event")
+    assert event_source["label"] == "Follow-up recommended"
 
     board = client.get("/api/v1/open-loops/intelligence/board", headers=headers)
     assert board.status_code == 200, board.text
