@@ -1,7 +1,7 @@
 """Persisted, person-scoped self-assessment snapshots; never a care-record authority."""
 import uuid
 from sqlalchemy import Column, String, DateTime, Integer, Boolean, JSON, ForeignKey, Index, UniqueConstraint, CheckConstraint
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, text
 from app.core.database import Base
 
 
@@ -58,6 +58,12 @@ class SelfAssessmentRun(Base):
         ),
         Index("ix_self_assessment_runs_scope_created", "person_id", "caregiver_id", "created_at"),
         Index("ix_self_assessment_runs_status_started", "status", "started_at"),
+        Index(
+            "uq_self_assessment_single_running_scope",
+            "person_id", "caregiver_id",
+            unique=True,
+            postgresql_where=text("status = 'running'"),
+        ),
         CheckConstraint(
             "status IN ('running','completed','failed','abandoned')",
             name="ck_self_assessment_run_status",
