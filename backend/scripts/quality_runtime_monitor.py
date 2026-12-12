@@ -70,8 +70,14 @@ def _validate_event(event: Any, expected_sha: str) -> dict[str, Any]:
         raise ValueError("unexpected telemetry event type")
     if event.get("deployment_commit") != expected_sha:
         raise ValueError("telemetry deployment commit does not match requested SHA")
-    if not isinstance(event.get("request_id"), str) or not event["request_id"] or len(event["request_id"]) > 64:
+    if not isinstance(event.get("request_id"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", event["request_id"]):
         raise ValueError("request ID must be a bounded opaque value")
+    error_category = event.get("error_category")
+    if error_category is not None and (
+        not isinstance(error_category, str)
+        or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]{0,79}", error_category)
+    ):
+        raise ValueError("error_category must be a bounded exception category, not free text")
     method = event.get("method")
     route = event.get("route")
     if not isinstance(method, str) or method not in {"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"}:
@@ -132,13 +138,17 @@ def evaluate_runtime_window(
             continue
         try:
             event = json.loads(line[len(PREFIX):])
-            event = _validate_event(event, expected_commit_sha)
-            observed = _parse_timestamp(event["observed_at"])
+            if not isinstance(event, dict):
+                raise ValueError("telemetry record must be a JSON object")
+            observed = _parse_timestamp(event.get("observed_at"))
+            if window_start.astimezone(timezone.utc) <= observed <= window_end.astimezone(timezone.utc):
+                events.append(_validate_event(event, expected_commit_sha))
         except (json.JSONDecodeError, ValueError) as exc:
             raise ValueError(f"runtime telemetry line {line_number}: {exc}") from exc
-        if window_start.astimezone(timezone.utc) <= observed <= window_end.astimezone(timezone.utc):
-            events.append(event)
 
+    request_ids = [event["request_id"] for event in events]
+    if len(request_ids) != len(set(request_ids)):
+        raise ValueError("duplicate request IDs would inflate runtime measurements")
     if not events:
         return {
             "schema_version": 1,
@@ -189,6 +199,8 @@ def evaluate_runtime_window(
             value = thresholds.get(key)
             if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
                 raise ValueError(f"approved threshold {key} must be non-negative")
+        if thresholds["max_server_error_rate"] > 1:
+            raise ValueError("max_server_error_rate must be between zero and one")
         breaches = []
         error_rate = outcomes["server_error"] / count
         if error_rate > thresholds["max_server_error_rate"]:
