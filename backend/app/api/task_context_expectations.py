@@ -220,6 +220,8 @@ def _source_projection(source_type: str, row: Any | None, source_id: str) -> dic
             "availability": "historical" if lifecycle in CONTEXT_SOURCE_TERMINAL_STATES[source_type] else "available",
             "status": lifecycle, "label": str(row.purpose or "Care handoff").replace("_", " "),
             "audience": row.audience, "revision": row.revision_number,
+            "validation_status": row.validation_status,
+            "generation_status": row.generation_status,
             "occurred_at": _iso(row.created_at), "recorded_at": _iso(row.created_at),
             "approved_at": _iso(row.approved_at),
         }
