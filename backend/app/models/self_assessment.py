@@ -46,3 +46,37 @@ class SelfAssessmentInvalidationEvent(Base):
     change_kind = Column(String(16), nullable=False)
     occurred_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class SelfAssessmentRun(Base):
+    """Durable synchronous-run state for retryable assessment execution."""
+    __tablename__ = "self_assessment_runs"
+    __table_args__ = (
+        UniqueConstraint(
+            "person_id", "caregiver_id", "idempotency_key",
+            name="uq_self_assessment_run_scope_key",
+        ),
+        Index("ix_self_assessment_runs_scope_created", "person_id", "caregiver_id", "created_at"),
+        Index("ix_self_assessment_runs_status_started", "status", "started_at"),
+        CheckConstraint(
+            "status IN ('running','completed','failed','abandoned')",
+            name="ck_self_assessment_run_status",
+        ),
+    )
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    person_id = Column(String(36), ForeignKey("persons.id", ondelete="CASCADE"), nullable=False)
+    caregiver_id = Column(String(36), ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False)
+    idempotency_key = Column(String(64), nullable=False)
+    status = Column(String(16), nullable=False, default="running", server_default="running")
+    attempt_count = Column(Integer, nullable=False, default=1, server_default="1")
+    force_full = Column(Boolean, nullable=False, default=False, server_default="false")
+    engine_version = Column(String(40), nullable=False)
+    registry_version = Column(String(40), nullable=False)
+    source_event_cursor = Column(String(36), nullable=True)
+    snapshot_id = Column(String(36), ForeignKey("self_assessment_snapshots.id", ondelete="SET NULL"), nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    failed_at = Column(DateTime(timezone=True), nullable=True)
+    error_code = Column(String(120), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
