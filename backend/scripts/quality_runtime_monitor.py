@@ -138,6 +138,36 @@ def evaluate_runtime_window(
         raise ValueError("unsupported runtime quality policy")
     if policy.get("status") not in {"draft", "approved"}:
         raise ValueError("runtime quality policy status must be draft or approved")
+    allowed_fields = policy.get("allowed_fields")
+    required_fields = policy.get("required_fields")
+    pool_fields = policy.get("allowed_pool_fields")
+    if (
+        not isinstance(allowed_fields, list)
+        or len(allowed_fields) != len(set(allowed_fields))
+        or set(allowed_fields) != ALLOWED
+    ):
+        raise ValueError("runtime policy must preserve the exact privacy allowlist")
+    if (
+        not isinstance(required_fields, list)
+        or len(required_fields) != len(set(required_fields))
+        or "event" not in required_fields
+        or not set(required_fields).issubset(ALLOWED)
+    ):
+        raise ValueError("runtime policy required_fields are invalid")
+    if (
+        not isinstance(pool_fields, list)
+        or len(pool_fields) != len(set(pool_fields))
+        or set(pool_fields) != {"size", "checked_out", "overflow"}
+    ):
+        raise ValueError("runtime policy must preserve the exact database-pool allowlist")
+    privacy = policy.get("privacy")
+    if not isinstance(privacy, dict) or (
+        privacy.get("raw_request_or_response_content") is not False
+        or privacy.get("caregiver_or_person_identifiers") is not False
+        or privacy.get("request_ids_in_output") is not False
+        or privacy.get("route_templates_only") is not True
+    ):
+        raise ValueError("runtime policy privacy boundary cannot be weakened")
 
     events = []
     for line_number, line in enumerate(log_text.splitlines(), start=1):
