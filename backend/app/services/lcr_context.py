@@ -81,6 +81,19 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
         ],
         "order": ["created_at"],
     },
+    "significance_assessments": {
+        "table": "significance_assessments",
+        "required": False,
+        "fields": [
+            "id", "subject_type", "subject_id", "target_type", "target_id",
+            "verdict", "evidence_status", "significance_confidence", "evidence_confidence",
+            "dimensions", "possible_context", "reporters", "attention_candidate",
+            "follow_up_candidate", "explanation", "evidence_ids", "created_at",
+            "is_active", "version", "algorithm_version", "evidence_fingerprint",
+            "source_snapshot", "reassessment_reason",
+        ],
+        "order": ["created_at"],
+    },
     "dependency_reassessments": {
         "table": "care_dependency_reassessments",
         "required": False,
@@ -2083,7 +2096,15 @@ def build_lcr_context(
             field_names.insert(0, "id")
         selected_columns = [table.c[name] for name in field_names]
         statement = select(*selected_columns).where(table.c.person_id == str(person_id))
-        if source_name == "decisions":
+        dependency_type_by_source = {
+            "decisions": "care_decision",
+            "claim_assessments": "evidence_claim_assessment",
+            "decision_outcomes": "decision_outcome",
+            "action_outcomes": "care_action_outcome",
+            "significance_assessments": "significance_assessment",
+        }
+        dependency_type = dependency_type_by_source.get(source_name)
+        if dependency_type:
             reassessment_table = metadata.tables.get("care_dependency_reassessments")
             required_reassessment_columns = {
                 "id", "person_id", "dependent_type", "dependent_id",
@@ -2104,27 +2125,27 @@ def build_lcr_context(
                     "has_more": False,
                     "limit": limit,
                     "interpretation_limit": (
-                        "Care decisions were withheld because correction-dependent review status "
-                        "could not be checked."
+                        "This derived care output was withheld because correction-dependent review "
+                        "status could not be checked."
                     ),
                 }
-                missing_required.append(source_name)
+                (missing_required if spec["required"] else missing_optional).append(source_name)
                 continue
             reviewed_reassessment_ids = select(reassessment_table.c.supersedes_id).where(
                 reassessment_table.c.person_id == str(person_id),
-                reassessment_table.c.dependent_type == "care_decision",
+                reassessment_table.c.dependent_type == dependency_type,
                 reassessment_table.c.outcome_status.in_(
                     ("reviewed_current", "reviewed_rejected", "reviewed_corrected")
                 ),
                 reassessment_table.c.supersedes_id.is_not(None),
             )
-            pending_decision_ids = select(reassessment_table.c.dependent_id).where(
+            pending_dependent_ids = select(reassessment_table.c.dependent_id).where(
                 reassessment_table.c.person_id == str(person_id),
-                reassessment_table.c.dependent_type == "care_decision",
+                reassessment_table.c.dependent_type == dependency_type,
                 reassessment_table.c.outcome_status == "review_required",
                 ~reassessment_table.c.id.in_(reviewed_reassessment_ids),
             )
-            statement = statement.where(~table.c.id.in_(pending_decision_ids))
+            statement = statement.where(~table.c.id.in_(pending_dependent_ids))
         if source_name == "contradiction_resolution_events":
             # person_id on the history row is necessary but not sufficient:
             # a malformed/orphaned row could point at a contradiction owned by
