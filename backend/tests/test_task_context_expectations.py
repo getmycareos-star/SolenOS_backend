@@ -491,6 +491,21 @@ def test_task_context_resolves_questions_conflicts_relationships_and_action_outc
     assert sources["handoff_draft"]["status"] == "pending_review"
     assert sources["handoff_draft"]["validation_status"] == "passed"
 
+    context_options = client.get(
+        f"/api/v1/open-loops/{loop['id']}/intelligence/context-options",
+        headers=headers,
+    )
+    assert context_options.status_code == 200, context_options.text
+    option_keys = {
+        (item["type"], item["id"])
+        for item in context_options.json()["items"]
+    }
+    assert ("open_question", question_id) in option_keys
+    assert ("contradiction", contradiction_id) in option_keys
+    assert ("care_record_relationship", relationship_id) in option_keys
+    assert ("care_action_outcome", outcome_id) in option_keys
+    assert ("handoff_draft", handoff_id) in option_keys
+
     board = client.get("/api/v1/open-loops/intelligence/board", headers=headers)
     assert board.status_code == 200, board.text
     board_item = next(
