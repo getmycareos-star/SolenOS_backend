@@ -47,6 +47,7 @@ def test_assessment_retains_evidence_lineage_and_separates_capability_dimensions
             "evidence": [evidence],
             "source_revision": "projection-v3",
             "demonstrated_improvement": False,
+            "reliability_verified": True,
         }
     }, source_revision="main:7a2c3299", as_of=datetime(2026, 12, 12, tzinfo=timezone.utc))
     capability = result["capabilities"][key]
@@ -57,3 +58,40 @@ def test_assessment_retains_evidence_lineage_and_separates_capability_dimensions
     assert capability["reliably_operational"] is True
     assert capability["demonstrated_improvement"] is False
     assert result["engine_version"] == ENGINE_VERSION
+
+
+
+def test_traceable_rows_alone_cannot_claim_reliable_operation():
+    key = CAPABILITY_REGISTRY[0][0]
+    result = assess_capability_registry({
+        key: {
+            "status": "operational",
+            "evidence": [{
+                "source": "lcr", "ref": "assertion:1",
+                "observed_at": "2026-12-12T00:00:00+00:00",
+            }],
+        }
+    }, as_of=datetime(2026, 12, 12, tzinfo=timezone.utc))
+    capability = result["capabilities"][key]
+    assert capability["status"] == "partial"
+    assert capability["adequate_evidence"] is True
+    assert capability["reliably_operational"] is False
+    assert "operational_status_requires_independent_reliability_verification" in capability["reasons"]
+
+
+def test_demonstrated_improvement_requires_separate_traceable_improvement_evidence():
+    key = CAPABILITY_REGISTRY[0][0]
+    evidence = {
+        "source": "lcr", "ref": "assertion:1",
+        "observed_at": "2026-12-12T00:00:00+00:00",
+    }
+    result = assess_capability_registry({
+        key: {
+            "status": "partial",
+            "evidence": [evidence],
+            "demonstrated_improvement": True,
+        }
+    }, as_of=datetime(2026, 12, 12, tzinfo=timezone.utc))
+    capability = result["capabilities"][key]
+    assert capability["demonstrated_improvement"] is False
+    assert capability["improvement_evidence"] == []
