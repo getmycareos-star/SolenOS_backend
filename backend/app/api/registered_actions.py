@@ -557,7 +557,6 @@ def review_registered_action_dependency(
         action.status = "needs_clarification"
         action.requires_confirmation = True
         action.updated_at = datetime.now(timezone.utc)
-        action.version = int(action.version or 0) + 1
         _audit(
             db, action, caregiver_id, old_status, action.status,
             f"Correction-dependent action was reviewed and found no longer valid: {payload.reason.strip()}",
