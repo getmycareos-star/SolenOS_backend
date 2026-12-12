@@ -240,6 +240,29 @@ def upgrade():
             FOR EACH ROW EXECUTE FUNCTION reject_cuaf_immutable_update()
         """))
 
+    # TRUNCATE does not fire row-level immutability triggers and bypasses RLS.
+    # Protect every governance ledger table at the statement boundary as well.
+    bind.execute(sa.text("""
+        CREATE OR REPLACE FUNCTION reject_cuaf_ledger_truncate()
+        RETURNS trigger AS $cuaf$
+        BEGIN
+            RAISE EXCEPTION 'CUAF governance tables cannot be truncated';
+        END;
+        $cuaf$ LANGUAGE plpgsql
+    """))
+    for table in (
+        "cuaf_interactions", "cuaf_interpretations", "cuaf_clarifications",
+        "cuaf_action_proposals", "cuaf_authorizations", "cuaf_permission_grants",
+        "cuaf_execution_records", "cuaf_audit_events",
+    ):
+        trigger = "trg_" + table + "_no_truncate"
+        bind.execute(sa.text(f"DROP TRIGGER IF EXISTS {trigger} ON {table}"))
+        bind.execute(sa.text(f"""
+            CREATE TRIGGER {trigger}
+            BEFORE TRUNCATE ON {table}
+            FOR EACH STATEMENT EXECUTE FUNCTION reject_cuaf_ledger_truncate()
+        """))
+
     bind.execute(sa.text("""
         CREATE OR REPLACE FUNCTION protect_cuaf_interaction_source()
         RETURNS trigger AS $cuaf$
