@@ -993,6 +993,13 @@ def collect_lcr_capability_evidence(
             ],
             measured_at=assessment_time,
         )
+    else:
+        metrics["information_completeness"] = _measurement(
+            "information_completeness", None, None,
+            source="lcr.evidence_completeness_assessments",
+            limitations=["completeness_source_missing_or_partial"],
+            measured_at=assessment_time,
+        )
 
     evidence_rows = source_rows.get("evidence", [])
     if _source_state(context, "evidence") == "available":
@@ -1003,6 +1010,12 @@ def collect_lcr_capability_evidence(
             source="lcr.evidence", limitations=["source_attribution_presence_is_not_independent_source_authenticity_verification"],
             measured_at=assessment_time,
         )
+    else:
+        metrics["provenance_coverage"] = _measurement(
+            "provenance_coverage", None, None, source="lcr.evidence",
+            limitations=["evidence_source_missing_or_partial"],
+            measured_at=assessment_time,
+        )
 
     contradictions = source_rows.get("contradictions", [])
     if _source_state(context, "contradictions") == "available":
@@ -1011,6 +1024,12 @@ def collect_lcr_capability_evidence(
         metrics["contradiction_resolution"] = _measurement(
             "contradiction_resolution", len(resolved), len(eligible),
             source="lcr.contradictions", limitations=["explicitly_unresolved_remainders_remain_unresolved"],
+            measured_at=assessment_time,
+        )
+    else:
+        metrics["contradiction_resolution"] = _measurement(
+            "contradiction_resolution", None, None, source="lcr.contradictions",
+            limitations=["contradiction_source_missing_or_partial"],
             measured_at=assessment_time,
         )
 
@@ -1037,6 +1056,12 @@ def collect_lcr_capability_evidence(
             limitations=["stability_flag_is_source_assessment_not_external_validation"],
             measured_at=assessment_time,
         )
+    else:
+        metrics["baseline_stability"] = _measurement(
+            "baseline_stability", None, None, source="lcr.baselines",
+            limitations=["baseline_source_missing_or_partial"],
+            measured_at=assessment_time,
+        )
 
     handoffs = source_rows.get("handoffs", [])
     if _source_state(context, "handoffs") == "available":
@@ -1045,6 +1070,12 @@ def collect_lcr_capability_evidence(
         metrics["handoff_completeness"] = _measurement(
             "handoff_completeness", len(complete), len(handoffs), source="lcr.caregiver_handoffs",
             limitations=["completion_evidence_presence_does_not_validate_transfer_quality"],
+            measured_at=assessment_time,
+        )
+    else:
+        metrics["handoff_completeness"] = _measurement(
+            "handoff_completeness", None, None, source="lcr.caregiver_handoffs",
+            limitations=["handoff_source_missing_or_partial"],
             measured_at=assessment_time,
         )
 
