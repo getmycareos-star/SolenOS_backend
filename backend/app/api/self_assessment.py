@@ -316,6 +316,15 @@ def run_self_assessment(
         )
     )
     if dependencies_unchanged and not force_full:
+        completed_at = db.execute(text("SELECT clock_timestamp()")).scalar_one()
+        run_record = db.query(SelfAssessmentRun).filter(SelfAssessmentRun.id == run_id).one()
+        run_record.status = "completed"
+        run_record.snapshot_id = latest_snapshot.id
+        run_record.completed_at = completed_at
+        run_record.failed_at = None
+        run_record.error_code = None
+        run_record.updated_at = completed_at
+        db.commit()
         return {
             "id": latest_snapshot.id,
             "status": latest_snapshot.status,
