@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "policy_id": "SOLENOS-RUNTIME-QUALITY-001",
+  "status": "draft",
+  "purpose": "Aggregate privacy-minimised production HTTP and database performance telemetry for an exact deployment revision.",
+  "minimum_sample_size": 30,
+  "required_event": "http_request",
+  "required_event_prefix": "solenos_http_request ",
+  "required_fields": [
+    "observed_at",
+    "request_id",
+    "method",
+    "route",
+    "status_code",
+    "duration_ms",
+    "db_duration_ms",
+    "db_query_count",
+    "db_connection_checkout_count",
+    "db_connection_lease_ms",
+    "db_pool",
+    "outcome",
+    "deployment_commit"
+  ],
+  "allowed_fields": [
+    "event",
+    "observed_at",
+    "request_id",
+    "method",
+    "route",
+    "status_code",
+    "duration_ms",
+    "db_duration_ms",
+    "db_query_count",
+    "db_connection_checkout_count",
+    "db_connection_lease_ms",
+    "db_pool",
+    "outcome",
+    "error_category",
+    "deployment_commit"
+  ],
+  "allowed_pool_fields": ["size", "checked_out", "overflow"],
+  "approved_thresholds": null,
+  "approval": null,
+  "privacy": {
+    "raw_request_or_response_content": false,
+    "caregiver_or_person_identifiers": false,
+    "request_ids_in_output": false,
+    "route_templates_only": true
+  }
+}
