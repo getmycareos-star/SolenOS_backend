@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "matrix_id": "SOLENOS-QUALITY-SCENARIOS-001",
+  "version": "1.0.0",
+  "purpose": "Exact-node longitudinal and failure-recovery scenarios spanning identity, correction, capture, documents, Companion and PostgreSQL persistence.",
+  "scenarios": [
+    {
+      "id": "identity_revocation_and_concurrent_access",
+      "domain": "identity_and_authorization",
+      "criticality": "critical",
+      "purpose": "Prove revoked sessions, cross-caregiver isolation and concurrent attribution remain enforced in PostgreSQL.",
+      "test_nodeids": [
+        "backend/tests/test_caregiver_access_postgres.py::test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_existing_session",
+        "backend/tests/test_caregiver_access_postgres.py::test_postgres_two_caregivers_concurrent_evidence_writes_preserve_attribution_and_shared_reads",
+        "backend/tests/test_caregiver_access_postgres.py::test_postgres_responsibility_transfer_requires_acceptance_and_preserves_history"
+      ],
+      "contract_ids": [
+        "QG-IDENTITY-001",
+        "QG-PRIVACY-001",
+        "QG-POSTGRES-001"
+      ]
+    },
+    {
+      "id": "correction_retry_and_recovery",
+      "domain": "correction_and_temporal_integrity",
+      "criticality": "critical",
+      "purpose": "Prove correction receipts are durable, idempotent, recoverable and invalidate stale derived projections.",
+      "test_nodeids": [
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_delta_replay_is_invalidated_by_a_later_correction",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_recovery_loop_reclaims_pending_and_expired_processing_rows",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_real_care_event_correction_recovery_preserves_one_append_only_link"
+      ],
+      "contract_ids": [
+        "QG-CORRECTION-001",
+        "QG-CORRECTION-IMPACT-001",
+        "QG-POSTGRES-001"
+      ]
+    },
+    {
+      "id": "daily_capture_correction_and_event_time",
+      "domain": "capture_and_temporal_integrity",
+      "criticality": "critical",
+      "purpose": "Prove caregiver correction, rejection, isolation and event-time provenance survive persisted Daily Care workflows.",
+      "test_nodeids": [
+        "backend/tests/test_daily_care_review_postgres.py::test_daily_care_correction_acceptance_rejection_and_isolation_postgres",
+        "backend/tests/test_daily_care_review_postgres.py::test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time"
+      ],
+      "contract_ids": [
+        "QG-CORRECTION-001",
+        "QG-LCR-PROMOTION-001",
+        "QG-HISTORY-001"
+      ]
+    },
+    {
+      "id": "document_ingestion_atomicity_and_retry",
+      "domain": "document_integrity",
+      "criticality": "critical",
+      "purpose": "Prove upload, extraction, partial-page retry, atomic persistence, binary rollback and stale retry protection.",
+      "test_nodeids": [
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_extraction_retry_persistence_and_person_isolation",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_tail_is_persisted_as_unprocessed",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_interrupted_pdf_retry_resumes_only_missing_pages",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_commits_evidence_and_intake_job_atomically",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_rolls_back_when_binary_storage_fails",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction"
+      ],
+      "contract_ids": [
+        "QG-DOCUMENT-001",
+        "QG-PROVENANCE-001",
+        "QG-POSTGRES-001",
+        "QG-LCR-PROMOTION-001"
+      ]
+    },
+    {
+      "id": "document_deletion_and_lineage_safety",
+      "domain": "document_integrity",
+      "criticality": "critical",
+      "purpose": "Prove deleting source documents cannot orphan accepted LCR assertions or companion source references.",
+      "test_nodeids": [
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_refuses_to_orphan_lcr_assertions",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_refuses_to_orphan_companion_conversation_sources",
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_erases_original_and_uncommitted_extraction"
+      ],
+      "contract_ids": [
+        "QG-DOCUMENT-001",
+        "QG-PROVENANCE-001",
+        "QG-PRIVACY-001"
+      ]
+    },
+    {
+      "id": "companion_review_commit_and_lcr_boundary",
+      "domain": "ai_claim_grounding",
+      "criticality": "critical",
+      "purpose": "Prove Companion conversation cannot auto-write care facts and review commit failures roll back without false success.",
+      "test_nodeids": [
+        "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_review_commit_failure_rolls_back_without_false_success",
+        "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_persists_conversation_without_creating_care_updates",
+        "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_care_report_requires_explicit_review_and_retrieves_in_new_conversation"
+      ],
+      "contract_ids": [
+        "QG-COMPANION-GROUNDING-001",
+        "QG-LCR-PROMOTION-001",
+        "QG-PROVENANCE-001"
+      ]
+    },
+    {
+      "id": "companion_turn_lease_failure_and_ownership",
+      "domain": "companion_reliability",
+      "criticality": "high",
+      "purpose": "Prove turn lease database failures fail closed and a request can release only its own lease.",
+      "test_nodeids": [
+        "backend/tests/test_companion_turn_leases.py::test_turn_lease_database_failure_fails_closed",
+        "backend/tests/test_companion_turn_leases.py::test_turn_lease_release_is_scoped_to_the_request_owner"
+      ],
+      "contract_ids": [
+        "QG-COMPANION-GROUNDING-001",
+        "QG-POSTGRES-001"
+      ]
+    }
+  ]
+}
