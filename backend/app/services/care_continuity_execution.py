@@ -38,8 +38,17 @@ _DEPENDENCY_TARGET_TABLES = {
     "care_decision": "care_decisions",
     "decision_outcome": "decision_outcomes",
     "care_action": "care_action_outcomes",
+    "care_action_outcome": "care_action_outcomes",
     "caregiver_handoff": "caregiver_handoffs",
     "care_summary": "daily_intelligence",
+    "care_fact": "care_facts",
+    "care_decision_outcome": "decision_outcomes",
+    "care_timeline_entry": "care_timeline_entries",
+    "care_uncertainty": "care_uncertainties",
+    "care_uncertainty_assessment": "uncertainty_assessments",
+    "information_gap": "information_gaps",
+    "open_question": "open_questions",
+    "insight": "insights",
     "assessment": "evidence_claim_assessments",
 }
 
@@ -206,7 +215,7 @@ def record_care_dependency_reassessment_review(
     already_reviewed = {
         str(row.supersedes_id)
         for row in rows
-        if row.outcome_status == "reviewed_current" and row.supersedes_id
+        if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"} and row.supersedes_id
     }
     pending = [row for row in review_required if str(row.id) not in already_reviewed]
     if not pending:
