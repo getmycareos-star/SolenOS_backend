@@ -1,47 +1,62 @@
 import pytest
 from fastapi import HTTPException
-from starlette.requests import Request
+from fastapi.routing import APIRoute
 
-from app.api.plugins import require_google_calendar_enabled
+from app.api import calendar_intelligence, plugins
 from app.core.config import Settings
 
 
-def make_request(path: str, method: str = "GET") -> Request:
-    return Request({
-        "type": "http",
-        "asgi": {"version": "3.0", "spec_version": "2.3"},
-        "http_version": "1.1",
-        "method": method,
-        "scheme": "https",
-        "path": path,
-        "raw_path": path.encode(),
-        "query_string": b"",
-        "headers": [],
-        "server": ("testserver", 443),
-        "client": ("127.0.0.1", 12345),
-    })
+def _dependency_calls(route: APIRoute) -> set:
+    return {dependency.call for dependency in route.dependant.dependencies}
 
 
 def test_google_calendar_is_disabled_by_default():
     assert Settings().google_calendar_enabled is False
 
 
-def test_paused_google_calendar_keeps_registry_readable(monkeypatch):
-    monkeypatch.setattr("app.api.plugins.get_settings", lambda: Settings(google_calendar_enabled=False))
-    require_google_calendar_enabled(make_request("/api/v1/plugins"))
+def test_google_credentials_are_not_required_when_feature_is_paused(monkeypatch):
+    monkeypatch.setattr(plugins, "get_settings", lambda: Settings(google_calendar_enabled=False))
+    with pytest.raises(HTTPException) as exc:
+        plugins._settings()
+    assert exc.value.status_code == 503
+    assert "temporarily unavailable" in str(exc.value.detail)
 
 
-def test_paused_google_calendar_blocks_oauth_and_calendar_operations(monkeypatch):
-    monkeypatch.setattr("app.api.plugins.get_settings", lambda: Settings(google_calendar_enabled=False))
-    for path in (
-        "/api/v1/plugins/google/oauth/start",
-        "/api/v1/plugins/google/oauth/callback",
-        "/api/v1/plugins/google/calendars",
-        "/api/v1/calendar-intelligence/calendars/example/sync",
-    ):
-        with pytest.raises(HTTPException) as exc:
-            require_google_calendar_enabled(make_request(path, "POST"))
-        assert exc.value.status_code == 503
+def test_enabled_feature_still_requires_all_oauth_and_encryption_secrets(monkeypatch):
+    monkeypatch.setattr(plugins, "get_settings", lambda: Settings(google_calendar_enabled=True))
+    with pytest.raises(HTTPException) as exc:
+        plugins._settings()
+    assert exc.value.status_code == 503
+    assert "not configured" in str(exc.value.detail)
+
+
+def test_plugin_registry_and_activity_remain_readable_while_paused():
+    routes = {route.path: route for route in plugins.router.routes if isinstance(route, APIRoute)}
+    guard = plugins.require_google_calendar_enabled
+    assert guard not in _dependency_calls(routes[""])
+    assert guard not in _dependency_calls(routes["/activity"])
+
+
+def test_every_operational_plugin_route_has_the_pause_guard():
+    operational_paths = {
+        "/google/oauth/start",
+        "/google/oauth/callback",
+        "/google/calendars",
+        "/google/calendars/{calendar_id}/permission",
+        "/google/events",
+        "/google/connection",
+    }
+    routes = {route.path: route for route in plugins.router.routes if isinstance(route, APIRoute)}
+    guard = plugins.require_google_calendar_enabled
+    for path in operational_paths:
+        assert guard in _dependency_calls(routes[path]), path
+
+
+def test_every_calendar_intelligence_route_has_the_pause_guard():
+    guard = plugins.require_google_calendar_enabled
+    routes = [route for route in calendar_intelligence.router.routes if isinstance(route, APIRoute)]
+    assert routes
+    assert all(guard in _dependency_calls(route) for route in routes)
 
 
 def test_enabling_google_calendar_is_an_explicit_operator_choice():
