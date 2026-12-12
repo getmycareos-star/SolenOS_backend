@@ -240,11 +240,11 @@ def _combined_context_refs(
         if (ref["type"], ref["id"]) not in seen
         and ref["type"] in CONTEXT_SOURCE_TYPES
     ]
-    source_states = _current_context_sources(db, person_id, candidates) if candidates else []
-    for ref, state in zip(candidates, source_states):
-        if state.get("availability") in {"available", "historical", "retired"}:
-            refs.append(ref)
-            seen.add((ref["type"], ref["id"]))
+    for ref in candidates:
+        # Preserve broken source lineage so the caregiver sees it as missing
+        # rather than having the system silently drop the original reference.
+        refs.append(ref)
+        seen.add((ref["type"], ref["id"]))
     return refs
 
 
@@ -321,12 +321,6 @@ def _combined_context_refs_bulk(
         refs_by_loop[loop.id] = refs
         pending_by_loop[loop.id] = pending
 
-    candidate_states = _current_context_sources(
-        db, person_id, list(candidate_refs.values())
-    ) if candidate_refs else []
-    candidate_state_by_key = {
-        (item.get("type"), item.get("id")): item for item in candidate_states
-    }
     for loop in loops:
         refs = refs_by_loop[loop.id]
         seen = {
@@ -334,8 +328,7 @@ def _combined_context_refs_bulk(
             for ref in refs if isinstance(ref, dict)
         }
         for key in pending_by_loop[loop.id]:
-            state = candidate_state_by_key.get(key, {})
-            if state.get("availability") in {"available", "historical", "retired"} and key not in seen:
+            if key not in seen:
                 refs.append(candidate_refs[key])
                 seen.add(key)
 
