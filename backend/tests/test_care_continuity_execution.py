@@ -2016,6 +2016,7 @@ def test_dependent_output_review_appends_superseding_event_only_when_prerequisit
         CareDependencyReassessment: [pending],
         CareStateRevision: [
             SimpleNamespace(target_type="care_events", target_id="event-review", revision_number=7),
+            SimpleNamespace(target_type="appointment_workspace_records", target_id="workspace-review", revision_number=3),
         ],
     })
 
@@ -2453,3 +2454,38 @@ def test_semantic_relationship_candidate_is_persisted_as_review_only_not_depende
         {"record_type": "care_assertion", "record_id": "assertion-related"},
     ]
     assert "automatic_relationship_write" in review.review_rationale
+
+
+def test_dependent_output_review_refuses_when_prerequisite_revision_is_unavailable():
+    pending = SimpleNamespace(
+        id="reassessment-pending-unknown",
+        correction_id="correction-review-unknown",
+        changed_record_type="care_event",
+        changed_record_id="event-review-unknown",
+        dependent_type="appointment_workspace_record",
+        dependent_id="workspace-review-unknown",
+        consumer_kind="appointment",
+        dependency_path=[],
+        prerequisite_revision_vector=[{
+            "record_type": "care_event",
+            "record_id": "event-review-unknown",
+            "revision_table": "care_events",
+            "revision_number": None,
+            "revision_status": "no_revision_record",
+        }],
+        outcome_status="review_required",
+        supersedes_id=None,
+    )
+    db = _session({
+        CareDependencyReassessment: [pending],
+        CareStateRevision: [],
+    })
+    with pytest.raises(execution.CareContinuityExecutionError, match="revision is unavailable"):
+        execution.record_care_dependency_reassessment_review(
+            db,
+            person_id="person-review-unknown",
+            dependent_type="appointment_workspace_record",
+            dependent_id="workspace-review-unknown",
+            caregiver_id="caregiver-review-unknown",
+        )
+    db.add.assert_not_called()
