@@ -692,16 +692,21 @@
         "postgres_revocation_invalidates_existing_session"
       ],
       "test_files": [
-        "backend/tests/test_privacy_delivery.py",
+        "backend/tests/test_caregiver_access_postgres.py",
         "backend/tests/test_caregiver_access_transitions.py",
-        "backend/tests/test_caregiver_access_postgres.py"
+        "backend/tests/test_privacy_audit_append_only_postgres.py",
+        "backend/tests/test_privacy_delivery.py",
+        "backend/tests/test_privacy_requests.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
         "backend/tests/test_privacy_delivery.py::test_handoff_rejects_recipient_from_another_person",
         "backend/tests/test_privacy_delivery.py::test_notification_read_isolated_between_caregiver_sessions",
         "backend/tests/test_caregiver_access_transitions.py::test_revoking_member_revokes_existing_sessions_and_blocks_future_requests",
-        "backend/tests/test_caregiver_access_postgres.py::test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_existing_session"
+        "backend/tests/test_caregiver_access_postgres.py::test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_existing_session",
+        "backend/tests/test_privacy_requests.py::test_export_download_is_not_available_to_another_caregiver",
+        "backend/tests/test_privacy_requests.py::test_deletion_retry_completes_after_interruption_following_destructive_commit",
+        "backend/tests/test_privacy_audit_append_only_postgres.py::test_postgres_audit_log_rejects_direct_update_and_delete"
       ],
       "known_gaps": [
         "Complete deletion across database, object storage, derived artifacts and backup retention remains outstanding.",
@@ -714,14 +719,21 @@
         ],
         "postgres_revocation_invalidates_existing_session": [
           "backend/tests/test_caregiver_access_postgres.py::test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_existing_session"
+        ],
+        "unauthorized_export": [
+          "backend/tests/test_privacy_requests.py::test_export_download_is_not_available_to_another_caregiver"
+        ],
+        "partial_deletion": [
+          "backend/tests/test_privacy_requests.py::test_deletion_retry_completes_after_interruption_following_destructive_commit"
+        ],
+        "audit_mutation": [
+          "backend/tests/test_privacy_audit_append_only_postgres.py::test_postgres_audit_log_rejects_direct_update_and_delete"
+        ],
+        "incomplete_fulfilment": [
+          "backend/tests/test_privacy_requests.py::test_deletion_retry_completes_after_interruption_following_destructive_commit"
         ]
       },
-      "uncovered_failure_modes": [
-        "unauthorized_export",
-        "partial_deletion",
-        "audit_mutation",
-        "incomplete_fulfilment"
-      ]
+      "uncovered_failure_modes": []
     },
     {
       "id": "QG-HISTORY-001",
