@@ -54,6 +54,7 @@ def _lcr_currentness_metadata(source_name: str, item: dict[str, Any]) -> dict[st
         item.get("assertion_status") or item.get("status") or ""
     ).casefold()
     source_status = str(item.get("source_status") or item.get("evidence_status") or "").casefold()
+    epistemic_status = str(item.get("epistemic_status") or item.get("epistemic_state") or "").casefold()
     terminal = {"rejected", "superseded", "retracted", "withdrawn", "historical", "retired"}
     if lifecycle_status in terminal or information_status.startswith("historical") or source_status in terminal:
         currentness = "historical"
@@ -61,10 +62,15 @@ def _lcr_currentness_metadata(source_name: str, item: dict[str, Any]) -> dict[st
         currentness = "blocked"
     elif (
         dependency_status == "unknown"
-        or "unknown" in information_status
-        or source_status in {"unknown", "source_status_unknown", "missing_source", "unverified"}
+        or any(token in information_status for token in ("unknown", "stale", "incomplete", "unavailable", "not_current"))
+        or source_status in {"unknown", "source_status_unknown", "missing_source", "unverified", "stale", "insufficient"}
     ):
         currentness = "unknown"
+    elif (
+        epistemic_status in {"uncertain", "unknown", "missing", "conflicting", "conflicted", "inferred", "assumed", "unsupported"}
+        or any(token in information_status for token in ("uncertain", "missing", "conflicting"))
+    ):
+        currentness = "uncertain"
     elif source_name == "assertions":
         # Assertions are current only after the shared LCR dependency overlay
         # explicitly establishes currentness. Missing metadata is not current.
@@ -72,15 +78,17 @@ def _lcr_currentness_metadata(source_name: str, item: dict[str, Any]) -> dict[st
     else:
         currentness = "not_assessed"
     limit = item.get("interpretation_limit")
-    if not limit and currentness in {"blocked", "unknown", "historical"}:
+    if not limit and currentness in {"blocked", "unknown", "uncertain", "historical"}:
         limit = {
             "blocked": "This information depends on evidence that is blocked or no longer eligible; do not use it as current support.",
             "unknown": "The currentness of this information could not be established; do not present it as a confirmed current state.",
+            "uncertain": "This report is uncertain, conflicting, or not sufficiently established; preserve the uncertainty and do not present it as confirmed.",
             "historical": "This information is retained as history and must not be presented as current.",
         }[currentness]
     return {
         "information_status": item.get("information_status"),
         "dependency_currentness": item.get("dependency_currentness"),
+        "epistemic_status": item.get("epistemic_status") or item.get("epistemic_state"),
         "currentness_status": currentness,
         "interpretation_limit": limit,
     }
