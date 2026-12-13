@@ -54,9 +54,9 @@ def collect_postgres_security_posture(bind):
         database_privileges = dict(connection.execute(text("""
             SELECT database.datname AS database_name,
                    pg_get_userbyid(database.datdba) AS database_owner,
-                   pg_has_database_privilege(current_user, database.oid, 'CONNECT') AS can_connect,
-                   pg_has_database_privilege(current_user, database.oid, 'CREATE') AS can_create_schema,
-                   pg_has_database_privilege(current_user, database.oid, 'TEMP') AS can_create_temp
+                   pg_has_database_privilege(current_user, database.oid, 'CONNECT'::text) AS can_connect,
+                   pg_has_database_privilege(current_user, database.oid, 'CREATE'::text) AS can_create_schema,
+                   pg_has_database_privilege(current_user, database.oid, 'TEMP'::text) AS can_create_temp
             FROM pg_database AS database
             WHERE database.datname = current_database()
         """)).mappings().one())
