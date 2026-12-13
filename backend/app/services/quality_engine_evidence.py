@@ -187,11 +187,15 @@ def validate_quality_evidence_envelope(
     source_run = next(item for item in workflow_runs if int(item["workflow_id"]) == 390605466)
     try:
         artifact_run_id = int(artifact.get("workflow_run_id") or 0)
+        artifact_run_attempt = int(artifact.get("workflow_run_attempt") or 0)
         ingestion_run_id = int(certification.get("ingestion_run_id") or 0)
         ingestion_run_attempt = int(certification.get("ingestion_run_attempt") or 0)
     except (TypeError, ValueError) as exc:
         raise ValueError("quality_evidence_workflow_run_identity_invalid") from exc
-    if artifact_run_id != int(source_run["run_id"]):
+    if (
+        artifact_run_id != int(source_run["run_id"])
+        or artifact_run_attempt != int(source_run["run_attempt"])
+    ):
         raise ValueError("quality_evidence_artifact_source_run_mismatch")
     if artifact.get("workflow") != REQUIRED_WORKFLOWS[390605466]:
         raise ValueError("quality_evidence_artifact_source_workflow_mismatch")
