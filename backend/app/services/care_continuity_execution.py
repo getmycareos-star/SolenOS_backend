@@ -1085,8 +1085,10 @@ def _persist_correction_dependency_reassessments(
         ]
         semantic_path_nodes = {
             (str(correction.target_type), str(correction.target_id)),
-            *(("care_assertion", value) for value in set(changed_ids + [related_id])),
         }
+        semantic_path_nodes.update(
+            ("care_assertion", value) for value in set(changed_ids + [related_id])
+        )
         dependency_path = [
             {"record_type": record_type, "record_id": record_id}
             for record_type, record_id in sorted(semantic_path_nodes)
