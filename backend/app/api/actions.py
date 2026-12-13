@@ -24,6 +24,7 @@ from app.services.action_lifecycle import ActionLifecycleService, ActionIdentity
 from app.services.caregiver_permissions import require_caregiver_permission
 
 
+router = APIRouter()
 
 extraction_engine = ActionExtractionEngine()
 normalization_service = ActionNormalizationService()

@@ -455,7 +455,8 @@
       "test_files": [
         "backend/tests/test_companion_response_contract.py",
         "backend/tests/test_unified_lcr_retrieval.py",
-        "backend/tests/test_companion_care_update_postgres.py"
+        "backend/tests/test_companion_care_update_postgres.py",
+        "backend/tests/test_companion_turn_leases.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [

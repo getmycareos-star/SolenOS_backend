@@ -306,10 +306,11 @@ def _load_correction_dependency_edges(
                     target_type="evidence", target_id=evidence_id.strip(),
                 ))
     for event in event_rows[:bounded_limit]:
-        if event.situation_id:
+        situation_id = getattr(event, "situation_id", None)
+        if situation_id:
             edges.append(SimpleNamespace(
-                id=f"situation-event:{event.situation_id}:{event.id}",
-                source_type="situation", source_id=str(event.situation_id),
+                id=f"situation-event:{situation_id}:{event.id}",
+                source_type="situation", source_id=str(situation_id),
                 relationship_type="summarizes",
                 target_type="care_event", target_id=str(event.id),
             ))
