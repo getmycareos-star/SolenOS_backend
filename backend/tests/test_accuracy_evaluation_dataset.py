@@ -39,6 +39,9 @@ def _case(root: Path, *, status="adjudicated", annotator_count=2):
                 {"reviewer_id": f"reviewer-{i}", "independent": True}
                 for i in range(annotator_count)
             ],
+            "adjudicator_id": "independent-adjudicator",
+            "adjudication_decision": "consensus",
+            "adjudicated_at": "2026-12-01T12:00:00+00:00",
         },
     }
 
@@ -62,6 +65,15 @@ def test_two_independent_human_annotators_make_a_case_gold_eligible(tmp_path: Pa
     errors, status = MODULE.validate_dataset(dataset, POLICY, root=tmp_path)
     assert errors == []
     assert status == "ready"
+
+
+def test_two_annotators_without_independent_adjudication_cannot_be_scored(tmp_path: Path):
+    case = _case(tmp_path)
+    case["annotation"].pop("adjudicator_id")
+    dataset = {"status": "ready", "cases": [case]}
+    errors, status = MODULE.validate_dataset(dataset, POLICY, root=tmp_path)
+    assert any("independent adjudicator distinct from the annotators" in error for error in errors)
+    assert status == "invalid"
 
 
 def test_single_annotator_is_rejected_for_gold_evaluation(tmp_path: Path):
