@@ -131,8 +131,6 @@ def test_runtime_role_certification_executes_against_real_postgresql():
     database_url = os.getenv("TEST_POSTGRES_URL") or os.getenv("DATABASE_URL") or ""
     if not database_url.startswith(("postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://")):
         pytest.skip("A real PostgreSQL connection is required for runtime-role SQL verification.")
-    if database_url.startswith("postgresql+psycopg://"):
-        database_url = database_url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
 
     engine = create_engine(database_url, pool_pre_ping=True)
     try:
