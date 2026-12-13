@@ -454,8 +454,16 @@ def extract_historical_person_voice_context_records(
             if item.get(key) is not None and str(item.get(key)).strip()
         }
         epistemic = str(item.get("epistemic_state") or item.get("epistemic_status") or "").strip().casefold()
+        information_status = str(item.get("information_status") or "").strip().casefold()
+        dependency_currentness = str(item.get("dependency_currentness") or "").strip().casefold()
         if (
-            not event_time_text or not statement
+            dependency_currentness != "current"
+            or any(token in information_status for token in (
+                "blocked", "unknown", "stale", "incomplete", "uncertain", "missing",
+                "conflicting", "unavailable", "not_current",
+            ))
+            or item.get("semantic_relationship_review_required") is True
+            or not event_time_text or not statement
             or len(status_values) > 1
             or status_values.intersection(_RETIRED_STATUSES | _NON_CURRENT_STATUSES)
             or (status_values and not status_values.issubset(_CURRENT_SOURCE_STATUSES | {"recorded", "reported"}))
@@ -527,8 +535,15 @@ def extract_person_identity_context_records(
             if item.get(key) is not None and str(item.get(key)).strip()
         }
         information_status = str(item.get("information_status") or "").strip().casefold()
+        dependency_currentness = str(item.get("dependency_currentness") or "").strip().casefold()
         if (
-            len(status_values) > 1
+            dependency_currentness != "current"
+            or any(token in information_status for token in (
+                "blocked", "unknown", "stale", "incomplete", "uncertain", "missing",
+                "conflicting", "unavailable", "not_current",
+            ))
+            or item.get("semantic_relationship_review_required") is True
+            or len(status_values) > 1
             or status_values.intersection(_RETIRED_STATUSES | _NON_CURRENT_STATUSES)
             or "contradictory" in status_values
             or information_status in (_RETIRED_STATUSES | _NON_CURRENT_STATUSES | _NON_CURRENT_INFORMATION_STATUSES)
