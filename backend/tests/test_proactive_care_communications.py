@@ -8,6 +8,8 @@ from app.core.change_enums import ChangeDirection, ChangeType, SignificanceVerdi
 from app.core.database import Base
 from app.core.uncertainty_enums import Priority
 from app.models.care import Caregiver, Evidence, Person
+from app.models.care_continuity import CareDependencyReassessment
+from app.models.care import Correction
 from app.models.change import Change
 from app.models.notifications import CareNotification, CarePushDelivery, CarePushSubscription
 from app.models.open_loop import OpenLoopRecord
