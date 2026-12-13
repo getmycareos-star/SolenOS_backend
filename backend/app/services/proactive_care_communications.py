@@ -480,6 +480,17 @@ def create_proactive_care_notifications(
     notifications; a previously surfaced question is not repeatedly notified
     unless its underlying record is updated.
     """
+    # Do not publish derived communications while correction impact cannot be
+    # completely enumerated. The LCR exposes the blocked state; notifications
+    # must not outlive evidence that is no longer trusted.
+    from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment
+    if has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=person_id,
+        dependent_type="__all_consumers__",
+        dependent_id="*",
+    ):
+        return 0
     caregivers = db.query(Caregiver).filter(Caregiver.person_id == person_id).all()
     if not caregivers:
         return 0
