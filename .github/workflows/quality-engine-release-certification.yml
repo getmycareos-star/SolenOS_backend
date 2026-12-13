@@ -136,6 +136,59 @@ jobs:
               core.notice(item.name + ": " + item.result + (item.url ? " (" + item.url + ")" : ""));
             }
 
+      - name: Verify uploaded Quality Engine artifact against GitHub's immutable digest
+        if: steps.certify.outputs.certification_state == 'success'
+        id: verify_source_artifact
+        uses: actions/github-script@v7
+        env:
+          SOURCE_SHA: ${{ steps.certify.outputs.source_sha }}
+          BACKEND_RUN_ID: ${{ steps.certify.outputs.backend_run_id }}
+        with:
+          script: |
+            const crypto = require("crypto");
+            const runId = Number(process.env.BACKEND_RUN_ID);
+            if (!Number.isSafeInteger(runId) || runId <= 0) {
+              throw new Error("Exact backend workflow run ID is unavailable.");
+            }
+            const expectedName = "solenos-quality-engine-evidence-" + process.env.SOURCE_SHA;
+            const listed = await github.rest.actions.listWorkflowRunArtifacts({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: runId,
+              per_page: 100,
+            });
+            const artifact = listed.data.artifacts.find(item =>
+              item.name === expectedName && item.expired !== true
+            );
+            if (!artifact || typeof artifact.digest !== "string") {
+              throw new Error("Source Quality Engine artifact or its GitHub digest is missing.");
+            }
+            const downloaded = await github.rest.actions.downloadArtifact({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              artifact_id: artifact.id,
+              archive_format: "zip",
+            });
+            const data = downloaded.data;
+            let archive;
+            if (Buffer.isBuffer(data)) {
+              archive = data;
+            } else if (data instanceof ArrayBuffer) {
+              archive = Buffer.from(data);
+            } else if (ArrayBuffer.isView(data)) {
+              archive = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+            } else if (typeof data === "string") {
+              archive = Buffer.from(data, "binary");
+            } else {
+              throw new Error("GitHub artifact download returned an unsupported binary representation.");
+            }
+            const actual = "sha256:" + crypto.createHash("sha256").update(archive).digest("hex");
+            if (actual !== artifact.digest) {
+              throw new Error("Downloaded source artifact digest does not match GitHub's immutable artifact digest.");
+            }
+            core.setOutput("artifact_digest", artifact.digest);
+            core.notice("Source artifact digest verified: " + artifact.digest);
+
       - name: Download exact-SHA Quality Engine source artifact
         if: steps.certify.outputs.certification_state == 'success'
         uses: actions/download-artifact@v4
