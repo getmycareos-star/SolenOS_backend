@@ -28,6 +28,7 @@ class _Connection:
         assert "pg_has_role" in sql
         assert "access_policy_decisions" in sql
         assert "has_table_privilege" in sql
+        assert "pg_has_database_privilege(current_user, current_database(), 'create'::text)" in sql
         return _Result(self.checks)
 
 
