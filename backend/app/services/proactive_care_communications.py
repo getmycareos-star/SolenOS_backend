@@ -465,6 +465,24 @@ def _create_active_notification(db: Session, notification: CareNotification) -> 
         raise
 
 
+def _withhold_notifications_for_incomplete_dependency_impact(
+    db: Session,
+    person_id: str,
+    timestamp: datetime,
+) -> int:
+    active = db.query(CareNotification).filter(
+        CareNotification.person_id == person_id,
+        CareNotification.status == "active",
+    ).all()
+    for notification in active:
+        notification.status = "superseded"
+        notification.resolution_reason = "dependency_impact_incomplete"
+        notification.resolved_at = timestamp
+        notification.updated_at = timestamp
+        _cancel_pending_pushes(db, notification.id, "dependency_impact_incomplete")
+    return len(active)
+
+
 def create_proactive_care_notifications(
     db: Session,
     person_id: str,
@@ -484,18 +502,20 @@ def create_proactive_care_notifications(
     # completely enumerated. The LCR exposes the blocked state; notifications
     # must not outlive evidence that is no longer trusted.
     from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment
+    timestamp = _as_utc(now or datetime.now(timezone.utc))
     if has_unresolved_care_dependency_reassessment(
         db,
         person_id=person_id,
         dependent_type="__all_consumers__",
         dependent_id="*",
     ):
-        return 0
+        return _withhold_notifications_for_incomplete_dependency_impact(
+            db, person_id, timestamp,
+        )
     caregivers = db.query(Caregiver).filter(Caregiver.person_id == person_id).all()
     if not caregivers:
         return 0
 
-    timestamp = now or datetime.now(timezone.utc)
     _close_obsolete_notifications(db, person_id, timestamp)
     created = 0
 
