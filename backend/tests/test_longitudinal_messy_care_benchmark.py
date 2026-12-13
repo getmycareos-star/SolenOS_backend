@@ -98,26 +98,37 @@ def override_get_db():
 def isolated_database():
     if engine.dialect.name != "postgresql":
         raise RuntimeError("The longitudinal messy-care benchmark must run against PostgreSQL.")
-    # The CI PostgreSQL database is migrated before this suite starts. Never
-    # drop migrated production-shaped tables: foreign keys and append-only
-    # audit history intentionally make metadata.drop_all unsafe here.
-    # Reset only row data in this disposable CI database, preserving the
-    # migration-owned schema and alembic_version.
+
+    # This workflow provisions a fresh, disposable PostgreSQL service for the
+    # benchmark job. Test identities are deterministic and unique per scenario;
+    # the database must therefore be empty before the suite starts. Never
+    # TRUNCATE or CASCADE across the migrated schema: append-only authorization,
+    # privacy and audit ledgers intentionally reject destructive cleanup.
     from sqlalchemy import inspect, text
 
     table_names = [
         name for name in inspect(engine).get_table_names()
         if name != "alembic_version"
     ]
-    if table_names:
-        quoted = ", ".join(f'"{name.replace(chr(34), chr(34) * 2)}"' for name in table_names)
-        with engine.begin() as connection:
-            connection.execute(text(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE"))
+    occupied_tables = []
+    with engine.connect() as connection:
+        for name in table_names:
+            quoted_name = '"' + name.replace('"', '""') + '"'
+            has_rows = connection.execute(
+                text(f"SELECT EXISTS (SELECT 1 FROM {quoted_name} LIMIT 1)")
+            ).scalar()
+            if has_rows:
+                occupied_tables.append(name)
+    if occupied_tables:
+        raise RuntimeError(
+            "The longitudinal benchmark requires a fresh disposable PostgreSQL "
+            f"database; refusing destructive cleanup of populated tables: {sorted(occupied_tables)}"
+        )
 
     app.dependency_overrides[get_db] = override_get_db
     main_module.SessionLocal = TestingSessionLocal
     yield
-    app.dependency_overrides.clear()
+    app.dependency_overrides.pop(get_db, None)
     main_module.SessionLocal = DefaultSessionLocal
 
 
