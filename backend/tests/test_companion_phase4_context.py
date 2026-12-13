@@ -1418,6 +1418,7 @@ def test_person_voice_topic_filter_includes_identity_routines_priorities_and_dec
             },
             "created_by_caregiver_id": "caregiver-1",
             "assertion_status": "reported",
+            "dependency_currentness": "current",
             "epistemic_state": "reported",
         })
     result = extract_explicit_person_voice_records({"sources": {"assertions": {"items": items}}})
@@ -1502,6 +1503,7 @@ def test_caregiver_reported_identity_context_is_retrieved_without_becoming_perso
         "source_text": "Her daughter reports that she has always enjoyed gardening and old jazz records.",
         "source_label": "Daughter's account",
         "assertion_status": "reported",
+        "dependency_currentness": "current",
         "epistemic_state": "reported",
         "recorded_at": "2026-12-01T10:00:00+00:00",
         "source_context": {
@@ -1579,6 +1581,7 @@ def test_historical_person_voice_retrieval_preserves_all_domains_without_current
         "source_text": "The person said this in a conversation in 2021.",
         "event_time_text": "A conversation in 2021",
         "assertion_status": "reported",
+        "dependency_currentness": "current",
         "epistemic_state": "reported",
         "recorded_at": "2026-12-01T10:00:00+00:00",
         "source_context": {
