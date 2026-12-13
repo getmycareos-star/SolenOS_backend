@@ -29,6 +29,9 @@ class _Connection:
         assert "access_policy_decisions" in sql
         assert "has_table_privilege" in sql
         assert "pg_has_database_privilege(current_user, current_database(), 'create'::text)" in sql
+        assert "pg_has_role(current_user, granted.oid, 'member'::text)" in sql
+        assert "has_schema_privilege(current_user, namespace.oid, 'create'::text)" in sql
+        assert "has_table_privilege(current_user, relation.oid, 'truncate'::text)" in sql
         return _Result(self.checks)
 
 
