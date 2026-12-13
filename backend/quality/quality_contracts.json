@@ -657,10 +657,12 @@
         ],
         "concurrent_write": [
           "backend/tests/test_caregiver_access_postgres.py::test_postgres_two_caregivers_concurrent_evidence_writes_preserve_attribution_and_shared_reads"
+        ],
+        "timeout_after_commit": [
+          "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped"
         ]
       },
       "uncovered_failure_modes": [
-        "timeout_after_commit",
         "migration_head_mismatch"
       ]
     },
