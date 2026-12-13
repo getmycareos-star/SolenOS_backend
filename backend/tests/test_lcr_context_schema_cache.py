@@ -243,3 +243,85 @@ def test_shared_lcr_context_runs_semantic_relationship_review_over_full_person_s
     finally:
         _load_source_schema.cache_clear()
         engine.dispose()
+
+
+def test_shared_lcr_context_hides_handoffs_and_timeline_items_with_pending_correction_review():
+    from sqlalchemy import DateTime, JSON, Text
+    from sqlalchemy.orm import Session
+    from app.services.lcr_context import build_lcr_context
+
+    _load_source_schema.cache_clear()
+    engine = create_engine("sqlite:///:memory:")
+    metadata = MetaData()
+    handoffs = Table(
+        "caregiver_handoffs", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("responsibility_type", String),
+        Column("scope", Text),
+        Column("context", JSON),
+        Column("acceptance_status", String),
+        Column("timestamp", DateTime(timezone=True)),
+        Column("created_at", DateTime(timezone=True)),
+    )
+    timeline = Table(
+        "care_timeline_entries", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("source_type", String),
+        Column("source_id", String),
+        Column("entry_type", String),
+        Column("title", String),
+        Column("summary", Text),
+        Column("occurred_at", DateTime(timezone=True)),
+        Column("evidence_ids", JSON),
+        Column("epistemic_status", String),
+        Column("is_projection", String),
+        Column("created_at", DateTime(timezone=True)),
+    )
+    reassessments = Table(
+        "care_dependency_reassessments", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("dependent_type", String, nullable=False),
+        Column("dependent_id", String, nullable=False),
+        Column("outcome_status", String, nullable=False),
+        Column("supersedes_id", String),
+    )
+    metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(handoffs.insert(), [
+            {"id": "handoff-reviewed", "person_id": "person-a", "responsibility_type": "medication",
+             "scope": "morning medication", "context": "reviewed after correction", "acceptance_status": "accepted"},
+            {"id": "handoff-pending", "person_id": "person-a", "responsibility_type": "mobility",
+             "scope": "walking support", "context": "must not remain current-looking", "acceptance_status": "accepted"},
+        ])
+        connection.execute(timeline.insert(), [
+            {"id": "timeline-reviewed", "person_id": "person-a", "entry_type": "care_change",
+             "title": "Reviewed timeline item", "summary": "Rechecked after correction."},
+            {"id": "timeline-pending", "person_id": "person-a", "entry_type": "care_change",
+             "title": "Pending timeline item", "summary": "Must be withheld pending review."},
+        ])
+        connection.execute(reassessments.insert(), [
+            {"id": "h-review-required", "person_id": "person-a", "dependent_type": "caregiver_handoff",
+             "dependent_id": "handoff-reviewed", "outcome_status": "review_required"},
+            {"id": "h-reviewed", "person_id": "person-a", "dependent_type": "caregiver_handoff",
+             "dependent_id": "handoff-reviewed", "outcome_status": "reviewed_current", "supersedes_id": "h-review-required"},
+            {"id": "h-pending", "person_id": "person-a", "dependent_type": "caregiver_handoff",
+             "dependent_id": "handoff-pending", "outcome_status": "review_required"},
+            {"id": "t-review-required", "person_id": "person-a", "dependent_type": "care_timeline_entry",
+             "dependent_id": "timeline-reviewed", "outcome_status": "review_required"},
+            {"id": "t-reviewed", "person_id": "person-a", "dependent_type": "care_timeline_entry",
+             "dependent_id": "timeline-reviewed", "outcome_status": "reviewed_current", "supersedes_id": "t-review-required"},
+            {"id": "t-pending", "person_id": "person-a", "dependent_type": "care_timeline_entry",
+             "dependent_id": "timeline-pending", "outcome_status": "review_required"},
+        ])
+
+    try:
+        with Session(engine) as db:
+            context = build_lcr_context(db, "person-a", only_sources={"handoffs", "timeline"})
+        assert [item["id"] for item in context["sources"]["handoffs"]["items"]] == ["handoff-reviewed"]
+        assert [item["id"] for item in context["sources"]["timeline"]["items"]] == ["timeline-reviewed"]
+    finally:
+        _load_source_schema.cache_clear()
+        engine.dispose()
