@@ -1649,7 +1649,7 @@ def test_shared_coordinator_rejects_registered_action_from_another_person(monkey
     reconciled.assert_not_called()
     db.commit.assert_not_called()
 
-def test_shared_coordinator_binds_correction_to_its_exact_superseded_event():
+def test_shared_coordinator_binds_correction_to_its_exact_superseded_event(monkeypatch):
     person = SimpleNamespace(id="person-correction")
     event = SimpleNamespace(
         id="event-correction-target", person_id=person.id,
@@ -1669,24 +1669,39 @@ def test_shared_coordinator_binds_correction_to_its_exact_superseded_event():
         CareEvent: event,
     })
     reconciled = Mock()
-    monkeypatch = pytest.MonkeyPatch()
-    try:
-        monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
-        result = execution.execute_care_continuity_reconciliation(
-            db,
-            person.id,
-            workflow="caregiver_correction_applied",
-            correction_id=correction.id,
-            source_event_id=event.id,
-        )
-        assert result["correction_id"] == correction.id
-        assert result["source_event_id"] == event.id
-        reconciled.assert_called_once_with(
-            db, person.id, None, protected_assertion_ids=None,
-        )
-        db.commit.assert_not_called()
-    finally:
-        monkeypatch.undo()
+    monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
+    # Isolate exact correction-to-event binding. The test explicitly supplies
+    # a complete, successfully loaded dependency graph with no dependents;
+    # graph-unavailable behavior remains covered by separate fail-closed tests.
+    monkeypatch.setattr(
+        execution,
+        "_load_correction_dependency_edges",
+        lambda *args, **kwargs: ([], False),
+    )
+    monkeypatch.setattr(
+        execution,
+        "_validate_typed_dependency_impact_endpoints",
+        lambda *args, **kwargs: {
+            "complete": True,
+            "verified_impacted_count": 1,
+            "invalid_endpoint_count": 0,
+            "invalid_impacted_count": 0,
+            "invalid_endpoints": [],
+        },
+    )
+    result = execution.execute_care_continuity_reconciliation(
+        db,
+        person.id,
+        workflow="caregiver_correction_applied",
+        correction_id=correction.id,
+        source_event_id=event.id,
+    )
+    assert result["correction_id"] == correction.id
+    assert result["source_event_id"] == event.id
+    reconciled.assert_called_once_with(
+        db, person.id, None, protected_assertion_ids=None,
+    )
+    db.commit.assert_not_called()
 
 def test_shared_coordinator_preserves_related_evidence_status_without_promoting_it_to_active_source():
     person = SimpleNamespace(id="person-related-evidence")
