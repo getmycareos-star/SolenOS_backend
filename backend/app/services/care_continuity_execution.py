@@ -1098,6 +1098,9 @@ def _persist_correction_dependency_reassessments(
         ))
         semantic_review_created += 1
 
+    created += semantic_review_created
+    existing_count += semantic_review_existing
+
     # If the dependency graph could not be proven complete, persist a
     # person-wide derived-output barrier. A partial list of known dependents is
     # not permission to keep unenumerated decisions, appointments, handoffs or
@@ -1166,6 +1169,8 @@ def _persist_correction_dependency_reassessments(
         "existing_count": existing_count,
         "impacted_count": len(impacted),
         "impact_complete": impact.get("impact_complete") is True,
+        "semantic_review_created_count": semantic_review_created,
+        "semantic_review_existing_count": semantic_review_existing,
     }
 
 
