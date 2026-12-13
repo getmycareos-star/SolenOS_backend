@@ -314,6 +314,15 @@ def test_shared_lcr_context_hides_handoffs_and_timeline_items_with_pending_corre
         Column("is_projection", String),
         Column("created_at", DateTime(timezone=True)),
     )
+    daily = Table(
+        "daily_intelligence", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("intelligence_date", DateTime(timezone=True)),
+        Column("daily_summary", Text),
+        Column("source_revision_vector", JSON),
+        Column("generated_at", DateTime(timezone=True)),
+    )
     reassessments = Table(
         "care_dependency_reassessments", metadata,
         Column("id", String, primary_key=True),
@@ -395,6 +404,12 @@ def test_person_wide_incomplete_dependency_barrier_withholds_every_handoff_proje
              "responsibility_type": "care", "scope": "daily support",
              "context": "dependency graph incomplete", "acceptance_status": "accepted"},
         ])
+        connection.execute(daily.insert(), [
+            {"id": "daily-summary-must-be-withheld", "person_id": "person-a",
+             "intelligence_date": datetime(2026, 12, 1, tzinfo=timezone.utc),
+             "daily_summary": "Summary built before dependency graph was complete.",
+             "source_revision_vector": []},
+        ])
         connection.execute(reassessments.insert(), [
             {"id": "global-pending", "person_id": "person-a",
              "dependent_type": "__all_consumers__", "dependent_id": "*",
@@ -402,9 +417,11 @@ def test_person_wide_incomplete_dependency_barrier_withholds_every_handoff_proje
         ])
     try:
         with Session(engine) as db:
-            context = build_lcr_context(db, "person-a", only_sources={"handoffs"})
+            context = build_lcr_context(db, "person-a", only_sources={"handoffs", "daily_intelligence"})
         assert context["sources"]["handoffs"]["items"] == []
         assert context["sources"]["handoffs"]["returned_count"] == 0
+        assert context["sources"]["daily_intelligence"]["items"] == []
+        assert context["sources"]["daily_intelligence"]["returned_count"] == 0
     finally:
         _load_source_schema.cache_clear()
         engine.dispose()
