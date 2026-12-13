@@ -157,6 +157,8 @@ def validate_quality_evidence_envelope(
         try:
             workflow_id = int(item.get("workflow_id") or 0)
             run_id = int(item.get("run_id") or 0)
+            run_number = int(item.get("run_number") or 0)
+            run_attempt = int(item.get("run_attempt") or 0)
         except (TypeError, ValueError) as exc:
             raise ValueError("quality_evidence_workflow_identity_invalid") from exc
         if (
@@ -170,7 +172,8 @@ def validate_quality_evidence_envelope(
         if item.get("name") != REQUIRED_WORKFLOWS[workflow_id]:
             raise ValueError("quality_evidence_workflow_name_mismatch")
         if (
-            run_id <= 0 or item.get("head_sha") != commit_sha
+            run_id <= 0 or run_number <= 0 or run_attempt <= 0
+            or item.get("head_sha") != commit_sha
             or item.get("head_branch") != "main" or item.get("event") != "push"
             or item.get("status") != "completed" or item.get("conclusion") != "success"
             or item.get("url") != (
