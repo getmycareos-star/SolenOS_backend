@@ -683,9 +683,11 @@ def _load_semantic_correction_review_candidates(
             ):
                 # A corrected source must remain available as historical input
                 # to relationship discovery, but only as a review candidate.
-                evaluation_rows.append(SimpleNamespace(**{
+                corrected_source = {
                     field: getattr(row, field, None) for field in evaluation_fields
-                }, assertion_status="reported"))
+                }
+                corrected_source["assertion_status"] = "reported"
+                evaluation_rows.append(SimpleNamespace(**corrected_source))
             else:
                 evaluation_rows.append(row)
         evaluation = evaluate_semantic_relationship_candidates(
