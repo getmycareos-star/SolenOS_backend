@@ -2400,3 +2400,56 @@ def test_correction_semantic_scan_truncation_blocks_completeness_claim():
     assert result["complete"] is False
     assert result["truncated"] is True
     assert result["status"] == "indeterminate_truncated"
+
+
+def test_semantic_relationship_candidate_is_persisted_as_review_only_not_dependency_edge():
+    correction = SimpleNamespace(
+        id="correction-semantic-review",
+        target_type="care_assertion",
+        target_id="assertion-corrected",
+    )
+    db = _session({
+        CareStateRevision: [],
+        CareDependencyReassessment: None,
+    })
+    result = execution._persist_correction_dependency_reassessments(
+        db,
+        person_id="person-semantic-review",
+        correction=correction,
+        impact={
+            "changed_record": {"record_type": "care_assertion", "record_id": "assertion-corrected"},
+            "impact_complete": True,
+            "impacted_records": [],
+            "semantic_review_candidates": [{
+                "candidate_id": "semantic-candidate-1",
+                "left_assertion_id": "assertion-corrected",
+                "right_assertion_id": "assertion-related",
+                "changed_assertion_ids": ["assertion-corrected"],
+                "related_assertion_id": "assertion-related",
+                "candidate_relation": "possible_contradiction",
+                "temporal_status": "overlapping_observation_windows",
+                "context_status": "context_differs",
+                "reporter_relation": "different_reporters",
+                "uncertainty_present": False,
+                "negation_mismatch": True,
+            }],
+        },
+        caregiver_id="caregiver-semantic-review",
+    )
+    review = next(
+        item for call in db.add.call_args_list
+        for item in call.args
+        if isinstance(item, CareDependencyReassessment)
+        and item.dependent_type == "semantic_relationship_candidate"
+    )
+    assert result["status"] == "review_required"
+    assert result["semantic_review_created_count"] == 1
+    assert review.dependent_id == "semantic-candidate-1"
+    assert review.consumer_kind == "semantic_review"
+    assert review.reason_code == "semantic_relationship_candidate"
+    assert review.outcome_status == "review_required"
+    assert review.dependency_path == [
+        {"record_type": "care_assertion", "record_id": "assertion-corrected"},
+        {"record_type": "care_assertion", "record_id": "assertion-related"},
+    ]
+    assert "automatic_relationship_write" in review.review_rationale
