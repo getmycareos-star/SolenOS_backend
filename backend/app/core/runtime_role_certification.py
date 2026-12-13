@@ -27,8 +27,8 @@ _QUERY = text("""
             SELECT 1
             FROM pg_roles AS granted
             WHERE (
-                pg_has_role(current_user, granted.oid, 'MEMBER')
-                OR pg_has_role(session_user, granted.oid, 'MEMBER')
+                pg_has_role(current_user, granted.oid, 'MEMBER'::text)
+                OR pg_has_role(session_user, granted.oid, 'MEMBER'::text)
             )
               AND (
                 granted.rolsuper
@@ -53,17 +53,17 @@ _QUERY = text("""
             WHERE relation.relkind IN ('r', 'p')
               AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
               AND (
-                pg_has_role(current_user, owner.oid, 'MEMBER')
-                OR pg_has_role(session_user, owner.oid, 'MEMBER')
+                pg_has_role(current_user, owner.oid, 'MEMBER'::text)
+                OR pg_has_role(session_user, owner.oid, 'MEMBER'::text)
               )
         ) AS no_application_table_ownership,
         NOT (
-            pg_has_database_privilege(current_user, current_database(), 'CREATE'::text)
+            pg_has_database_privilege(current_user, current_database(), 'CREATE'::text::text)
             OR EXISTS (
                 SELECT 1
                 FROM pg_namespace AS namespace
                 WHERE namespace.nspname NOT IN ('pg_catalog', 'information_schema')
-                  AND has_schema_privilege(current_user, namespace.oid, 'CREATE')
+                  AND has_schema_privilege(current_user, namespace.oid, 'CREATE'::text)
             )
         ) AS no_database_or_schema_ddl,
         NOT EXISTS (
@@ -73,8 +73,8 @@ _QUERY = text("""
             WHERE relation.relkind IN ('r', 'p')
               AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
               AND (
-                has_table_privilege(current_user, relation.oid, 'TRUNCATE')
-                OR has_table_privilege(current_user, relation.oid, 'TRIGGER')
+                has_table_privilege(current_user, relation.oid, 'TRUNCATE'::text)
+                OR has_table_privilege(current_user, relation.oid, 'TRIGGER'::text)
               )
         ) AS no_application_table_ddl,
         EXISTS (
@@ -93,10 +93,10 @@ _QUERY = text("""
               AND relation.relname = 'access_policy_decisions'
               AND relation.relkind IN ('r', 'p')
               AND (
-                has_table_privilege(current_user, relation.oid, 'UPDATE')
-                OR has_table_privilege(current_user, relation.oid, 'DELETE')
-                OR has_table_privilege(current_user, relation.oid, 'TRUNCATE')
-                OR has_table_privilege(current_user, relation.oid, 'TRIGGER')
+                has_table_privilege(current_user, relation.oid, 'UPDATE'::text)
+                OR has_table_privilege(current_user, relation.oid, 'DELETE'::text)
+                OR has_table_privilege(current_user, relation.oid, 'TRUNCATE'::text)
+                OR has_table_privilege(current_user, relation.oid, 'TRIGGER'::text)
               )
         ) AS no_scal_ledger_mutation_privilege,
         NOT EXISTS (
@@ -105,7 +105,7 @@ _QUERY = text("""
             JOIN pg_namespace AS namespace ON namespace.oid = p.pronamespace
             WHERE p.prosecdef
               AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
-              AND has_function_privilege(current_user, p.oid, 'EXECUTE')
+              AND has_function_privilege(current_user, p.oid, 'EXECUTE'::text)
         ) AS no_executable_security_definer_functions
     FROM pg_roles AS current_role_meta
     JOIN pg_roles AS session_role_meta ON session_role_meta.rolname = session_user
