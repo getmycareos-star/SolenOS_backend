@@ -566,11 +566,12 @@
         ],
         "false_completion": [
           "backend/tests/test_handoff_postgres_integration.py::test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke"
+        ],
+        "delivery_retry": [
+          "backend/tests/test_handoff_postgres_integration.py::test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke"
         ]
       },
-      "uncovered_failure_modes": [
-        "delivery_retry"
-      ]
+      "uncovered_failure_modes": []
     },
     {
       "id": "QG-POSTGRES-001",
