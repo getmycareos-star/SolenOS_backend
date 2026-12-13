@@ -325,3 +325,51 @@ def test_shared_lcr_context_hides_handoffs_and_timeline_items_with_pending_corre
     finally:
         _load_source_schema.cache_clear()
         engine.dispose()
+
+
+def test_person_wide_incomplete_dependency_barrier_withholds_every_handoff_projection():
+    from sqlalchemy import Text
+    from sqlalchemy.orm import Session
+    from app.services.lcr_context import build_lcr_context
+
+    _load_source_schema.cache_clear()
+    engine = create_engine("sqlite:///:memory:")
+    metadata = MetaData()
+    handoffs = Table(
+        "caregiver_handoffs", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("responsibility_type", String),
+        Column("scope", Text),
+        Column("context", Text),
+        Column("acceptance_status", String),
+    )
+    reassessments = Table(
+        "care_dependency_reassessments", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("dependent_type", String, nullable=False),
+        Column("dependent_id", String, nullable=False),
+        Column("outcome_status", String, nullable=False),
+        Column("supersedes_id", String),
+    )
+    metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(handoffs.insert(), [
+            {"id": "handoff-must-be-withheld", "person_id": "person-a",
+             "responsibility_type": "care", "scope": "daily support",
+             "context": "dependency graph incomplete", "acceptance_status": "accepted"},
+        ])
+        connection.execute(reassessments.insert(), [
+            {"id": "global-pending", "person_id": "person-a",
+             "dependent_type": "__all_consumers__", "dependent_id": "*",
+             "outcome_status": "review_required"},
+        ])
+    try:
+        with Session(engine) as db:
+            context = build_lcr_context(db, "person-a", only_sources={"handoffs"})
+        assert context["sources"]["handoffs"]["items"] == []
+        assert context["sources"]["handoffs"]["returned_count"] == 0
+    finally:
+        _load_source_schema.cache_clear()
+        engine.dispose()
