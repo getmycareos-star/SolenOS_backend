@@ -74,11 +74,12 @@
         ],
         "responsibility_transfer_requires_acceptance": [
           "backend/tests/test_caregiver_access_postgres.py::test_postgres_responsibility_transfer_requires_acceptance_and_preserves_history"
+        ],
+        "no_partial_mutation": [
+          "backend/tests/test_caregiver_access_transitions.py::test_caregiver_session_cannot_cross_person_scope_or_download_foreign_evidence"
         ]
       },
-      "uncovered_failure_modes": [
-        "no_partial_mutation"
-      ]
+      "uncovered_failure_modes": []
     },
     {
       "id": "QG-LCR-PROMOTION-001",
