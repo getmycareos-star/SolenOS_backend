@@ -3754,6 +3754,106 @@ def build_lcr_context(
                 minimum_token_overlap=0.12,
                 max_pairs=10000,
             )
+
+            # Correction-triggered semantic review events are separate from
+            # explicit dependency edges. Rehydrate them here so a superseded
+            # source assertion remains visible as a review candidate without
+            # being reintroduced as current evidence.
+            reassessment_table = metadata.tables.get("care_dependency_reassessments")
+            candidate_review_rows: list[dict[str, Any]] = []
+            if (
+                reassessment_table is not None
+                and {
+                    "person_id", "dependent_type", "dependent_id", "outcome_status",
+                    "supersedes_id", "review_rationale", "created_at",
+                }.issubset(reassessment_table.c.keys())
+            ):
+                candidate_review_rows = [
+                    dict(row) for row in db.execute(
+                        select(
+                            reassessment_table.c.dependent_id,
+                            reassessment_table.c.outcome_status,
+                            reassessment_table.c.supersedes_id,
+                            reassessment_table.c.review_rationale,
+                            reassessment_table.c.created_at,
+                        ).where(
+                            reassessment_table.c.person_id == str(person_id),
+                            reassessment_table.c.dependent_type == "semantic_relationship_candidate",
+                        ).order_by(
+                            reassessment_table.c.created_at.asc(),
+                            reassessment_table.c.dependent_id.asc(),
+                        )
+                    ).mappings().all()
+                ]
+            reviewed_candidate_review_ids = {
+                str(row.get("supersedes_id"))
+                for row in candidate_review_rows
+                if row.get("outcome_status") in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
+                and row.get("supersedes_id")
+            }
+            review_state_by_candidate: dict[str, str] = {}
+            latest_review_rationale: dict[str, dict[str, Any]] = {}
+            for review_row in candidate_review_rows:
+                candidate_id = str(review_row.get("dependent_id") or "")
+                if not candidate_id:
+                    continue
+                outcome = str(review_row.get("outcome_status") or "")
+                if outcome == "review_required" and str(review_row.get("id") or "") not in reviewed_candidate_review_ids:
+                    review_state_by_candidate[candidate_id] = "correction_review_required"
+                elif outcome in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}:
+                    review_state_by_candidate[candidate_id] = outcome
+                raw_rationale = review_row.get("review_rationale")
+                if isinstance(raw_rationale, str):
+                    try:
+                        raw_rationale = json.loads(raw_rationale)
+                    except (TypeError, ValueError):
+                        raw_rationale = {}
+                if isinstance(raw_rationale, dict):
+                    latest_review_rationale[candidate_id] = raw_rationale
+
+            all_assertions_by_id = {
+                str(row.get("id")): row for row in all_assertions if row.get("id") is not None
+            }
+            candidates_by_id = {
+                str(candidate.get("candidate_id")): candidate
+                for candidate in semantic_relationship_evaluation.get("candidates", [])
+                if candidate.get("candidate_id")
+            }
+            for candidate_id, review_state in review_state_by_candidate.items():
+                if candidate_id in candidates_by_id:
+                    candidate = candidates_by_id[candidate_id]
+                    candidate["correction_review_status"] = review_state
+                    candidate["correction_review_rationale"] = latest_review_rationale.get(candidate_id)
+                    candidate["semantic_relationship_review_required"] = True
+                    continue
+                rationale = latest_review_rationale.get(candidate_id, {})
+                left_id = str(rationale.get("left_assertion_id") or "")
+                right_id = str(rationale.get("right_assertion_id") or "")
+                if not left_id or not right_id:
+                    continue
+                if left_id not in all_assertions_by_id or right_id not in all_assertions_by_id:
+                    continue
+                candidate = {
+                    "candidate_id": candidate_id,
+                    "left_assertion_id": left_id,
+                    "right_assertion_id": right_id,
+                    "candidate_relation": rationale.get("candidate_relation") or "possible_related_reports",
+                    "temporal_status": rationale.get("temporal_status") or "event_time_unresolved",
+                    "event_gap_days": rationale.get("event_gap_days"),
+                    "context_status": rationale.get("context_status") or "context_not_comparable",
+                    "reporter_relation": rationale.get("reporter_relation") or "reporter_unknown",
+                    "uncertainty_present": bool(rationale.get("uncertainty_present")),
+                    "negation_mismatch": bool(rationale.get("negation_mismatch")),
+                    "correction_review_status": review_state,
+                    "correction_review_rationale": rationale,
+                    "semantic_relationship_review_required": True,
+                    "requires_human_review": True,
+                    "does_not_establish_truth_or_causation": True,
+                    "rehydrated_from_correction_review_ledger": True,
+                }
+                semantic_relationship_evaluation.setdefault("candidates", []).append(candidate)
+                candidates_by_id[candidate_id] = candidate
+
             candidates_by_assertion: dict[str, list[dict[str, Any]]] = {}
             for candidate in semantic_relationship_evaluation.get("candidates", []):
                 for assertion_id in (
