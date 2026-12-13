@@ -1083,9 +1083,13 @@ def _persist_correction_dependency_reassessments(
         changed_ids = [
             str(value) for value in (candidate.get("changed_assertion_ids") or []) if value
         ]
+        semantic_path_nodes = {
+            (str(correction.target_type), str(correction.target_id)),
+            *(("care_assertion", value) for value in set(changed_ids + [related_id])),
+        }
         dependency_path = [
-            {"record_type": "care_assertion", "record_id": value}
-            for value in sorted(set(changed_ids + [related_id]))
+            {"record_type": record_type, "record_id": record_id}
+            for record_type, record_id in sorted(semantic_path_nodes)
         ]
         revision_vector = []
         for node in dependency_path:
