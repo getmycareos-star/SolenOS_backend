@@ -173,3 +173,48 @@ def test_postgres_adversarial_person_scope_conflict_correction_and_partial_retri
             db.query(Person).filter(Person.id.in_([person_a, person_b])).delete(synchronize_session=False)
             db.commit()
         engine.dispose()
+
+
+def test_overlapping_observation_windows_are_distinguished_from_separate_reports():
+    rows = [
+        assertion(
+            "window-a", "shortness of breath",
+            occurred_at=None,
+            observed_at=None,
+            source_context={
+                "observation_window_start": "2026-01-01T08:00:00Z",
+                "observation_window_end": "2026-01-01T12:00:00Z",
+                "setting": "home",
+            },
+        ),
+        assertion(
+            "window-b", "difficulty breathing",
+            occurred_at=None,
+            observed_at=None,
+            source_context={
+                "observation_window_start": "2026-01-01T11:00:00Z",
+                "observation_window_end": "2026-01-01T14:00:00Z",
+                "setting": "clinic",
+            },
+        ),
+    ]
+    result = evaluate_semantic_relationship_candidates(
+        rows, person_id="person-a", minimum_token_overlap=0.1,
+    )
+    candidate = result["candidates"][0]
+    assert candidate["temporal_status"] == "overlapping_observation_windows"
+    assert candidate["event_gap_days"] == 0
+    assert candidate["context_status"] == "context_differs"
+
+
+def test_recording_time_is_reported_but_never_substituted_for_missing_event_time():
+    rows = [
+        assertion("delayed-a", "confusion", occurred_at=None, observed_at=None,
+                  recorded_at=datetime(2026, 1, 1, tzinfo=timezone.utc)),
+        assertion("delayed-b", "confusion", occurred_at=None, observed_at=None,
+                  recorded_at=datetime(2026, 1, 2, tzinfo=timezone.utc)),
+    ]
+    result = evaluate_semantic_relationship_candidates(rows, person_id="person-a")
+    candidate = result["candidates"][0]
+    assert candidate["temporal_status"] == "event_time_unresolved"
+    assert candidate["recording_delay_hours"] == 24
