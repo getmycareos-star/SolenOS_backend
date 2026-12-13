@@ -1070,6 +1070,10 @@ def _persist_correction_dependency_reassessments(
                 "revision_status": "known" if revision_number is not None else "no_revision_record",
             })
         review_summary = {
+            "left_assertion_id": candidate.get("left_assertion_id"),
+            "right_assertion_id": candidate.get("right_assertion_id"),
+            "changed_assertion_ids": sorted(set(changed_ids)),
+            "related_assertion_id": related_id,
             "candidate_relation": candidate.get("candidate_relation"),
             "temporal_status": candidate.get("temporal_status"),
             "event_gap_days": candidate.get("event_gap_days"),
