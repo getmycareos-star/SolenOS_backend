@@ -96,6 +96,7 @@ def test_only_accepted_reported_companion_observations_enter_behavioural_project
         "field": "care_observation",
         "assertion_kind": "time_bound_observation",
         "assertion_status": "caregiver_reviewed",
+        "dependency_currentness": "current",
         "source_label": "Daughter via Companion",
         "epistemic_state": "reported",
         "asserted_value": "Mum became distressed while bathing.",
@@ -134,6 +135,7 @@ def test_companion_assertion_with_retired_or_unverifiable_linked_evidence_is_exc
         "field": "care_observation",
         "assertion_kind": "time_bound_observation",
         "assertion_status": "accepted",
+        "dependency_currentness": "current",
         "epistemic_state": "reported",
         "asserted_value": "Mum became distressed.",
         "source_text": "Mum became distressed.",
@@ -249,3 +251,36 @@ def test_cide_does_not_upgrade_routine_temporal_associations_to_prompt_review():
     assert all(item["status"] == "advisory_not_actioned" for item in result["decision_candidates"])
     assert result["automatic_actions_taken"] == []
     assert result["care_record_writes"] == 0
+
+
+def test_behavioural_projection_rejects_blocked_stale_uncertain_incomplete_and_semantically_unreviewed_claims():
+    accepted = {
+        "id": "assertion-gated",
+        "field": "care_observation",
+        "assertion_kind": "time_bound_observation",
+        "assertion_status": "caregiver_reviewed",
+        "dependency_currentness": "current",
+        "epistemic_state": "reported",
+        "asserted_value": "A time-bound caregiver observation.",
+        "source_text": "The caregiver recorded a time-bound observation.",
+        "source_context": {},
+        "evidence_ids": [],
+        "observed_at": "2026-12-01T09:00:00+00:00",
+    }
+    assert _accepted_companion_behavioral_row(
+        accepted, person_id="person-a", evidence_status={},
+    ) is not None
+    for changes in (
+        {"dependency_currentness": "blocked"},
+        {"dependency_currentness": "unknown"},
+        {"information_status": "assertion_dependency_currentness_unknown"},
+        {"information_status": "evidence_freshness_stale"},
+        {"information_status": "uncertain"},
+        {"information_status": "missing"},
+        {"information_status": "conflicting_information"},
+        {"information_status": "evidence_completeness_incomplete"},
+        {"semantic_relationship_review_required": True},
+    ):
+        assert _accepted_companion_behavioral_row(
+            {**accepted, **changes}, person_id="person-a", evidence_status={},
+        ) is None
