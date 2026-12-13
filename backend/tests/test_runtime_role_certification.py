@@ -117,3 +117,38 @@ def test_runtime_role_certification_blocks_executable_security_definer_functions
     assert report["status"] == "blocked"
     assert report["restricted"] is False
 
+def test_runtime_role_certification_executes_against_real_postgresql():
+    import os
+
+    import pytest
+    from sqlalchemy import create_engine
+
+    from app.core.runtime_role_certification import collect_runtime_role_certification
+
+    database_url = os.getenv("TEST_POSTGRES_URL") or os.getenv("DATABASE_URL") or ""
+    if not database_url.startswith(("postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://")):
+        pytest.skip("A real PostgreSQL connection is required for runtime-role SQL verification.")
+    if database_url.startswith("postgresql+psycopg://"):
+        database_url = database_url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        with engine.connect() as connection:
+            report = collect_runtime_role_certification(connection)
+        assert report["status"] in {"restricted", "blocked"}
+        assert isinstance(report["restricted"], bool)
+        assert report["checks"]
+        assert set(report["checks"]) == {
+            "identity_matches",
+            "role_flags_restricted",
+            "no_elevated_memberships",
+            "no_application_table_ownership",
+            "no_database_or_schema_ddl",
+            "no_application_table_ddl",
+            "scal_ledger_present",
+            "no_scal_ledger_mutation_privilege",
+            "no_executable_security_definer_functions",
+        }
+    finally:
+        engine.dispose()
+
