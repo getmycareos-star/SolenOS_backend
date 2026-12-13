@@ -46,6 +46,7 @@ def test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped(
     foreign_person_id = f"cpg-other-person-{suffix}"
     foreign_caregiver_id = f"cpg-other-caregiver-{suffix}"
     event_id = f"cpg-event-{suffix}"
+    timeout_event_id = f"cpg-timeout-event-{suffix}"
     raw_token = f"correction-pg-token-{uuid.uuid4().hex}"
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     calls = {"reconciliation": 0}
@@ -98,6 +99,17 @@ def test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped(
                 occurred_at=datetime.now(timezone.utc),
                 title="Original caregiver report",
                 description="Original report text remains unchanged.",
+                evidence_ids=[],
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.add(CareEvent(
+                id=timeout_event_id,
+                person_id=person_id,
+                event_type="caregiver_report",
+                status="recorded",
+                occurred_at=datetime.now(timezone.utc) - timedelta(days=1),
+                title="Commit-before-response timeout fixture",
+                description="A separate source used to test a lost response after commit.",
                 evidence_ids=[],
                 created_by_caregiver_id=caregiver_id,
             ))
@@ -181,6 +193,51 @@ def test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped(
         assert replay.json()["processing_attempts"] == 2
         assert calls["reconciliation"] == 2
 
+        # Simulate the client losing the HTTP response after PostgreSQL has
+        # committed the correction and its completion receipt. A retry with the
+        # same idempotency key must return that exact row without processing it
+        # a second time or creating a second correction.
+        timeout_payload = {
+            **payload,
+            "target_id": timeout_event_id,
+            "original_text": "A separate source used to test a lost response after commit.",
+            "corrected_text": "The caregiver clarifies the separate source after commit.",
+            "reason": "Lost-response-after-commit integration test",
+            "idempotency_key": f"correction-pg-timeout-{suffix}",
+        }
+        original_process = api_v1._process_persisted_correction
+        timeout_calls = {"count": 0}
+
+        def commit_then_lose_response(db, scoped_person_id, scoped_correction_id, **kwargs):
+            result = original_process(db, scoped_person_id, scoped_correction_id, **kwargs)
+            timeout_calls["count"] += 1
+            raise TimeoutError("simulated client-visible timeout after durable commit")
+
+        monkeypatch.setattr(api_v1, "_process_persisted_correction", commit_then_lose_response)
+        lost_response_client = TestClient(app, raise_server_exceptions=False)
+        lost_response = lost_response_client.post(
+            "/api/v1/corrections", headers=headers, json=timeout_payload,
+        )
+        assert lost_response.status_code == 500, lost_response.text
+        assert timeout_calls["count"] == 1
+
+        with Session() as db:
+            committed_after_timeout = db.query(Correction).filter(
+                Correction.person_id == person_id,
+                Correction.idempotency_key == timeout_payload["idempotency_key"],
+            ).one()
+            assert committed_after_timeout.processing_status == "completed"
+            timeout_correction_id = committed_after_timeout.id
+
+        monkeypatch.setattr(api_v1, "_process_persisted_correction", original_process)
+        after_timeout_retry = client.post(
+            "/api/v1/corrections", headers=headers, json=timeout_payload,
+        )
+        assert after_timeout_retry.status_code == 200, after_timeout_retry.text
+        assert after_timeout_retry.json()["id"] == timeout_correction_id
+        assert after_timeout_retry.json()["processing_status"] == "completed"
+        assert timeout_calls["count"] == 1
+
         changed_payload = {**payload, "corrected_text": "Different correction text."}
         conflict = client.post("/api/v1/corrections", headers=headers, json=changed_payload)
         assert conflict.status_code == 409, conflict.text
@@ -199,9 +256,9 @@ def test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped(
 
         with Session() as db:
             rows = db.query(Correction).filter(Correction.person_id == person_id).all()
-            assert len(rows) == 1
-            assert rows[0].id == correction_id
-            assert rows[0].processing_status == "completed"
+            assert len(rows) == 2
+            assert {row.id for row in rows} == {correction_id, timeout_correction_id}
+            assert all(row.processing_status == "completed" for row in rows)
             assert db.query(CareEvent).filter(
                 CareEvent.id == event_id,
                 CareEvent.description == "Original report text remains unchanged.",
@@ -209,7 +266,7 @@ def test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped(
     finally:
         with Session() as db:
             db.query(Correction).filter(Correction.person_id == person_id).delete(synchronize_session=False)
-            db.query(CareEvent).filter(CareEvent.id == event_id).delete(synchronize_session=False)
+            db.query(CareEvent).filter(CareEvent.id.in_([event_id, timeout_event_id])).delete(synchronize_session=False)
             db.query(AnonymousSession).filter(AnonymousSession.person_id.in_([person_id, foreign_person_id])).delete(synchronize_session=False)
             db.query(Caregiver).filter(Caregiver.person_id.in_([person_id, foreign_person_id])).delete(synchronize_session=False)
             # CareStateRevision is an append-only audit ledger with a restrictive
