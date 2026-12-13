@@ -277,6 +277,21 @@ def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_review
         event_time_text=None,
     )
 
+    uncertain_assertion = SimpleNamespace(
+        id="assertion-uncertain",
+        assertion_status="accepted",
+        epistemic_state="uncertain",
+        source_context={},
+        field="care_observation",
+        assertion_kind="time_bound_observation",
+        source_text="An uncertain caregiver report.",
+        asserted_value="Possibly fell.",
+        source_label="Caregiver",
+        observed_at=now,
+        recorded_at=now,
+        event_time_text=None,
+    )
+
     class DB:
         def query(self, model):
             if model is Evidence:
@@ -284,11 +299,11 @@ def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_review
             if model is EvidenceReviewRecord:
                 return Query(review_rows)
             if model is CareAssertion:
-                return Query([ai_assertion])
+                return Query([ai_assertion, uncertain_assertion])
             return Query([])
 
     lookup = _load_source_record_lookup(
-        DB(), "person-1", [row.id for row in evidence_rows] + [ai_assertion.id]
+        DB(), "person-1", [row.id for row in evidence_rows] + [ai_assertion.id, uncertain_assertion.id]
     )
     for source_id in (
         "evidence-contested", "evidence-insufficient", "evidence-ambiguous",
@@ -305,6 +320,8 @@ def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_review
     assert lookup["evidence-inferred"]["epistemic_blocked"] is True
     assert lookup["assertion-ai-inference"]["eligible"] is False
     assert lookup["assertion-ai-inference"]["epistemic_blocked"] is True
+    assert lookup["assertion-uncertain"]["eligible"] is False
+    assert lookup["assertion-uncertain"]["epistemic_blocked"] is True
 
     records, eligible, retired, unresolved, truncated = _source_record_snapshots(
         [row.id for row in evidence_rows] + [ai_assertion.id], lookup
