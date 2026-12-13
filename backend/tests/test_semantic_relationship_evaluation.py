@@ -238,3 +238,14 @@ def test_iso_event_time_text_is_parsed_but_relative_free_text_stays_unresolved()
     ]
     unresolved = evaluate_semantic_relationship_candidates(unresolved_rows, person_id="person-a")
     assert unresolved["candidates"][0]["temporal_status"] == "event_time_unresolved"
+
+
+def test_same_field_alone_does_not_manufacture_semantic_relationship():
+    rows = [
+        assertion("unrelated-a", "shortness of breath"),
+        assertion("unrelated-b", "leg swelling"),
+    ]
+    result = evaluate_semantic_relationship_candidates(
+        rows, person_id="person-a", minimum_token_overlap=0.12,
+    )
+    assert result["candidate_count"] == 0
