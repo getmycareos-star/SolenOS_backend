@@ -532,3 +532,64 @@ def test_proactive_question_notifications_preserve_critical_and_limit_ordinary()
         Base.metadata.drop_all(bind=engine)
         engine.dispose()
 
+
+
+def test_incomplete_correction_impact_supersedes_active_notifications():
+    from app.models.care import Correction
+    from app.models.care_continuity import CareDependencyReassessment
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    db = sessionmaker(autocommit=False, autoflush=False, bind=engine)()
+    try:
+        person = Person(id="notify-blocked-person", name="Care recipient")
+        caregiver = Caregiver(
+            id="notify-blocked-caregiver", name="Caregiver",
+            relationship="daughter", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        correction = Correction(
+            id="notify-blocked-correction", person_id=person.id,
+            target_type="care_event", target_id="notify-blocked-event",
+            original_text="Original care report.",
+            corrected_text="Corrected care report.",
+            caregiver_id=caregiver.id, processing_status="completed",
+        )
+        notification = CareNotification(
+            id="notify-blocked-active", person_id=person.id,
+            caregiver_id=caregiver.id, title="Care update",
+            body="A prior derived notification.", category="care_change",
+            priority="normal", source_event_id="notify-blocked-event",
+            status="active", updated_at=datetime.now(timezone.utc),
+        )
+        db.add_all([correction, notification])
+        db.flush()
+        db.add(CareDependencyReassessment(
+            id="notify-global-barrier", person_id=person.id,
+            correction_id=correction.id,
+            changed_record_type="care_event", changed_record_id="notify-blocked-event",
+            dependent_type="__all_consumers__", dependent_id="*",
+            consumer_kind="global", dependency_path=[],
+            prerequisite_revision_vector=[], outcome_status="review_required",
+            reason_code="dependency_graph_incomplete",
+        ))
+        db.flush()
+
+        changed = create_proactive_care_notifications(
+            db, person.id, now=datetime.now(timezone.utc),
+        )
+        db.flush()
+        refreshed = db.query(CareNotification).filter(
+            CareNotification.id == notification.id,
+        ).one()
+        assert changed == 1
+        assert refreshed.status == "superseded"
+        assert refreshed.resolution_reason == "dependency_impact_incomplete"
+    finally:
+        db.close()
+        engine.dispose()
