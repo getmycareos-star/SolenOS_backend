@@ -2105,10 +2105,17 @@ def build_lcr_context(
             "decision_outcomes": "decision_outcome",
             "action_outcomes": "care_action_outcome",
             "significance_assessments": "significance_assessment",
+            "open_loop_records": "open_loop_record",
             "open_loop_intelligence": "open_loop_intelligence",
             "handoffs": "caregiver_handoff",
             "timeline": "care_timeline_entry",
             "appointment_workspace_revisions": "appointment_workspace_revision",
+            "change_analyses": "change",
+            "contradictions": "contradiction",
+            "uncertainty_assessments": "uncertainty_assessment",
+            "information_gaps": "information_gap",
+            "open_questions": "open_question",
+            "facts": "care_fact",
         }
         dependency_type = dependency_type_by_source.get(source_name)
         if dependency_type:
