@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.models.care import CareEvent, Caregiver, Evidence
 from app.models.care_continuity import CareAssertion, CareDeltaRun, CareRecordRelationship, EvidenceObservation, EvidenceReviewRecord
+from app.services.assertion_currentness import load_current_assertion_ids
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
 from app.services.care_continuity import has_valid_caregiver_necessity
 from app.services.uncertainty_intelligence import analyze_uncertainty, evidence_record_to_uncertainty_item
@@ -1675,10 +1676,12 @@ def reconcile_event(db: Session, *, person_id: str, event_date: datetime | None,
     effective_event_date = _event_time_for_reconciliation(event_date, source_event_row)
     delta_recorded_at = _reconciliation_reference_time(effective_event_date, source_event_row)
 
+    eligible_assertion_ids, assertion_currentness_complete = load_current_assertion_ids(db, person_id)
     active_assertions_query = db.query(CareAssertion).filter(
         CareAssertion.person_id == person_id,
         CareAssertion.assertion_kind.in_(["current_state", "time_bound_observation"]),
         CareAssertion.assertion_status.in_(["reported", "review_required", "accepted"]),
+        CareAssertion.id.in_(sorted(eligible_assertion_ids)) if assertion_currentness_complete else false(),
     )
     if source_event_id:
         # Exclude assertions created by the incoming Daily Capture event itself;
@@ -1689,8 +1692,11 @@ def reconcile_event(db: Session, *, person_id: str, event_date: datetime | None,
                 or_(CareAssertion.source_event_id.is_(None), CareAssertion.source_event_id != source_event_id),
             )
         )
-    active_assertions_total = active_assertions_query.count()
-    active_assertions = active_assertions_query.order_by(CareAssertion.recorded_at.desc()).limit(250).all()
+    active_assertions_total = active_assertions_query.count() if assertion_currentness_complete else 0
+    active_assertions = (
+        active_assertions_query.order_by(CareAssertion.recorded_at.desc()).limit(250).all()
+        if assertion_currentness_complete else []
+    )
     active_state = [{
         "assertion_id": item.id, "subject_type": item.subject_type, "subject_id": item.subject_id,
         "field": item.field, "value": item.asserted_value, "source": item.source_label,
@@ -1722,6 +1728,7 @@ def reconcile_event(db: Session, *, person_id: str, event_date: datetime | None,
     prior_evidence_total = prior_evidence_query.count()
     prior_evidence = prior_evidence_query.order_by(Evidence.uploaded_at.desc()).limit(25).all()
     existing_record_context = {
+        "assertion_currentness_complete": assertion_currentness_complete,
         "events": [{
             "event_id": item.id, "date": item.occurred_at.isoformat() if item.occurred_at else None,
             "event_time_precision": item.occurred_at_precision,
