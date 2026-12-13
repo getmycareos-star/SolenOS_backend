@@ -47,6 +47,7 @@ def _envelope():
         "workflow": REQUIRED_WORKFLOWS[390605466],
         "workflow_event": "push",
         "workflow_run_id": backend_run["run_id"],
+        "workflow_run_attempt": backend_run["run_attempt"],
         "workflow_run_url": backend_run["url"],
         "quality_contract_register_sha256": "b" * 64,
         "job_results": {
@@ -139,6 +140,19 @@ def test_quality_evidence_rejects_missing_or_duplicate_required_workflows():
     payload, claims = _envelope()
     payload["certification"]["workflow_runs"][-1]["workflow_id"] = payload["certification"]["workflow_runs"][0]["workflow_id"]
     with pytest.raises(ValueError, match="workflow_identity_invalid"):
+        validate_quality_evidence_envelope(payload, claims)
+
+
+def test_quality_evidence_rejects_artifact_from_an_older_backend_run_attempt():
+    payload, claims = _envelope()
+    payload["artifact_json"] = payload["artifact_json"].replace(
+        '"workflow_run_attempt": 1',
+        '"workflow_run_attempt": 2',
+    )
+    payload["artifact_sha256"] = hashlib.sha256(
+        payload["artifact_json"].encode("utf-8")
+    ).hexdigest()
+    with pytest.raises(ValueError, match="artifact_source_run_mismatch"):
         validate_quality_evidence_envelope(payload, claims)
 
 
