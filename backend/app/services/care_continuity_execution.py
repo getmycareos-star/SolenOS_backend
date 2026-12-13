@@ -1036,6 +1036,10 @@ def record_care_dependency_reassessment_review(
     """
     if review_outcome not in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}:
         raise CareContinuityExecutionError("Unsupported dependent reassessment review outcome")
+    if dependent_type == "__all_consumers__" or dependent_id == "*":
+        raise CareContinuityExecutionError(
+            "A person-wide dependency barrier can only be cleared by a complete correction dependency re-enumeration"
+        )
     rows = db.query(CareDependencyReassessment).filter(
         CareDependencyReassessment.person_id == person_id,
         CareDependencyReassessment.dependent_type == dependent_type,
