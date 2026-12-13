@@ -136,20 +136,29 @@ def evaluate_semantic_relationship_candidates(
     candidates = []
     comparisons = 0
     truncated = False
-    rows.sort(key=lambda item: str(_value(item, "id") or ""))
-    for index, left in enumerate(rows):
-        for right in rows[index + 1:]:
-            if comparisons >= max_pairs:
-                truncated = True
-                break
-            comparisons += 1
-            if (
-                str(_value(left, "subject_type") or "") != str(_value(right, "subject_type") or "")
-                or str(_value(left, "subject_id") or "") != str(_value(right, "subject_id") or "")
-                or str(_value(left, "field") or "").casefold() != str(_value(right, "field") or "").casefold()
-            ):
-                continue
-            left_id, right_id = str(_value(left, "id")), str(_value(right, "id"))
+    # Compare only within an exact subject/field bucket. Counting unrelated
+    # pairs against the scan budget would make a large person's history appear
+    # truncated even when every relevant relationship had been examined.
+    groups: dict[tuple[str, str, str], list[Any]] = {}
+    for row in rows:
+        key = (
+            str(_value(row, "subject_type") or ""),
+            str(_value(row, "subject_id") or ""),
+            str(_value(row, "field") or "").casefold(),
+        )
+        groups.setdefault(key, []).append(row)
+    for group_rows in groups.values():
+        group_rows.sort(key=lambda item: str(_value(item, "id") or ""))
+
+    for group_key in sorted(groups):
+        group_rows = groups[group_key]
+        for index, left in enumerate(group_rows):
+            for right in group_rows[index + 1:]:
+                if comparisons >= max_pairs:
+                    truncated = True
+                    break
+                comparisons += 1
+                left_id, right_id = str(_value(left, "id")), str(_value(right, "id"))
             if _value(left, "superseded_by_assertion_id") == right_id or _value(right, "superseded_by_assertion_id") == left_id:
                 continue
             left_terms, left_negated, left_hedged = _normalise(_text(left))
