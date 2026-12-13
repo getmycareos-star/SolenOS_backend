@@ -4,7 +4,7 @@ from starlette.requests import Request
 from fastapi import HTTPException
 import pytest
 
-from app import main as main_module
+import app.main as main_module
 
 
 class _Result:
