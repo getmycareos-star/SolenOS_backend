@@ -186,8 +186,17 @@ jobs:
             if (actual !== artifact.digest) {
               throw new Error("Downloaded source artifact digest does not match GitHub's immutable artifact digest.");
             }
+            const fs = require("fs");
+            fs.mkdirSync("reports", { recursive: true });
+            fs.writeFileSync("reports/source-artifact.zip", archive);
             core.setOutput("artifact_digest", artifact.digest);
             core.notice("Source artifact digest verified: " + artifact.digest);
+
+      - name: Independently verify source archive digest
+        if: steps.certify.outputs.certification_state == 'success'
+        env:
+          SOURCE_ARTIFACT_DIGEST: ${{ steps.verify_source_artifact.outputs.artifact_digest }}
+        run: python backend/scripts/quality_artifact_integrity.py reports/source-artifact.zip "$SOURCE_ARTIFACT_DIGEST"
 
       - name: Download exact-SHA Quality Engine source artifact
         if: steps.certify.outputs.certification_state == 'success'
