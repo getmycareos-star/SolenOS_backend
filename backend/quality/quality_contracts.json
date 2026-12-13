@@ -583,12 +583,14 @@
         "companion_turn_lease_release_is_owner_scoped"
       ],
       "test_files": [
-        "backend/tests/test_messy_care_1000_api_postgres.py",
-        "backend/tests/test_handoff_postgres_integration.py",
-        "backend/tests/test_unified_care_spine_capture.py",
         "backend/tests/test_caregiver_access_postgres.py",
+        "backend/tests/test_companion_care_update_postgres.py",
+        "backend/tests/test_companion_turn_leases.py",
+        "backend/tests/test_correction_retry_postgres.py",
         "backend/tests/test_document_lifecycle_postgres.py",
-        "backend/tests/test_companion_turn_leases.py"
+        "backend/tests/test_handoff_postgres_integration.py",
+        "backend/tests/test_messy_care_1000_api_postgres.py",
+        "backend/tests/test_unified_care_spine_capture.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -604,7 +606,9 @@
         "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_upload_rolls_back_when_binary_storage_fails",
         "backend/tests/test_document_lifecycle_postgres.py::test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction",
         "backend/tests/test_companion_turn_leases.py::test_turn_lease_database_failure_fails_closed",
-        "backend/tests/test_companion_turn_leases.py::test_turn_lease_release_is_scoped_to_the_request_owner"
+        "backend/tests/test_companion_turn_leases.py::test_turn_lease_release_is_scoped_to_the_request_owner",
+        "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_review_commit_failure_rolls_back_without_false_success",
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped"
       ],
       "known_gaps": [
         "All direct SQL/Core mutation paths are not yet covered by negative integrity probes.",
@@ -644,13 +648,19 @@
         ],
         "companion_turn_lease_release_is_owner_scoped": [
           "backend/tests/test_companion_turn_leases.py::test_turn_lease_release_is_scoped_to_the_request_owner"
+        ],
+        "commit_failure": [
+          "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_review_commit_failure_rolls_back_without_false_success"
+        ],
+        "duplicate_retry": [
+          "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped"
+        ],
+        "concurrent_write": [
+          "backend/tests/test_caregiver_access_postgres.py::test_postgres_two_caregivers_concurrent_evidence_writes_preserve_attribution_and_shared_reads"
         ]
       },
       "uncovered_failure_modes": [
-        "commit_failure",
         "timeout_after_commit",
-        "duplicate_retry",
-        "concurrent_write",
         "migration_head_mismatch"
       ]
     },
