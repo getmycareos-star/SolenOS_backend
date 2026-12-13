@@ -255,6 +255,10 @@ def test_cide_source_lookup_excludes_latest_adverse_or_ambiguous_evidence_review
             self.rows = rows
         def filter(self, *args):
             return self
+        def limit(self, *args):
+            return self
+        def order_by(self, *args):
+            return self
         def all(self):
             return list(self.rows)
 
