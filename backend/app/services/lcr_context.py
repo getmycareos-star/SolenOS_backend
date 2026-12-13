@@ -266,6 +266,17 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
         ],
         "order": ["timestamp", "effective_time", "created_at"],
     },
+    "daily_intelligence": {
+        "table": "daily_intelligence",
+        "required": False,
+        "fields": [
+            "id", "intelligence_date", "overdue_items", "upcoming_items",
+            "active_windows", "expired_windows", "daily_summary",
+            "source_event_ids", "source_appointment_ids", "source_care_window_ids",
+            "source_revision_vector", "generated_at",
+        ],
+        "order": ["intelligence_date", "generated_at"],
+    },
     "timeline": {
         "table": "care_timeline_entries",
         "required": False,
@@ -490,6 +501,7 @@ SEARCH_FIELDS = {
     "open_loop_events": ["event_type", "actor"],
     "open_loop_occurrences": ["source_type", "source_id"],
     "handoffs": ["responsibility_type", "scope", "context", "acceptance_status", "acceptance_evidence", "completion_evidence", "failure_reason", "failed_by_caregiver_id", "failed_at", "provenance"],
+    "daily_intelligence": ["daily_summary", "overdue_items", "upcoming_items"],
     "timeline": ["entry_type", "title", "summary", "epistemic_status"],
     "uncertainties": ["question", "uncertainty_type", "status"],
     "uncertainty_assessments": ["subject_type", "subject_id", "field", "epistemic_state", "gap_reason", "known_value"],
@@ -2110,6 +2122,7 @@ def build_lcr_context(
             "open_loop_intelligence": "open_loop_intelligence",
             "handoffs": "caregiver_handoff",
             "timeline": "care_timeline_entry",
+            "daily_intelligence": "daily_intelligence",
             "appointment_workspace_revisions": "appointment_workspace_revision",
             "change_analyses": "change",
             "contradictions": "contradiction",
