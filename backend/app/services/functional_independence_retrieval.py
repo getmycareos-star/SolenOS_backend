@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.services.assertion_currentness import load_current_assertion_ids
 from app.models.change import Baseline
 from app.core.change_enums import BaselineConfidence, BaselineType
 from app.services.capture_review import normalize_source_grounded_functional_detail
@@ -369,23 +370,27 @@ def load_functional_independence_observations(
     # Document review writes a CareAssertion rather than an EvidenceObservation.
     # Include only caregiver-accepted observation candidates, never pending,
     # rejected, corrected-without-approval, medication, or diagnosis candidates.
-    assertion_rows = (
-        db.query(CareAssertion)
-        .filter(
-            CareAssertion.person_id == person_id,
+    eligible_assertion_ids, assertion_currentness_complete = load_current_assertion_ids(db, person_id)
+    assertion_rows = []
+    if assertion_currentness_complete and eligible_assertion_ids:
+        assertion_rows = (
+            db.query(CareAssertion)
+            .filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.id.in_(sorted(eligible_assertion_ids)),
             CareAssertion.field == "observation",
             CareAssertion.assertion_kind.in_(("document_reviewed_observation", "time_bound_observation")),
             CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
             CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
+            )
+            .order_by(
+                CareAssertion.observed_at.asc().nullslast(),
+                CareAssertion.recorded_at.asc(),
+                CareAssertion.id.asc(),
+            )
+            .limit(bounded_limit * 2 + 1)
+            .all()
         )
-        .order_by(
-            CareAssertion.observed_at.asc().nullslast(),
-            CareAssertion.recorded_at.asc(),
-            CareAssertion.id.asc(),
-        )
-        .limit(bounded_limit * 2 + 1)
-        .all()
-    )
     assertion_candidates: list[tuple[CareAssertion, dict[str, Any], dict[str, Any]]] = []
     evidence_ids: set[str] = set()
     for assertion in assertion_rows:
@@ -491,24 +496,27 @@ def load_functional_independence_observations(
     # Qwen-generated Daily Care suggestions are provisional before review.
     # They become eligible only after the caregiver explicitly accepts them
     # into CareAssertion. The source event and evidence links are revalidated.
-    daily_assertions = (
-        db.query(CareAssertion)
-        .filter(
-            CareAssertion.person_id == person_id,
+    daily_assertions = []
+    if assertion_currentness_complete and eligible_assertion_ids:
+        daily_assertions = (
+            db.query(CareAssertion)
+            .filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.id.in_(sorted(eligible_assertion_ids)),
             CareAssertion.assertion_kind == "time_bound_observation",
             CareAssertion.assertion_status == "caregiver_reviewed",
             CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
             CareAssertion.source_event_id.is_not(None),
             CareAssertion.source_label == "Caregiver-reported Daily Care observation; explicitly reviewed",
+            )
+            .order_by(
+                CareAssertion.observed_at.asc().nullslast(),
+                CareAssertion.recorded_at.asc(),
+                CareAssertion.id.asc(),
+            )
+            .limit(bounded_limit * 2 + 1)
+            .all()
         )
-        .order_by(
-            CareAssertion.observed_at.asc().nullslast(),
-            CareAssertion.recorded_at.asc(),
-            CareAssertion.id.asc(),
-        )
-        .limit(bounded_limit * 2 + 1)
-        .all()
-    )
     daily_event_ids = sorted({
         str(assertion.source_event_id) for assertion in daily_assertions
         if assertion.source_event_id
@@ -608,4 +616,5 @@ def load_functional_independence_observations(
         or len(assertion_rows) > bounded_limit * 2
         or len(daily_assertions) > bounded_limit * 2
         or combined_truncated
+        or not assertion_currentness_complete
     )
