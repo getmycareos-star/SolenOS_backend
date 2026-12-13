@@ -98,11 +98,12 @@
         "companion_care_report_requires_explicit_review"
       ],
       "test_files": [
-        "backend/tests/test_unified_care_spine_capture.py",
-        "backend/tests/test_unified_lcr_retrieval.py",
-        "backend/tests/test_historical_understanding.py",
+        "backend/tests/test_assertion_evidence_scope.py",
+        "backend/tests/test_companion_care_update_postgres.py",
         "backend/tests/test_daily_care_review_postgres.py",
-        "backend/tests/test_companion_care_update_postgres.py"
+        "backend/tests/test_historical_understanding.py",
+        "backend/tests/test_unified_care_spine_capture.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -111,7 +112,8 @@
         "backend/tests/test_daily_care_review_postgres.py::test_daily_care_correction_acceptance_rejection_and_isolation_postgres",
         "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_review_commit_failure_rolls_back_without_false_success",
         "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_persists_conversation_without_creating_care_updates",
-        "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_care_report_requires_explicit_review_and_retrieves_in_new_conversation"
+        "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_care_report_requires_explicit_review_and_retrieves_in_new_conversation",
+        "backend/tests/test_assertion_evidence_scope.py::test_assertion_evidence_links_must_belong_to_active_care_record"
       ],
       "known_gaps": [
         "Every direct ORM/Core/service/background writer is not yet certified against direct AI promotion.",
@@ -139,12 +141,15 @@
         ],
         "companion_care_report_requires_explicit_review": [
           "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_care_report_requires_explicit_review_and_retrieves_in_new_conversation"
+        ],
+        "missing_source": [
+          "backend/tests/test_assertion_evidence_scope.py::test_assertion_evidence_links_must_belong_to_active_care_record"
+        ],
+        "transaction_failure": [
+          "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_review_commit_failure_rolls_back_without_false_success"
         ]
       },
-      "uncovered_failure_modes": [
-        "missing_source",
-        "transaction_failure"
-      ]
+      "uncovered_failure_modes": []
     },
     {
       "id": "QG-PROVENANCE-001",
