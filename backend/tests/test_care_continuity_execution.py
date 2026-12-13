@@ -2322,3 +2322,18 @@ def test_global_correction_barrier_blocks_all_consumer_types_until_superseded():
         dependent_type="caregiver_handoff",
         dependent_id="handoff-any",
     ) is False
+
+
+def test_person_wide_incomplete_dependency_barrier_cannot_be_manually_reviewed():
+    with pytest.raises(
+        execution.CareContinuityExecutionError,
+        match="complete correction dependency re-enumeration",
+    ):
+        execution.record_care_dependency_reassessment_review(
+            Mock(),
+            person_id="person-global",
+            dependent_type="__all_consumers__",
+            dependent_id="*",
+            caregiver_id="caregiver-global",
+            review_outcome="reviewed_current",
+        )
