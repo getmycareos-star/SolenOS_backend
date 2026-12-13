@@ -368,9 +368,10 @@
         "document_deletion_erases_uncommitted_extraction"
       ],
       "test_files": [
+        "backend/tests/test_document_intelligence_lifecycle.py",
         "backend/tests/test_document_lifecycle.py",
-        "backend/tests/test_unified_lcr_retrieval.py",
-        "backend/tests/test_document_lifecycle_postgres.py"
+        "backend/tests/test_document_lifecycle_postgres.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -386,7 +387,8 @@
         "backend/tests/test_document_lifecycle_postgres.py::test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction",
         "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_refuses_to_orphan_lcr_assertions",
         "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_refuses_to_orphan_companion_conversation_sources",
-        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_erases_original_and_uncommitted_extraction"
+        "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_erases_original_and_uncommitted_extraction",
+        "backend/tests/test_document_intelligence_lifecycle.py::test_untraceable_document_candidate_cannot_be_accepted_but_can_be_rejected"
       ],
       "known_gaps": [
         "Original binary/object-provider restoration after provider outage is not fully verified.",
@@ -432,11 +434,12 @@
         ],
         "document_deletion_erases_uncommitted_extraction": [
           "backend/tests/test_document_lifecycle_postgres.py::test_postgres_document_deletion_erases_original_and_uncommitted_extraction"
+        ],
+        "rejected_extraction": [
+          "backend/tests/test_document_intelligence_lifecycle.py::test_untraceable_document_candidate_cannot_be_accepted_but_can_be_rejected"
         ]
       },
-      "uncovered_failure_modes": [
-        "rejected_extraction"
-      ]
+      "uncovered_failure_modes": []
     },
     {
       "id": "QG-COMPANION-GROUNDING-001",
