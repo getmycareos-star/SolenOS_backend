@@ -30,7 +30,7 @@ def load_current_assertion_ids(
     *,
     max_assertions: int = 10000,
 ) -> tuple[set[str], bool]:
-    """Return eligible assertion IDs and whether the full currentness scan completed."""
+    """Return eligible assertion IDs and whether currentness is safe to assert."""
     try:
         assertions = db.query(CareAssertion).filter(
             CareAssertion.person_id == person_id,
@@ -112,7 +112,7 @@ def load_current_assertion_ids(
                             pending_semantic_assertion_ids.add(str(rationale[key]))
 
         if global_barrier:
-            return set(), True
+            return set(), False
         blocked_ids = (
             set(blockers) | stale | set(unknowns)
             | pending_assertion_ids | pending_semantic_assertion_ids
