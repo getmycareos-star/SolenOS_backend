@@ -204,6 +204,8 @@ def _pattern_reviews(records: list[dict[str, Any]], baseline_items: list[dict[st
         source = item.get("source")
         if source not in {"evidence_observations", "facts", "caregiver_observations"}:
             continue
+        if not _intelligence_source_is_admissible(item):
+            continue
         if item.get("negated") is True:
             continue
         epistemic = _text(item.get("epistemic_status") or item.get("epistemic_state"))
@@ -244,6 +246,8 @@ def _pattern_reviews(records: list[dict[str, Any]], baseline_items: list[dict[st
             "caregiver_accepted_assertion",
             "caregiver_authored_persisted_record",
         }:
+            continue
+        if not _intelligence_source_is_admissible(baseline):
             continue
         if _text(baseline.get("epistemic_status") or baseline.get("epistemic_state")) not in {"reported", "observed", "verified"}:
             continue
