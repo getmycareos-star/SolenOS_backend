@@ -6,6 +6,7 @@ Callers must scope inputs to one authorized person before invoking it.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import datetime, timezone
 from typing import Any, Iterable
@@ -209,7 +210,9 @@ def evaluate_semantic_relationship_candidates(
             else:
                 relation = "possible_same_topic_or_duplicate_report"
 
+            candidate_id = hashlib.sha256("::".join(sorted((left_id, right_id))).encode("utf-8")).hexdigest()[:24]
             candidates.append({
+                "candidate_id": candidate_id,
                 "left_assertion_id": left_id,
                 "right_assertion_id": right_id,
                 "candidate_relation": relation,
