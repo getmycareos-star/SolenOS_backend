@@ -10,6 +10,7 @@ from app.main import app
 from app.models.caregiver_access import CaregiverAccessGrant, CaregiverInvitation, CaregiverResponsibilityTransfer
 from app.models.caregiver_intelligence import CaregiverResponsibility, CaregiverHandoff
 from app.models.anonymous_session import AnonymousSession
+from app.models.care import Correction
 from app.models.open_loop import OpenLoopRecord
 from app.models.caregiver_account import CaregiverAccount
 from app.services.caregiver_permissions import caregiver_has_permission
@@ -1477,6 +1478,10 @@ def test_caregiver_session_cannot_cross_person_scope_or_download_foreign_evidenc
         },
     )
     assert foreign_correction.status_code == 403, foreign_correction.text
+    with TestSessionLocal() as db:
+        assert db.query(Correction).filter(
+            Correction.person_id == bob["person"]["id"],
+        ).count() == 0, "a denied cross-person correction must not leave a partial receipt"
 
     # The legitimate owner can still retrieve the same document.
     owner_binary_read = client.get(
