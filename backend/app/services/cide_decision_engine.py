@@ -294,7 +294,10 @@ def _load_source_record_lookup(
         ai_inference = source_context.get("source_kind") == "ai_interpretation"
         epistemic_blocked = (
             ai_inference
-            or epistemic_state in {"inferred", "assumed", "unsupported", "conflicting", "conflicted"}
+            or epistemic_state in {
+                "uncertain", "unknown", "missing", "inferred", "assumed",
+                "unsupported", "conflicting", "conflicted",
+            }
         )
         lookup[str(row.id)] = {
             "record_type": "care_statement",
