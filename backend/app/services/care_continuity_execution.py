@@ -627,6 +627,7 @@ def _load_semantic_correction_review_candidates(
     person_id: str,
     correction: Correction,
     max_pairs: int = 50000,
+    max_assertions: int = 5000,
 ) -> dict[str, Any]:
     """Find unlinked same-person assertions that may need review after correction.
 
@@ -667,7 +668,15 @@ def _load_semantic_correction_review_candidates(
     try:
         rows = db.query(CareAssertion).filter(
             CareAssertion.person_id == person_id,
-        ).order_by(CareAssertion.id.asc()).all()
+        ).order_by(CareAssertion.id.asc()).limit(max_assertions + 1).all()
+        if len(rows) > max_assertions:
+            return {
+                "status": "indeterminate_assertion_limit",
+                "complete": False,
+                "truncated": True,
+                "assertions_considered": len(rows),
+                "candidates": [],
+            }
         evaluation_rows = []
         evaluation_fields = (
             "id", "person_id", "subject_type", "subject_id", "field",
