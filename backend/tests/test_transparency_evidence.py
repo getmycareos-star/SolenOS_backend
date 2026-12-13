@@ -34,7 +34,17 @@ COMPANION_POSTGRES_URL = os.getenv("SOLENOS_COMPANION_TEST_DATABASE_URL")
 POSTGRES_URL = TEST_POSTGRES_URL or COMPANION_POSTGRES_URL
 if not POSTGRES_URL:
     pytest.skip("Transparency evidence integration requires PostgreSQL; SQLite is not supported.", allow_module_level=True)
-engine = create_engine(POSTGRES_URL, pool_pre_ping=True)
+# The full backend suite shares a migrated PostgreSQL service. Keep this
+# module's synthetic records in a private schema rather than resetting public.
+TEST_SCHEMA = "transparency_evidence_" + secrets.token_hex(6)
+admin_engine = create_engine(POSTGRES_URL, pool_pre_ping=True)
+with admin_engine.begin() as connection:
+    connection.exec_driver_sql(f'CREATE SCHEMA "{TEST_SCHEMA}"')
+engine = create_engine(
+    POSTGRES_URL,
+    pool_pre_ping=True,
+    connect_args={"options": f"-csearch_path={TEST_SCHEMA},public"},
+)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
@@ -47,11 +57,9 @@ def override_get_db():
 
 
 def setup_function():
-    if TEST_POSTGRES_URL:
-        # TEST_POSTGRES_URL is reserved for an isolated database this test owns.
-        with engine.begin() as connection:
-            connection.exec_driver_sql("DROP SCHEMA IF EXISTS public CASCADE")
-            connection.exec_driver_sql("CREATE SCHEMA public")
+    with admin_engine.begin() as connection:
+        connection.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{TEST_SCHEMA}" CASCADE')
+        connection.exec_driver_sql(f'CREATE SCHEMA "{TEST_SCHEMA}"')
     Base.metadata.create_all(bind=engine)
     app.dependency_overrides[get_db] = override_get_db
     main_module.SessionLocal = TestSessionLocal
@@ -438,3 +446,9 @@ def test_documents_only_caregiver_receives_document_evidence_but_not_lcr_or_memb
     assert "documents_and_extraction" in kinds
     assert "living_care_record_state" not in kinds
     assert "active_caregiver_access" not in kinds
+
+def teardown_module():
+    engine.dispose()
+    with admin_engine.begin() as connection:
+        connection.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{TEST_SCHEMA}" CASCADE')
+    admin_engine.dispose()
