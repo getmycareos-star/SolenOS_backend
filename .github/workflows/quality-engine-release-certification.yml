@@ -173,6 +173,7 @@ jobs:
             const backendRun = results.find(item => item.workflow_id === 390605466);
             if (backendRun && backendRun.run_id) {
               core.setOutput("backend_run_id", String(backendRun.run_id));
+              core.setOutput("backend_run_attempt", String(backendRun.run_attempt));
             }
 
             core.notice("Quality Engine backend certification for " + sha + ": " + state);
@@ -187,6 +188,7 @@ jobs:
         env:
           SOURCE_SHA: ${{ steps.certify.outputs.source_sha }}
           BACKEND_RUN_ID: ${{ steps.certify.outputs.backend_run_id }}
+          BACKEND_RUN_ATTEMPT: ${{ steps.certify.outputs.backend_run_attempt }}
         with:
           script: |
             const crypto = require("crypto");
@@ -269,6 +271,9 @@ jobs:
             const artifact = JSON.parse(artifactJson);
             if (artifact.commit_sha !== process.env.SOURCE_SHA) {
               throw new Error("Downloaded Quality Engine artifact belongs to a different commit.");
+            }
+            if (Number(artifact.workflow_run_attempt) !== Number(process.env.BACKEND_RUN_ATTEMPT)) {
+              throw new Error("Downloaded Quality Engine artifact belongs to a different backend workflow attempt.");
             }
             const workflowRuns = JSON.parse(process.env.WORKFLOW_RUNS_JSON);
             const certification = {
