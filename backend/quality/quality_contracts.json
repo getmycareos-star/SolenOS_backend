@@ -716,11 +716,12 @@
         "server_recorded_time_not_promoted_to_event_time"
       ],
       "test_files": [
+        "backend/tests/test_correction_retry_postgres.py",
+        "backend/tests/test_daily_care_review_postgres.py",
         "backend/tests/test_historical_understanding.py",
-        "backend/tests/test_messy_care_1000_api_postgres.py",
-        "backend/tests/test_unified_lcr_retrieval.py",
         "backend/tests/test_information_integrity.py",
-        "backend/tests/test_daily_care_review_postgres.py"
+        "backend/tests/test_messy_care_1000_api_postgres.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
