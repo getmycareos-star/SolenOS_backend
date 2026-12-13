@@ -1681,7 +1681,7 @@ def reconcile_event(db: Session, *, person_id: str, event_date: datetime | None,
         CareAssertion.person_id == person_id,
         CareAssertion.assertion_kind.in_(["current_state", "time_bound_observation"]),
         CareAssertion.assertion_status.in_(["reported", "review_required", "accepted"]),
-        CareAssertion.id.in_(sorted(eligible_assertion_ids)) if assertion_currentness_complete else false(),
+        CareAssertion.id.in_(sorted(eligible_assertion_ids)),
     )
     if source_event_id:
         # Exclude assertions created by the incoming Daily Capture event itself;
