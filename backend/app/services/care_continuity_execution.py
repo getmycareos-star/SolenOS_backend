@@ -668,8 +668,28 @@ def _load_semantic_correction_review_candidates(
         rows = db.query(CareAssertion).filter(
             CareAssertion.person_id == person_id,
         ).order_by(CareAssertion.id.asc()).all()
+        evaluation_rows = []
+        evaluation_fields = (
+            "id", "person_id", "subject_type", "subject_id", "field",
+            "assertion_kind", "asserted_value", "source_text", "value_text",
+            "attribute", "source_context", "assertion_status", "occurred_at",
+            "observed_at", "event_time_text", "recorded_at",
+            "created_by_caregiver_id", "source_label", "superseded_by_assertion_id",
+        )
+        for row in rows:
+            if (
+                str(getattr(row, "id", "")) in changed_assertion_ids
+                and str(getattr(row, "assertion_status", "") or "").casefold() == "superseded"
+            ):
+                # A corrected source must remain available as historical input
+                # to relationship discovery, but only as a review candidate.
+                evaluation_rows.append(SimpleNamespace(**{
+                    field: getattr(row, field, None) for field in evaluation_fields
+                }, assertion_status="reported"))
+            else:
+                evaluation_rows.append(row)
         evaluation = evaluate_semantic_relationship_candidates(
-            rows,
+            evaluation_rows,
             person_id=str(person_id),
             max_event_gap_days=14,
             minimum_token_overlap=0.12,
