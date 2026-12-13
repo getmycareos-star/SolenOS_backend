@@ -523,6 +523,8 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
         assert handoff.summary_snapshot["draft_id"] == draft_id
         assert handoff.summary_snapshot["draft_revision"] == 2
         assert handoff.summary_snapshot["review_attestation"] == "server_verified_persisted_draft_approval"
+        assert handoff.handoff_status == "pending"
+        assert handoff.record_metadata["delivery_status"] == "in_app_notification_enqueued"
         assert draft.review_status == "shared"
         notification = db.query(CareNotification).filter_by(
             person_id=owner["person"]["id"],
@@ -578,6 +580,11 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
             "handoff acknowledgement must not alter the authoritative LCR"
         )
         assert db.query(HandoffAcknowledgement).filter_by(handoff_id=handoff_id, recipient_id=recipient_id).count() == 1
+        persisted_handoff = db.query(HandoffRecord).filter_by(id=handoff_id).one()
+        assert persisted_handoff.handoff_status == "pending", (
+            "recipient acknowledgement is not a delivery or care-completion outcome"
+        )
+        assert persisted_handoff.record_metadata["delivery_status"] == "in_app_notification_enqueued"
     finally:
         db.close()
 
