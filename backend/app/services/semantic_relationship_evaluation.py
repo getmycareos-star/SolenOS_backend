@@ -44,7 +44,10 @@ _HEDGE = re.compile(r"\b(maybe|perhaps|possibly|might|may|seems|seemed|appears|a
 
 
 def _value(row: Any, key: str) -> Any:
-    return row.get(key) if isinstance(row, dict) else getattr(row, key, None)
+    getter = getattr(row, "get", None)
+    if callable(getter):
+        return getter(key)
+    return getattr(row, key, None)
 
 
 def _text(row: Any) -> str:
