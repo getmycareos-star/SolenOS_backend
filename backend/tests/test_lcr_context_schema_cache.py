@@ -314,15 +314,6 @@ def test_shared_lcr_context_hides_handoffs_and_timeline_items_with_pending_corre
         Column("is_projection", String),
         Column("created_at", DateTime(timezone=True)),
     )
-    daily = Table(
-        "daily_intelligence", metadata,
-        Column("id", String, primary_key=True),
-        Column("person_id", String, nullable=False),
-        Column("intelligence_date", DateTime(timezone=True)),
-        Column("daily_summary", Text),
-        Column("source_revision_vector", JSON),
-        Column("generated_at", DateTime(timezone=True)),
-    )
     reassessments = Table(
         "care_dependency_reassessments", metadata,
         Column("id", String, primary_key=True),
@@ -372,7 +363,8 @@ def test_shared_lcr_context_hides_handoffs_and_timeline_items_with_pending_corre
 
 
 def test_person_wide_incomplete_dependency_barrier_withholds_every_handoff_projection():
-    from sqlalchemy import Text
+    from datetime import datetime, timezone
+    from sqlalchemy import DateTime, JSON, Text
     from sqlalchemy.orm import Session
     from app.services.lcr_context import build_lcr_context
 
@@ -387,6 +379,15 @@ def test_person_wide_incomplete_dependency_barrier_withholds_every_handoff_proje
         Column("scope", Text),
         Column("context", Text),
         Column("acceptance_status", String),
+    )
+    daily = Table(
+        "daily_intelligence", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("intelligence_date", DateTime(timezone=True)),
+        Column("daily_summary", Text),
+        Column("source_revision_vector", JSON),
+        Column("generated_at", DateTime(timezone=True)),
     )
     reassessments = Table(
         "care_dependency_reassessments", metadata,
