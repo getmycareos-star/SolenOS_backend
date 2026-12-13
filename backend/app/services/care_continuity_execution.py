@@ -30,6 +30,7 @@ from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, 
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
 from app.services.care_record_dependency_impact import build_typed_record_dependency_impact
+from app.services.semantic_relationship_evaluation import evaluate_semantic_relationship_candidates
 logger = logging.getLogger(__name__)
 
 
@@ -617,6 +618,94 @@ def _load_correction_dependency_edges(
         truncated = True
         edges = edges[:bounded_limit]
     return edges, truncated
+
+
+
+def _load_semantic_correction_review_candidates(
+    db: Session,
+    *,
+    person_id: str,
+    correction: Correction,
+    max_pairs: int = 50000,
+) -> dict[str, Any]:
+    """Find unlinked same-person assertions that may need review after correction.
+
+    These candidates are not dependency edges and never establish truth. A
+    bounded/incomplete scan is surfaced as incomplete so the correction cannot
+    leave downstream intelligence looking current while related claims remain
+    undiscovered.
+    """
+    if correction.target_type == "care_assertion":
+        changed_assertion_ids = {str(correction.target_id)}
+    elif correction.target_type == "care_event":
+        changed_assertion_ids = {
+            str(value)
+            for value in db.query(CareAssertion.id).filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.source_event_id == str(correction.target_id),
+            ).scalars().all()
+        }
+    else:
+        return {
+            "status": "not_applicable",
+            "complete": True,
+            "truncated": False,
+            "assertions_considered": 0,
+            "candidates": [],
+        }
+
+    if not changed_assertion_ids:
+        return {
+            "status": "no_source_assertions",
+            "complete": True,
+            "truncated": False,
+            "assertions_considered": 0,
+            "candidates": [],
+        }
+
+    try:
+        rows = db.query(CareAssertion).filter(
+            CareAssertion.person_id == person_id,
+        ).order_by(CareAssertion.id.asc()).all()
+        evaluation = evaluate_semantic_relationship_candidates(
+            rows,
+            person_id=str(person_id),
+            max_event_gap_days=14,
+            minimum_token_overlap=0.12,
+            max_pairs=max_pairs,
+        )
+        candidates = []
+        for candidate in evaluation.get("candidates", []):
+            left_id = str(candidate.get("left_assertion_id") or "")
+            right_id = str(candidate.get("right_assertion_id") or "")
+            if not (left_id in changed_assertion_ids or right_id in changed_assertion_ids):
+                continue
+            related_id = right_id if left_id in changed_assertion_ids else left_id
+            candidates.append({
+                **candidate,
+                "changed_assertion_ids": sorted(changed_assertion_ids),
+                "related_assertion_id": related_id,
+                "review_only": True,
+                "automatic_relationship_write": False,
+            })
+        complete = evaluation.get("truncated") is not True
+        return {
+            "status": evaluation.get("status"),
+            "complete": complete,
+            "truncated": not complete,
+            "assertions_considered": evaluation.get("assertions_considered", 0),
+            "pairs_compared": evaluation.get("pairs_compared", 0),
+            "candidates": candidates,
+        }
+    except Exception:
+        logger.exception("Semantic correction review scan failed for person %s", person_id)
+        return {
+            "status": "unavailable",
+            "complete": False,
+            "truncated": True,
+            "assertions_considered": 0,
+            "candidates": [],
+        }
 
 
 def _validate_typed_dependency_impact_endpoints(
