@@ -29,6 +29,8 @@ def _envelope():
             "workflow_id": workflow_id,
             "name": name,
             "run_id": 1000 + index,
+            "run_number": 2000 + index,
+            "run_attempt": 1,
             "head_sha": commit_sha,
             "head_branch": "main",
             "event": "push",
@@ -113,6 +115,18 @@ def test_quality_evidence_rejects_a_failed_or_wrong_sha_required_workflow():
     payload, claims = _envelope()
     payload["certification"]["workflow_runs"][0]["head_sha"] = "d" * 40
     with pytest.raises(ValueError, match="required_workflow_not_successful"):
+        validate_quality_evidence_envelope(payload, claims)
+
+
+def test_quality_evidence_rejects_missing_or_invalid_workflow_attempt_identity():
+    payload, claims = _envelope()
+    payload["certification"]["workflow_runs"][0]["run_attempt"] = 0
+    with pytest.raises(ValueError, match="required_workflow_not_successful_for_exact_sha"):
+        validate_quality_evidence_envelope(payload, claims)
+
+    payload, claims = _envelope()
+    payload["certification"]["workflow_runs"][0]["run_number"] = 0
+    with pytest.raises(ValueError, match="required_workflow_not_successful_for_exact_sha"):
         validate_quality_evidence_envelope(payload, claims)
 
 
