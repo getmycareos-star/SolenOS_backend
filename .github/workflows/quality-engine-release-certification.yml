@@ -82,6 +82,43 @@ jobs:
               ref: sha,
               per_page: 100,
             });
+            const requiredProtectionContexts = [
+              "solenos-quality-engine-contract-decision",
+              "solenos-quality-engine-backend-certification",
+            ];
+            let branchProtection = {
+              status: "not_accessible",
+              required_contexts: requiredProtectionContexts,
+              missing_contexts: requiredProtectionContexts,
+            };
+            try {
+              const protectionResponse = await github.rest.repos.getBranchProtection({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                branch: "main",
+              });
+              const configuredContexts = new Set([
+                ...(protectionResponse.data.required_status_checks?.contexts || []),
+                ...(protectionResponse.data.required_status_checks?.checks || []).map(check => check.context),
+              ]);
+              const missingContexts = requiredProtectionContexts.filter(context => !configuredContexts.has(context));
+              branchProtection = {
+                status: missingContexts.length ? "missing_required_checks" : "verified",
+                required_contexts: requiredProtectionContexts,
+                configured_contexts: [...configuredContexts].sort(),
+                missing_contexts: missingContexts,
+              };
+            } catch (error) {
+              branchProtection = {
+                status: error.status === 404 ? "not_configured"
+                  : error.status === 403 ? "not_accessible" : "verification_error",
+                required_contexts: requiredProtectionContexts,
+                missing_contexts: requiredProtectionContexts,
+                http_status: error.status || null,
+              };
+            }
+            core.setOutput("branch_protection_json", JSON.stringify(branchProtection));
+            core.notice("Branch protection verification: " + branchProtection.status);
             const qualityDecisionStatus = decisionStatuses.data
               .filter(status => status.context === "solenos-quality-engine-contract-decision")
               .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
@@ -215,6 +252,7 @@ jobs:
           SOURCE_SHA: ${{ steps.certify.outputs.source_sha }}
           WORKFLOW_RUNS_JSON: ${{ steps.certify.outputs.workflow_runs_json }}
           SOURCE_ARTIFACT_DIGEST: ${{ steps.verify_source_artifact.outputs.artifact_digest }}
+          BRANCH_PROTECTION_JSON: ${{ steps.certify.outputs.branch_protection_json }}
         with:
           script: |
             const fs = require("fs");
@@ -235,6 +273,7 @@ jobs:
               ingestion_run_url: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
               workflow_ref: process.env.GITHUB_WORKFLOW_REF,
               source_artifact_digest: process.env.SOURCE_ARTIFACT_DIGEST,
+              branch_protection: JSON.parse(process.env.BRANCH_PROTECTION_JSON || "{}"),
             };
             const envelope = {
               schema_version: 1,
