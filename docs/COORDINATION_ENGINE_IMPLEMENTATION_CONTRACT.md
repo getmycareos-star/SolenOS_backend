@@ -41,7 +41,9 @@ The explicit block-owner and dependency-review fields are intentionally conserva
 - Acceptance re-reads the source responsibility and compares the fingerprint before creating the replacement responsibility.
 - A changed, missing, historical, or legacy-unfingerprinted source makes the proposal stale. The original responsibility remains intact; the receiving caregiver must review and create a new proposal.
 - A pending-transfer partial unique index prevents multiple pending proposals for one source responsibility.
-- Acceptance, decline, and completion are distinct transitions.
+- Acceptance, decline, and completion are distinct transitions. Acceptance creates the replacement responsibility; completion is a later, recipient-authored confirmation that the handover has been operationalized.
+- Completion requires the receiving caregiver to still own any linked Open Loop. It records evidence on both the transfer and its longitudinal CaregiverHandoff record, but never closes the underlying Open Loop or verifies its care outcome.
+- Completion is serialized by locking the transfer, linked Open Loop, and handoff rows. Duplicate completion and completion before acceptance are rejected.
 - Decline records the receiving caregiver and timestamp. An explanation is optional to avoid imposing unnecessary work on caregivers.
 - A declined or stale transfer does not silently change the existing owner.
 
@@ -75,7 +77,7 @@ It distinguishes:
 
 The assessment is read-only and does not invent care duties from missing records. It is exposed through the multi-caregiver summary and care-network state, and the caregiver workspace displays the reasons in plain language.
 
-A dedicated caregiver-controlled acceptance/reconfirmation action for legacy or imported responsibilities that remain unconfirmed is still required. Creating a responsibility for oneself already records explicit acceptance; transfers use the separate proposal/acceptance lifecycle.
+A caregiver-controlled confirmation action is available for the assigned caregiver to explicitly reconfirm a current legacy or imported responsibility. It records the confirmation and provenance without changing assignment or claiming completion. Creating a responsibility for oneself already records explicit acceptance; transfers use the separate proposal, acceptance, and completion lifecycle.
 
 ## AI boundary
 
@@ -94,6 +96,8 @@ The implementation adds or extends coverage for:
 - Previously closed dependent work requiring caregiver review after a prerequisite reopens.
 - Responsibility transfer staleness after source mutation.
 - Explicit decline provenance.
+- Legacy responsibility reconfirmation, including persisted acceptance provenance and duplicate rejection.
+- Responsibility-transfer completion as a separate recipient action, including rejection before acceptance, rejection after linked Open Loop reassignment, duplicate rejection, and preservation of the underlying Open Loop status.
 - Handoff source mutation and missing-source detection.
 - Refusal to accept a stale handoff.
 
@@ -102,7 +106,6 @@ The PostgreSQL migration and integration workflows, backend test workflow, Open 
 ## Known limitations and release gates
 
 - Existing pending responsibility transfers without fingerprints become stale at acceptance; they need to be proposed again.
-- Legacy or imported responsibilities with unknown acceptance remain visible as needing confirmation; there is not yet a dedicated acceptance/reconfirmation action for those records.
 - Existing handoffs with source IDs but no fingerprints are not treated as current and cannot be newly accepted.
 - Source freshness is checked on inbox/outbox/summary access and acceptance; proactive background notification on source mutation remains future work.
 - The exact-main CI runs must complete successfully, including PostgreSQL migration validation and the new integration tests.
