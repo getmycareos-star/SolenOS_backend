@@ -17,8 +17,6 @@ pytestmark = pytest.mark.skipif(
 
 def test_postgres_audit_log_rejects_direct_update_and_delete():
     database_url = DATABASE_URL
-    if database_url.startswith("postgresql+psycopg://"):
-        database_url = database_url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     engine = create_engine(database_url, pool_pre_ping=True)
     event_id = str(uuid.uuid4())
     original_action = "privacy.test.append_only_probe"
