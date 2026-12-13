@@ -5728,57 +5728,56 @@ def test_every_companion_repair_inference_uses_the_shared_request_deadline():
 
 
 
-def test_companion_inference_disconnect_waits_for_worker_cleanup_and_cancels_late_reply():
+def test_companion_inference_cancellation_waits_for_bounded_worker_cleanup():
     finished = threading.Event()
 
-    class DisconnectingRequest:
-        def __init__(self):
-            self.checks = 0
-
-        async def is_disconnected(self):
-            self.checks += 1
-            return self.checks >= 2
+    class RequestWithoutReceivePolling:
+        pass
 
     def slow_worker():
         time.sleep(0.05)
         finished.set()
-        return "late synthetic model response"
+        return "synthetic model response"
 
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(
+    async def run_and_cancel():
+        task = asyncio.create_task(
             collaboration._await_companion_inference(
-                DisconnectingRequest(),
+                RequestWithoutReceivePolling(),
                 slow_worker,
             )
         )
+        await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
 
-    assert finished.is_set(), "the bounded worker must finish and release its resources before request teardown"
+    asyncio.run(run_and_cancel())
+    assert finished.is_set(), "cancelled HTTP requests must wait for the bounded worker to release its semaphore"
 
 
-def test_companion_inference_does_not_start_after_client_is_already_disconnected():
-    class DisconnectedRequest:
+def test_companion_inference_does_not_poll_starlette_request_receive_channel():
+    class RequestThatMustNotBePolled:
         async def is_disconnected(self):
-            return True
+            raise AssertionError("is_disconnected consumes the BaseHTTPMiddleware receive channel")
 
     called = False
 
-    def forbidden_worker():
+    def worker():
         nonlocal called
         called = True
-        return "must not run"
+        return "synthetic model response"
 
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(
-            collaboration._await_companion_inference(
-                DisconnectedRequest(),
-                forbidden_worker,
-            )
+    result = asyncio.run(
+        collaboration._await_companion_inference(
+            RequestThatMustNotBePolled(),
+            worker,
         )
+    )
+    assert result == "synthetic model response"
+    assert called is True
 
-    assert called is False
 
-
-def test_companion_route_routes_every_model_attempt_through_disconnect_monitor():
+def test_companion_route_routes_every_model_attempt_through_bounded_inference_waiter():
     source = inspect.getsource(collaboration.companion_message)
     tree = ast.parse(source)
     monitored = [
