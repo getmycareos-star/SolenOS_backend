@@ -639,14 +639,34 @@ def _load_semantic_correction_review_candidates(
     if correction.target_type == "care_assertion":
         changed_assertion_ids = {str(correction.target_id)}
     elif correction.target_type == "care_event":
-        changed_assertion_ids = {
-            str(value)
-            for row in db.query(CareAssertion.id).filter(
-                CareAssertion.person_id == person_id,
-                CareAssertion.source_event_id == str(correction.target_id),
-            ).all()
-            for value in [row[0]]
-        }
+        corrected_event = db.query(CareEvent).filter(
+            CareEvent.person_id == person_id,
+            CareEvent.id == str(correction.target_id),
+        ).first()
+        event_evidence_ids = set(
+            str(value) for value in (getattr(corrected_event, "evidence_ids", None) or []) if value
+        )
+        source_assertions = db.query(CareAssertion).filter(
+            CareAssertion.person_id == person_id,
+        ).limit(max_assertions + 1).all()
+        changed_assertion_ids = set()
+        for source_assertion in source_assertions:
+            source_evidence_ids = set(
+                str(value) for value in (getattr(source_assertion, "evidence_ids", None) or []) if value
+            )
+            if (
+                str(getattr(source_assertion, "source_event_id", "") or "") == str(correction.target_id)
+                or bool(event_evidence_ids.intersection(source_evidence_ids))
+            ):
+                changed_assertion_ids.add(str(source_assertion.id))
+        if len(source_assertions) > max_assertions:
+            return {
+                "status": "indeterminate_assertion_limit",
+                "complete": False,
+                "truncated": True,
+                "assertions_considered": len(source_assertions),
+                "candidates": [],
+            }
     else:
         return {
             "status": "not_applicable",
