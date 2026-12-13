@@ -51,8 +51,11 @@ def _value(row: Any, key: str) -> Any:
 
 
 def _text(row: Any) -> str:
+    # Subject/field/kind are structural filters, not semantic text. Including
+    # them here would manufacture overlap between unrelated reports in the
+    # same field and make the review queue noisy.
     return " ".join(str(_value(row, key) or "") for key in (
-        "field", "assertion_kind", "asserted_value", "source_text", "value_text", "attribute"
+        "asserted_value", "source_text", "value_text", "attribute"
     )).strip()
 
 
