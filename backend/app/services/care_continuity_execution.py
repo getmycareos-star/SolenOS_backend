@@ -1340,8 +1340,12 @@ def record_care_dependency_reassessment_review(
             )
             captured = item.get("revision_number")
             current = latest_revisions.get(key)
+            if current is None:
+                raise CareContinuityExecutionError(
+                    "A prerequisite revision is unavailable; regenerate the dependent output before review"
+                )
             if not refresh_prerequisite_revision_vector:
-                if item.get("revision_status") != "known" or captured is None or current is None:
+                if item.get("revision_status") != "known" or captured is None:
                     raise CareContinuityExecutionError(
                         "A prerequisite revision is unavailable; regenerate the dependent output before review"
                     )
