@@ -3355,6 +3355,7 @@ def build_lcr_context(
     assertion_items = assertion_source.get("items", []) if assertion_source else []
     assessment_items = assessment_source.get("items", []) if assessment_source else []
     has_claim_items = bool(assertion_items or assessment_items)
+    all_assertions: list[dict[str, Any]] = []
     if has_claim_items:
         dependency_schema_ready = (
             dependency_table is not None
@@ -3414,6 +3415,15 @@ def build_lcr_context(
                         *([assertion_table.c.epistemic_state] if "epistemic_state" in assertion_table.c else []),
                         *([assertion_table.c.source_label] if "source_label" in assertion_table.c else []),
                         *([assertion_table.c.source_text] if "source_text" in assertion_table.c else []),
+                        *([assertion_table.c.subject_type] if "subject_type" in assertion_table.c else []),
+                        *([assertion_table.c.subject_id] if "subject_id" in assertion_table.c else []),
+                        *([assertion_table.c.field] if "field" in assertion_table.c else []),
+                        *([assertion_table.c.assertion_kind] if "assertion_kind" in assertion_table.c else []),
+                        *([assertion_table.c.asserted_value] if "asserted_value" in assertion_table.c else []),
+                        *([assertion_table.c.source_context] if "source_context" in assertion_table.c else []),
+                        *([assertion_table.c.observed_at] if "observed_at" in assertion_table.c else []),
+                        *([assertion_table.c.event_time_text] if "event_time_text" in assertion_table.c else []),
+                        *([assertion_table.c.recorded_at] if "recorded_at" in assertion_table.c else []),
                     ).where(assertion_table.c.person_id == str(person_id))
                 ).mappings().all()
                 source_evidence_ids = set()
