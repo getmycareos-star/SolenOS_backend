@@ -1916,3 +1916,31 @@ def test_companion_person_voice_decision_context_preserves_participation_without
     assert "not_assessed" in joined
     assert '"assent_inferred":false' in joined
     assert "must-not-enter-context" not in joined
+
+
+def test_companion_person_voice_context_rejects_stale_incomplete_and_unreviewed_semantic_claims():
+    from app.services.companion_phase4 import extract_person_identity_context_records
+
+    base = {
+        "field": "persons_voice.identity_individuality",
+        "asserted_value": "Enjoys gardening.",
+        "source_text": "A caregiver reports an interest in gardening.",
+        "source_label": "Daughter",
+        "assertion_status": "accepted",
+        "epistemic_state": "reported",
+        "dependency_currentness": "current",
+        "source_context": {
+            "kind": "persons_voice",
+            "category": "identity_individuality",
+            "source_kind": "third_party_report",
+        },
+    }
+    context = {"sources": {"assertions": {"items": [
+        {**base, "id": "voice-current"},
+        {**base, "id": "voice-stale", "information_status": "evidence_freshness_stale"},
+        {**base, "id": "voice-incomplete", "dependency_currentness": "unknown"},
+        {**base, "id": "voice-semantic-pending", "semantic_relationship_review_required": True},
+        {**base, "id": "voice-uncertain", "information_status": "uncertain"},
+    ]}}}
+    result = extract_person_identity_context_records(context)
+    assert [item["source_id"] for item in result] == ["voice-current"]
