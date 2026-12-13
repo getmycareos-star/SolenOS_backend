@@ -6,6 +6,7 @@ import hashlib
 import json
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
+from app.services.epistemic_contract import assertion_is_current_for_intelligence
 from app.services.individual_care_understanding import (
     classify_baseline_candidate,
     reviewed_baseline_observation_ids,
@@ -182,7 +183,20 @@ def _active(source: str, row: dict[str, Any]) -> bool:
     epistemic = str(row.get("epistemic_status") or row.get("epistemic_state") or "").casefold()
     information_status = str(row.get("information_status") or "").casefold()
     review_states = {str(row.get(field) or "").casefold() for field in ("acceptance_status", "review_status", "proposal_status", "decision_status")}
-    if status in WITHDRAWN or epistemic in WITHDRAWN or information_status in RETIRED or bool(review_states & (WITHDRAWN | UNACCEPTED_REVIEW_STATES)):
+    if (
+        status in WITHDRAWN
+        or epistemic in WITHDRAWN
+        or information_status in RETIRED
+        or any(token in information_status for token in (
+            "blocked", "unknown", "stale", "incomplete", "uncertain", "missing",
+            "conflicting", "unavailable", "not_current",
+        ))
+        or bool(review_states & (WITHDRAWN | UNACCEPTED_REVIEW_STATES))
+    ):
+        return False
+    if row.get("dependency_currentness") and row.get("dependency_currentness") != "current":
+        return False
+    if source == "assertions" and not assertion_is_current_for_intelligence(row):
         return False
     if row.get("superseded_by_observation_ids"):
         return False
