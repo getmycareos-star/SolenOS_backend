@@ -3764,7 +3764,7 @@ def build_lcr_context(
             if (
                 reassessment_table is not None
                 and {
-                    "person_id", "dependent_type", "dependent_id", "outcome_status",
+                    "id", "person_id", "dependent_type", "dependent_id", "outcome_status",
                     "supersedes_id", "review_rationale", "created_at",
                 }.issubset(reassessment_table.c.keys())
             ):
