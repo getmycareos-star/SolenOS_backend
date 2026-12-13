@@ -462,10 +462,11 @@
         "companion_turn_lease_release_is_owner_scoped"
       ],
       "test_files": [
-        "backend/tests/test_companion_response_contract.py",
-        "backend/tests/test_unified_lcr_retrieval.py",
         "backend/tests/test_companion_care_update_postgres.py",
-        "backend/tests/test_companion_turn_leases.py"
+        "backend/tests/test_companion_response_contract.py",
+        "backend/tests/test_companion_turn_leases.py",
+        "backend/tests/test_qwen_operational_grounding.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -479,7 +480,8 @@
         "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_persists_conversation_without_creating_care_updates",
         "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_care_report_requires_explicit_review_and_retrieves_in_new_conversation",
         "backend/tests/test_companion_turn_leases.py::test_turn_lease_database_failure_fails_closed",
-        "backend/tests/test_companion_turn_leases.py::test_turn_lease_release_is_scoped_to_the_request_owner"
+        "backend/tests/test_companion_turn_leases.py::test_turn_lease_release_is_scoped_to_the_request_owner",
+        "backend/tests/test_qwen_operational_grounding.py::test_rejects_changed_source_attribution"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -516,11 +518,12 @@
         ],
         "companion_turn_lease_release_is_owner_scoped": [
           "backend/tests/test_companion_turn_leases.py::test_turn_lease_release_is_scoped_to_the_request_owner"
+        ],
+        "wrong_attribution": [
+          "backend/tests/test_qwen_operational_grounding.py::test_rejects_changed_source_attribution"
         ]
       },
-      "uncovered_failure_modes": [
-        "wrong_attribution"
-      ]
+      "uncovered_failure_modes": []
     },
     {
       "id": "QG-HANDOFF-001",
