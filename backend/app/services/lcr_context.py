@@ -2156,7 +2156,30 @@ def build_lcr_context(
                 reassessment_table.c.outcome_status == "review_required",
                 ~reassessment_table.c.id.in_(reviewed_reassessment_ids),
             )
-            statement = statement.where(~table.c.id.in_(pending_dependent_ids))
+            # A correction whose downstream graph could not be completely
+            # enumerated creates a person-wide barrier. Apply it to every
+            # derived consumer, not only IDs found in the partial graph.
+            global_reviewed_ids = select(reassessment_table.c.supersedes_id).where(
+                reassessment_table.c.person_id == str(person_id),
+                reassessment_table.c.dependent_type == "__all_consumers__",
+                reassessment_table.c.outcome_status.in_(
+                    ("reviewed_current", "reviewed_rejected", "reviewed_corrected")
+                ),
+                reassessment_table.c.supersedes_id.is_not(None),
+            )
+            global_barrier_pending = exists(
+                select(1).select_from(reassessment_table).where(
+                    reassessment_table.c.person_id == str(person_id),
+                    reassessment_table.c.dependent_type == "__all_consumers__",
+                    reassessment_table.c.dependent_id == "*",
+                    reassessment_table.c.outcome_status == "review_required",
+                    ~reassessment_table.c.id.in_(global_reviewed_ids),
+                )
+            )
+            statement = statement.where(
+                ~table.c.id.in_(pending_dependent_ids),
+                ~global_barrier_pending,
+            )
         if source_name == "contradiction_resolution_events":
             # person_id on the history row is necessary but not sufficient:
             # a malformed/orphaned row could point at a contradiction owned by
