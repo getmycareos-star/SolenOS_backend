@@ -155,6 +155,8 @@ def test_shared_lcr_context_exposes_provenance_and_explicit_source_lineage():
 
 def test_shared_lcr_context_runs_semantic_relationship_review_over_full_person_scoped_assertions():
     from datetime import datetime, timezone, timedelta
+    import hashlib
+    import json
     from sqlalchemy import DateTime, JSON, Text, Integer
     from sqlalchemy.orm import Session
     from app.services.lcr_context import build_lcr_context
@@ -189,9 +191,34 @@ def test_shared_lcr_context_runs_semantic_relationship_review_over_full_person_s
         Column("depends_on_claim_id", String, nullable=False),
         Column("dependency_type", String),
     )
+    reassessments = Table(
+        "care_dependency_reassessments", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("dependent_type", String, nullable=False),
+        Column("dependent_id", String, nullable=False),
+        Column("outcome_status", String, nullable=False),
+        Column("supersedes_id", String),
+        Column("review_rationale", Text),
+        Column("created_at", DateTime(timezone=True)),
+    )
     metadata.create_all(engine)
     now = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
     with engine.begin() as connection:
+        candidate_id = hashlib.sha256("::".join(sorted(("semantic-a", "semantic-b"))).encode("utf-8")).hexdigest()[:24]
+        connection.execute(reassessments.insert(), [{
+            "id": "semantic-review-pending", "person_id": "person-a",
+            "dependent_type": "semantic_relationship_candidate", "dependent_id": candidate_id,
+            "outcome_status": "review_required", "supersedes_id": None,
+            "review_rationale": json.dumps({
+                "left_assertion_id": "semantic-a", "right_assertion_id": "semantic-b",
+                "candidate_relation": "possible_contextual_difference",
+                "temporal_status": "within_observation_window",
+                "context_status": "context_differs",
+                "reporter_relation": "different_reporters",
+            }),
+            "created_at": now,
+        }])
         connection.execute(assertions.insert(), [
             {
                 "id": "semantic-a", "person_id": "person-a", "subject_type": "care_recipient",
@@ -235,6 +262,8 @@ def test_shared_lcr_context_runs_semantic_relationship_review_over_full_person_s
         assert candidate["reporter_relation"] == "different_reporters"
         assert candidate["context_status"] == "context_differs"
         assert candidate["recording_delay_hours"] == 3.0
+        assert candidate["correction_review_status"] == "correction_review_required"
+        assert candidate["semantic_relationship_review_required"] is True
         assert all(
             "semantic_relationship_candidates" in row
             for row in context["sources"]["assertions"]["items"]
