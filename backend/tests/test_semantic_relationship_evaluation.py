@@ -218,3 +218,23 @@ def test_recording_time_is_reported_but_never_substituted_for_missing_event_time
     candidate = result["candidates"][0]
     assert candidate["temporal_status"] == "event_time_unresolved"
     assert candidate["recording_delay_hours"] == 24
+
+
+def test_iso_event_time_text_is_parsed_but_relative_free_text_stays_unresolved():
+    rows = [
+        assertion("event-text-a", "confusion", occurred_at=None, observed_at=None,
+                  event_time_text="2026-01-01T09:00:00Z"),
+        assertion("event-text-b", "confusion", occurred_at=None, observed_at=None,
+                  event_time_text="2026-01-02T09:00:00+00:00"),
+    ]
+    parsed = evaluate_semantic_relationship_candidates(rows, person_id="person-a")
+    assert parsed["candidates"][0]["temporal_status"] == "within_observation_window"
+
+    unresolved_rows = [
+        assertion("relative-a", "confusion", occurred_at=None, observed_at=None,
+                  event_time_text="two days before discharge"),
+        assertion("relative-b", "confusion", occurred_at=None, observed_at=None,
+                  event_time_text="the following morning"),
+    ]
+    unresolved = evaluate_semantic_relationship_candidates(unresolved_rows, person_id="person-a")
+    assert unresolved["candidates"][0]["temporal_status"] == "event_time_unresolved"
