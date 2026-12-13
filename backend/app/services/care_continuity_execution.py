@@ -640,10 +640,11 @@ def _load_semantic_correction_review_candidates(
     elif correction.target_type == "care_event":
         changed_assertion_ids = {
             str(value)
-            for value in db.query(CareAssertion.id).filter(
+            for row in db.query(CareAssertion.id).filter(
                 CareAssertion.person_id == person_id,
                 CareAssertion.source_event_id == str(correction.target_id),
-            ).scalars().all()
+            ).all()
+            for value in [row[0]]
         }
     else:
         return {
