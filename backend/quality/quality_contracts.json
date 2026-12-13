@@ -590,7 +590,8 @@
         "backend/tests/test_document_lifecycle_postgres.py",
         "backend/tests/test_handoff_postgres_integration.py",
         "backend/tests/test_messy_care_1000_api_postgres.py",
-        "backend/tests/test_unified_care_spine_capture.py"
+        "backend/tests/test_unified_care_spine_capture.py",
+        "backend/tests/test_readiness_migration_head.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -608,7 +609,8 @@
         "backend/tests/test_companion_turn_leases.py::test_turn_lease_database_failure_fails_closed",
         "backend/tests/test_companion_turn_leases.py::test_turn_lease_release_is_scoped_to_the_request_owner",
         "backend/tests/test_companion_care_update_postgres.py::test_postgres_companion_review_commit_failure_rolls_back_without_false_success",
-        "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped"
+        "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped",
+        "backend/tests/test_readiness_migration_head.py::test_readiness_blocks_database_when_applied_migration_head_is_stale"
       ],
       "known_gaps": [
         "All direct SQL/Core mutation paths are not yet covered by negative integrity probes.",
@@ -660,11 +662,12 @@
         ],
         "timeout_after_commit": [
           "backend/tests/test_correction_retry_postgres.py::test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped"
+        ],
+        "migration_head_mismatch": [
+          "backend/tests/test_readiness_migration_head.py::test_readiness_blocks_database_when_applied_migration_head_is_stale"
         ]
       },
-      "uncovered_failure_modes": [
-        "migration_head_mismatch"
-      ]
+      "uncovered_failure_modes": []
     },
     {
       "id": "QG-PRIVACY-001",
