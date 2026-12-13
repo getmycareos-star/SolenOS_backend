@@ -1,4 +1,5 @@
 import os
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,8 +13,20 @@ from app.main import app
 
 TEST_POSTGRES_URL = os.getenv("TEST_POSTGRES_URL")
 if TEST_POSTGRES_URL:
-    engine = create_engine(TEST_POSTGRES_URL, pool_pre_ping=True)
+    # Use a module-owned schema, never DROP public: the full backend suite
+    # shares one migrated PostgreSQL service with other integration modules.
+    TEST_SCHEMA = "privacy_requests_" + uuid.uuid4().hex[:12]
+    admin_engine = create_engine(TEST_POSTGRES_URL, pool_pre_ping=True)
+    with admin_engine.begin() as connection:
+        connection.exec_driver_sql(f'CREATE SCHEMA "{TEST_SCHEMA}"')
+    engine = create_engine(
+        TEST_POSTGRES_URL,
+        pool_pre_ping=True,
+        connect_args={"options": f"-csearch_path={TEST_SCHEMA},public"},
+    )
 else:
+    TEST_SCHEMA = None
+    admin_engine = None
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -31,13 +44,10 @@ def override_get_db():
 
 
 def setup_function():
-    # This file is also run against a dedicated, disposable PostgreSQL database.
-    # Reset only that isolated database's public schema between tests so reviewer
-    # queues cannot see previous test rows and FK dependencies cannot break teardown.
     if TEST_POSTGRES_URL:
-        with engine.begin() as connection:
-            connection.exec_driver_sql("DROP SCHEMA IF EXISTS public CASCADE")
-            connection.exec_driver_sql("CREATE SCHEMA public")
+        with admin_engine.begin() as connection:
+            connection.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{TEST_SCHEMA}" CASCADE')
+            connection.exec_driver_sql(f'CREATE SCHEMA "{TEST_SCHEMA}"')
     Base.metadata.create_all(bind=engine)
     app.dependency_overrides[get_db] = override_get_db
     main_module.SessionLocal = TestSessionLocal
@@ -1693,3 +1703,10 @@ def test_documents_only_delegated_member_can_manage_own_privacy_request():
         headers=headers,
     )
     assert blocked_export.status_code == 403, blocked_export.text
+
+def teardown_module():
+    if TEST_POSTGRES_URL and TEST_SCHEMA:
+        engine.dispose()
+        with admin_engine.begin() as connection:
+            connection.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{TEST_SCHEMA}" CASCADE')
+        admin_engine.dispose()
