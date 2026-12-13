@@ -240,6 +240,12 @@ def test_shared_lcr_context_runs_semantic_relationship_review_over_full_person_s
             for row in context["sources"]["assertions"]["items"]
         )
         assert "semantic-private" not in str(context)
+        with Session(engine) as db:
+            no_lexical_match = build_lcr_context(
+                db, "person-a", limit_per_source=1, query="phrase not present in this record",
+            )
+        assert no_lexical_match["sources"]["assertions"]["items"] == []
+        assert no_lexical_match["semantic_relationship_evaluation"]["candidate_count"] == 1
     finally:
         _load_source_schema.cache_clear()
         engine.dispose()
