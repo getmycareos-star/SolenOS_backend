@@ -114,6 +114,14 @@ def test_assertion_evidence_links_must_belong_to_active_care_record():
         assert deleted_error.value.status_code == 422
         assert "active" in deleted_error.value.detail
 
+        missing_source = CareAssertionCreate(**{
+            **payload, "evidence_ids": ["assertion-evidence-does-not-exist"],
+        })
+        with pytest.raises(HTTPException) as missing_error:
+            create_assertion(db, missing_source)
+        assert missing_error.value.status_code == 422
+        assert "missing" in missing_error.value.detail.lower()
+
         accepted = create_assertion(
             db,
             CareAssertionCreate(**{**payload, "evidence_ids": ["assertion-evidence-a"]}),
