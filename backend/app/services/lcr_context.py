@@ -3388,7 +3388,10 @@ def build_lcr_context(
     proposal_table = metadata.tables.get("ai_output_lcr_proposals")
     assertion_items = assertion_source.get("items", []) if assertion_source else []
     assessment_items = assessment_source.get("items", []) if assessment_source else []
-    has_claim_items = bool(assertion_items or assessment_items)
+    has_claim_items = bool(assertion_items or assessment_items) or (
+        (only_sources is None or "assertions" in only_sources)
+        and assertion_table is not None
+    )
     all_assertions: list[dict[str, Any]] = []
     if has_claim_items:
         dependency_schema_ready = (
