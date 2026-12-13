@@ -9,6 +9,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from app.services.epistemic_contract import assertion_is_current_for_intelligence
 from app.services.wellbeing_intelligence import (
     evaluate_wellbeing_patterns,
     wellbeing_domain_for_attribute,
@@ -152,6 +153,23 @@ def _open_loop_decisions(open_loops: list[dict[str, Any]], now: datetime):
                 item["priority_basis"].append("This follow-up is still open.")
             important.append(item)
     return immediate, important, deferred, clarification
+
+def _intelligence_source_is_admissible(item: dict[str, Any]) -> bool:
+    """Reject source rows whose currentness or interpretation is not established."""
+    information_status = _text(item.get("information_status"))
+    if any(token in information_status for token in (
+        "blocked", "unknown", "stale", "incomplete", "uncertain", "missing",
+        "conflicting", "unavailable", "not_current", "historical",
+    )):
+        return False
+    if item.get("dependency_currentness") and item.get("dependency_currentness") != "current":
+        return False
+    if item.get("semantic_relationship_review_required") is True:
+        return False
+    if item.get("source_record_type") == "care_assertion" or item.get("assertion_status"):
+        return assertion_is_current_for_intelligence(item)
+    return True
+
 
 def _observation_value(item: dict[str, Any]) -> str:
     value = ""
