@@ -1268,7 +1268,7 @@
         "branch_protection_not_enforced"
       ],
       "known_gaps": [
-        "GitHub branch protection and required-check configuration are not verified by this repository-local validator.",
+        "The release envelope records the GitHub branch-protection API result, but enforcement remains unverified when the workflow token lacks administrative read access; a repository administrator must ensure both required Quality Engine contexts are enforced.",
         "Artifact tampering and long-term evidence retention controls are not yet independently attested.",
         "Browser E2E and frontend release-certification results remain outside the seven-workflow backend certification; production runtime telemetry and clinical validity are also not certified."
       ],
