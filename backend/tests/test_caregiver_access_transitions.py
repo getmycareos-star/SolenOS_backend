@@ -356,6 +356,13 @@ def test_responsibility_transfer_waits_for_recipient_acceptance_and_preserves_so
     assert transfer.status_code == 201, transfer.text
     transfer_id = transfer.json()["id"]
 
+    pending_completion = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{transfer_id}/complete",
+        headers=james_headers,
+        json={"completion_evidence": "Tried to complete before accepting."},
+    )
+    assert pending_completion.status_code == 409
+
     # The pending transfer is visible to James, but the linked follow-up is
     # not assigned to him until he explicitly accepts the responsibility.
     pending_inbox = client.get("/api/v1/caregiver-access/responsibility-transfers", headers=james_headers)
@@ -382,6 +389,30 @@ def test_responsibility_transfer_waits_for_recipient_acceptance_and_preserves_so
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["accepted"] is True
     assert accepted.json()["related_record_id"] == existing_loop_id
+
+    # A post-acceptance reassignment invalidates the recipient's ability to
+    # claim the handover is operationalized; the transfer remains accepted.
+    db = TestSessionLocal()
+    try:
+        linked = db.query(OpenLoopRecord).filter_by(id=existing_loop_id).one()
+        linked.assigned_caregiver_id = primary["caregiver"]["id"]
+        db.commit()
+    finally:
+        db.close()
+    stale_completion = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{transfer_id}/complete",
+        headers=james_headers,
+        json={"completion_evidence": "The follow-up was reviewed."},
+    )
+    assert stale_completion.status_code == 409
+
+    db = TestSessionLocal()
+    try:
+        linked = db.query(OpenLoopRecord).filter_by(id=existing_loop_id).one()
+        linked.assigned_caregiver_id = james["caregiver"]["id"]
+        db.commit()
+    finally:
+        db.close()
 
     # Completion is a separate recipient-authored transition. It records that
     # the receiving caregiver has operationalized the handover, not that the

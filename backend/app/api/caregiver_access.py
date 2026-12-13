@@ -1086,6 +1086,18 @@ def complete_responsibility_transfer(
     if transfer.completed_at is not None or transfer.completed_by_caregiver_id is not None:
         raise HTTPException(status_code=409, detail="This responsibility transfer has already been marked complete.")
 
+    linked_open_loop = None
+    if transfer.related_record_type == "open_loop":
+        linked_open_loop = db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.id == transfer.related_record_id,
+            OpenLoopRecord.person_id == person_id,
+        ).with_for_update().first()
+        if linked_open_loop is None:
+            raise HTTPException(status_code=409, detail="The follow-up linked to this transfer is no longer available.")
+        current_owner = linked_open_loop.assigned_caregiver_id or linked_open_loop.caregiver_id
+        if str(current_owner) != str(session_caregiver_id):
+            raise HTTPException(status_code=409, detail="The linked follow-up is no longer assigned to you. Review its current owner before completing this handover.")
+
     handoff = db.query(CaregiverHandoff).filter(
         CaregiverHandoff.person_id == person_id,
         CaregiverHandoff.from_caregiver_id == transfer.from_caregiver_profile_id,
@@ -1116,7 +1128,8 @@ def complete_responsibility_transfer(
             "completed_by_caregiver_profile_id": profile.id,
             "completion_evidence": payload.completion_evidence,
             "linked_handoff_id": handoff.id,
-            "linked_open_loop_id": transfer.related_record_id if transfer.related_record_type == "open_loop" else None,
+            "linked_open_loop_id": linked_open_loop.id if linked_open_loop is not None else None,
+            "linked_open_loop_version": linked_open_loop.version if linked_open_loop is not None else None,
             "underlying_care_action_completed": False,
         },
     ))
