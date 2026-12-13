@@ -866,6 +866,18 @@ def _persist_correction_dependency_reassessments(
         if item.get("record_type") and item.get("record_id"):
             path_pairs.add((str(item["record_type"]), str(item["record_id"])))
 
+    semantic_candidates = impact.get("semantic_review_candidates") if isinstance(impact, dict) else []
+    semantic_candidates = semantic_candidates if isinstance(semantic_candidates, list) else []
+    for candidate in semantic_candidates:
+        if not isinstance(candidate, dict):
+            continue
+        for assertion_id in (
+            *(candidate.get("changed_assertion_ids") or []),
+            candidate.get("related_assertion_id"),
+        ):
+            if assertion_id:
+                path_pairs.add(("care_assertion", str(assertion_id)))
+
     table_pairs = {
         (_DEPENDENCY_TARGET_TABLES.get(record_type, record_type), record_id)
         for record_type, record_id in path_pairs if record_type and record_id
@@ -995,6 +1007,74 @@ def _persist_correction_dependency_reassessments(
             created_by_caregiver_id=caregiver_id,
         ))
         created += 1
+
+    # Persist semantic matches as separate review-only records. They are
+    # intentionally not inserted into the typed dependency graph: a candidate
+    # relationship is not proof that one claim depends on another.
+    semantic_review_created = 0
+    semantic_review_existing = 0
+    for candidate in semantic_candidates:
+        if not isinstance(candidate, dict):
+            continue
+        candidate_id = str(candidate.get("candidate_id") or "").strip()
+        related_id = str(candidate.get("related_assertion_id") or "").strip()
+        if not candidate_id or not related_id:
+            continue
+        existing_candidate = db.query(CareDependencyReassessment.id).filter(
+            CareDependencyReassessment.person_id == person_id,
+            CareDependencyReassessment.correction_id == correction.id,
+            CareDependencyReassessment.dependent_type == "semantic_relationship_candidate",
+            CareDependencyReassessment.dependent_id == candidate_id,
+        ).first()
+        if existing_candidate is not None:
+            semantic_review_existing += 1
+            continue
+        changed_ids = [
+            str(value) for value in (candidate.get("changed_assertion_ids") or []) if value
+        ]
+        dependency_path = [
+            {"record_type": "care_assertion", "record_id": value}
+            for value in sorted(set(changed_ids + [related_id]))
+        ]
+        revision_vector = []
+        for node in dependency_path:
+            record_id = str(node["record_id"])
+            revision_number = latest_revisions.get(("care_assertions", record_id))
+            revision_vector.append({
+                "record_type": "care_assertion",
+                "record_id": record_id,
+                "revision_table": "care_assertions",
+                "revision_number": revision_number,
+                "revision_status": "known" if revision_number is not None else "no_revision_record",
+            })
+        review_summary = {
+            "candidate_relation": candidate.get("candidate_relation"),
+            "temporal_status": candidate.get("temporal_status"),
+            "event_gap_days": candidate.get("event_gap_days"),
+            "context_status": candidate.get("context_status"),
+            "reporter_relation": candidate.get("reporter_relation"),
+            "uncertainty_present": candidate.get("uncertainty_present"),
+            "negation_mismatch": candidate.get("negation_mismatch"),
+            "review_only": True,
+            "automatic_relationship_write": False,
+        }
+        db.add(CareDependencyReassessment(
+            id=str(uuid.uuid4()),
+            person_id=person_id,
+            correction_id=str(correction.id),
+            changed_record_type=str(correction.target_type),
+            changed_record_id=str(correction.target_id),
+            dependent_type="semantic_relationship_candidate",
+            dependent_id=candidate_id,
+            consumer_kind="semantic_review",
+            dependency_path=_stable_value(dependency_path),
+            prerequisite_revision_vector=_stable_value(revision_vector),
+            outcome_status="review_required",
+            reason_code="semantic_relationship_candidate",
+            review_rationale=json.dumps(review_summary, sort_keys=True),
+            created_by_caregiver_id=caregiver_id,
+        ))
+        semantic_review_created += 1
 
     # If the dependency graph could not be proven complete, persist a
     # person-wide derived-output barrier. A partial list of known dependents is
