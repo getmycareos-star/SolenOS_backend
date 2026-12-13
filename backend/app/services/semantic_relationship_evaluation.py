@@ -86,7 +86,13 @@ def _event_window(row: Any) -> tuple[datetime | None, datetime | None]:
     context = context if isinstance(context, dict) else {}
     start = _utc(context.get("observation_window_start") or context.get("event_window_start") or context.get("observed_from"))
     end = _utc(context.get("observation_window_end") or context.get("event_window_end") or context.get("observed_to"))
-    point = _utc(_value(row, "occurred_at") or _value(row, "observed_at"))
+    # Parse only machine-readable event-time text. Relative/free-text wording remains
+    # unresolved until a trusted reference frame resolves it elsewhere.
+    point = _utc(
+        _value(row, "occurred_at")
+        or _value(row, "observed_at")
+        or _value(row, "event_time_text")
+    )
     if start is None and point is not None:
         start = point
     if end is None and point is not None:
