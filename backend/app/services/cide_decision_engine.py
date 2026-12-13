@@ -27,6 +27,7 @@ from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceReviewRecord, CareRecordRelationship, CareDependencyReassessment
 from app.models.change import Baseline, Change, Pattern, Situation
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
+from app.services.assertion_currentness import load_current_assertion_ids
 
 logger = logging.getLogger(__name__)
 
@@ -278,11 +279,15 @@ def _load_source_record_lookup(
             "source_span_end": row.source_span_end,
         }
 
-    assertion_rows = db.query(CareAssertion).filter(
-        CareAssertion.person_id == person_id,
-        CareAssertion.id.in_(ids),
-        CareAssertion.assertion_status.in_(("reported", "accepted")),
-    ).all()
+    eligible_assertion_ids, assertion_currentness_complete = load_current_assertion_ids(db, person_id)
+    assertion_rows = []
+    if assertion_currentness_complete and eligible_assertion_ids:
+        assertion_rows = db.query(CareAssertion).filter(
+            CareAssertion.person_id == person_id,
+            CareAssertion.id.in_(ids),
+            CareAssertion.id.in_(sorted(eligible_assertion_ids)),
+            CareAssertion.assertion_status.in_(("reported", "accepted")),
+        ).all()
     for row in assertion_rows:
         source_context = row.source_context if isinstance(row.source_context, dict) else {}
         epistemic_state = _value(row.epistemic_state).casefold()
@@ -841,11 +846,17 @@ def _collect_emergency_candidates(db: Session, person_id: str, now: datetime) ->
             },
         ))
 
-    assertions = db.query(CareAssertion).filter(
-        CareAssertion.person_id == person_id,
-        CareAssertion.assertion_status.in_(("reported", "accepted")),
-        CareAssertion.epistemic_state.in_(("reported", "observed", "verified", "uncertain")),
-    ).order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.asc()).limit(501).all()
+    eligible_assertion_ids, assertion_currentness_complete = load_current_assertion_ids(db, person_id)
+    assertions = []
+    if not assertion_currentness_complete:
+        scan_truncated = True
+    elif eligible_assertion_ids:
+        assertions = db.query(CareAssertion).filter(
+            CareAssertion.person_id == person_id,
+            CareAssertion.id.in_(sorted(eligible_assertion_ids)),
+            CareAssertion.assertion_status.in_(("reported", "accepted")),
+            CareAssertion.epistemic_state.in_(("reported", "observed", "verified", "uncertain")),
+        ).order_by(CareAssertion.recorded_at.desc(), CareAssertion.id.asc()).limit(501).all()
     if len(assertions) > 500:
         scan_truncated = True
         assertions = assertions[:500]
