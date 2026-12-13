@@ -56,7 +56,7 @@ def _quality_inputs(tmp_path: Path, sha: str, run_id: int):
     return registry_path, report_path
 
 
-def _build(tmp_path: Path, *, sha: str, run_id: int, event: str, jobs: dict):
+def _build(tmp_path: Path, *, sha: str, run_id: int, event: str, jobs: dict, run_attempt: int = 1):
     registry_path, report_path = _quality_inputs(tmp_path, sha, run_id)
     return MODULE.build_report(
         commit_sha=sha,
@@ -67,6 +67,7 @@ def _build(tmp_path: Path, *, sha: str, run_id: int, event: str, jobs: dict):
         event_name=event,
         job_results=jobs,
         registry_path=registry_path,
+        run_attempt=run_attempt,
         quality_test_report_path=report_path,
     )
 
@@ -81,6 +82,14 @@ def test_push_gate_requires_backend_postgres_qwen_and_exact_test_evidence(tmp_pa
     assert report["quality_test_result"] == "passed"
     assert report["scope"]["individual_contracts_verified"] is False
     assert report["quality_decision"]["decision"] == "FAIL"
+
+
+def test_quality_artifact_preserves_positive_workflow_attempt(tmp_path: Path):
+    report = _build(
+        tmp_path, sha="1" * 40, run_id=1240, event="push",
+        jobs=_jobs(), run_attempt=3,
+    )
+    assert report["workflow_run_attempt"] == 3
 
 
 def test_pull_request_gate_does_not_require_unscheduled_qwen_job(tmp_path: Path):
