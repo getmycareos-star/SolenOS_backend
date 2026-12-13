@@ -27,6 +27,16 @@ _CONCEPT_ALIASES = {
     "confused": "confusion",
     "confusion": "confusion",
     "disoriented": "confusion",
+    "poor sleep": "sleep_disruption",
+    "sleeping poorly": "sleep_disruption",
+    "waking overnight": "sleep_disruption",
+    "night waking": "sleep_disruption",
+    "unsteady": "mobility_instability",
+    "poor balance": "mobility_instability",
+    "difficulty walking": "mobility_instability",
+    "missed meals": "reduced_intake",
+    "refusing food": "reduced_intake",
+    "eating very little": "reduced_intake",
 }
 _NEGATION = re.compile(r"\b(no|not|never|without|denies|denied|isn't|wasn't|hasn't|didn't)\b", re.I)
 _HEDGE = re.compile(r"\b(maybe|perhaps|possibly|might|may|seems|seemed|appears|appeared|unsure|not sure)\b", re.I)
@@ -58,9 +68,32 @@ def _normalise(text: str) -> tuple[set[str], bool, bool]:
 
 
 def _utc(value: Any) -> datetime | None:
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        try:
+            value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return None
     if not isinstance(value, datetime):
         return None
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def _event_window(row: Any) -> tuple[datetime | None, datetime | None]:
+    context = _value(row, "source_context")
+    context = context if isinstance(context, dict) else {}
+    start = _utc(context.get("observation_window_start") or context.get("event_window_start") or context.get("observed_from"))
+    end = _utc(context.get("observation_window_end") or context.get("event_window_end") or context.get("observed_to"))
+    point = _utc(_value(row, "occurred_at") or _value(row, "observed_at"))
+    if start is None and point is not None:
+        start = point
+    if end is None and point is not None:
+        end = point
+    if start and end and start > end:
+        return None, None
+    return start, end
 
 
 def evaluate_semantic_relationship_candidates(
@@ -120,23 +153,48 @@ def evaluate_semantic_relationship_candidates(
             if overlap < minimum_token_overlap:
                 continue
 
-            left_time = _utc(_value(left, "occurred_at") or _value(left, "observed_at"))
-            right_time = _utc(_value(right, "occurred_at") or _value(right, "observed_at"))
+            left_start, left_end = _event_window(left)
+            right_start, right_end = _event_window(right)
             temporal_status = "event_time_unresolved"
-            if left_time and right_time:
-                gap = abs((left_time - right_time).total_seconds()) / 86400
-                temporal_status = "within_observation_window" if gap <= max_event_gap_days else "different_observation_windows"
+            event_gap_days = None
+            if left_start and left_end and right_start and right_end:
+                if left_end < right_start:
+                    event_gap_days = (right_start - left_end).total_seconds() / 86400
+                elif right_end < left_start:
+                    event_gap_days = (left_start - right_end).total_seconds() / 86400
+                else:
+                    event_gap_days = 0.0
+                temporal_status = (
+                    "overlapping_observation_windows" if event_gap_days == 0
+                    else "within_observation_window" if event_gap_days <= max_event_gap_days
+                    else "different_observation_windows"
+                )
 
             left_context = _value(left, "source_context")
             right_context = _value(right, "source_context")
             context_status = "context_not_comparable"
             if isinstance(left_context, dict) and isinstance(right_context, dict):
                 shared = set(left_context) & set(right_context)
-                context_status = (
-                    "context_agrees_on_shared_fields"
-                    if all(left_context[key] == right_context[key] for key in shared)
-                    else "context_differs"
-                )
+                if shared:
+                    context_status = (
+                        "context_agrees_on_shared_fields"
+                        if all(left_context[key] == right_context[key] for key in shared)
+                        else "context_differs"
+                    )
+
+            left_recorded = _utc(_value(left, "recorded_at"))
+            right_recorded = _utc(_value(right, "recorded_at"))
+            recording_delay_hours = (
+                round(abs((left_recorded - right_recorded).total_seconds()) / 3600, 2)
+                if left_recorded and right_recorded else None
+            )
+            left_reporter = str(_value(left, "created_by_caregiver_id") or _value(left, "source_label") or "").strip()
+            right_reporter = str(_value(right, "created_by_caregiver_id") or _value(right, "source_label") or "").strip()
+            reporter_relation = (
+                "same_reporter" if left_reporter and left_reporter == right_reporter
+                else "different_reporters" if left_reporter and right_reporter
+                else "reporter_unknown"
+            )
 
             if left_negated != right_negated:
                 relation = "possible_contradiction"
@@ -151,8 +209,13 @@ def evaluate_semantic_relationship_candidates(
                 "candidate_relation": relation,
                 "lexical_overlap": round(overlap, 4),
                 "temporal_status": temporal_status,
+                "event_gap_days": round(event_gap_days, 3) if event_gap_days is not None else None,
+                "recording_delay_hours": recording_delay_hours,
+                "reporter_relation": reporter_relation,
                 "context_status": context_status,
                 "uncertainty_present": left_hedged or right_hedged,
+                "negation_mismatch": left_negated != right_negated,
+                "matched_concepts": sorted(left_terms & right_terms),
                 "requires_human_review": True,
                 "does_not_establish_truth_or_causation": True,
             })
