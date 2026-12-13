@@ -596,6 +596,18 @@ class ResponsibilityReconfirmation(BaseModel):
         return cleaned
 
 
+class ResponsibilityTransferComplete(BaseModel):
+    completion_evidence: str = Field(min_length=3, max_length=2000)
+
+    @field_validator("completion_evidence")
+    @classmethod
+    def nonblank_completion_evidence(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if len(cleaned) < 3:
+            raise ValueError("Completion evidence is required")
+        return cleaned
+
+
 class ResponsibilityTransferCreate(BaseModel):
     source_responsibility_id: str = Field(min_length=1, max_length=160)
     to_caregiver_profile_id: str = Field(min_length=1, max_length=160)
@@ -1046,6 +1058,82 @@ def reject_responsibility_transfer(
 class PrimaryTransferCreate(BaseModel):
     to_caregiver_id: str = Field(min_length=1, max_length=160)
     reason: str | None = Field(default=None, max_length=1000)
+
+
+@router.post("/responsibility-transfers/{transfer_id}/complete")
+def complete_responsibility_transfer(
+    transfer_id: str,
+    payload: ResponsibilityTransferComplete,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Record that the receiving caregiver has operationalized an accepted transfer.
+
+    This is deliberately separate from acceptance. It never closes a linked
+    Open Loop or claims that the underlying care action/outcome is complete.
+    """
+    person_id, session_caregiver_id, profile = _current_profile(request, db)
+    require_caregiver_permission(db, person_id, session_caregiver_id, "manage_responsibilities")
+    transfer = db.query(CaregiverResponsibilityTransfer).filter(
+        CaregiverResponsibilityTransfer.id == transfer_id,
+        CaregiverResponsibilityTransfer.person_id == person_id,
+        CaregiverResponsibilityTransfer.to_caregiver_profile_id == profile.id,
+    ).with_for_update().first()
+    if transfer is None:
+        raise HTTPException(status_code=404, detail="Responsibility transfer not found.")
+    if transfer.status != "accepted" or transfer.accepted_by_caregiver_id != session_caregiver_id:
+        raise HTTPException(status_code=409, detail="Only the caregiver who accepted this transfer can complete its handover.")
+    if transfer.completed_at is not None or transfer.completed_by_caregiver_id is not None:
+        raise HTTPException(status_code=409, detail="This responsibility transfer has already been marked complete.")
+
+    handoff = db.query(CaregiverHandoff).filter(
+        CaregiverHandoff.person_id == person_id,
+        CaregiverHandoff.from_caregiver_id == transfer.from_caregiver_profile_id,
+        CaregiverHandoff.to_caregiver_id == transfer.to_caregiver_profile_id,
+        CaregiverHandoff.provenance == f"caregiver_access.responsibility_transfer:{transfer.id}",
+    ).with_for_update().first()
+    if handoff is None or getattr(handoff.acceptance_status, "value", handoff.acceptance_status) != HandoffAcceptanceStatus.ACCEPTED.value:
+        raise HTTPException(status_code=409, detail="The accepted handover record is unavailable. Review the transfer before completing it.")
+    if handoff.is_completed or handoff.completed_at is not None:
+        raise HTTPException(status_code=409, detail="The linked handover is already marked complete.")
+
+    now = datetime.now(timezone.utc)
+    transfer.completed_at = now
+    transfer.completed_by_caregiver_id = session_caregiver_id
+    transfer.completion_evidence = payload.completion_evidence
+    handoff.is_completed = True
+    handoff.completion_evidence = payload.completion_evidence
+    handoff.completed_by_caregiver_id = profile.id
+    handoff.completed_at = now
+    handoff.updated_by_caregiver_id = profile.id
+    db.add(_audit_event(
+        session_caregiver_id,
+        person_id,
+        "caregiver.responsibility_transfer.completed",
+        "caregiver_responsibility_transfer",
+        transfer.id,
+        {
+            "completed_by_caregiver_profile_id": profile.id,
+            "completion_evidence": payload.completion_evidence,
+            "linked_handoff_id": handoff.id,
+            "linked_open_loop_id": transfer.related_record_id if transfer.related_record_type == "open_loop" else None,
+            "underlying_care_action_completed": False,
+        },
+    ))
+    db.commit()
+    db.refresh(transfer)
+    db.refresh(handoff)
+    return {
+        "completed": True,
+        "transfer_id": transfer.id,
+        "status": transfer.status,
+        "completed_at": transfer.completed_at.isoformat() if transfer.completed_at else None,
+        "completed_by_caregiver_id": transfer.completed_by_caregiver_id,
+        "completion_evidence": transfer.completion_evidence,
+        "handoff_id": handoff.id,
+        "handoff_is_completed": handoff.is_completed,
+        "underlying_care_action_completed": False,
+    }
 
 
 @router.post("/primary-transfers", status_code=201)

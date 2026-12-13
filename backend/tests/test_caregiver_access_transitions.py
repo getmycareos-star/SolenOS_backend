@@ -10,6 +10,7 @@ from app.main import app
 from app.models.caregiver_access import CaregiverAccessGrant, CaregiverInvitation, CaregiverResponsibilityTransfer
 from app.models.caregiver_intelligence import CaregiverResponsibility, CaregiverHandoff
 from app.models.anonymous_session import AnonymousSession
+from app.models.open_loop import OpenLoopRecord
 from app.models.caregiver_account import CaregiverAccount
 from app.services.caregiver_permissions import caregiver_has_permission
 
@@ -382,6 +383,26 @@ def test_responsibility_transfer_waits_for_recipient_acceptance_and_preserves_so
     assert accepted.json()["accepted"] is True
     assert accepted.json()["related_record_id"] == existing_loop_id
 
+    # Completion is a separate recipient-authored transition. It records that
+    # the receiving caregiver has operationalized the handover, not that the
+    # underlying follow-up or care outcome is complete.
+    completed = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{transfer_id}/complete",
+        headers=james_headers,
+        json={"completion_evidence": "Reviewed the current clinic follow-up, confirmed the next contact step, and took over coordination."},
+    )
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["completed"] is True
+    assert completed.json()["status"] == "accepted"
+    assert completed.json()["handoff_is_completed"] is True
+    assert completed.json()["underlying_care_action_completed"] is False
+    duplicate_completion = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{transfer_id}/complete",
+        headers=james_headers,
+        json={"completion_evidence": "Repeated completion attempt."},
+    )
+    assert duplicate_completion.status_code == 409
+
     # Acceptance moves the follow-up assignment; the original creator remains
     # recorded separately for provenance.
     inherited_loops = client.get("/api/v1/open-loops", headers=james_headers)
@@ -413,7 +434,15 @@ def test_responsibility_transfer_waits_for_recipient_acceptance_and_preserves_so
         assert replacement.caregiver_id == james["caregiver_profile_id"]
         assert replacement.acceptance_status.value == "explicit"
         assert persisted_transfer.status == "accepted"
+        assert persisted_transfer.completed_at is not None
+        assert persisted_transfer.completed_by_caregiver_id == james["caregiver"]["id"]
+        assert "took over coordination" in persisted_transfer.completion_evidence
         assert persisted_transfer.related_record_id == existing_loop_id
+        assert persisted_handoff.is_completed is True
+        assert persisted_handoff.completed_at is not None
+        assert persisted_handoff.completed_by_caregiver_id == james["caregiver_profile_id"]
+        linked_loop = db.query(OpenLoopRecord).filter_by(id=existing_loop_id).one()
+        assert linked_loop.status == "open", "handover completion must not close the underlying care follow-up"
         active_followups = [
             item for item in db.query(CaregiverResponsibility).filter_by(
                 person_id=primary["person"]["id"],
