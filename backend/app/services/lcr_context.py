@@ -24,7 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.models.care_continuity import CareStateRevision, EvidenceReviewRecord
 from app.models.care import Evidence
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
-from app.services.epistemic_contract import assertion_information_status
+from app.services.epistemic_contract import assertion_information_status, assertion_is_current_for_intelligence
 from app.services.semantic_relationship_evaluation import evaluate_semantic_relationship_candidates
 from app.core.personal_baseline_taxonomy import MONITORING_DIMENSIONS
 
@@ -1903,6 +1903,7 @@ def _accepted_companion_behavioral_row(
         or item.get("assertion_kind") != "time_bound_observation"
         or item.get("assertion_status") not in {"accepted", "caregiver_reviewed"}
         or item.get("epistemic_state") not in {"reported", "observed", "verified"}
+        or not assertion_is_current_for_intelligence(item)
         or not str(item.get("source_text") or "").strip()
     ):
         return None
