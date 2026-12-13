@@ -57,13 +57,20 @@ jobs:
             const results = required.map(workflow => {
               const candidates = exactShaRuns
                 .filter(run => run.workflow_id === workflow.id)
-                .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+                // A rerun updates updated_at on an older run. Select the
+                // newest created run first, then its latest attempt.
+                .sort((a, b) =>
+                  Number(b.run_number || 0) - Number(a.run_number || 0) ||
+                  Number(b.run_attempt || 0) - Number(a.run_attempt || 0)
+                );
               const run = candidates[0];
               return {
                 workflow_id: workflow.id,
                 name: workflow.name,
-                required: Boolean(run),
+                required: true,
                 run_id: run ? run.id : null,
+                run_number: run ? run.run_number : null,
+                run_attempt: run ? run.run_attempt : null,
                 head_sha: run ? run.head_sha : null,
                 head_branch: run ? run.head_branch : null,
                 event: run ? run.event : null,
@@ -137,7 +144,7 @@ jobs:
             });
 
             const requiredResults = results.filter(item => item.required);
-            const pendingStates = ["missing", "pending", "queued", "in_progress", "unknown"];
+            const pendingStates = ["missing", "not_triggered", "pending", "queued", "in_progress", "unknown"];
             const failed = requiredResults.filter(item =>
               item.result !== "success" && !pendingStates.includes(item.result)
             );
