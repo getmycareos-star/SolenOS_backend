@@ -205,6 +205,7 @@ jobs:
         env:
           SOURCE_SHA: ${{ steps.certify.outputs.source_sha }}
           WORKFLOW_RUNS_JSON: ${{ steps.certify.outputs.workflow_runs_json }}
+          SOURCE_ARTIFACT_DIGEST: ${{ steps.verify_source_artifact.outputs.artifact_digest }}
         with:
           script: |
             const fs = require("fs");
@@ -224,6 +225,7 @@ jobs:
               ingestion_run_attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
               ingestion_run_url: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
               workflow_ref: process.env.GITHUB_WORKFLOW_REF,
+              source_artifact_digest: process.env.SOURCE_ARTIFACT_DIGEST,
             };
             const envelope = {
               schema_version: 1,
