@@ -62,6 +62,7 @@ def _lcr_currentness_metadata(source_name: str, item: dict[str, Any]) -> dict[st
         currentness = "blocked"
     elif (
         dependency_status == "unknown"
+        or any(token in dependency_status for token in ("stale", "incomplete", "unavailable", "not_current"))
         or any(token in information_status for token in ("unknown", "stale", "incomplete", "unavailable", "not_current"))
         or source_status in {"unknown", "source_status_unknown", "missing_source", "unverified", "stale", "insufficient"}
     ):
