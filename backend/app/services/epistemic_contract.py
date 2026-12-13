@@ -90,6 +90,17 @@ def assertion_is_current_for_intelligence(item: object) -> bool:
     if dependency_currentness != "current":
         return False
     information_status = str(item.get("information_status") or "").strip().casefold()
-    if information_status.startswith("historical") or "blocked" in information_status or "unknown" in information_status:
+    if (
+        information_status.startswith("historical")
+        or any(token in information_status for token in (
+            "blocked", "unknown", "stale", "incomplete", "uncertain", "missing",
+            "conflicting", "unavailable", "not_current",
+        ))
+    ):
+        return False
+    # A semantic match is a review candidate, not an adjudicated relationship.
+    # Keep it visible in the LCR, but do not let it enter derived behavioural
+    # findings until a human has reviewed the relationship.
+    if item.get("semantic_relationship_review_required") is True:
         return False
     return True
