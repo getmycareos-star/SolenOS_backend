@@ -3697,6 +3697,53 @@ def build_lcr_context(
                     item["information_status"], item["interpretation_limit"] = _information_status(
                         "claim_assessments", item
                     )
+    # Semantic relationship discovery is a read-only review overlay over the
+    # complete same-person assertion set, not just the bounded page returned to
+    # the caller. It never creates dependencies or resolves conflicting reports.
+    semantic_relationship_evaluation: dict[str, Any] = {
+        "status": "not_evaluated",
+        "candidate_count": 0,
+        "candidates": [],
+        "truncated": False,
+        "interpretation_limit": "Semantic relationship discovery was not requested or no complete assertion source was available.",
+    }
+    assertions_requested = only_sources is None or "assertions" in only_sources
+    if assertions_requested and all_assertions:
+        try:
+            semantic_relationship_evaluation = evaluate_semantic_relationship_candidates(
+                all_assertions,
+                person_id=str(person_id),
+                max_event_gap_days=14,
+                minimum_token_overlap=0.12,
+                max_pairs=10000,
+            )
+            candidates_by_assertion: dict[str, list[dict[str, Any]]] = {}
+            for candidate in semantic_relationship_evaluation.get("candidates", []):
+                for assertion_id in (
+                    candidate.get("left_assertion_id"),
+                    candidate.get("right_assertion_id"),
+                ):
+                    if assertion_id:
+                        candidates_by_assertion.setdefault(str(assertion_id), []).append(candidate)
+            for item in assertion_items:
+                if isinstance(item, dict) and item.get("id"):
+                    item["semantic_relationship_candidates"] = candidates_by_assertion.get(str(item["id"]), [])
+                    item["semantic_relationship_review_required"] = bool(item["semantic_relationship_candidates"])
+            assertion_source = sources.get("assertions")
+            if isinstance(assertion_source, dict):
+                assertion_source["semantic_relationship_evaluation_status"] = semantic_relationship_evaluation.get("status")
+                assertion_source["semantic_relationship_candidate_count"] = semantic_relationship_evaluation.get("candidate_count", 0)
+                assertion_source["semantic_relationship_scan_complete"] = not bool(semantic_relationship_evaluation.get("truncated"))
+        except Exception:
+            logger.exception("LCR semantic relationship evaluation failed for person %s", person_id)
+            semantic_relationship_evaluation = {
+                "status": "unavailable",
+                "candidate_count": 0,
+                "candidates": [],
+                "truncated": True,
+                "interpretation_limit": "Semantic relationship evaluation failed; absence of candidates is not evidence that no relationship exists.",
+            }
+
     # Preserve the canonical source envelope for downstream projections.
     # This is deliberately created only after all source enrichment is complete.
     result: dict[str, Any] = {
@@ -3708,6 +3755,7 @@ def build_lcr_context(
         "temporal_window": temporal_window,
         "include_all_history": bool(include_all_history),
         "retrieval_limit_per_source": limit,
+        "semantic_relationship_evaluation": semantic_relationship_evaluation,
     }
 
     # Behavioural intelligence consumes only source-attributed, non-retired
