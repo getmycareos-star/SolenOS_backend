@@ -151,3 +151,95 @@ def test_shared_lcr_context_exposes_provenance_and_explicit_source_lineage():
     finally:
         _load_source_schema.cache_clear()
         engine.dispose()
+
+
+def test_shared_lcr_context_runs_semantic_relationship_review_over_full_person_scoped_assertions():
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import DateTime, JSON, Text, Integer
+    from sqlalchemy.orm import Session
+    from app.services.lcr_context import build_lcr_context
+
+    _load_source_schema.cache_clear()
+    engine = create_engine("sqlite:///:memory:")
+    metadata = MetaData()
+    assertions = Table(
+        "care_assertions", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("subject_type", String),
+        Column("subject_id", String),
+        Column("field", String),
+        Column("assertion_kind", String),
+        Column("asserted_value", Text),
+        Column("source_label", String),
+        Column("source_text", Text),
+        Column("source_context", JSON),
+        Column("epistemic_state", String),
+        Column("assertion_status", String),
+        Column("observed_at", DateTime(timezone=True)),
+        Column("recorded_at", DateTime(timezone=True)),
+        Column("event_time_text", Text),
+        Column("evidence_ids", JSON),
+    )
+    dependencies = Table(
+        "evidence_claim_dependencies", metadata,
+        Column("id", String, primary_key=True),
+        Column("person_id", String, nullable=False),
+        Column("claim_id", String, nullable=False),
+        Column("depends_on_claim_id", String, nullable=False),
+        Column("dependency_type", String),
+    )
+    metadata.create_all(engine)
+    now = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
+    with engine.begin() as connection:
+        connection.execute(assertions.insert(), [
+            {
+                "id": "semantic-a", "person_id": "person-a", "subject_type": "care_recipient",
+                "subject_id": "recipient-a", "field": "breathing", "assertion_kind": "time_bound_observation",
+                "asserted_value": "shortness of breath", "source_label": "Caregiver One",
+                "source_text": "Caregiver reported shortness of breath during the morning.",
+                "source_context": {"setting": "home", "activity": "rest"},
+                "epistemic_state": "reported", "assertion_status": "reported",
+                "observed_at": now - timedelta(days=2), "recorded_at": now,
+                "event_time_text": "two days ago", "evidence_ids": [],
+            },
+            {
+                "id": "semantic-b", "person_id": "person-a", "subject_type": "care_recipient",
+                "subject_id": "recipient-a", "field": "breathing", "assertion_kind": "time_bound_observation",
+                "asserted_value": "difficulty breathing", "source_label": "Caregiver Two",
+                "source_text": "A second caregiver noticed difficulty breathing.",
+                "source_context": {"setting": "clinic", "activity": "walking"},
+                "epistemic_state": "reported", "assertion_status": "reported",
+                "observed_at": now - timedelta(days=1), "recorded_at": now + timedelta(hours=3),
+                "event_time_text": "yesterday", "evidence_ids": [],
+            },
+            {
+                "id": "semantic-private", "person_id": "person-b", "subject_type": "care_recipient",
+                "subject_id": "recipient-a", "field": "breathing", "assertion_kind": "time_bound_observation",
+                "asserted_value": "difficulty breathing", "source_label": "Private",
+                "source_text": "Must never appear in person A's semantic review.",
+                "source_context": {"setting": "home"}, "epistemic_state": "reported",
+                "assertion_status": "reported", "observed_at": now, "recorded_at": now,
+                "event_time_text": None, "evidence_ids": [],
+            },
+        ])
+
+    try:
+        with Session(engine) as db:
+            context = build_lcr_context(db, "person-a", limit_per_source=1)
+        evaluation = context["semantic_relationship_evaluation"]
+        assert evaluation["status"] == "candidate_evaluation_complete"
+        assert evaluation["candidate_count"] == 1
+        candidate = evaluation["candidates"][0]
+        assert {candidate["left_assertion_id"], candidate["right_assertion_id"]} == {"semantic-a", "semantic-b"}
+        assert candidate["reporter_relation"] == "different_reporters"
+        assert candidate["context_status"] == "context_differs"
+        assert candidate["recording_delay_hours"] == 3.0
+        assert all(
+            "semantic_relationship_candidates" in row
+            for row in context["sources"]["assertions"]["items"]
+        )
+        assert "semantic-private" not in str(context)
+    finally:
+        _load_source_schema.cache_clear()
+        engine.dispose()
