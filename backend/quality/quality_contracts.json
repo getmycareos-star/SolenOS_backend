@@ -1677,7 +1677,8 @@
       "test_files": [
         "backend/tests/test_caregiver_adaptation_postgres.py",
         "backend/tests/test_companion_caregiver_context.py",
-        "backend/tests/test_companion_response_contract.py"
+        "backend/tests/test_companion_response_contract.py",
+        "backend/tests/test_runtime_role_certification.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -1692,7 +1693,8 @@
         "backend/tests/test_caregiver_adaptation_postgres.py::test_duration_baseline_is_opt_in_and_persisted",
         "backend/tests/test_companion_caregiver_context.py::test_companion_capacity_history_recovery_then_unknown_does_not_resurrect_old_burden",
         "backend/tests/test_companion_caregiver_context.py::test_companion_capacity_unknown_does_not_clear_burden_without_recovery",
-        "backend/tests/test_companion_response_contract.py::test_live_companion_uses_recovery_then_unknown_capacity_as_current_state"
+        "backend/tests/test_companion_response_contract.py::test_live_companion_uses_recovery_then_unknown_capacity_as_current_state",
+        "backend/tests/test_runtime_role_certification.py::test_runtime_role_certification_executes_against_real_postgresql"
       ],
       "known_gaps": [
         "Documents, Appointments, Handoffs and notification dispatch do not yet consume one shared adaptation policy end to end.",
@@ -1732,12 +1734,14 @@
         ],
         "care_profile_state_persistence": [
           "backend/tests/test_caregiver_adaptation_postgres.py::test_care_profile_inference_state_is_durable_scoped_and_server_identified"
+        ],
+        "runtime_database_role_bypass_verification": [
+          "backend/tests/test_runtime_role_certification.py::test_runtime_role_certification_executes_against_real_postgresql"
         ]
       },
       "uncovered_failure_modes": [
         "safety_critical_visibility_across_all_workflows",
         "full_workflow_adaptation_coverage",
-        "runtime_database_role_bypass_verification",
         "objective_burden_reduction_measurement"
       ]
     },
