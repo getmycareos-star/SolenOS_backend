@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -132,8 +133,36 @@ def validate_dataset(
         if annotation.get("status") == "adjudicated":
             if len(independent_ids) < 2:
                 errors.append(f"{prefix} requires two distinct independent human annotators")
-            if annotation.get("disagreement_present") is True and not annotation.get("adjudicator_id"):
-                errors.append(f"{prefix} disagreement requires an adjudicator")
+            adjudicator_id = annotation.get("adjudicator_id")
+            if (
+                not isinstance(adjudicator_id, str)
+                or not REVIEWER_ID.fullmatch(adjudicator_id)
+                or adjudicator_id in independent_ids
+            ):
+                errors.append(
+                    f"{prefix} requires an independent adjudicator distinct from the annotators"
+                )
+            adjudicated_at = annotation.get("adjudicated_at")
+            try:
+                parsed_adjudicated_at = (
+                    datetime.fromisoformat(adjudicated_at.replace("Z", "+00:00"))
+                    if isinstance(adjudicated_at, str) else None
+                )
+            except ValueError:
+                parsed_adjudicated_at = None
+            if (
+                parsed_adjudicated_at is None
+                or parsed_adjudicated_at.tzinfo is None
+                or parsed_adjudicated_at.utcoffset() is None
+            ):
+                errors.append(f"{prefix} requires a timezone-aware adjudicated_at timestamp")
+            expected_decision = (
+                "resolved" if annotation.get("disagreement_present") is True else "consensus"
+            )
+            if annotation.get("adjudication_decision") != expected_decision:
+                errors.append(
+                    f"{prefix} requires an explicit {expected_decision} adjudication decision"
+                )
         else:
             all_adjudicated = False
             if annotation.get("status") not in {"draft", "pending_review"}:
