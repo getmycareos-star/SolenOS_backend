@@ -908,3 +908,22 @@ def test_daily_care_currentness_projection_never_upgrades_missing_dependency_sta
     assert _lcr_currentness_metadata(
         "evidence_observations", {"source_status": "retired"}
     )["currentness_status"] == "historical"
+
+
+def test_daily_care_currentness_projection_preserves_stale_incomplete_and_uncertain_limits():
+    from app.api.daily_care_intelligence import _lcr_currentness_metadata
+
+    for status in ("evidence_freshness_stale", "evidence_completeness_incomplete", "source_unavailable"):
+        result = _lcr_currentness_metadata(
+            "assertions",
+            {"dependency_currentness": "current", "information_status": status},
+        )
+        assert result["currentness_status"] == "unknown"
+        assert result["interpretation_limit"]
+    for status in ("uncertain", "conflicting_information"):
+        result = _lcr_currentness_metadata(
+            "assertions",
+            {"dependency_currentness": "current", "information_status": status},
+        )
+        assert result["currentness_status"] == "uncertain"
+        assert result["interpretation_limit"]
