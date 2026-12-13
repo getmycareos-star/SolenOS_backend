@@ -195,7 +195,18 @@ def sync_open_loop_due_notifications(
     else:
         person_ids = {person_id}
     changed = 0
+    from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment
     for scoped_person_id in sorted(person_ids):
+        if has_unresolved_care_dependency_reassessment(
+            db,
+            person_id=scoped_person_id,
+            dependent_type="__all_consumers__",
+            dependent_id="*",
+        ):
+            changed += _withhold_notifications_for_incomplete_dependency_impact(
+                db, scoped_person_id, timestamp,
+            )
+            continue
         active = db.query(CareNotification).filter(
             CareNotification.person_id == scoped_person_id,
             CareNotification.category == "open_loop_due",
