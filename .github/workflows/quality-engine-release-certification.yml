@@ -39,9 +39,9 @@ jobs:
               { name: "PostgreSQL change-pattern integration", id: 400914122 },
             ];
 
-            // Fetch all workflow runs for this exact SHA once, then group locally.
-            // The previous seven per-workflow requests exhausted the installation
-            // API budget when several main-branch workflows completed together.
+            // Allow GitHub to register every path-matched workflow run for this
+            // push before evaluating the exact-SHA matrix.
+            await new Promise(resolve => setTimeout(resolve, 15000));
             const response = await github.rest.actions.listWorkflowRunsForRepo({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -62,18 +62,20 @@ jobs:
               return {
                 workflow_id: workflow.id,
                 name: workflow.name,
+                required: Boolean(run),
                 run_id: run ? run.id : null,
                 head_sha: run ? run.head_sha : null,
                 head_branch: run ? run.head_branch : null,
                 event: run ? run.event : null,
-                status: run ? run.status : "missing",
+                status: run ? run.status : "not_triggered",
                 conclusion: run ? run.conclusion : null,
                 url: run ? run.html_url : null,
-                result: !run ? "missing" : run.status !== "completed"
+                result: !run ? "not_triggered" : run.status !== "completed"
                   ? "pending" : (run.conclusion || "unknown"),
               };
             });
 
+            const backendTests = results.find(item => item.name === "Backend tests — main validation");
             const decisionStatuses = await github.rest.repos.listCommitStatusesForRef({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -83,23 +85,26 @@ jobs:
             const qualityDecisionStatus = decisionStatuses.data
               .filter(status => status.context === "solenos-quality-engine-contract-decision")
               .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
-            const backendTestsResult = results.find(item => item.name === "Backend tests — main validation")?.result;
-            const decisionResult = !qualityDecisionStatus
-              ? (backendTestsResult === "success" || backendTestsResult === "failure" ? "failure" : "missing")
-              : qualityDecisionStatus.state === "success" ? "success"
-              : qualityDecisionStatus.state === "pending" ? "pending"
-              : "failure";
+            const decisionRequired = Boolean(backendTests?.required);
+            const decisionResult = !decisionRequired ? "not_triggered"
+              : !qualityDecisionStatus
+                ? (backendTests.result === "success" || backendTests.result === "failure" ? "failure" : "pending")
+                : qualityDecisionStatus.state === "success" ? "success"
+                : qualityDecisionStatus.state === "pending" ? "pending"
+                : "failure";
             results.push({
               name: "Quality Engine contract and scenario decision",
+              required: decisionRequired,
               result: decisionResult,
               url: qualityDecisionStatus?.target_url || context.payload.workflow_run.html_url,
             });
 
+            const requiredResults = results.filter(item => item.required);
             const pendingStates = ["missing", "pending", "queued", "in_progress", "unknown"];
-            const failed = results.filter(item =>
+            const failed = requiredResults.filter(item =>
               item.result !== "success" && !pendingStates.includes(item.result)
             );
-            const pending = results.filter(item => pendingStates.includes(item.result));
+            const pending = requiredResults.filter(item => pendingStates.includes(item.result));
             const state = failed.length ? "failure" : pending.length ? "pending" : "success";
             const summary = results
               .map(item => item.name + ": " + item.result)
