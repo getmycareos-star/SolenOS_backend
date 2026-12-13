@@ -2261,3 +2261,64 @@ def test_explicitly_regenerated_output_review_supersedes_with_current_revision_v
     )
     assert review.prerequisite_revision_vector[0]["revision_number"] == 6
     assert review.review_rationale.startswith("The daily summary was regenerated")
+
+
+def test_incomplete_correction_dependency_graph_persists_person_wide_consumer_barrier():
+    correction = SimpleNamespace(
+        id="correction-incomplete-barrier",
+        target_type="care_event",
+        target_id="event-incomplete-barrier",
+    )
+    db = _session({
+        CareStateRevision: [],
+        CareDependencyReassessment: None,
+    })
+    result = execution._persist_correction_dependency_reassessments(
+        db,
+        person_id="person-incomplete-barrier",
+        correction=correction,
+        impact={
+            "changed_record": {"record_type": "care_event", "record_id": "event-incomplete-barrier"},
+            "impact_complete": False,
+            "impacted_records": [],
+        },
+        caregiver_id="caregiver-incomplete-barrier",
+    )
+    barrier = next(
+        item for call in db.add.call_args_list
+        for item in call.args
+        if isinstance(item, CareDependencyReassessment)
+    )
+    assert result["status"] == "blocked_incomplete_impact"
+    assert barrier.dependent_type == "__all_consumers__"
+    assert barrier.dependent_id == "*"
+    assert barrier.reason_code == "dependency_graph_incomplete"
+    assert barrier.outcome_status == "review_required"
+
+
+def test_global_correction_barrier_blocks_all_consumer_types_until_superseded():
+    pending = SimpleNamespace(
+        id="global-barrier-pending",
+        outcome_status="review_required",
+        supersedes_id=None,
+    )
+    reviewed = SimpleNamespace(
+        id="global-barrier-reviewed",
+        outcome_status="reviewed_current",
+        supersedes_id="global-barrier-pending",
+    )
+    db_pending = _session({CareDependencyReassessment: [pending]})
+    assert execution.has_unresolved_care_dependency_reassessment(
+        db_pending,
+        person_id="person-global-barrier",
+        dependent_type="appointment",
+        dependent_id="appointment-any",
+    ) is True
+
+    db_reviewed = _session({CareDependencyReassessment: [pending, reviewed]})
+    assert execution.has_unresolved_care_dependency_reassessment(
+        db_reviewed,
+        person_id="person-global-barrier",
+        dependent_type="caregiver_handoff",
+        dependent_id="handoff-any",
+    ) is False
