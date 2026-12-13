@@ -3366,31 +3366,23 @@ def _run_companion_inference_with_metrics(
 
 
 async def _await_companion_inference(request: Request, worker, *args, **kwargs):
-    """Observe client disconnects while a bounded inference worker releases its resources."""
-    if await request.is_disconnected():
-        raise asyncio.CancelledError
+    """Await bounded inference without consuming the request receive channel.
 
+    Starlette BaseHTTPMiddleware wraps receive with a one-shot request-body
+    channel. Polling Request.is_disconnected() from inside an endpoint can
+    consume a pending http.request message and raise
+    Unexpected message received: http.request. That turns a successful model
+    response into HTTP 500s. The inference worker already has a strict
+    queue/socket deadline; let ASGI cancellation propagate when the server
+    cancels the request task.
+    """
     worker_task = asyncio.create_task(asyncio.to_thread(worker, *args, **kwargs))
     try:
-        while not worker_task.done():
-            if await request.is_disconnected():
-                # Cancelling asyncio.to_thread cannot stop its underlying thread.
-                # Wait for the gateway's bounded socket/queue deadline so its
-                # semaphore is released before this request exits.
-                try:
-                    await asyncio.shield(worker_task)
-                except BaseException:
-                    pass
-                raise asyncio.CancelledError
-            await asyncio.wait({worker_task}, timeout=0.1)
-
-        result = await worker_task
-        if await request.is_disconnected():
-            raise asyncio.CancelledError
-        return result
+        return await asyncio.shield(worker_task)
     except asyncio.CancelledError:
-        # ASGI cancellation and an observed disconnect both wait for the bounded
-        # worker to finish. No response validation or persistence follows.
+        # asyncio.to_thread cannot stop its underlying thread. Keep the request
+        # cancellation bounded by the gateway's queue/socket deadline and wait
+        # for the worker to release its process-wide inference semaphore.
         try:
             await asyncio.shield(worker_task)
         except BaseException:
