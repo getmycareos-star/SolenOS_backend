@@ -58,7 +58,11 @@ _QUERY = text("""
               )
         ) AS no_application_table_ownership,
         NOT (
-            pg_has_database_privilege(current_user, current_database(), 'CREATE'::text)
+            pg_has_database_privilege(
+                current_user,
+                (SELECT database.oid FROM pg_database AS database WHERE database.datname = current_database()),
+                'CREATE'::text,
+            )
             OR EXISTS (
                 SELECT 1
                 FROM pg_namespace AS namespace
