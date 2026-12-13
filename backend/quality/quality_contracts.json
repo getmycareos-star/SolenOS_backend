@@ -755,6 +755,7 @@
         "server_recorded_time_not_promoted_to_event_time"
       ],
       "test_files": [
+        "backend/tests/test_behavioral_intelligence.py",
         "backend/tests/test_correction_retry_postgres.py",
         "backend/tests/test_daily_care_review_postgres.py",
         "backend/tests/test_historical_understanding.py",
@@ -771,7 +772,9 @@
         "backend/tests/test_information_integrity.py::test_revision_backed_history_rejects_naive_as_of_time",
         "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_information_integrity_overview_and_history_are_session_scoped",
         "backend/tests/test_correction_retry_postgres.py::test_postgres_delta_replay_is_invalidated_by_a_later_correction",
-        "backend/tests/test_daily_care_review_postgres.py::test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time"
+        "backend/tests/test_daily_care_review_postgres.py::test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time",
+        "backend/tests/test_behavioral_intelligence.py::test_duplicate_source_is_not_independent_corroboration",
+        "backend/tests/test_historical_understanding.py::test_conflict_resolution_history_does_not_lexically_order_unknown_timezone_timestamps"
       ],
       "known_gaps": [
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
@@ -793,12 +796,15 @@
         ],
         "server_recorded_time_not_promoted_to_event_time": [
           "backend/tests/test_daily_care_review_postgres.py::test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time"
+        ],
+        "duplicate_sources": [
+          "backend/tests/test_behavioral_intelligence.py::test_duplicate_source_is_not_independent_corroboration"
+        ],
+        "unknown_time": [
+          "backend/tests/test_historical_understanding.py::test_conflict_resolution_history_does_not_lexically_order_unknown_timezone_timestamps"
         ]
       },
-      "uncovered_failure_modes": [
-        "duplicate_sources",
-        "unknown_time"
-      ]
+      "uncovered_failure_modes": []
     },
     {
       "id": "QG-PUE-001",
