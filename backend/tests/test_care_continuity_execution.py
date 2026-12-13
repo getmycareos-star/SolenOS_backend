@@ -258,7 +258,7 @@ def test_shared_coordinator_rejects_companion_message_from_another_caregiver(mon
     db.commit.assert_not_called()
 
 
-def test_shared_coordinator_validates_correction_and_reassesses_in_caller_transaction(monkeypatch):
+def test_shared_coordinator_blocks_correction_when_dependency_graph_cannot_be_verified(monkeypatch):
     person = SimpleNamespace(id="person-1")
     correction = SimpleNamespace(
         id="correction-1",
@@ -281,8 +281,10 @@ def test_shared_coordinator_validates_correction_and_reassesses_in_caller_transa
     )
 
     assert result["correction_id"] == "correction-1"
-    assert result["stages"]["reconciliation"] == "completed_in_caller_transaction"
-    reconciled.assert_called_once_with(db, "person-1", None, protected_assertion_ids=None)
+    assert result["lifecycle_status"] == "blocked_incomplete_dependency_impact"
+    assert result["stages"]["typed_dependency_impact"] == "incomplete_fail_closed"
+    assert result["stages"]["reconciliation"] == "blocked_incomplete_dependency_impact"
+    reconciled.assert_not_called()
     db.commit.assert_not_called()
 
 
