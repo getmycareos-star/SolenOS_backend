@@ -3771,6 +3771,7 @@ def build_lcr_context(
                 candidate_review_rows = [
                     dict(row) for row in db.execute(
                         select(
+                            reassessment_table.c.id,
                             reassessment_table.c.dependent_id,
                             reassessment_table.c.outcome_status,
                             reassessment_table.c.supersedes_id,
@@ -3791,7 +3792,8 @@ def build_lcr_context(
                 if row.get("outcome_status") in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
                 and row.get("supersedes_id")
             }
-            review_state_by_candidate: dict[str, str] = {}
+            pending_candidate_ids: set[str] = set()
+            reviewed_candidate_outcomes: dict[str, str] = {}
             latest_review_rationale: dict[str, dict[str, Any]] = {}
             for review_row in candidate_review_rows:
                 candidate_id = str(review_row.get("dependent_id") or "")
@@ -3799,17 +3801,25 @@ def build_lcr_context(
                     continue
                 outcome = str(review_row.get("outcome_status") or "")
                 if outcome == "review_required" and str(review_row.get("id") or "") not in reviewed_candidate_review_ids:
-                    review_state_by_candidate[candidate_id] = "correction_review_required"
+                    pending_candidate_ids.add(candidate_id)
                 elif outcome in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}:
-                    review_state_by_candidate[candidate_id] = outcome
-                raw_rationale = review_row.get("review_rationale")
-                if isinstance(raw_rationale, str):
-                    try:
-                        raw_rationale = json.loads(raw_rationale)
-                    except (TypeError, ValueError):
-                        raw_rationale = {}
-                if isinstance(raw_rationale, dict):
-                    latest_review_rationale[candidate_id] = raw_rationale
+                    reviewed_candidate_outcomes[candidate_id] = outcome
+                if outcome == "review_required":
+                    raw_rationale = review_row.get("review_rationale")
+                    if isinstance(raw_rationale, str):
+                        try:
+                            raw_rationale = json.loads(raw_rationale)
+                        except (TypeError, ValueError):
+                            raw_rationale = {}
+                    if isinstance(raw_rationale, dict):
+                        latest_review_rationale[candidate_id] = raw_rationale
+            review_state_by_candidate = {
+                candidate_id: (
+                    "correction_review_required" if candidate_id in pending_candidate_ids
+                    else reviewed_candidate_outcomes.get(candidate_id, "review_candidate")
+                )
+                for candidate_id in (pending_candidate_ids | set(reviewed_candidate_outcomes))
+            }
 
             all_assertions_by_id = {
                 str(row.get("id")): row for row in all_assertions if row.get("id") is not None
@@ -3869,6 +3879,7 @@ def build_lcr_context(
             assertion_source = sources.get("assertions")
             if isinstance(assertion_source, dict):
                 assertion_source["semantic_relationship_evaluation_status"] = semantic_relationship_evaluation.get("status")
+                semantic_relationship_evaluation["candidate_count"] = len(semantic_relationship_evaluation.get("candidates", []))
                 assertion_source["semantic_relationship_candidate_count"] = semantic_relationship_evaluation.get("candidate_count", 0)
                 assertion_source["semantic_relationship_scan_complete"] = not bool(semantic_relationship_evaluation.get("truncated"))
         except Exception:
