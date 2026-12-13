@@ -279,6 +279,7 @@ def build_report(
     *,
     commit_sha: str,
     run_id: int,
+    run_attempt: int = 1,
     server_url: str,
     repository: str,
     workflow: str,
@@ -296,6 +297,8 @@ def build_report(
         raise ValueError("GITHUB_SHA must be a full 40-character commit SHA")
     if run_id <= 0:
         raise ValueError("GITHUB_RUN_ID must be a positive integer")
+    if isinstance(run_attempt, bool) or not isinstance(run_attempt, int) or run_attempt <= 0:
+        raise ValueError("GITHUB_RUN_ATTEMPT must be a positive integer")
     if not server_url.startswith("https://") or not repository or not workflow:
         raise ValueError("GitHub server URL, repository and workflow are required")
 
@@ -394,6 +397,7 @@ def build_report(
         "workflow": workflow,
         "workflow_event": event_name,
         "workflow_run_id": run_id,
+        "workflow_run_attempt": run_attempt,
         "workflow_run_url": f"{server_url.rstrip('/')}/{repository}/actions/runs/{run_id}",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "quality_contract_register_sha256": registry_hash,
@@ -430,6 +434,7 @@ def main() -> int:
         report = build_report(
             commit_sha=os.environ["GITHUB_SHA"],
             run_id=int(os.environ["GITHUB_RUN_ID"]),
+            run_attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
             server_url=os.environ.get("GITHUB_SERVER_URL", "https://github.com"),
             repository=os.environ["GITHUB_REPOSITORY"],
             workflow=os.environ["GITHUB_WORKFLOW"],
