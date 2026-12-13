@@ -89,6 +89,9 @@ def assertion_is_current_for_intelligence(item: object) -> bool:
     dependency_currentness = str(item.get("dependency_currentness") or "").strip().casefold()
     if dependency_currentness != "current":
         return False
+    epistemic_state = str(item.get("epistemic_state") or item.get("epistemic_status") or "").strip().casefold()
+    if epistemic_state in {"uncertain", "unknown", "missing", "inferred", "assumed", "unsupported", "conflicting", "conflicted"}:
+        return False
     information_status = str(item.get("information_status") or "").strip().casefold()
     if (
         information_status.startswith("historical")
