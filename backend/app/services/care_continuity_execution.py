@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Any
 from types import SimpleNamespace
 
-from sqlalchemy import MetaData, Table, func, inspect, select, text
+from sqlalchemy import MetaData, Table, func, inspect, select, text, or_
 from sqlalchemy.orm import Session
 
 from app.models.care import CareEvent, Correction, Evidence, Person
@@ -906,10 +906,70 @@ def _persist_correction_dependency_reassessments(
         ))
         created += 1
 
+    # If the dependency graph could not be proven complete, persist a
+    # person-wide derived-output barrier. A partial list of known dependents is
+    # not permission to keep unenumerated decisions, appointments, handoffs or
+    # summaries looking current.
+    barrier_rows = db.query(CareDependencyReassessment).filter(
+        CareDependencyReassessment.person_id == person_id,
+        CareDependencyReassessment.correction_id == correction.id,
+        CareDependencyReassessment.dependent_type == "__all_consumers__",
+        CareDependencyReassessment.dependent_id == "*",
+    ).order_by(CareDependencyReassessment.created_at.asc(), CareDependencyReassessment.id.asc()).all()
+    barrier_reviewed_ids = {
+        str(row.supersedes_id) for row in barrier_rows
+        if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"} and row.supersedes_id
+    }
+    pending_barriers = [
+        row for row in barrier_rows
+        if row.outcome_status == "review_required" and str(row.id) not in barrier_reviewed_ids
+    ]
+    impact_complete = impact.get("impact_complete") is True
+    if not impact_complete and not pending_barriers:
+        db.add(CareDependencyReassessment(
+            id=str(uuid.uuid4()),
+            person_id=person_id,
+            correction_id=str(correction.id),
+            changed_record_type=str(correction.target_type),
+            changed_record_id=str(correction.target_id),
+            dependent_type="__all_consumers__",
+            dependent_id="*",
+            consumer_kind="global",
+            dependency_path=_stable_value(impact.get("changed_record") or {}),
+            prerequisite_revision_vector=[],
+            outcome_status="review_required",
+            reason_code="dependency_graph_incomplete",
+            review_rationale="The complete downstream dependency graph could not be proven. All derived outputs remain withheld until dependency enumeration is repaired and the correction is reassessed.",
+            created_by_caregiver_id=caregiver_id,
+        ))
+        created += 1
+    elif impact_complete and pending_barriers:
+        # A later successful full enumeration supersedes the global barrier.
+        # Per-consumer review_required records remain independently enforced.
+        for barrier in pending_barriers:
+            db.add(CareDependencyReassessment(
+                id=str(uuid.uuid4()),
+                person_id=person_id,
+                correction_id=str(correction.id),
+                changed_record_type=str(correction.target_type),
+                changed_record_id=str(correction.target_id),
+                dependent_type="__all_consumers__",
+                dependent_id="*",
+                consumer_kind="global",
+                dependency_path=_stable_value(impact.get("changed_record") or {}),
+                prerequisite_revision_vector=[],
+                outcome_status="reviewed_current",
+                supersedes_id=str(barrier.id),
+                review_rationale="A complete person-scoped dependency graph was successfully enumerated on reassessment. Known dependent consumers retain their individual review gates.",
+                reason_code="dependency_graph_reenumerated_complete",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            created += 1
+
     if created:
         db.flush()
     return {
-        "status": "review_required" if created or existing_count else "no_declared_dependents",
+        "status": "blocked_incomplete_impact" if not impact_complete else ("review_required" if created or existing_count else "no_declared_dependents"),
         "created_count": created,
         "existing_count": existing_count,
         "impacted_count": len(impacted),
@@ -928,8 +988,12 @@ def has_unresolved_care_dependency_reassessment(
     try:
         rows = db.query(CareDependencyReassessment).filter(
             CareDependencyReassessment.person_id == person_id,
-            CareDependencyReassessment.dependent_type == dependent_type,
-            CareDependencyReassessment.dependent_id == dependent_id,
+            or_(
+                (CareDependencyReassessment.dependent_type == dependent_type)
+                & (CareDependencyReassessment.dependent_id == dependent_id),
+                (CareDependencyReassessment.dependent_type == "__all_consumers__")
+                & (CareDependencyReassessment.dependent_id == "*"),
+            ),
         ).order_by(
             CareDependencyReassessment.created_at.asc(),
             CareDependencyReassessment.id.asc(),
