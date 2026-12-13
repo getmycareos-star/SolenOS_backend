@@ -25,6 +25,7 @@ from app.models.care_continuity import CareStateRevision, EvidenceReviewRecord
 from app.models.care import Evidence
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.services.epistemic_contract import assertion_information_status
+from app.services.semantic_relationship_evaluation import evaluate_semantic_relationship_candidates
 from app.core.personal_baseline_taxonomy import MONITORING_DIMENSIONS
 
 logger = logging.getLogger(__name__)
