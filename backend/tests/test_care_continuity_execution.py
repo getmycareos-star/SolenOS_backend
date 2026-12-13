@@ -2337,3 +2337,66 @@ def test_person_wide_incomplete_dependency_barrier_cannot_be_manually_reviewed()
             caregiver_id="caregiver-global",
             review_outcome="reviewed_current",
         )
+
+
+def test_correction_semantic_scan_keeps_superseded_source_only_as_review_candidate():
+    corrected = SimpleNamespace(
+        id="assertion-corrected", person_id="person-semantic",
+        subject_type="care_recipient", subject_id="recipient-semantic",
+        field="breathing", assertion_kind="time_bound_observation",
+        asserted_value="shortness of breath", source_text="Reported shortness of breath.",
+        source_context={"setting": "home"}, assertion_status="superseded",
+        observed_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        recorded_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        source_label="Caregiver A", created_by_caregiver_id="caregiver-a",
+        superseded_by_assertion_id="assertion-replacement",
+    )
+    related = SimpleNamespace(
+        id="assertion-related", person_id="person-semantic",
+        subject_type="care_recipient", subject_id="recipient-semantic",
+        field="breathing", assertion_kind="time_bound_observation",
+        asserted_value="difficulty breathing", source_text="Caregiver noticed difficulty breathing.",
+        source_context={"setting": "clinic"}, assertion_status="reported",
+        observed_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        recorded_at=datetime(2026, 12, 3, tzinfo=timezone.utc),
+        source_label="Caregiver B", created_by_caregiver_id="caregiver-b",
+        superseded_by_assertion_id=None,
+    )
+    db = _session({CareAssertion: [corrected, related]})
+    correction = SimpleNamespace(target_type="care_assertion", target_id="assertion-corrected")
+    result = execution._load_semantic_correction_review_candidates(
+        db, person_id="person-semantic", correction=correction,
+    )
+    assert result["complete"] is True
+    assert len(result["candidates"]) == 1
+    candidate = result["candidates"][0]
+    assert candidate["related_assertion_id"] == "assertion-related"
+    assert candidate["review_only"] is True
+    assert candidate["automatic_relationship_write"] is False
+
+
+def test_correction_semantic_scan_truncation_blocks_completeness_claim():
+    rows = [
+        SimpleNamespace(
+            id=f"assertion-{index}", person_id="person-semantic-bound",
+            subject_type="care_recipient", subject_id="recipient-semantic",
+            field="breathing", assertion_kind="time_bound_observation",
+            asserted_value="shortness of breath", source_text="Reported breathing difficulty.",
+            source_context={}, assertion_status="reported",
+            observed_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+            recorded_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+            source_label="Caregiver", created_by_caregiver_id="caregiver-a",
+            superseded_by_assertion_id=None,
+        )
+        for index in range(3)
+    ]
+    db = _session({CareAssertion: rows})
+    result = execution._load_semantic_correction_review_candidates(
+        db,
+        person_id="person-semantic-bound",
+        correction=SimpleNamespace(target_type="care_assertion", target_id="assertion-0"),
+        max_pairs=1,
+    )
+    assert result["complete"] is False
+    assert result["truncated"] is True
+    assert result["status"] == "indeterminate_truncated"
