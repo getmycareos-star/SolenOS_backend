@@ -267,7 +267,7 @@ def test_shared_coordinator_validates_correction_and_reassesses_in_caller_transa
         target_type="care_event",
         target_id="event-1",
     )
-    target_event = SimpleNamespace(id="event-1", person_id="person-1")
+    target_event = SimpleNamespace(id="event-1", person_id="person-1", evidence_ids=[])
     db = _session({Person: person, Correction: correction, CareEvent: target_event})
     reconciled = Mock()
     monkeypatch.setattr(execution, "reconcile_person_change_intelligence", reconciled)
