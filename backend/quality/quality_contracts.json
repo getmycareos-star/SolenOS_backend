@@ -1076,10 +1076,11 @@
         "duplicate_json_registry_keys_rejected"
       ],
       "test_files": [
+        "backend/tests/test_quality_artifact_integrity.py",
         "backend/tests/test_quality_contract_registry.py",
-        "backend/tests/test_quality_test_evidence.py",
-        "backend/tests/test_quality_run_evidence.py",
         "backend/tests/test_quality_decision_engine.py",
+        "backend/tests/test_quality_run_evidence.py",
+        "backend/tests/test_quality_test_evidence.py",
         "backend/tests/test_run_quality_scenario_matrix.py"
       ],
       "test_nodeids": [
@@ -1125,7 +1126,8 @@
         "backend/tests/test_quality_run_evidence.py::test_heldout_accuracy_report_from_another_commit_blocks_decision",
         "backend/tests/test_quality_run_evidence.py::test_runtime_pass_claim_with_draft_threshold_policy_is_blocked",
         "backend/tests/test_quality_run_evidence.py::test_approved_runtime_claim_without_reviewer_provenance_is_blocked",
-        "backend/tests/test_quality_contract_registry.py::test_register_rejects_duplicate_json_object_keys"
+        "backend/tests/test_quality_contract_registry.py::test_register_rejects_duplicate_json_object_keys",
+        "backend/tests/test_quality_artifact_integrity.py::test_tampered_uploaded_artifact_is_rejected"
       ],
       "failure_mode_coverage": {
         "missing_contract_anchor": [
@@ -1256,11 +1258,13 @@
         ],
         "duplicate_json_registry_keys_rejected": [
           "backend/tests/test_quality_contract_registry.py::test_register_rejects_duplicate_json_object_keys"
+        ],
+        "artifact_tampering_after_upload": [
+          "backend/tests/test_quality_artifact_integrity.py::test_tampered_uploaded_artifact_is_rejected"
         ]
       },
       "uncovered_failure_modes": [
-        "branch_protection_not_enforced",
-        "artifact_tampering_after_upload"
+        "branch_protection_not_enforced"
       ],
       "known_gaps": [
         "GitHub branch protection and required-check configuration are not verified by this repository-local validator.",
