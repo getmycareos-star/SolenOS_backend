@@ -1770,6 +1770,22 @@ def execute_care_continuity_reconciliation(
             impact=correction_dependency_impact,
         )
         correction_dependency_impact["endpoint_validation"] = endpoint_validation
+        semantic_review_scan = _load_semantic_correction_review_candidates(
+            db,
+            person_id=person_id,
+            correction=correction,
+        )
+        correction_dependency_impact["semantic_review_scan"] = {
+            key: value for key, value in semantic_review_scan.items() if key != "candidates"
+        }
+        correction_dependency_impact["semantic_review_candidates"] = semantic_review_scan.get("candidates", [])
+        if semantic_review_scan.get("complete") is not True:
+            correction_dependency_impact["impact_complete"] = False
+            correction_dependency_impact["status"] = "incomplete"
+            correction_dependency_impact["interpretation_limit"] = (
+                str(correction_dependency_impact.get("interpretation_limit") or "")
+                + " Semantic relationship review was truncated or unavailable; downstream outputs remain blocked until the related-claim scan completes."
+            ).strip()
         correction_dependency_reassessment = _persist_correction_dependency_reassessments(
             db,
             person_id=person_id,
