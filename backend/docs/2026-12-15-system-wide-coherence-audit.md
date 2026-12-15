@@ -85,6 +85,7 @@ Important actual ownership boundaries:
 - The Care Record current-care endpoint uses `build_lcr_context` and describes itself as a read-only projection that preserves competing claims rather than selecting the newest report as truth.
 - `care_continuity_execution.py` is a shared transaction-aware reconciliation coordinator. Its contract says the caller owns commit/rollback.
 - Person's Voice decision writes reject `source_kind="ai_interpretation"`, create attributed assertions, call CUAF and care-continuity execution, and commit only after the governed execution is verified.
+- Person's Voice writes use attributed `persons_voice.*` assertion fields. `historical_understanding.py` recognizes Person's Voice source attribution/currentness and retains superseded versions as correction history; `lcr_context.py` compacts person-voice attribution and personhood dimensions; `build_unified_lcr_context` attaches historical understanding for Companion. This is a real source-level retrieval connection, not just a standalone Person's Voice API. Whether each category is selected and changes a live Companion answer appropriately remains unverified.
 - The backend lifespan owns durable queue/maintenance loops and the correction-recovery loop.
 
 ### Observed Daily Care asynchronous execution order
