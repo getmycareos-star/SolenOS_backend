@@ -4142,6 +4142,7 @@ def build_lcr_context(
             functional_baselines = load_functional_independence_baselines(
                 db, str(person_id), source_rows=functional_rows,
                 history_truncated=functional_incomplete,
+                currentness_complete=functional_currentness_complete,
             )
             functional_retrieval_status = (
                 "partial_currentness_unavailable" if not functional_currentness_complete
