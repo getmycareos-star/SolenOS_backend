@@ -850,7 +850,8 @@
         "ai_interpretation_reappears_as_generic_evidence_content",
         "unreviewed_ai_voice_inference_counts_as_accepted_personhood",
         "evidence_bounded_behavioural_source_without_coverage_treated_as_complete",
-        "functional_assertion_currentness_failure_misreported_as_history_truncation_or_complete"
+        "functional_assertion_currentness_failure_misreported_as_history_truncation_or_complete",
+        "cross_caregiver_conversation_memory_leaks_into_shared_lcr_retrieval"
       ],
       "test_files": [
         "backend/tests/test_person_understanding.py",
@@ -859,7 +860,8 @@
         "backend/tests/test_functional_independence_postgres.py",
         "backend/tests/test_functional_independence.py",
         "backend/tests/test_personal_baseline_taxonomy.py",
-        "backend/tests/test_safety_vulnerability_intelligence_postgres.py"
+        "backend/tests/test_safety_vulnerability_intelligence_postgres.py",
+        "backend/tests/test_unified_lcr_retrieval.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -908,7 +910,8 @@
         "backend/tests/test_functional_independence.py::test_persisted_functional_baselines_are_withheld_when_currentness_cannot_be_checked",
         "backend/tests/test_functional_independence_postgres.py::test_functional_retrieval_reports_currentness_failure_separately_from_history_truncation",
         "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_currentness_failure_is_reported_separately_from_history_truncation",
-        "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time"
+        "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time",
+        "backend/tests/test_unified_lcr_retrieval.py::test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_is_private"
       ],
       "known_gaps": [
         "The full PostgreSQL LCR → PUE → Companion and LCR → PUE → caregiver API paths are not yet verified on one exact main SHA.",
@@ -1033,6 +1036,9 @@
           "backend/tests/test_functional_independence_postgres.py::test_functional_retrieval_reports_currentness_failure_separately_from_history_truncation",
           "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_currentness_failure_is_reported_separately_from_history_truncation",
           "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time"
+        ],
+        "cross_caregiver_conversation_memory_leaks_into_shared_lcr_retrieval": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_is_private"
         ]
       },
       "uncovered_failure_modes": []
