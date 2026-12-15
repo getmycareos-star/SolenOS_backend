@@ -4161,7 +4161,8 @@ def build_lcr_context(
     result["functional_independence"] = build_functional_independence_intelligence(
         functional_rows,
         person_id=str(person_id),
-        truncated=bool(functional_incomplete),
+        truncated=bool(functional_history_truncated),
+        currentness_complete=bool(functional_currentness_complete),
         activity_baselines=functional_baselines,
     )
     result["functional_independence"]["retrieval_status"] = functional_retrieval_status
