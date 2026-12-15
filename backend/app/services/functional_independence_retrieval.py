@@ -276,13 +276,13 @@ def _sample_both_ends(
     return ordered[:oldest_count] + ordered[-newest_count:], True
 
 
-def load_functional_independence_observations(
+def load_functional_independence_observations_with_coverage(
     db: Session,
     person_id: str,
     *,
     limit: int = MAX_FUNCTIONAL_INDEPENDENCE_OBSERVATIONS,
-) -> tuple[list[dict[str, Any]], bool]:
-    """Load caregiver-entered or caregiver-accepted, person-scoped evidence.
+) -> tuple[list[dict[str, Any]], bool, bool]:
+    """Load caregiver-entered or caregiver-accepted evidence with separate history/currentness coverage.
 
     Direct structured Daily Care observations are eligible. Qwen-generated
     suggestions are excluded until caregiver acceptance creates a CareAssertion.
@@ -611,10 +611,10 @@ def load_functional_independence_observations(
         })
 
     source_rows, combined_truncated = _sample_both_ends(source_rows, bounded_limit)
-    return source_rows, bool(
+    history_truncated = bool(
         observations_truncated
         or len(assertion_rows) > bounded_limit * 2
         or len(daily_assertions) > bounded_limit * 2
         or combined_truncated
-        or not assertion_currentness_complete
     )
+    return source_rows, history_truncated, bool(assertion_currentness_complete)
