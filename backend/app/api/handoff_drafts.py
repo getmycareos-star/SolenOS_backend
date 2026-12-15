@@ -38,6 +38,7 @@ from app.services.qwen_gateway import get_ollama_config, qwen_chat, qwen_prompt_
 from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from app.services.response_length_policy import resolve_response_length_policy, count_response_words
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review, has_unresolved_care_dependency_reassessment
+from app.services.assertion_currentness import load_current_assertion_ids
 from app.services.lcr_context import build_lcr_context
 
 router = APIRouter(prefix="/handoff-drafts", tags=["care handoff drafts"])
@@ -2025,6 +2026,7 @@ def _is_stale(value, now: datetime, days: int = 30) -> bool:
 def _verified_daily_care_source(db: Session, person_id: str, cutoff: datetime, now: datetime) -> tuple[dict, list[dict]]:
     """Read persisted Daily Care events and same-person evidence; never promote them to LCR facts."""
     try:
+        current_assertion_ids, assertion_currentness_established = load_current_assertion_ids(db, person_id)
         event_query = db.query(CareEvent).filter(
             CareEvent.person_id == person_id,
             CareEvent.event_type.in_(DAILY_CARE_EVENT_TYPES),
@@ -2049,9 +2051,9 @@ def _verified_daily_care_source(db: Session, person_id: str, cutoff: datetime, n
         correction_lineage_by_event = _care_event_correction_fingerprint_snapshots(
             db, person_id, [str(event.id) for event in events],
         )
-        correction_lineage_incomplete = any(
-            item.get("status") != "checked"
-            for item in correction_lineage_by_event.values()
+        correction_lineage_incomplete = (
+            not assertion_currentness_established
+            or any(item.get("status") != "checked" for item in correction_lineage_by_event.values())
         )
         evidence_ids = sorted({
             str(evidence_id)
@@ -2107,6 +2109,7 @@ def _verified_daily_care_source(db: Session, person_id: str, cutoff: datetime, n
             } for row in analyses]
             all_assertions = db.query(CareAssertion).filter(
                 CareAssertion.person_id == person_id,
+                CareAssertion.id.in_(sorted(current_assertion_ids)) if assertion_currentness_established else CareAssertion.id == "__no_current_assertions__",
             ).order_by(CareAssertion.recorded_at.desc()).limit(500).all()
             daily_assertions = [
                 row for row in all_assertions
@@ -2204,6 +2207,7 @@ def _verified_daily_care_source(db: Session, person_id: str, cutoff: datetime, n
 def _verified_document_source(db: Session, person_id: str, caregiver_id: str) -> tuple[dict, list[dict]]:
     """Read verified original uploads and persisted extraction text as separate provenance nodes."""
     try:
+        current_assertion_ids, assertion_currentness_established = load_current_assertion_ids(db, person_id)
         document_query = db.query(Evidence).filter(
             Evidence.person_id == person_id,
             Evidence.type == "document",
@@ -2230,6 +2234,7 @@ def _verified_document_source(db: Session, person_id: str, caregiver_id: str) ->
         unavailable_extractions = 0
         assertion_rows = db.query(CareAssertion).filter(
             CareAssertion.person_id == person_id,
+            CareAssertion.id.in_(sorted(current_assertion_ids)) if assertion_currentness_established else CareAssertion.id == "__no_current_assertions__",
         ).order_by(CareAssertion.recorded_at.desc()).limit(500).all()
         for document in documents:
             document_assertions = [
@@ -2333,7 +2338,7 @@ def _verified_document_source(db: Session, person_id: str, caregiver_id: str) ->
                             "page_references": extraction_details.get("page_references"),
                             "source_quotations": extraction_details.get("source_quotations") or extraction_details.get("quoted_passages"),
                             "extraction_review_history": extraction.review_history or [],
-                            "caregiver_review_status": "caregiver_reviewed_assertions_exist" if accepted_assertions else "not_reviewed",
+                            "caregiver_review_status": "currentness_unavailable" if not assertion_currentness_established else "caregiver_reviewed_assertions_exist" if accepted_assertions else "not_reviewed",
                             "accepted_assertion_references": [row["assertion_id"] for row in assertion_references if row["status"] == "caregiver_reviewed"],
                             "assertion_references": assertion_references,
                             "source_observation_history": observation_snapshot,
@@ -2420,12 +2425,13 @@ def _verified_document_source(db: Session, person_id: str, caregiver_id: str) ->
         status = (
             "unavailable" if missing_originals and not output
             else "empty" if not output
-            else "partial" if missing_originals or unavailable_extractions
+            else "partial" if missing_originals or unavailable_extractions or not assertion_currentness_established
             else "available"
         )
         reason = (
             "original_upload_bytes_unavailable" if missing_originals and not output
             else "some_original_uploads_unavailable" if missing_originals
+            else "assertion_currentness_unavailable" if not assertion_currentness_established
             else "some_documents_not_extracted_or_extraction_failed" if unavailable_extractions
             else None
         )
@@ -2435,7 +2441,7 @@ def _verified_document_source(db: Session, person_id: str, caregiver_id: str) ->
             "missing_original_count": missing_originals,
             "unavailable_extraction_count": unavailable_extractions,
             "has_more": documents_has_more,
-            "retrieval_complete": not documents_has_more and not missing_originals and not unavailable_extractions,
+            "retrieval_complete": not documents_has_more and not missing_originals and not unavailable_extractions and assertion_currentness_established,
         }
         if reason:
             result["reason"] = reason
