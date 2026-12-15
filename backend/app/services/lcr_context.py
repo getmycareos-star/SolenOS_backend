@@ -4424,7 +4424,10 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
         },
         "functional_ability_intelligence": {
             "status": functional.get("status", "unavailable"),
+            "retrieval_status": functional.get("retrieval_status", "unavailable"),
             "history_complete": functional.get("history_complete", False),
+            "history_truncated": functional.get("truncated", True),
+            "currentness_check_complete": functional.get("currentness_check_complete", False),
             "profiles": functional_profiles,
             "caregiver_follow_up_candidates": [
                 {
