@@ -110,6 +110,7 @@ def get_longitudinal_event_counts(
                 CareAssertion.subject_type == event_type,
                 CareAssertion.subject_id == subject_id,
                 CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+                CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
                 CareAssertion.id.in_(sorted(current_assertion_ids)),
                 CareAssertion.source_event_id.is_not(None),
             )
