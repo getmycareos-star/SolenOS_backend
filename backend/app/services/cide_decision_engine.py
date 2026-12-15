@@ -2130,8 +2130,15 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
             currentness_complete=functional_currentness_complete,
             activity_baselines=functional_baselines,
         )
-        functional_candidates = _functional_independence_candidates(
-            functional_intelligence, now, source_lookup=source_lookup,
+        # Do not persist a functional decision from a partial assertion set.
+        # The read model may still expose source-linked Daily Care observations,
+        # but an unavailable correction/currentness ledger means an accepted
+        # assertion could supersede or qualify that history.
+        functional_candidates = (
+            _functional_independence_candidates(
+                functional_intelligence, now, source_lookup=source_lookup,
+            )
+            if functional_currentness_complete else []
         )
         candidates.extend(functional_candidates)
         candidates.extend(_functional_stale_decision_candidates(
