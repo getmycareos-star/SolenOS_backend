@@ -1055,8 +1055,14 @@ def _claim_source_lifecycle(
                     not conversation_id
                     or str(row.get("session_id") or "") != conversation_id
                     or str(row.get("role") or "").casefold() != "user"
-                    or (expected_caregiver_id and str(row.get("caregiver_id") or "") != expected_caregiver_id)
                 ):
+                    source_states.append((message_id, "blocked"))
+                elif not expected_caregiver_id or not str(row.get("caregiver_id") or ""):
+                    # A user message without a verifiable caregiver attribution is
+                    # not invalid, but it cannot substantiate who reported the claim.
+                    # Treat this as unknown rather than silently accepting it.
+                    source_states.append((message_id, "unknown"))
+                elif str(row.get("caregiver_id")) != expected_caregiver_id:
                     source_states.append((message_id, "blocked"))
                 else:
                     source_states.append((message_id, "current"))
