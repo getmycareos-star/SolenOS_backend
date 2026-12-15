@@ -35,6 +35,7 @@ def load_functional_independence_baselines(
     as_of: datetime | None = None,
     source_rows: list[dict[str, Any]] | None = None,
     history_truncated: bool = False,
+    currentness_complete: bool = True,
 ) -> list[dict[str, Any]]:
     """Load persisted or derive read-only activity-and-measure-specific baselines.
 
@@ -47,6 +48,12 @@ def load_functional_independence_baselines(
     or accepted care fact is written by this loader.
     """
     from datetime import datetime, timezone
+
+    # A persisted baseline is only safe to reuse when its source assertions can
+    # be checked against current correction/dependency lineage. An unavailable
+    # currentness ledger blocks both persisted and newly derived baselines.
+    if not currentness_complete:
+        return []
 
     reference = as_of or datetime.now(timezone.utc)
     rows = db.query(Baseline).filter(
