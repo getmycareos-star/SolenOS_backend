@@ -1772,6 +1772,8 @@ def reconcile_information_gaps_from_accepted_assertions(
     exact event-specific gap while its explicit review window remains current.
     No assertion is upgraded to independently verified.
     """
+    from app.services.assertion_currentness import load_current_assertion_ids, load_unresolved_dependent_ids
+
     active_statuses = (
         GapLifecycleStatus.OPEN,
         GapLifecycleStatus.REOPENED,
@@ -1793,6 +1795,7 @@ def reconcile_information_gaps_from_accepted_assertions(
 
     assertions = db.query(CareAssertion).filter(
         CareAssertion.person_id == person_id,
+        CareAssertion.id.in_(sorted(current_assertion_ids)),
         CareAssertion.assertion_kind.in_(("current_state", "document_reviewed_observation", "time_bound_observation")),
         CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
         CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
