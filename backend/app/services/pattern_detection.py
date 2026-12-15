@@ -138,6 +138,7 @@ def detect_patterns(
     subject_id: Optional[str],
     reference_time: Optional[datetime] = None,
     _source_event_ids: Optional[List[str]] = None,
+    _current_assertion_ids: Optional[set[str]] = None,
 ) -> List[Pattern]:
     """Detect patterns within one subject's evidence partition.
 
@@ -146,7 +147,10 @@ def detect_patterns(
     accepted care subjects merely because their event_type matches.
     """
     now = _ensure_utc(datetime.now(timezone.utc) if reference_time is None else reference_time)
-    current_assertion_ids, currentness_established = load_current_assertion_ids(db, person_id)
+    current_assertion_ids = _current_assertion_ids
+    currentness_established = current_assertion_ids is not None
+    if not currentness_established:
+        current_assertion_ids, currentness_established = load_current_assertion_ids(db, person_id)
     if not currentness_established:
         # Pattern outputs are derived assessments. Do not regenerate them from
         # accepted-looking rows when correction/dependency lineage is unknown.
@@ -205,11 +209,13 @@ def detect_patterns(
         reconciled: List[Pattern] = []
         for exact_subject_id in sorted(subject_ids):
             reconciled.extend(detect_patterns(
-                db, person_id, subject_type, exact_subject_id, now
+                db, person_id, subject_type, exact_subject_id, now,
+                _current_assertion_ids=current_assertion_ids,
             ))
         reconciled.extend(detect_patterns(
             db, person_id, subject_type, "", now,
             _source_event_ids=unassigned_event_ids,
+            _current_assertion_ids=current_assertion_ids,
         ))
         return reconciled
     # Superseded assessments are historical observations, not disposable rows.
