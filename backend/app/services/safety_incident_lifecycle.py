@@ -18,6 +18,7 @@ from app.models.care import Evidence
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.models.safety import SafetyEventModel
+from app.services.assertion_currentness import load_current_assertion_ids
 
 JOURNAL_PREFIX = "solenos_safety_incident_v1:"
 VALID_CATEGORIES = {
@@ -488,8 +489,12 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
     accepted_hazard_evidence_ids = set()
     accepted_assertion_lookup_truncated = False
     if verified_hazard_evidence_ids:
+        current_assertion_ids, currentness_established = load_current_assertion_ids(db, person_id)
+        if not currentness_established:
+            accepted_assertion_lookup_truncated = True
         accepted_assertion_rows = db.query(CareAssertion.evidence_ids).filter(
             CareAssertion.person_id == person_id,
+            CareAssertion.id.in_(sorted(current_assertion_ids)) if currentness_established else CareAssertion.id == "__no_current_assertions__",
             CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
             CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
             CareAssertion.field.in_(("care_observation", "hazard_mitigation")),
