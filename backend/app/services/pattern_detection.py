@@ -158,7 +158,10 @@ def detect_patterns(
     pending_change_ids, change_ledger_established = load_unresolved_dependent_ids(
         db, person_id, "change"
     )
-    if not change_ledger_established:
+    pending_event_ids, event_ledger_established = load_unresolved_dependent_ids(
+        db, person_id, "care_event"
+    )
+    if not change_ledger_established or not event_ledger_established:
         return []
     if subject_id is None:
         subject_ids = {
@@ -184,6 +187,7 @@ def detect_patterns(
         eligible_event_ids = {
             row[0] for row in db.query(CareEvent.id).filter(
                 CareEvent.person_id == person_id,
+                CareEvent.id.notin_(sorted(pending_event_ids)),
                 CareEvent.event_type == subject_type,
                 func.lower(CareEvent.status).notin_(RETIRED_PATTERN_EVENT_STATUSES),
                 CareEvent.occurred_at <= now,
@@ -254,6 +258,7 @@ def detect_patterns(
 
     event_query = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
+        CareEvent.id.notin_(sorted(pending_event_ids)),
         CareEvent.event_type == subject_type,
         func.lower(CareEvent.status).notin_(RETIRED_PATTERN_EVENT_STATUSES),
         CareEvent.occurred_at <= now,
