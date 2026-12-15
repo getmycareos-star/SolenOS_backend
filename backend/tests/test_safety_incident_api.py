@@ -228,7 +228,7 @@ def test_safety_incident_supervision_and_follow_up_lifecycle_is_scoped_and_gated
     assert cross_person_write.status_code == 403
 
 
-def test_hazard_verification_requires_accepted_care_record_evidence_and_reopens_on_withdrawal():
+def test_hazard_verification_requires_accepted_care_record_evidence_and_reopens_on_withdrawal(monkeypatch):
     client = authorized_client("person-1")
     incident = create_incident(
         client, "person-1", "environmental_hazard",
@@ -288,6 +288,23 @@ def test_hazard_verification_requires_accepted_care_record_evidence_and_reopens_
         db.commit()
     finally:
         db.close()
+
+    monkeypatch.setattr(
+        "app.api.safety.load_current_assertion_ids",
+        lambda _db, _person_id: (set(), False),
+    )
+    unavailable_lineage = client.patch(
+        f"/api/v1/safety/incidents/{incident_id}",
+        json={
+            "action": "record_hazard_mitigation",
+            "action_taken": "Loose rug removed and entrance checked.",
+            "status": "verified_complete",
+            "verification_note": "The entrance was checked after removal.",
+            "evidence_ids": [evidence_id],
+        },
+    )
+    assert unavailable_lineage.status_code == 503, unavailable_lineage.text
+    monkeypatch.undo()
 
     verified = client.patch(
         f"/api/v1/safety/incidents/{incident_id}",
