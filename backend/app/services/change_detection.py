@@ -1504,7 +1504,7 @@ def detect_assertion_changes(
     pending_event_ids, event_ledger_established = load_unresolved_dependent_ids(
         db, person_id, "care_event"
     )
-    if not currentness_established or not change_ledger_established or not event_ledger_established:
+    if not currentness_established or not change_ledger_established or not event_ledger_established or pending_event_ids:
         return []
     assertions = (
         db.query(CareAssertion)
