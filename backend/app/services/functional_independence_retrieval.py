@@ -358,6 +358,8 @@ def load_functional_independence_observations_with_coverage(
             "context": observation.context,
             "occurred_at": observation.occurred_at,
             "occurred_at_precision": observation.occurred_at_precision,
+            "reported_at": _evidence.reported_at,
+            "evidence_ids": [str(observation.evidence_id)],
             "occurred_at_timezone": observation.occurred_at_timezone,
             "observed_at": observation.observed_at,
             "recorded_at": observation.recorded_at,
