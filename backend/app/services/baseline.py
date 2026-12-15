@@ -272,6 +272,10 @@ def build_baseline(
 ) -> Optional[Baseline]:
     now = _ensure_utc(reference_time) or _ensure_utc(utc_now())
     counts = get_longitudinal_event_counts(db, person_id, event_type, subject_id, now)
+    if counts.get("currentness_established") is False:
+        # Preserve the last known baseline; an unavailable lineage scan is not
+        # evidence that the person has no historical events.
+        return None
     events = counts["all_events"]
     if not events:
         # Do not leave an old baseline active after every source has been
