@@ -161,7 +161,7 @@ def detect_patterns(
     pending_event_ids, event_ledger_established = load_unresolved_dependent_ids(
         db, person_id, "care_event"
     )
-    if not change_ledger_established or not event_ledger_established:
+    if not change_ledger_established or not event_ledger_established or pending_event_ids:
         return []
     if subject_id is None:
         subject_ids = {
