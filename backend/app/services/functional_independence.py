@@ -280,6 +280,7 @@ def _functional_follow_up_candidates(profiles: list[dict[str, Any]]) -> list[dic
 def build_functional_independence_intelligence(
     observations: list[dict[str, Any]], *, person_id: str,
     as_of: datetime | None = None, truncated: bool = False,
+    currentness_complete: bool = True,
     activity_baselines: list[dict[str, Any]] | None = None,
     include_full_occasions: bool = False,
 ) -> dict[str, Any]:
@@ -833,11 +834,16 @@ def build_functional_independence_intelligence(
                     name: item["coverage"] for name, item in measure_profiles.items()
                 },
                 "history_truncated": bool(truncated),
+                "assertion_currentness_check_complete": bool(currentness_complete),
                 "interpretation": (
                     "Recorded days describe the evidence available to SolenOS. They do not show how often an activity was attempted or observed."
                 ),
             },
             "limitations": [
+                *(
+                    ["Accepted assertion sources could not be checked for correction/currentness; this profile is incomplete."]
+                    if not currentness_complete else []
+                ),
                 "The first available observation is a provisional reference, not proof of the person's usual or premorbid ability.",
                 "Help received, help needed and demonstrated ability are separate timelines.",
                 "Reports without a reliable event date cannot establish a longitudinal comparison.",
@@ -854,6 +860,13 @@ def build_functional_independence_intelligence(
         "source": "accepted_person_scoped_lcr_observations",
         "read_only": True,
         "truncated": bool(truncated or len(observations) > MAX_OBSERVATIONS),
+        "currentness_check_complete": bool(currentness_complete),
+        "retrieval_status": (
+            "partial_currentness_unavailable" if not currentness_complete
+            else "partial_history_truncated" if truncated or len(observations) > MAX_OBSERVATIONS
+            else "available" if observations
+            else "empty"
+        ),
         "observation_count_considered": min(len(observations), MAX_OBSERVATIONS),
         "excluded_counts": excluded,
         "profiles": profiles,
@@ -896,8 +909,15 @@ def build_functional_independence_intelligence(
             )
         ],
         "overall_interpretation": {
-            "status": "evidence_available" if profiles else "insufficient_evidence",
+            "status": (
+                "partial_currentness_unavailable" if not currentness_complete
+                else "evidence_available" if profiles
+                else "insufficient_evidence"
+            ),
             "statement": (
+                "Some accepted assertion sources could not be checked for correction/currentness. "
+                "These profiles are incomplete and must not be treated as a complete view of the person's functional history."
+                if not currentness_complete else
                 "These profiles describe only activities with explicit, source-linked functional observations. "
                 "They are not a complete assessment of daily independence."
                 if profiles else
