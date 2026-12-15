@@ -102,6 +102,8 @@ def load_current_assertion_ids(
         }
         pending_assertion_ids: set[str] = set()
         pending_semantic_assertion_ids: set[str] = set()
+        pending_event_ids: set[str] = set()
+        pending_evidence_ids: set[str] = set()
         global_barrier = False
         for row in reassessments:
             if row.outcome_status != "review_required" or str(row.id) in reviewed_ids:
@@ -111,6 +113,10 @@ def load_current_assertion_ids(
                 global_barrier = True
             elif dependent_type == "care_assertion":
                 pending_assertion_ids.add(str(row.dependent_id))
+            elif dependent_type == "care_event":
+                pending_event_ids.add(str(row.dependent_id))
+            elif dependent_type == "evidence":
+                pending_evidence_ids.add(str(row.dependent_id))
             elif dependent_type == "semantic_relationship_candidate":
                 rationale = row.review_rationale
                 if isinstance(rationale, str):
@@ -125,9 +131,17 @@ def load_current_assertion_ids(
 
         if global_barrier:
             return set(), False
+        pending_source_assertion_ids = {
+            str(row.id) for row in assertions
+            if (
+                (row.source_event_id and str(row.source_event_id) in pending_event_ids)
+                or bool({str(value) for value in (row.evidence_ids or []) if value}.intersection(pending_evidence_ids))
+            )
+        }
         blocked_ids = (
             set(blockers) | stale | set(unknowns)
             | pending_assertion_ids | pending_semantic_assertion_ids
+            | pending_source_assertion_ids
         )
         eligible = {
             assertion_id for assertion_id, status in statuses.items()
