@@ -6,7 +6,7 @@ Status: **Stage 1 — source reconstruction and evidence inventory; not a comple
 
 Repositories inspected on their `main` branches:
 
-- Backend `getmycareos-star/SolenOS_backend`, inspected HEAD `3a606aafd8daf811a614d7ca09bc18a048d7ee44`.
+- Backend `getmycareos-star/SolenOS_backend`: initial full source baseline `3a606aafd8daf811a614d7ca09bc18a048d7ee44`; subsequent targeted source checks through current `main` HEAD `34653e9228c46c46303d0b6e2e09baa9c2ee3643`.
 - Frontend `getmycareos-star/SolenOS-landing`, inspected after audit-test repairs at HEAD `748cbf03cc1fdf840e6534032767b5eb6bf578a9`.
 
 This stage used GitHub source inspection, current tree/commit metadata, and historical/current GitHub Actions run metadata/logs. It did **not** connect to the production PostgreSQL database, execute the application locally, restart a backend process, exercise a deployed browser session, or invoke live model providers. Therefore, code-path reconstruction is not represented as runtime proof.
