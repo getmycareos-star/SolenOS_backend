@@ -18,6 +18,9 @@ from app.models.care_continuity import (
     CareStateRevision,
     EvidenceClaimDependency,
 )
+MAX_ASSERTIONS_FOR_CURRENTNESS = 10000
+MAX_LINEAGE_ROWS_FOR_CURRENTNESS = 50000
+
 from app.services.lcr_context import (
     _claim_dependency_blockers,
     _claim_dependency_temporal_staleness,
@@ -29,7 +32,7 @@ def load_current_assertion_ids(
     db: Session,
     person_id: str,
     *,
-    max_assertions: int = 10000,
+    max_assertions: int = MAX_ASSERTIONS_FOR_CURRENTNESS,
 ) -> tuple[set[str], bool]:
     """Return eligible assertion IDs and whether currentness is safe to assert."""
     try:
@@ -44,15 +47,19 @@ def load_current_assertion_ids(
             for row in assertions
         }
         assertion_times = {str(row.id): row.recorded_at for row in assertions}
+        dependency_query = db.query(EvidenceClaimDependency).filter(
+                EvidenceClaimDependency.person_id == person_id,
+            ).limit(MAX_LINEAGE_ROWS_FOR_CURRENTNESS + 1)
+        dependency_records = dependency_query.all()
+        if len(dependency_records) > MAX_LINEAGE_ROWS_FOR_CURRENTNESS:
+            return set(), False
         dependency_rows = [
             {
                 "claim_id": str(row.claim_id),
                 "depends_on_claim_id": str(row.depends_on_claim_id),
                 "dependency_type": str(row.dependency_type or ""),
             }
-            for row in db.query(EvidenceClaimDependency).filter(
-                EvidenceClaimDependency.person_id == person_id,
-            ).all()
+            for row in dependency_records
         ]
         missing_sources = {
             row["depends_on_claim_id"] for row in dependency_rows
@@ -64,7 +71,9 @@ def load_current_assertion_ids(
         ).order_by(
             CareStateRevision.changed_at.desc(),
             CareStateRevision.target_id.asc(),
-        ).all()
+        ).limit(MAX_LINEAGE_ROWS_FOR_CURRENTNESS + 1).all()
+        if len(revision_rows) > MAX_LINEAGE_ROWS_FOR_CURRENTNESS:
+            return set(), False
         revision_times: dict[str, Any] = {}
         for row in revision_rows:
             target_id = str(row.target_id)
@@ -83,7 +92,9 @@ def load_current_assertion_ids(
 
         reassessments = db.query(CareDependencyReassessment).filter(
             CareDependencyReassessment.person_id == person_id,
-        ).all()
+        ).limit(MAX_LINEAGE_ROWS_FOR_CURRENTNESS + 1).all()
+        if len(reassessments) > MAX_LINEAGE_ROWS_FOR_CURRENTNESS:
+            return set(), False
         reviewed_ids = {
             str(row.supersedes_id) for row in reassessments
             if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
@@ -150,7 +161,9 @@ def load_unresolved_dependent_ids(
         ).order_by(
             CareDependencyReassessment.created_at.asc(),
             CareDependencyReassessment.id.asc(),
-        ).all()
+        ).limit(MAX_LINEAGE_ROWS_FOR_CURRENTNESS + 1).all()
+        if len(rows) > MAX_LINEAGE_ROWS_FOR_CURRENTNESS:
+            return set(), False
         reviewed_ids = {
             str(row.supersedes_id)
             for row in rows
