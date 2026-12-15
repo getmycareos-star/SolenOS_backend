@@ -2413,3 +2413,37 @@ def test_ai_person_voice_interpretation_alone_does_not_establish_person_understa
     assert ai_voice["person_voice_attribution"]["wording_status"] == "ai_generated_inference_not_person_expression"
     assert ai_voice["person_voice_attribution"]["person_expression"] is None
     assert ai_voice["content"] == ""
+
+
+def test_companion_prompt_preserves_functional_currentness_gap_separately_from_history_truncation():
+    from app.services.lcr_context import format_lcr_context_for_prompt
+
+    prompt = format_lcr_context_for_prompt({
+        "schema_status": "available",
+        "history_coverage": "complete",
+        "sources": {},
+        "person_understanding": {
+            "engine_version": "person-understanding.test",
+            "policy_version": "test",
+            "status": "partial",
+            "dimensions": {},
+            "personhood": {},
+            "quality": {"retrieval_complete": True},
+            "functional_ability_intelligence": {
+                "status": "partial",
+                "retrieval_status": "partial_currentness_unavailable",
+                "history_complete": False,
+                "history_truncated": False,
+                "currentness_check_complete": False,
+                "profiles": [],
+                "caregiver_follow_up_candidates": [],
+                "overall_interpretation": "Accepted assertion sources could not be checked for correction/currentness.",
+                "unobserved_activities_are_unknown": True,
+                "causation_assessed": False,
+            },
+        },
+    })
+    assert '"retrieval_status":"partial_currentness_unavailable"' in prompt
+    assert '"history_truncated":false' in prompt
+    assert '"currentness_check_complete":false' in prompt
+    assert "could not be checked for correction/currentness" in prompt
