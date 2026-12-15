@@ -2083,15 +2083,30 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
 
     candidates: list[dict[str, Any]] = []
     functional_scan_truncated = False
+    functional_currentness_complete = True
+    functional_retrieval_status = "available"
     functional_observations_scanned = 0
     try:
         from app.services.functional_independence_retrieval import (
-            load_functional_independence_observations,
+            load_functional_independence_observations_with_coverage,
             load_functional_independence_baselines,
         )
         from app.services.functional_independence import build_functional_independence_intelligence
-        functional_rows, functional_scan_truncated = load_functional_independence_observations(
+        (
+            functional_rows,
+            functional_scan_truncated,
+            functional_currentness_complete,
+        ) = load_functional_independence_observations_with_coverage(
             db, person_id, limit=2000,
+        )
+        functional_incomplete = (
+            functional_scan_truncated or not functional_currentness_complete
+        )
+        functional_retrieval_status = (
+            "partial_currentness_unavailable" if not functional_currentness_complete
+            else "partial_history_truncated" if functional_scan_truncated
+            else "available" if functional_rows
+            else "empty"
         )
         functional_observations_scanned = len(functional_rows)
         functional_source_ids = sorted({
@@ -2106,11 +2121,11 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
             ))
         functional_baselines = load_functional_independence_baselines(
             db, person_id, as_of=now, source_rows=functional_rows,
-            history_truncated=functional_scan_truncated,
+            history_truncated=functional_incomplete,
         )
         functional_intelligence = build_functional_independence_intelligence(
             functional_rows, person_id=person_id, as_of=now,
-            truncated=functional_scan_truncated,
+            truncated=functional_incomplete,
             activity_baselines=functional_baselines,
         )
         functional_candidates = _functional_independence_candidates(
@@ -2168,7 +2183,7 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
     source_scan_truncated = any((
         changes_truncated, situations_truncated, contradictions_truncated,
         gaps_truncated, questions_truncated, emergency_truncated, source_refs_truncated,
-        functional_scan_truncated, functional_source_refs_truncated,
+        functional_incomplete, functional_source_refs_truncated,
     ))
     created_ids, existing_ids = _persist_candidates(db, candidates, now)
     limitations = [
@@ -2187,6 +2202,8 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         "emergency_screen_status": "incomplete" if emergency_truncated else "complete",
         "source_scan_truncated": source_scan_truncated,
         "functional_observations_truncated": functional_scan_truncated,
+        "functional_assertion_currentness_check_complete": functional_currentness_complete,
+        "functional_retrieval_status": functional_retrieval_status,
         "source_scan_counts": source_scan_counts,
         "candidate_count": len(candidates),
         "created_count": len(created_ids),
