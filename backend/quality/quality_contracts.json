@@ -756,7 +756,8 @@
         "unknown_time",
         "correction_invalidates_later_delta_replay",
         "server_recorded_time_not_promoted_to_event_time",
-        "fall_and_near_fall_collapsed_into_one_event_type"
+        "fall_and_near_fall_collapsed_into_one_event_type",
+        "safety_projection_drops_source_report_time_or_linked_evidence_lineage"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -819,6 +820,9 @@
           "backend/tests/test_safety_vulnerability_intelligence.py::test_actual_falls_and_near_falls_remain_distinguishable",
           "backend/tests/test_safety_vulnerability_intelligence.py::test_near_fall_phrase_does_not_count_as_an_actual_fall",
           "backend/tests/test_safety_vulnerability_intelligence.py::test_negated_near_fall_and_plural_no_falls_are_not_counted",
+          "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time"
+        ],
+        "safety_projection_drops_source_report_time_or_linked_evidence_lineage": [
           "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time"
         ]
       },
