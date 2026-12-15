@@ -288,3 +288,37 @@ def test_unreviewed_assertion_does_not_steal_event_from_unassigned_partition():
             ).count() == 0
     finally:
         Base.metadata.drop_all(bind=engine)
+
+
+def test_pattern_subject_attribution_ignores_assertions_excluded_by_currentness(monkeypatch):
+    Base.metadata.create_all(bind=engine)
+    try:
+        with Session() as db:
+            person_id = seed_person(db, "stale-assertion")
+            event = db.query(CareEvent).filter_by(
+                person_id=person_id, event_type="fall"
+            ).first()
+            db.add(CareAssertion(
+                id="stale-pattern-assertion",
+                person_id=person_id,
+                subject_type="fall",
+                subject_id="stale-subject",
+                field="occurrence",
+                assertion_kind="event",
+                asserted_value="Reported fall",
+                source_event_id=event.id,
+                source_label="caregiver report",
+                assertion_status="accepted",
+                epistemic_state="reported",
+            ))
+            db.flush()
+            monkeypatch.setattr(
+                "app.services.pattern_detection.load_current_assertion_ids",
+                lambda _db, _person_id: (set(), True),
+            )
+            patterns = detect_patterns(
+                db, person_id, "fall", "stale-subject", REFERENCE_TIME
+            )
+            assert patterns == []
+    finally:
+        Base.metadata.drop_all(bind=engine)
