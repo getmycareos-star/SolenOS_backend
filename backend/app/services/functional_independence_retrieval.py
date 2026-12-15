@@ -618,3 +618,22 @@ def load_functional_independence_observations_with_coverage(
         or combined_truncated
     )
     return source_rows, history_truncated, bool(assertion_currentness_complete)
+
+
+def load_functional_independence_observations(
+    db: Session,
+    person_id: str,
+    *,
+    limit: int = MAX_FUNCTIONAL_INDEPENDENCE_OBSERVATIONS,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Backward-compatible fail-closed loader for consumers needing one completeness flag.
+
+    New consumers should use ``load_functional_independence_observations_with_coverage``
+    so bounded-history truncation is not confused with an unavailable lineage check.
+    """
+    rows, history_truncated, currentness_complete = (
+        load_functional_independence_observations_with_coverage(
+            db, person_id, limit=limit,
+        )
+    )
+    return rows, bool(history_truncated or not currentness_complete)
