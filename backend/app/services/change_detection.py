@@ -292,6 +292,14 @@ def detect_event_changes(
     min_persistence_days: int = 14,
 ) -> List[Change]:
     now = _ensure_utc(reference_time) or datetime.now(timezone.utc)
+    pending_event_ids, event_ledger_established = load_unresolved_dependent_ids(
+        db, person_id, "care_event"
+    )
+    pending_change_ids, change_ledger_established = load_unresolved_dependent_ids(
+        db, person_id, "change"
+    )
+    if not event_ledger_established or not change_ledger_established or pending_event_ids:
+        return []
     baseline = build_baseline(db, person_id, event_type, subject_id, now)
     if not baseline:
         # If all eligible source events were corrected or invalidated, there is
@@ -301,6 +309,7 @@ def detect_event_changes(
             db.query(Change)
             .filter(
                 Change.person_id == person_id,
+                Change.id.notin_(sorted(pending_change_ids)),
                 Change.subject_type == event_type,
                 Change.subject_id == (subject_id or ""),
                 Change.is_active.is_(True),
