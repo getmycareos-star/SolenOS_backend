@@ -4111,7 +4111,7 @@ def build_lcr_context(
     # longitudinal ability comparisons.
     from app.services.functional_independence import build_functional_independence_intelligence
     from app.services.functional_independence_retrieval import (
-        load_functional_independence_observations,
+        load_functional_independence_observations_with_coverage,
         load_functional_independence_baselines,
     )
     if only_sources is not None and "evidence_observations" not in only_sources:
@@ -4119,37 +4119,63 @@ def build_lcr_context(
         # functional-history query outside the caller's requested source set.
         functional_rows = []
         functional_baselines = []
-        functional_truncated = False
-        functional_retrieval_status = "unavailable"
+        functional_history_truncated = False
+        functional_currentness_complete = False
+        functional_retrieval_status = "not_requested"
     else:
         try:
-            functional_rows, functional_truncated = load_functional_independence_observations(
+            (
+                functional_rows,
+                functional_history_truncated,
+                functional_currentness_complete,
+            ) = load_functional_independence_observations_with_coverage(
                 db,
                 str(person_id),
                 limit=2000,
             )
+            functional_incomplete = (
+                functional_history_truncated or not functional_currentness_complete
+            )
             functional_baselines = load_functional_independence_baselines(
                 db, str(person_id), source_rows=functional_rows,
-                history_truncated=functional_truncated,
+                history_truncated=functional_incomplete,
             )
             functional_retrieval_status = (
-                "partial" if functional_truncated
+                "partial_currentness_unavailable" if not functional_currentness_complete
+                else "partial_history_truncated" if functional_history_truncated
                 else "available" if functional_rows
                 else "empty"
             )
         except SQLAlchemyError:
             functional_rows = []
             functional_baselines = []
-            functional_truncated = True
+            functional_history_truncated = False
+            functional_currentness_complete = False
             functional_retrieval_status = "unavailable"
+    functional_incomplete = (
+        functional_history_truncated or not functional_currentness_complete
+    )
     result["functional_independence"] = build_functional_independence_intelligence(
         functional_rows,
         person_id=str(person_id),
-        truncated=bool(functional_truncated),
+        truncated=bool(functional_incomplete),
         activity_baselines=functional_baselines,
     )
     result["functional_independence"]["retrieval_status"] = functional_retrieval_status
-    result["functional_independence"]["history_complete"] = not bool(functional_truncated)
+    result["functional_independence"]["history_complete"] = (
+        functional_retrieval_status in {"available", "empty"}
+    )
+    result["functional_independence"]["history_truncated"] = bool(functional_history_truncated)
+    result["functional_independence"]["assertion_currentness_check_complete"] = bool(
+        functional_currentness_complete
+    )
+    result["functional_independence"]["source_coverage"] = {
+        "structured_daily_observations": "partial_history_truncated" if functional_history_truncated else "available",
+        "accepted_assertions": (
+            "unavailable_currentness_check" if not functional_currentness_complete
+            else "available"
+        ),
+    }
     if functional_retrieval_status == "unavailable":
         result["functional_independence"]["overall_interpretation"] = {
             **result["functional_independence"].get("overall_interpretation", {}),
