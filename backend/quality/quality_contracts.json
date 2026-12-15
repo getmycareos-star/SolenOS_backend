@@ -755,7 +755,8 @@
         "duplicate_sources",
         "unknown_time",
         "correction_invalidates_later_delta_replay",
-        "server_recorded_time_not_promoted_to_event_time"
+        "server_recorded_time_not_promoted_to_event_time",
+        "fall_and_near_fall_collapsed_into_one_event_type"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -764,7 +765,9 @@
         "backend/tests/test_historical_understanding.py",
         "backend/tests/test_information_integrity.py",
         "backend/tests/test_messy_care_1000_api_postgres.py",
-        "backend/tests/test_unified_lcr_retrieval.py"
+        "backend/tests/test_unified_lcr_retrieval.py",
+        "backend/tests/test_safety_vulnerability_intelligence.py",
+        "backend/tests/test_safety_vulnerability_intelligence_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -777,7 +780,11 @@
         "backend/tests/test_correction_retry_postgres.py::test_postgres_delta_replay_is_invalidated_by_a_later_correction",
         "backend/tests/test_daily_care_review_postgres.py::test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time",
         "backend/tests/test_behavioral_intelligence.py::test_duplicate_source_is_not_independent_corroboration",
-        "backend/tests/test_historical_understanding.py::test_conflict_resolution_history_does_not_lexically_order_unknown_timezone_timestamps"
+        "backend/tests/test_historical_understanding.py::test_conflict_resolution_history_does_not_lexically_order_unknown_timezone_timestamps",
+        "backend/tests/test_safety_vulnerability_intelligence.py::test_actual_falls_and_near_falls_remain_distinguishable",
+        "backend/tests/test_safety_vulnerability_intelligence.py::test_near_fall_phrase_does_not_count_as_an_actual_fall",
+        "backend/tests/test_safety_vulnerability_intelligence.py::test_negated_near_fall_and_plural_no_falls_are_not_counted",
+        "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time"
       ],
       "known_gaps": [
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
@@ -786,7 +793,8 @@
       ],
       "failure_mode_coverage": {
         "late_arriving_evidence": [
-          "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time"
+          "backend/tests/test_messy_care_1000_api_postgres.py::test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time",
+          "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time"
         ],
         "incomplete_history": [
           "backend/tests/test_historical_understanding.py::test_historical_projection_limit_is_disclosed_and_not_reported_complete"
@@ -798,13 +806,20 @@
           "backend/tests/test_correction_retry_postgres.py::test_postgres_delta_replay_is_invalidated_by_a_later_correction"
         ],
         "server_recorded_time_not_promoted_to_event_time": [
-          "backend/tests/test_daily_care_review_postgres.py::test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time"
+          "backend/tests/test_daily_care_review_postgres.py::test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time",
+          "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time"
         ],
         "duplicate_sources": [
           "backend/tests/test_behavioral_intelligence.py::test_duplicate_source_is_not_independent_corroboration"
         ],
         "unknown_time": [
           "backend/tests/test_historical_understanding.py::test_conflict_resolution_history_does_not_lexically_order_unknown_timezone_timestamps"
+        ],
+        "fall_and_near_fall_collapsed_into_one_event_type": [
+          "backend/tests/test_safety_vulnerability_intelligence.py::test_actual_falls_and_near_falls_remain_distinguishable",
+          "backend/tests/test_safety_vulnerability_intelligence.py::test_near_fall_phrase_does_not_count_as_an_actual_fall",
+          "backend/tests/test_safety_vulnerability_intelligence.py::test_negated_near_fall_and_plural_no_falls_are_not_counted",
+          "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time"
         ]
       },
       "uncovered_failure_modes": []
