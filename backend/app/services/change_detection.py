@@ -1492,13 +1492,17 @@ def detect_assertion_changes(
     pending_change_ids, change_ledger_established = load_unresolved_dependent_ids(
         db, person_id, "change"
     )
-    if not currentness_established or not change_ledger_established:
+    pending_event_ids, event_ledger_established = load_unresolved_dependent_ids(
+        db, person_id, "care_event"
+    )
+    if not currentness_established or not change_ledger_established or not event_ledger_established:
         return []
     assertions = (
         db.query(CareAssertion)
         .filter(
             CareAssertion.person_id == person_id,
             CareAssertion.id.in_(sorted(current_assertion_ids)),
+            or_(CareAssertion.source_event_id.is_(None), CareAssertion.source_event_id.notin_(sorted(pending_event_ids))),
             CareAssertion.assertion_kind == "time_bound_observation",
             CareAssertion.observed_at.is_not(None),
             CareAssertion.assertion_status.in_((
