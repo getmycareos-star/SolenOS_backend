@@ -57,6 +57,7 @@ from app.services.care_continuity import (
     prioritize_caregiver_questions,
 )
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review, has_unresolved_care_dependency_reassessment
+from app.services.assertion_currentness import load_current_assertion_ids
 from app.services.appointment_followup_sync import sync_appointment_followups
 from app.services.healthcare_interaction_contract import (
     validate_healthcare_interaction_payload,
@@ -1039,14 +1040,20 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     # Source-attributed observations and outcomes are part of the LCR even
     # when they have not been promoted to caregiver-reviewed assertions.
     assertions_has_more = None
+    current_assertion_ids, assertion_currentness_established = load_current_assertion_ids(db, person_id)
     try:
-        fetched_assertions = db.query(CareAssertion).filter(
-            CareAssertion.person_id == person_id,
-            CareAssertion.assertion_status.in_(["reported", "review_required", "accepted", "caregiver_reviewed"]),
-        ).order_by(CareAssertion.recorded_at.desc()).limit(41).all()
-        assertions_has_more = len(fetched_assertions) > 40
-        assertion_rows = fetched_assertions[:40]
-        assertion_source_status = "available" if assertion_rows else "empty"
+        if not assertion_currentness_established:
+            assertion_rows = None
+            assertion_source_status = "unavailable"
+        else:
+            fetched_assertions = db.query(CareAssertion).filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.id.in_(sorted(current_assertion_ids)),
+                CareAssertion.assertion_status.in_(["reported", "review_required", "accepted", "caregiver_reviewed"]),
+            ).order_by(CareAssertion.recorded_at.desc()).limit(41).all()
+            assertions_has_more = len(fetched_assertions) > 40
+            assertion_rows = fetched_assertions[:40]
+            assertion_source_status = "available" if assertion_rows else "empty"
     except Exception:
         db.rollback()
         assertion_rows = None
@@ -1059,11 +1066,16 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     person_voice_has_more = False
     person_voice_returned_count = 0
     try:
-        fetched_person_voice = (
-            db.query(CareAssertion)
-            .filter(
-                CareAssertion.person_id == person_id,
-                CareAssertion.field.like("persons_voice.%"),
+        if not assertion_currentness_established:
+            person_voice_source_status = "unavailable"
+            person_voice_rows = []
+        else:
+            fetched_person_voice = (
+                db.query(CareAssertion)
+                .filter(
+                    CareAssertion.person_id == person_id,
+                    CareAssertion.id.in_(sorted(current_assertion_ids)),
+                    CareAssertion.field.like("persons_voice.%"),
                 CareAssertion.assertion_status.in_(["reported", "review_required", "accepted", "caregiver_reviewed"]),
             )
             .order_by(CareAssertion.recorded_at.desc())
