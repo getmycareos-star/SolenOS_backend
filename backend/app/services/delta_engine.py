@@ -871,6 +871,7 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
     ids = list(dict.fromkeys(str(value) for value in (record_ids or []) if value))
     if not ids:
         return []
+    current_assertion_ids, currentness_established = load_current_assertion_ids(db, person_id)
     retired_event_states = {
         "deleted", "deleted_by_caregiver", "invalidated", "superseded",
         "unparsed_raw", "rejected", "withdrawn", "retracted", "cancelled", "canceled",
@@ -935,6 +936,7 @@ def _resolve_delta_source_refs(db: Session, person_id: str, record_ids: list[str
     assertions = db.query(CareAssertion).filter(
         CareAssertion.person_id == person_id,
         CareAssertion.id.in_(ids),
+        CareAssertion.id.in_(sorted(current_assertion_ids)) if currentness_established else CareAssertion.id == "__no_current_assertions__",
         CareAssertion.assertion_status.in_(
             ("reported", "review_required", "accepted", "caregiver_reviewed")
         ),
