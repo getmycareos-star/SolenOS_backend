@@ -87,6 +87,23 @@ Important actual ownership boundaries:
 - Person's Voice decision writes reject `source_kind="ai_interpretation"`, create attributed assertions, call CUAF and care-continuity execution, and commit only after the governed execution is verified.
 - The backend lifespan owns durable queue/maintenance loops and the correction-recovery loop.
 
+### Observed Daily Care asynchronous execution order
+
+The current natural-language and structured Daily Care routes converge on `_save_daily_capture_event`. When the durable Qwen queue is available, that request commits the caregiver-authored event/evidence and a queued analysis/job receipt, then returns with extraction queued, reconciliation pending, and longitudinal retrieval not yet verified. It does not claim that all downstream work is already complete.
+
+The worker's `_process_daily_capture_extraction` path then:
+
+1. Revalidates the caregiver's `add_evidence` permission and verifies that the persisted event and evidence belong to the same person/caregiver and are linked.
+2. Runs the configured extraction path (or an explicit no-model test path), preserving extracted observations as pending review rather than accepted assertions.
+3. Persists the capture analysis and source-linked clarification questions.
+4. Calls `execute_care_continuity_reconciliation` with the persisted event/evidence references and stage statuses. That coordinator runs `reconcile_person_change_intelligence` in the caller-owned transaction and records a durable execution receipt.
+5. Runs `_reconcile_daily_capture_delta` in a separate session. The Delta Engine revalidates the persisted source snapshot before storing its result.
+6. Rebuilds `build_lcr_context` and verifies that the exact event, evidence, caregiver attribution and (for natural-language reports) persisted observation IDs are retrievable. The worker records the retrieval status and final job outcome.
+
+The change-intelligence reconciliation sequence currently includes source-assertion preservation checks, emergency-safety screening, event-change detection, within-domain and cross-domain pattern detection, assertion-change detection, numeric-observation change detection, information-gap reconciliation, next-best-question generation, open-question lifecycle reassessment, CIDE decision evaluation and proactive care notifications. Notification failure is explicitly treated as non-critical relative to completed care reconciliation.
+
+This is a strong source-level dependency chain for the Daily Care path. It is still not proof that the production worker is enabled, healthy, draining its queue, or that the corresponding PostgreSQL CI test passed on the inspected commit.
+
 ### Not yet proven as a complete cooperating graph
 
 Source imports and call sites do not prove every engine is invoked in the intended order for each source type. This stage does not yet certify that Care Understanding, Care Significance, Quality Engine, Delta Engine, Open Loops, Person's Voice and Companion consume one common fresh state after every correction. In particular:
