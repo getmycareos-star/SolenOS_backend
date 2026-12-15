@@ -1777,9 +1777,16 @@ def reconcile_information_gaps_from_accepted_assertions(
         GapLifecycleStatus.REOPENED,
         GapLifecycleStatus.PARTIALLY_RESOLVED,
     )
+    current_assertion_ids, currentness_established = load_current_assertion_ids(db, person_id)
+    pending_gap_ids, gap_ledger_established = load_unresolved_dependent_ids(
+        db, person_id, "information_gap"
+    )
+    if not currentness_established or not gap_ledger_established:
+        return {"scanned": 0, "resolved": 0, "skipped_conflict": 0, "skipped_currentness": 1}
     gaps = db.query(InformationGap).filter(
         InformationGap.person_id == person_id,
         InformationGap.lifecycle_status.in_(active_statuses),
+        InformationGap.id.notin_(sorted(pending_gap_ids)),
     ).with_for_update().all()
     if not gaps:
         return {"scanned": 0, "resolved": 0, "skipped_conflict": 0}
