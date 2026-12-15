@@ -22,6 +22,7 @@ from app.core.evidence_status import (
     latest_unique_rows_by_scope,
     blocked_by_latest_source_reviews,
 )
+from app.services.assertion_currentness import load_current_assertion_ids
 from app.core.care_taxonomy import (
     FUNCTIONAL_EVENT_DOMAINS,
     FUNCTIONAL_DOMAINS,
@@ -930,8 +931,10 @@ def assess_change(
     all_person_assertions = db.query(CareAssertion).filter(
         CareAssertion.person_id == person_id
     ).all()
+    current_assertion_ids, currentness_established = load_current_assertion_ids(db, person_id)
     relevant_assertions = [
         row for row in all_person_assertions
+        if currentness_established and str(row.id) in current_assertion_ids
         if (
             str(row.id) in set(source_reference_ids)
             or str(row.source_event_id or "") in set(event_ids)
