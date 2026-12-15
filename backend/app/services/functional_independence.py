@@ -929,6 +929,10 @@ def build_functional_independence_intelligence(
             "clinical_diagnosis_made": False,
         },
         "limitations": [
+            *(
+                ["Accepted assertion sources could not be checked for correction/currentness; functional conclusions are incomplete."]
+                if not currentness_complete else []
+            ),
             "This projection cannot observe care directly; it only reflects recorded source evidence.",
             "Narrative mentions and non-performance are not treated as proof of inability.",
             "Co-occurring context is descriptive and does not establish causation.",
