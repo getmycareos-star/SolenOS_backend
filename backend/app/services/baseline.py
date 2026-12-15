@@ -8,6 +8,7 @@ from app.models.change import Baseline, Change
 from app.core.change_enums import BaselineType, BaselineConfidence
 from app.services.temporal_intelligence import utc_now
 from app.services.observation_coverage import assess_observation_coverage
+from app.services.assertion_currentness import load_current_assertion_ids
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, latest_unique_rows_by_scope
 
 
@@ -58,6 +59,14 @@ def get_longitudinal_event_counts(
     now: datetime,
 ) -> dict:
     now = _ensure_utc(now)
+    current_assertion_ids, currentness_established = load_current_assertion_ids(db, person_id)
+    if not currentness_established:
+        return {
+            "total_events": 0, "current_window_count": 0, "historical_count": 0,
+            "current_window_start": now - timedelta(days=42), "current_window_end": now,
+            "recent_events": [], "all_events": [], "history_truncated": True,
+            "currentness_established": False,
+        }
     query = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
         CareEvent.event_type == event_type,
@@ -91,6 +100,7 @@ def get_longitudinal_event_counts(
                 CareAssertion.subject_type == event_type,
                 CareAssertion.subject_id == subject_id,
                 CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+                CareAssertion.id.in_(sorted(current_assertion_ids)),
                 CareAssertion.source_event_id.is_not(None),
             )
             .all()
