@@ -4170,7 +4170,7 @@ def build_lcr_context(
         functional_currentness_complete
     )
     result["functional_independence"]["source_coverage"] = {
-        "structured_daily_observations": "partial_history_truncated" if functional_history_truncated else "available",
+        "functional_observation_history": "partial_history_truncated" if functional_history_truncated else "available",
         "accepted_assertions": (
             "unavailable_currentness_check" if not functional_currentness_complete
             else "available"
