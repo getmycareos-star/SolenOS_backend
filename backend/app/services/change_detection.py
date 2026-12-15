@@ -1504,6 +1504,7 @@ def detect_assertion_changes(
             CareAssertion.assertion_status.in_((
                 "reported", "review_required", "accepted", "caregiver_reviewed",
             )),
+            CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
         )
         .order_by(CareAssertion.observed_at.asc(), CareAssertion.recorded_at.asc(), CareAssertion.id.asc())
         .all()
