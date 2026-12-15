@@ -188,6 +188,7 @@ def detect_patterns(
                 CareAssertion.subject_id.is_not(None),
                 CareAssertion.subject_id != "",
                 CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+                CareAssertion.id.in_(sorted(current_assertion_ids)),
                 CareAssertion.source_event_id.is_not(None),
             ).all() if row[0]
         }
