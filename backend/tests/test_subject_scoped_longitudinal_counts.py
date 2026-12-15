@@ -155,3 +155,57 @@ def test_unknown_time_precision_is_not_counted_in_longitudinal_windows():
         db.close()
         Base.metadata.drop_all(bind=engine)
         engine.dispose()
+
+
+def test_subject_baseline_counts_ignore_assertions_excluded_by_currentness(monkeypatch):
+    from app.models.care_continuity import CareAssertion
+    from app.services import baseline as baseline_service
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    db = sessionmaker(bind=engine, expire_on_commit=False)()
+    now = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
+    try:
+        person = Person(id="stale-assertion-person", name="Fixture person")
+        caregiver = Caregiver(
+            id="stale-assertion-caregiver", name="Fixture caregiver",
+            relationship="family", person_id=person.id,
+        )
+        db.add_all([person, caregiver])
+        db.flush()
+        event = CareEvent(
+            id="stale-assertion-event", person_id=person.id, event_type="fall",
+            status="recorded", occurred_at=now - timedelta(days=2),
+            occurred_at_precision="exact", title="Stale assertion event",
+            evidence_ids=[], created_by_caregiver_id=caregiver.id,
+        )
+        db.add(event)
+        db.flush()
+        db.add(CareAssertion(
+            id="stale-assertion-source", person_id=person.id,
+            subject_type="fall", subject_id="subject-stale",
+            field="occurrence", assertion_kind="event",
+            asserted_value="Fall reported", source_event_id=event.id,
+            source_label="caregiver report", assertion_status="accepted",
+            epistemic_state="reported",
+        ))
+        db.flush()
+        monkeypatch.setattr(
+            baseline_service, "load_current_assertion_ids",
+            lambda _db, _person_id: (set(), True),
+        )
+
+        counts = get_longitudinal_event_counts(
+            db, person.id, "fall", "subject-stale", now
+        )
+
+        assert counts["all_events"] == []
+        assert counts["total_events"] == 0
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
