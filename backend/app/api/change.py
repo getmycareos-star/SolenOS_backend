@@ -2143,7 +2143,8 @@ def get_functional_independence_intelligence(
     )
     result = build_functional_independence_intelligence(
         source_rows, person_id=person_id, as_of=reference_time,
-        truncated=retrieval_incomplete,
+        truncated=history_truncated,
+        currentness_complete=currentness_complete,
         activity_baselines=activity_baselines,
     )
     result["retrieval_status"] = (
