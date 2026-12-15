@@ -664,6 +664,7 @@ def test_currentness_unavailable_is_not_misreported_as_history_truncation():
     assert result["overall_interpretation"]["status"] == "partial_currentness_unavailable"
     assert result["profiles"][0]["coverage"]["assertion_currentness_check_complete"] is False
     assert any("could not be checked for correction/currentness" in item for item in result["profiles"][0]["limitations"])
+    assert any("functional conclusions are incomplete" in item for item in result["limitations"])
 
 
 def test_currentness_complete_empty_history_remains_distinct_from_unavailable_history():
