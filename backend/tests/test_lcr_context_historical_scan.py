@@ -1788,3 +1788,50 @@ def test_companion_assertion_source_requires_same_person_user_message_and_caregi
     )
     assert blocked_states == {"companion-assertion": "blocked"}
     assert blocked_blockers == {"companion-assertion": ["message-1"]}
+
+
+def test_companion_assertion_source_requires_verifiable_reporter_attribution():
+    claim = {
+        "id": "companion-assertion-no-reporter",
+        "source_event_id": None,
+        "evidence_ids": [],
+        "source_message_id": "message-no-reporter",
+        "source_conversation_id": "conversation-1",
+        "created_by_caregiver_id": None,
+    }
+    message = {
+        "id": "message-no-reporter",
+        "session_id": "conversation-1",
+        "role": "user",
+        "caregiver_id": "caregiver-1",
+    }
+    states, blockers = _claim_source_lifecycle(
+        [claim], [], [],
+        evidence_schema_ready=True,
+        event_schema_ready=True,
+        message_rows=[message],
+        message_schema_ready=True,
+    )
+    assert states == {"companion-assertion-no-reporter": "unknown"}
+    assert blockers == {"companion-assertion-no-reporter": ["message-no-reporter"]}
+
+    attributed_claim = {
+        **claim,
+        "id": "companion-assertion-message-unattributed",
+        "created_by_caregiver_id": "caregiver-1",
+        "source_message_id": "message-unattributed",
+    }
+    unattributed_message = {
+        **message,
+        "id": "message-unattributed",
+        "caregiver_id": None,
+    }
+    states, blockers = _claim_source_lifecycle(
+        [attributed_claim], [], [],
+        evidence_schema_ready=True,
+        event_schema_ready=True,
+        message_rows=[unattributed_message],
+        message_schema_ready=True,
+    )
+    assert states == {"companion-assertion-message-unattributed": "unknown"}
+    assert blockers == {"companion-assertion-message-unattributed": ["message-unattributed"]}
