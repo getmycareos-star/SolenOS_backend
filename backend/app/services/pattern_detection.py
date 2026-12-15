@@ -10,6 +10,7 @@ from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.core.change_enums import PatternType, PatternStrength, ChangeDirection, ChangeType
 from app.services.observation_coverage import assess_observation_coverage
+from app.services.assertion_currentness import load_current_assertion_ids
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, latest_unique_rows_by_scope
 
 MAX_PATTERN_SOURCE_EVENTS = 1000  # bounded cross-domain scan
@@ -145,6 +146,11 @@ def detect_patterns(
     accepted care subjects merely because their event_type matches.
     """
     now = _ensure_utc(datetime.now(timezone.utc) if reference_time is None else reference_time)
+    current_assertion_ids, currentness_established = load_current_assertion_ids(db, person_id)
+    if not currentness_established:
+        # Pattern outputs are derived assessments. Do not regenerate them from
+        # accepted-looking rows when correction/dependency lineage is unknown.
+        return []
     if subject_id is None:
         subject_ids = {
             row[0] for row in db.query(CareAssertion.subject_id).filter(
@@ -153,6 +159,7 @@ def detect_patterns(
                 CareAssertion.subject_id.is_not(None),
                 CareAssertion.subject_id != "",
                 CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+                CareAssertion.id.in_(sorted(current_assertion_ids)),
             ).distinct().all() if row[0]
         }
         subject_ids.update({
