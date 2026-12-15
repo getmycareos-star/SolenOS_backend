@@ -73,7 +73,7 @@ def get_longitudinal_event_counts(
     pending_event_ids, event_ledger_established = load_unresolved_dependent_ids(
         db, person_id, "care_event"
     )
-    if not change_ledger_established or not event_ledger_established:
+    if not change_ledger_established or not event_ledger_established or pending_event_ids:
         return {
             "total_events": 0, "current_window_count": 0, "historical_count": 0,
             "current_window_start": now - timedelta(days=42), "current_window_end": now,
