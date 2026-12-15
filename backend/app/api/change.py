@@ -2127,23 +2127,43 @@ def get_functional_independence_intelligence(
 
     reference_time = _parse_reference_time(as_of) or datetime.now(timezone.utc)
     from app.services.functional_independence_retrieval import (
-        load_functional_independence_observations,
+        load_functional_independence_observations_with_coverage,
         load_functional_independence_baselines,
     )
 
-    source_rows, truncated = load_functional_independence_observations(
-        db,
-        person_id,
-        limit=limit,
+    source_rows, history_truncated, currentness_complete = (
+        load_functional_independence_observations_with_coverage(
+            db, person_id, limit=limit,
+        )
     )
+    retrieval_incomplete = history_truncated or not currentness_complete
     activity_baselines = load_functional_independence_baselines(
         db, person_id, as_of=reference_time,
-        source_rows=source_rows, history_truncated=truncated,
+        source_rows=source_rows, history_truncated=retrieval_incomplete,
     )
-    return build_functional_independence_intelligence(
-        source_rows, person_id=person_id, as_of=reference_time, truncated=truncated,
+    result = build_functional_independence_intelligence(
+        source_rows, person_id=person_id, as_of=reference_time,
+        truncated=retrieval_incomplete,
         activity_baselines=activity_baselines,
     )
+    result["retrieval_status"] = (
+        "partial_currentness_unavailable" if not currentness_complete
+        else "partial_history_truncated" if history_truncated
+        else "available" if source_rows
+        else "empty"
+    )
+    result["history_truncated"] = bool(history_truncated)
+    result["history_complete"] = not retrieval_incomplete
+    result["assertion_currentness_check_complete"] = bool(currentness_complete)
+    result["source_coverage"] = {
+        "functional_observation_history": (
+            "partial_history_truncated" if history_truncated else "available"
+        ),
+        "accepted_assertions": (
+            "available" if currentness_complete else "unavailable_currentness_check"
+        ),
+    }
+    return result
 
 class CideOutcomeInput(BaseModel):
     idempotency_key: str = Field(min_length=1, max_length=96)
