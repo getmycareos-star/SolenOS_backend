@@ -4114,7 +4114,10 @@ def build_lcr_context(
         load_functional_independence_observations_with_coverage,
         load_functional_independence_baselines,
     )
-    if only_sources is not None and "evidence_observations" not in only_sources:
+    functional_source_requested = not (
+        only_sources is not None and "evidence_observations" not in only_sources
+    )
+    if not functional_source_requested:
         # Source-filtered retrievals must not silently expand into a full
         # functional-history query outside the caller's requested source set.
         functional_rows = []
@@ -4170,9 +4173,14 @@ def build_lcr_context(
         functional_currentness_complete
     )
     result["functional_independence"]["source_coverage"] = {
-        "functional_observation_history": "partial_history_truncated" if functional_history_truncated else "available",
+        "functional_observation_history": (
+            "not_requested" if not functional_source_requested
+            else "partial_history_truncated" if functional_history_truncated
+            else "available"
+        ),
         "accepted_assertions": (
-            "unavailable_currentness_check" if not functional_currentness_complete
+            "not_requested" if not functional_source_requested
+            else "unavailable_currentness_check" if not functional_currentness_complete
             else "available"
         ),
     }
