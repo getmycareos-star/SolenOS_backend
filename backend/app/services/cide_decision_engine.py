@@ -2180,11 +2180,12 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         "source_references_scanned": min(len(set(raw_source_ids) | set(functional_source_ids)), 5000),
         "functional_observations_scanned": functional_observations_scanned,
     }
-    source_scan_truncated = any((
+    bounded_source_scan_truncated = any((
         changes_truncated, situations_truncated, contradictions_truncated,
         gaps_truncated, questions_truncated, emergency_truncated, source_refs_truncated,
-        functional_incomplete, functional_source_refs_truncated,
+        functional_scan_truncated, functional_source_refs_truncated,
     ))
+    source_scan_truncated = bool(bounded_source_scan_truncated or not functional_currentness_complete)
     created_ids, existing_ids = _persist_candidates(db, candidates, now)
     limitations = [
         "CIDE provides advisory care decision support, not diagnosis or treatment.",
@@ -2192,8 +2193,10 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         "A missing finding or baseline is not evidence that the person is well.",
         "Caregiver and professional actions are never assumed; outcomes must be recorded separately.",
     ]
-    if source_scan_truncated:
-        limitations.append("The source scan reached a safety limit. This evaluation may not include every saved record.")
+    if bounded_source_scan_truncated:
+        limitations.append("A bounded source scan reached its configured limit. This evaluation may not include every saved record.")
+    if not functional_currentness_complete:
+        limitations.append("Accepted functional-observation assertions could not be checked for correction/currentness; related conclusions are incomplete.")
     return {
         "person_id": str(person_id),
         "engine_version": ENGINE_VERSION,
