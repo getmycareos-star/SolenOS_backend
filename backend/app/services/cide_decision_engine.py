@@ -2125,7 +2125,8 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
         )
         functional_intelligence = build_functional_independence_intelligence(
             functional_rows, person_id=person_id, as_of=now,
-            truncated=functional_incomplete,
+            truncated=functional_scan_truncated,
+            currentness_complete=functional_currentness_complete,
             activity_baselines=functional_baselines,
         )
         functional_candidates = _functional_independence_candidates(
