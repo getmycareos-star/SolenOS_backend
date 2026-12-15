@@ -25,6 +25,7 @@ from app.schemas.uncertainty import (
     EpistemicView,
     SubjectUncertaintySummary,
 )
+from app.services.assertion_currentness import load_current_assertion_ids
 from app.core.uncertainty_enums import (
     EpistemicState,
     GapLifecycleStatus,
@@ -85,8 +86,12 @@ def _question_is_answered_by_current_lcr(
     if not question_tokens:
         return False
 
+    current_assertion_ids, currentness_established = load_current_assertion_ids(db, person_id)
+    if not currentness_established:
+        return False
     assertions = db.query(CareAssertionModel).filter(
         CareAssertionModel.person_id == person_id,
+        CareAssertionModel.id.in_(sorted(current_assertion_ids)),
         CareAssertionModel.subject_type == "person",
         CareAssertionModel.subject_id == person_id,
         CareAssertionModel.assertion_kind.in_([
