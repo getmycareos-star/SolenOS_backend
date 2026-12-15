@@ -168,6 +168,7 @@ def detect_patterns(
                 CareAssertion.subject_id.is_not(None),
                 CareAssertion.subject_id != "",
                 CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+                CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
                 CareAssertion.id.in_(sorted(current_assertion_ids)),
             ).distinct().all() if row[0]
         }
@@ -198,6 +199,7 @@ def detect_patterns(
                 CareAssertion.subject_id.is_not(None),
                 CareAssertion.subject_id != "",
                 CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+                CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
                 CareAssertion.id.in_(sorted(current_assertion_ids)),
                 CareAssertion.source_event_id.is_not(None),
             ).all() if row[0]
@@ -273,6 +275,7 @@ def detect_patterns(
                 CareAssertion.subject_type == subject_type,
                 CareAssertion.subject_id == subject_id,
                 CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
+                CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
                 CareAssertion.source_event_id.is_not(None),
             )
             .all()
