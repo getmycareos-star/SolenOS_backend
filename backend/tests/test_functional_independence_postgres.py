@@ -15,6 +15,7 @@ from app.core.change_enums import BaselineConfidence, BaselineType
 from app.services.functional_independence import build_functional_independence_intelligence
 from app.services.functional_independence_retrieval import (
     load_functional_independence_observations,
+    load_functional_independence_observations_with_coverage,
     load_functional_independence_baselines,
 )
 from app.services.lcr_context import build_lcr_context
@@ -1021,5 +1022,39 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
                 db, person_id, as_of=now, source_rows=updated_rows,
                 history_truncated=updated_truncated,
             ) == []
+    finally:
+        engine.dispose()
+
+
+def test_functional_retrieval_reports_currentness_failure_separately_from_history_truncation(monkeypatch):
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    suffix = uuid.uuid4().hex
+    person_id = f"pue-currentness-person-{suffix}"
+    try:
+        with SessionLocal() as db:
+            db.add(Person(id=person_id, name="Currentness failure fixture"))
+            db.flush()
+            monkeypatch.setattr(
+                "app.services.functional_independence_retrieval.load_current_assertion_ids",
+                lambda _db, _person_id: (set(), False),
+            )
+            rows, history_truncated, currentness_complete = (
+                load_functional_independence_observations_with_coverage(
+                    db, person_id, limit=20,
+                )
+            )
+            assert rows == []
+            assert history_truncated is False
+            assert currentness_complete is False
+
+            # Existing callers keep the stricter two-value contract: any
+            # unavailable dependency check still makes the overall result
+            # incomplete, even though the history row bound was not reached.
+            legacy_rows, incomplete = load_functional_independence_observations(
+                db, person_id, limit=20,
+            )
+            assert legacy_rows == []
+            assert incomplete is True
     finally:
         engine.dispose()
