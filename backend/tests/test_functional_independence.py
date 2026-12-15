@@ -640,3 +640,39 @@ def test_repeated_reports_from_one_caregiver_are_not_counted_as_multiple_reporte
     track = result["profiles"][0]["measure_profiles"]["assistance_required"]
     assert track["distinct_reporter_identity_count"] == 1
     assert track["reporter_identity_coverage"] == "complete"
+
+
+def test_currentness_unavailable_is_not_misreported_as_history_truncation():
+    occurred = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
+    row = _row(
+        obs_id="currentness-partial",
+        evidence_id="currentness-evidence",
+        attribute="bathing.ability_level",
+        value="verbal prompting",
+        occurred=occurred,
+    )
+    result = build_functional_independence_intelligence(
+        [row],
+        person_id="person-1",
+        truncated=False,
+        currentness_complete=False,
+    )
+    assert result["truncated"] is False
+    assert result["currentness_check_complete"] is False
+    assert result["retrieval_status"] == "partial_currentness_unavailable"
+    assert result["overall_interpretation"]["status"] == "partial_currentness_unavailable"
+    assert result["profiles"][0]["coverage"]["assertion_currentness_check_complete"] is False
+    assert any("could not be checked for correction/currentness" in item for item in result["profiles"][0]["limitations"])
+
+
+def test_currentness_complete_empty_history_remains_distinct_from_unavailable_history():
+    result = build_functional_independence_intelligence(
+        [],
+        person_id="person-1",
+        truncated=False,
+        currentness_complete=True,
+    )
+    assert result["truncated"] is False
+    assert result["currentness_check_complete"] is True
+    assert result["retrieval_status"] == "empty"
+    assert result["overall_interpretation"]["status"] == "insufficient_evidence"
