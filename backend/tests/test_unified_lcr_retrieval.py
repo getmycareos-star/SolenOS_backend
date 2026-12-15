@@ -4600,3 +4600,79 @@ def test_care_entity_resolution_recognizes_plain_language_questions_from_a_visit
         result = resolve_care_entity_reference(query, sources)
         assert result["status"] == "resolved", query
         assert result["domain"] == "clinical_question", query
+
+
+def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_is_private():
+    engine, connection, schema = _postgres_conversation_db()
+    try:
+        with Session(bind=connection) as db:
+            person_id = "eleanor-cross-care-person"
+            daughter_id = "eleanor-daughter"
+            son_id = "eleanor-son"
+            db.add(Person(id=person_id, name="Eleanor synthetic retrieval subject"))
+            db.flush()
+            db.add_all([
+                Caregiver(id=daughter_id, name="Daughter", relationship="family", person_id=person_id),
+                Caregiver(id=son_id, name="Son", relationship="family", person_id=person_id),
+            ])
+            db.flush()
+            daughter_session = ConversationSession(
+                id="eleanor-daughter-session", person_id=person_id,
+                caregiver_id=daughter_id, status="active",
+            )
+            son_session = ConversationSession(
+                id="eleanor-son-session", person_id=person_id,
+                caregiver_id=son_id, status="active",
+            )
+            db.add_all([daughter_session, son_session])
+            db.flush()
+            db.add_all([
+                ConversationMessage(
+                    id="eleanor-daughter-message", session_id=daughter_session.id,
+                    role="user", content="I saw Eleanor fall in the bathroom last Sunday.",
+                    evidence_ids_json="[]",
+                ),
+                ConversationMessage(
+                    id="eleanor-son-message", session_id=son_session.id,
+                    role="user", content="SON PRIVATE CONTEXT: Eleanor nearly fell by the stairs.",
+                    evidence_ids_json="[]",
+                ),
+                CareEvent(
+                    id="eleanor-fall-event", person_id=person_id,
+                    event_type="daily_observation", status="recorded",
+                    occurred_at=datetime(2026, 11, 1, 9, 15, tzinfo=UTC),
+                    title="Eleanor fell in the bathroom",
+                    description="Daughter reported a fall in the bathroom.",
+                    evidence_ids=[], created_by_caregiver_id=daughter_id,
+                ),
+                CareEvent(
+                    id="eleanor-near-fall-event", person_id=person_id,
+                    event_type="daily_observation", status="recorded",
+                    occurred_at=datetime(2026, 11, 18, 19, 30, tzinfo=UTC),
+                    title="Eleanor nearly fell by the stairs",
+                    description="Son reported that Eleanor lost balance but did not fall.",
+                    evidence_ids=[], created_by_caregiver_id=son_id,
+                ),
+            ])
+            db.flush()
+            from app.services.lcr_context import _load_source_schema
+            _load_source_schema.cache_clear()
+            context = build_unified_lcr_context(
+                db, person_id, daughter_id,
+                query="Show the saved fall and near-fall history.",
+                limit_per_source=200,
+                include_all_history=True,
+            )
+
+            event_rows = context["sources"]["events"]["items"]
+            event_ids = {str(row["id"]) for row in event_rows}
+            conversation_rows = context["sources"]["companion_conversation"]["items"]
+            conversation_text = " ".join(str(row.get("content") or "") for row in conversation_rows)
+
+            assert {"eleanor-fall-event", "eleanor-near-fall-event"}.issubset(event_ids)
+            assert "I saw Eleanor fall in the bathroom last Sunday." in conversation_text
+            assert "SON PRIVATE CONTEXT" not in conversation_text
+            assert context["retrieval_contract"]["conversation_is_evidence"] is False
+            assert context["retrieval_contract"]["caregiver_scope_applied"] is True
+    finally:
+        _close_postgres_conversation_db(engine, connection, schema)
