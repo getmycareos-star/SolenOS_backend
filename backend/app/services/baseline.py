@@ -70,7 +70,10 @@ def get_longitudinal_event_counts(
     pending_change_ids, change_ledger_established = load_unresolved_dependent_ids(
         db, person_id, "change"
     )
-    if not change_ledger_established:
+    pending_event_ids, event_ledger_established = load_unresolved_dependent_ids(
+        db, person_id, "care_event"
+    )
+    if not change_ledger_established or not event_ledger_established:
         return {
             "total_events": 0, "current_window_count": 0, "historical_count": 0,
             "current_window_start": now - timedelta(days=42), "current_window_end": now,
@@ -79,6 +82,7 @@ def get_longitudinal_event_counts(
         }
     query = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
+        CareEvent.id.notin_(sorted(pending_event_ids)),
         CareEvent.event_type == event_type,
         func.lower(CareEvent.status).notin_((
             "invalidated", "superseded", "unparsed_raw", "rejected",
