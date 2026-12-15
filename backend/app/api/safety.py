@@ -49,6 +49,7 @@ from app.services.safety import SafetyEngine
 from app.services.risk_escalation import EscalationEngine
 from app.services.safety_evaluation import SafetyEvaluationSuite
 from app.services.safety_vulnerability_intelligence import load_safety_vulnerability_intelligence
+from app.services.assertion_currentness import load_current_assertion_ids
 from app.services.safety_incident_lifecycle import (
     append_incident_event,
     list_incidents,
@@ -858,8 +859,12 @@ def update_safety_incident(
                             status_code=422,
                             detail="Withdrawn or retired evidence cannot verify hazard mitigation",
                         )
+                    current_assertion_ids, currentness_established = load_current_assertion_ids(db, authorized_person_id)
+                    if not currentness_established:
+                        raise HTTPException(status_code=503, detail="Care Record source currentness could not be established; hazard verification was not recorded")
                     accepted_assertion_rows = db.query(CareAssertion.evidence_ids).filter(
                         CareAssertion.person_id == authorized_person_id,
+                        CareAssertion.id.in_(sorted(current_assertion_ids)),
                         CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
                         CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
                         CareAssertion.field.in_(("care_observation", "hazard_mitigation")),
@@ -900,8 +905,12 @@ def update_safety_incident(
                 raise HTTPException(status_code=404, detail="One or more residual-risk evidence records were not found in this care record")
             if any(str(row.evidence_status or "active").casefold() in RETIRED_EVIDENCE_STATUSES for row in review_rows):
                 raise HTTPException(status_code=422, detail="Withdrawn or retired evidence cannot support a residual-risk review")
+            current_assertion_ids, currentness_established = load_current_assertion_ids(db, authorized_person_id)
+            if not currentness_established:
+                raise HTTPException(status_code=503, detail="Care Record source currentness could not be established; residual-risk review was not recorded")
             accepted_rows = db.query(CareAssertion.evidence_ids).filter(
                 CareAssertion.person_id == authorized_person_id,
+                CareAssertion.id.in_(sorted(current_assertion_ids)),
                 CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
                 CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
                 CareAssertion.subject_type.in_(("person", "environment", "home", "safety")),
