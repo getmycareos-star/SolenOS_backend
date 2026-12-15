@@ -98,6 +98,7 @@ def _question_is_answered_by_current_lcr(
             "current_state", "document_reviewed_observation", "time_bound_observation",
         ]),
         CareAssertionModel.assertion_status.in_(["accepted", "caregiver_reviewed"]),
+        CareAssertionModel.epistemic_state.in_(("reported", "observed", "verified")),
     ).all()
     now = datetime.now(timezone.utc)
     for assertion in assertions:
