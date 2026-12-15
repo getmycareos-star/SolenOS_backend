@@ -10,6 +10,7 @@ from app.models.care import CareEvent, Evidence, Correction
 from app.models.change import Baseline, Change
 from app.models.significance import SignificanceAssessment
 from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceReviewRecord
+from app.services.assertion_currentness import load_current_assertion_ids, load_unresolved_dependent_ids
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.ai_output_governance import AIOutputLCRProposal
 from app.models.capture_analysis import DocumentReviewEvent
@@ -1487,10 +1488,17 @@ def detect_assertion_changes(
     arbitrary categorical strings.
     """
     now = _ensure_utc(reference_time) or datetime.now(timezone.utc)
+    current_assertion_ids, currentness_established = load_current_assertion_ids(db, person_id)
+    pending_change_ids, change_ledger_established = load_unresolved_dependent_ids(
+        db, person_id, "change"
+    )
+    if not currentness_established or not change_ledger_established:
+        return []
     assertions = (
         db.query(CareAssertion)
         .filter(
             CareAssertion.person_id == person_id,
+            CareAssertion.id.in_(sorted(current_assertion_ids)),
             CareAssertion.assertion_kind == "time_bound_observation",
             CareAssertion.observed_at.is_not(None),
             CareAssertion.assertion_status.in_((
@@ -1591,6 +1599,7 @@ def detect_assertion_changes(
             db.query(Change)
             .filter(
                 Change.person_id == person_id,
+                Change.id.notin_(sorted(pending_change_ids)),
                 Change.subject_type == source_subject_type,
                 Change.subject_id == subject_id,
                 Change.change_type == ChangeType.TRANSITION,
@@ -1714,6 +1723,7 @@ def detect_assertion_changes(
         db.query(Change)
         .filter(
             Change.person_id == person_id,
+            Change.id.notin_(sorted(pending_change_ids)),
             Change.subject_type.like("assertion:%"),
             Change.change_type == ChangeType.TRANSITION,
             Change.is_active.is_(True),
