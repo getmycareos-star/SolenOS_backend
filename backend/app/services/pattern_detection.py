@@ -10,7 +10,7 @@ from app.models.care import CareEvent, Evidence
 from app.models.care_continuity import CareAssertion, EvidenceReviewRecord
 from app.core.change_enums import PatternType, PatternStrength, ChangeDirection, ChangeType
 from app.services.observation_coverage import assess_observation_coverage
-from app.services.assertion_currentness import load_current_assertion_ids
+from app.services.assertion_currentness import load_current_assertion_ids, load_unresolved_dependent_ids
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, latest_unique_rows_by_scope
 
 MAX_PATTERN_SOURCE_EVENTS = 1000  # bounded cross-domain scan
@@ -155,6 +155,11 @@ def detect_patterns(
         # Pattern outputs are derived assessments. Do not regenerate them from
         # accepted-looking rows when correction/dependency lineage is unknown.
         return []
+    pending_change_ids, change_ledger_established = load_unresolved_dependent_ids(
+        db, person_id, "change"
+    )
+    if not change_ledger_established:
+        return []
     if subject_id is None:
         subject_ids = {
             row[0] for row in db.query(CareAssertion.subject_id).filter(
@@ -169,6 +174,7 @@ def detect_patterns(
         subject_ids.update({
             row[0] for row in db.query(Change.subject_id).filter(
                 Change.person_id == person_id,
+                Change.id.notin_(sorted(pending_change_ids)),
                 Change.subject_type == subject_type,
                 Change.subject_id.is_not(None),
                 Change.subject_id != "",
@@ -198,6 +204,7 @@ def detect_patterns(
         }
         for evidence_ids, in db.query(Change.evidence_ids).filter(
             Change.person_id == person_id,
+            Change.id.notin_(sorted(pending_change_ids)),
             Change.subject_type == subject_type,
             Change.subject_id.is_not(None),
             Change.subject_id != "",
@@ -223,6 +230,7 @@ def detect_patterns(
     # or inconclusive assessments from pattern evidence.
     changes_query = db.query(Change).filter(
         Change.person_id == person_id,
+        Change.id.notin_(sorted(pending_change_ids)),
         Change.subject_type == subject_type,
         # Retain superseded historical transitions only when they point to an
         # explicit successor. An inactive row with no successor is a retired
