@@ -911,7 +911,8 @@
         "backend/tests/test_functional_independence_postgres.py::test_functional_retrieval_reports_currentness_failure_separately_from_history_truncation",
         "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_currentness_failure_is_reported_separately_from_history_truncation",
         "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time",
-        "backend/tests/test_unified_lcr_retrieval.py::test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_is_private"
+        "backend/tests/test_unified_lcr_retrieval.py::test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_is_private",
+        "backend/tests/test_person_understanding.py::test_companion_prompt_preserves_functional_currentness_gap_separately_from_history_truncation"
       ],
       "known_gaps": [
         "The full PostgreSQL LCR → PUE → Companion and LCR → PUE → caregiver API paths are not yet verified on one exact main SHA.",
@@ -1035,7 +1036,8 @@
           "backend/tests/test_functional_independence.py::test_persisted_functional_baselines_are_withheld_when_currentness_cannot_be_checked",
           "backend/tests/test_functional_independence_postgres.py::test_functional_retrieval_reports_currentness_failure_separately_from_history_truncation",
           "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_currentness_failure_is_reported_separately_from_history_truncation",
-          "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time"
+          "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time",
+          "backend/tests/test_person_understanding.py::test_companion_prompt_preserves_functional_currentness_gap_separately_from_history_truncation"
         ],
         "cross_caregiver_conversation_memory_leaks_into_shared_lcr_retrieval": [
           "backend/tests/test_unified_lcr_retrieval.py::test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_is_private"
