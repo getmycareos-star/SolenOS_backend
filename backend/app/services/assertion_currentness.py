@@ -10,6 +10,7 @@ import json
 from typing import Any
 
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 
 from app.models.care_continuity import (
     CareAssertion,
@@ -124,4 +125,54 @@ def load_current_assertion_ids(
         return eligible, True
     except Exception:
         # Unknown lineage is not admissible evidence for a derived conclusion.
+        return set(), False
+
+
+
+def load_unresolved_dependent_ids(
+    db: Session,
+    person_id: str,
+    dependent_type: str,
+) -> tuple[set[str], bool]:
+    """Load correction-pending IDs for one derived-record family.
+
+    A person-wide barrier or unreadable ledger makes the whole family
+    unavailable. Reviewed rows supersede only the exact review-required row
+    named by supersedes_id; they do not clear later invalidations.
+    """
+    try:
+        rows = db.query(CareDependencyReassessment).filter(
+            CareDependencyReassessment.person_id == person_id,
+            or_(
+                CareDependencyReassessment.dependent_type == dependent_type,
+                CareDependencyReassessment.dependent_type == "__all_consumers__",
+            ),
+        ).order_by(
+            CareDependencyReassessment.created_at.asc(),
+            CareDependencyReassessment.id.asc(),
+        ).all()
+        reviewed_ids = {
+            str(row.supersedes_id)
+            for row in rows
+            if row.outcome_status in {
+                "reviewed_current", "reviewed_rejected", "reviewed_corrected",
+            } and row.supersedes_id
+        }
+        unresolved = {
+            str(row.dependent_id)
+            for row in rows
+            if row.outcome_status == "review_required"
+            and str(row.id) not in reviewed_ids
+            and row.dependent_type == dependent_type
+        }
+        global_pending = any(
+            row.dependent_type == "__all_consumers__"
+            and row.outcome_status == "review_required"
+            and str(row.id) not in reviewed_ids
+            for row in rows
+        )
+        if global_pending:
+            return set(), False
+        return unresolved, True
+    except Exception:
         return set(), False
