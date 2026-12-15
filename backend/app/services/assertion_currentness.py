@@ -18,6 +18,7 @@ from app.models.care_continuity import (
     CareStateRevision,
     EvidenceClaimDependency,
 )
+from app.models.collaboration import ConversationMessage, ConversationSession
 MAX_ASSERTIONS_FOR_CURRENTNESS = 10000
 MAX_LINEAGE_ROWS_FOR_CURRENTNESS = 50000
 
@@ -47,6 +48,43 @@ def load_current_assertion_ids(
             for row in assertions
         }
         assertion_times = {str(row.id): row.recorded_at for row in assertions}
+
+        # A Companion assertion that names a source message is only admissible
+        # while that exact user message still resolves to the same person's
+        # conversation and the caregiver who authored the assertion. LCR
+        # context already enforces this provenance contract; this shared gate
+        # must enforce it too because Delta, safety and other consumers call it
+        # without necessarily loading the full LCR projection.
+        message_backed = [row for row in assertions if row.source_message_id]
+        invalid_message_assertion_ids: set[str] = set()
+        if message_backed:
+            message_ids = {str(row.source_message_id) for row in message_backed}
+            message_rows = db.query(
+                ConversationMessage, ConversationSession,
+            ).join(
+                ConversationSession,
+                ConversationSession.id == ConversationMessage.session_id,
+            ).filter(
+                ConversationMessage.id.in_(sorted(message_ids)),
+                ConversationSession.person_id == person_id,
+            ).all()
+            valid_message_sources = {
+                (str(message.id), str(message.session_id), str(session.caregiver_id))
+                for message, session in message_rows
+                if str(message.role or "").casefold() == "user"
+            }
+            for assertion in message_backed:
+                expected = (
+                    str(assertion.source_message_id),
+                    str(assertion.source_conversation_id or ""),
+                    str(assertion.created_by_caregiver_id or ""),
+                )
+                if (
+                    not assertion.source_conversation_id
+                    or not assertion.created_by_caregiver_id
+                    or expected not in valid_message_sources
+                ):
+                    invalid_message_assertion_ids.add(str(assertion.id))
         dependency_query = db.query(EvidenceClaimDependency).filter(
                 EvidenceClaimDependency.person_id == person_id,
             ).limit(MAX_LINEAGE_ROWS_FOR_CURRENTNESS + 1)
@@ -141,7 +179,7 @@ def load_current_assertion_ids(
         blocked_ids = (
             set(blockers) | stale | set(unknowns)
             | pending_assertion_ids | pending_semantic_assertion_ids
-            | pending_source_assertion_ids
+            | pending_source_assertion_ids | invalid_message_assertion_ids
         )
         eligible = {
             assertion_id for assertion_id, status in statuses.items()
