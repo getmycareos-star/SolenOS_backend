@@ -2400,7 +2400,7 @@ def _verified_document_source(db: Session, person_id: str, caregiver_id: str) ->
                         ) if extraction else []
                     ),
                     "retry_exhausted_page_numbers": extraction_details.get("retry_exhausted_page_numbers") or [],
-                    "caregiver_review_status": "caregiver_reviewed_assertions_exist" if accepted_assertions else "not_reviewed",
+                    "caregiver_review_status": "currentness_unavailable" if not assertion_currentness_established else "caregiver_reviewed_assertions_exist" if accepted_assertions else "not_reviewed",
                     "accepted_assertion_references": [row["assertion_id"] for row in assertion_references if row["status"] == "caregiver_reviewed"],
                     "assertion_references": assertion_references,
                     "source_observation_history": observation_snapshot,
