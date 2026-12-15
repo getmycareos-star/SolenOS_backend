@@ -1783,7 +1783,10 @@ def reconcile_information_gaps_from_accepted_assertions(
     pending_gap_ids, gap_ledger_established = load_unresolved_dependent_ids(
         db, person_id, "information_gap"
     )
-    if not currentness_established or not gap_ledger_established:
+    pending_event_ids, event_ledger_established = load_unresolved_dependent_ids(
+        db, person_id, "care_event"
+    )
+    if not currentness_established or not gap_ledger_established or not event_ledger_established:
         return {"scanned": 0, "resolved": 0, "skipped_conflict": 0, "skipped_currentness": 1}
     gaps = db.query(InformationGap).filter(
         InformationGap.person_id == person_id,
@@ -1796,6 +1799,7 @@ def reconcile_information_gaps_from_accepted_assertions(
     assertions = db.query(CareAssertion).filter(
         CareAssertion.person_id == person_id,
         CareAssertion.id.in_(sorted(current_assertion_ids)),
+        or_(CareAssertion.source_event_id.is_(None), CareAssertion.source_event_id.notin_(sorted(pending_event_ids))),
         CareAssertion.assertion_kind.in_(("current_state", "document_reviewed_observation", "time_bound_observation")),
         CareAssertion.assertion_status.in_(("accepted", "caregiver_reviewed")),
         CareAssertion.epistemic_state.in_(("reported", "observed", "verified")),
