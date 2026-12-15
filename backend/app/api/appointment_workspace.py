@@ -1076,33 +1076,33 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
                     CareAssertion.person_id == person_id,
                     CareAssertion.id.in_(sorted(current_assertion_ids)),
                     CareAssertion.field.like("persons_voice.%"),
-                CareAssertion.assertion_status.in_(["reported", "review_required", "accepted", "caregiver_reviewed"]),
+                    CareAssertion.assertion_status.in_(["reported", "review_required", "accepted", "caregiver_reviewed"]),
+                )
+                .order_by(CareAssertion.recorded_at.desc())
+                .limit(101)
+                .all()
             )
-            .order_by(CareAssertion.recorded_at.desc())
-            .limit(101)
-            .all()
-        )
-        person_voice_has_more = len(fetched_person_voice) > 100
-        person_voice_rows = []
-        for row in fetched_person_voice[:100]:
-            context = row.source_context if isinstance(row.source_context, dict) else {}
-            if context.get("kind") == "persons_voice":
-                person_voice_rows.append(row)
-        person_voice_returned_count = len(person_voice_rows)
-        person_voice_source_status = "available" if person_voice_rows else "empty"
-        if person_voice_rows:
-            combined_assertions = {str(row.id): row for row in (assertion_rows or [])}
-            for row in person_voice_rows:
-                combined_assertions.setdefault(str(row.id), row)
-            assertion_rows = sorted(
-                combined_assertions.values(),
-                key=lambda row: str(row.recorded_at or ""),
-                reverse=True,
-            )
-            if assertion_source_status == "empty":
-                assertion_source_status = "available"
-            if assertions_has_more is not None:
-                assertions_has_more = bool(assertions_has_more or person_voice_has_more)
+            person_voice_has_more = len(fetched_person_voice) > 100
+            person_voice_rows = []
+            for row in fetched_person_voice[:100]:
+                context = row.source_context if isinstance(row.source_context, dict) else {}
+                if context.get("kind") == "persons_voice":
+                    person_voice_rows.append(row)
+            person_voice_returned_count = len(person_voice_rows)
+            person_voice_source_status = "available" if person_voice_rows else "empty"
+            if person_voice_rows:
+                combined_assertions = {str(row.id): row for row in (assertion_rows or [])}
+                for row in person_voice_rows:
+                    combined_assertions.setdefault(str(row.id), row)
+                assertion_rows = sorted(
+                    combined_assertions.values(),
+                    key=lambda row: str(row.recorded_at or ""),
+                    reverse=True,
+                )
+                if assertion_source_status == "empty":
+                    assertion_source_status = "available"
+                if assertions_has_more is not None:
+                    assertions_has_more = bool(assertions_has_more or person_voice_has_more)
     except Exception:
         db.rollback()
         person_voice_source_status = "failed"
