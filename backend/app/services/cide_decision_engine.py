@@ -2137,7 +2137,7 @@ def evaluate_cide_for_person(db: Session, person_id: str, reference_time: dateti
             person_id,
             functional_candidates,
             now,
-            source_scan_truncated=functional_scan_truncated,
+            source_scan_truncated=functional_incomplete,
         ))
     except Exception:
         # A broken optional projection must not be misrepresented as a clean
