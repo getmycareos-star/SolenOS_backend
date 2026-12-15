@@ -4,6 +4,7 @@ from app.services.functional_independence import (
     build_functional_independence_intelligence,
     LEVELS,
 )
+from app.services.functional_independence_retrieval import load_functional_independence_baselines
 
 
 def _row(*, obs_id, evidence_id, attribute="bathing.assistance_level",
@@ -676,3 +677,15 @@ def test_currentness_complete_empty_history_remains_distinct_from_unavailable_hi
     assert result["currentness_check_complete"] is True
     assert result["retrieval_status"] == "empty"
     assert result["overall_interpretation"]["status"] == "insufficient_evidence"
+
+
+def test_persisted_functional_baselines_are_withheld_when_currentness_cannot_be_checked():
+    class QueryMustNotRun:
+        def query(self, *_args, **_kwargs):
+            raise AssertionError("Persisted baselines must not be loaded when currentness is unavailable.")
+
+    assert load_functional_independence_baselines(
+        QueryMustNotRun(),
+        "person-1",
+        currentness_complete=False,
+    ) == []
