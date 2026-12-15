@@ -5530,3 +5530,25 @@ def test_contradiction_create_and_resolution_reconcile_significance_in_same_writ
     finally:
         teardown_db()
 
+
+
+def test_current_lcr_question_suppression_ignores_assertions_excluded_by_currentness(monkeypatch):
+    setup_db()
+    try:
+        from app.services import uncertainty as uncertainty_service
+
+        db = TestingSessionLocal()
+        person = Person(id="currentness-question-person", name="Question currentness fixture")
+        db.add(person)
+        db.commit()
+        monkeypatch.setattr(
+            uncertainty_service, "load_current_assertion_ids",
+            lambda _db, _person_id: (set(), True),
+        )
+
+        assert uncertainty_service._question_is_answered_by_current_lcr(
+            db, person.id, "What is the usual sleep schedule?"
+        ) is False
+        db.close()
+    finally:
+        teardown_db()
