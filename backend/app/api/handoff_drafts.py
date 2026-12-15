@@ -1161,7 +1161,7 @@ def _draft_source_freshness(db: Session, draft: HandoffDraft) -> dict:
                 } for row in analyses]
                 assertion_rows = db.query(CareAssertion).filter(CareAssertion.person_id == draft.person_id).order_by(CareAssertion.recorded_at.desc()).limit(500).all()
                 assertion_snapshot = [{
-                    "id": row.id, "status": row.assertion_status, "asserted_value": row.asserted_value,
+                    "id": row.id, "status": row.assertion_status, "epistemic_state": row.epistemic_state, "asserted_value": row.asserted_value,
                     "recorded_at": _iso(row.recorded_at), "updated_by_caregiver_id": row.updated_by_caregiver_id,
                 } for row in assertion_rows if str(row.source_event_id or "") == str(event.id) or any(str(value) in [str(evidence_id) for evidence_id in evidence_ids] for value in (row.evidence_ids or []))]
                 observation_snapshot = _evidence_observation_snapshot(db, draft.person_id, evidence_ids)
@@ -1189,7 +1189,7 @@ def _draft_source_freshness(db: Session, draft: HandoffDraft) -> dict:
                     continue
                 assertion_rows = db.query(CareAssertion).filter(CareAssertion.person_id == draft.person_id).order_by(CareAssertion.recorded_at.desc()).limit(500).all()
                 assertion_snapshot = [{
-                    "id": row.id, "status": row.assertion_status, "asserted_value": row.asserted_value,
+                    "id": row.id, "status": row.assertion_status, "epistemic_state": row.epistemic_state, "asserted_value": row.asserted_value,
                     "recorded_at": _iso(row.recorded_at), "updated_by_caregiver_id": row.updated_by_caregiver_id,
                 } for row in assertion_rows if str(document_id) in [str(value) for value in (row.evidence_ids or [])]]
                 observation_snapshot = _evidence_observation_snapshot(db, draft.person_id, [str(document_id)] if document_id else [])
@@ -1214,7 +1214,7 @@ def _draft_source_freshness(db: Session, draft: HandoffDraft) -> dict:
                     continue
                 assertion_rows = db.query(CareAssertion).filter(CareAssertion.person_id == draft.person_id).order_by(CareAssertion.recorded_at.desc()).limit(500).all()
                 assertion_snapshot = [{
-                    "id": row.id, "status": row.assertion_status, "asserted_value": row.asserted_value,
+                    "id": row.id, "status": row.assertion_status, "epistemic_state": row.epistemic_state, "asserted_value": row.asserted_value,
                     "recorded_at": _iso(row.recorded_at), "updated_by_caregiver_id": row.updated_by_caregiver_id,
                 } for row in assertion_rows if str(source_id) in [str(value) for value in (row.evidence_ids or [])]]
                 observation_snapshot = _evidence_observation_snapshot(db, draft.person_id, [str(source_id)])
@@ -2117,11 +2117,11 @@ def _verified_daily_care_source(db: Session, person_id: str, cutoff: datetime, n
                 or any(str(value) in [str(evidence_id) for evidence_id in linked_ids] for value in (row.evidence_ids or []))
             ]
             assertion_snapshot = [{
-                "id": row.id, "status": row.assertion_status, "asserted_value": row.asserted_value,
+                "id": row.id, "status": row.assertion_status, "epistemic_state": row.epistemic_state, "asserted_value": row.asserted_value,
                 "recorded_at": _iso(row.recorded_at), "updated_by_caregiver_id": row.updated_by_caregiver_id,
             } for row in daily_assertions]
             assertion_references = [{
-                "assertion_id": row.id, "status": row.assertion_status, "field": row.field,
+                "assertion_id": row.id, "status": row.assertion_status, "epistemic_state": row.epistemic_state, "field": row.field,
                 "asserted_value": row.asserted_value, "source_event_id": row.source_event_id,
                 "recorded_at": _iso(row.recorded_at), "created_by_caregiver_id": row.created_by_caregiver_id,
             } for row in daily_assertions]
@@ -2166,8 +2166,8 @@ def _verified_daily_care_source(db: Session, person_id: str, cutoff: datetime, n
                     "event_type": event.event_type,
                     "occurred_at_timezone": event.occurred_at_timezone,
                     "created_by_caregiver_id": event.created_by_caregiver_id,
-                    "review_status": "caregiver_reviewed_assertion_exists" if any(row["status"] == "caregiver_reviewed" for row in assertion_references) else "caregiver_reported_not_independently_verified",
-                    "accepted_assertion_references": [row["assertion_id"] for row in assertion_references if row["status"] == "caregiver_reviewed"],
+                    "review_status": "caregiver_reviewed_assertion_exists" if any(row["status"] == "caregiver_reviewed" and row.get("epistemic_state") in {"reported", "observed", "verified"} for row in assertion_references) else "caregiver_reported_not_independently_verified",
+                    "accepted_assertion_references": [row["assertion_id"] for row in assertion_references if row["status"] == "caregiver_reviewed" and row.get("epistemic_state") in {"reported", "observed", "verified"}],
                     "assertion_references": assertion_references,
                     "source_observation_history": observation_snapshot,
                     "correction_lineage": correction_lineage,
@@ -2243,15 +2243,16 @@ def _verified_document_source(db: Session, person_id: str, caregiver_id: str) ->
             ]
             accepted_assertions = [
                 row for row in document_assertions
-                if row.assertion_status == "caregiver_reviewed"
+                if row.assertion_status == "caregiver_reviewed" and str(row.epistemic_state or "").casefold() in {"reported", "observed", "verified"}
             ]
             assertion_snapshot = [{
-                "id": row.id, "status": row.assertion_status, "asserted_value": row.asserted_value,
+                "id": row.id, "status": row.assertion_status, "epistemic_state": row.epistemic_state, "asserted_value": row.asserted_value,
                 "recorded_at": _iso(row.recorded_at), "updated_by_caregiver_id": row.updated_by_caregiver_id,
             } for row in document_assertions]
             assertion_references = [{
                 "assertion_id": row.id,
                 "status": row.assertion_status,
+                "epistemic_state": row.epistemic_state,
                 "field": row.field,
                 "source_event_id": row.source_event_id,
                 "recorded_at": _iso(row.recorded_at),
@@ -2339,7 +2340,7 @@ def _verified_document_source(db: Session, person_id: str, caregiver_id: str) ->
                             "source_quotations": extraction_details.get("source_quotations") or extraction_details.get("quoted_passages"),
                             "extraction_review_history": extraction.review_history or [],
                             "caregiver_review_status": "currentness_unavailable" if not assertion_currentness_established else "caregiver_reviewed_assertions_exist" if accepted_assertions else "not_reviewed",
-                            "accepted_assertion_references": [row["assertion_id"] for row in assertion_references if row["status"] == "caregiver_reviewed"],
+                            "accepted_assertion_references": [row["assertion_id"] for row in assertion_references if row["status"] == "caregiver_reviewed" and row.get("epistemic_state") in {"reported", "observed", "verified"}],
                             "assertion_references": assertion_references,
                             "source_observation_history": observation_snapshot,
                             "review_history_count": len(extraction.review_history or []),
@@ -2401,7 +2402,7 @@ def _verified_document_source(db: Session, person_id: str, caregiver_id: str) ->
                     ),
                     "retry_exhausted_page_numbers": extraction_details.get("retry_exhausted_page_numbers") or [],
                     "caregiver_review_status": "currentness_unavailable" if not assertion_currentness_established else "caregiver_reviewed_assertions_exist" if accepted_assertions else "not_reviewed",
-                    "accepted_assertion_references": [row["assertion_id"] for row in assertion_references if row["status"] == "caregiver_reviewed"],
+                    "accepted_assertion_references": [row["assertion_id"] for row in assertion_references if row["status"] == "caregiver_reviewed" and row.get("epistemic_state") in {"reported", "observed", "verified"}],
                     "assertion_references": assertion_references,
                     "source_observation_history": observation_snapshot,
                     "source_revision": None,
