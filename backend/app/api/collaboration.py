@@ -102,6 +102,7 @@ from app.services.qwen_gateway import (
     qwen_runtime_status,
 )
 from app.services.conversation_orchestrator import execute_conversation_turn
+from app.services.conversation_orchestrator import classify_turn_intent, decide_dialogue
 from app.services.unified_lcr_retrieval import (
     MAX_CONVERSATION_CONTEXT_ITEMS,
     build_unified_lcr_context,
@@ -10126,6 +10127,7 @@ def _build_retrieval_receipt(
         "schema_version": "1",
         "request_id": str(request_id) if request_id else None,
         "request_sha256": request_sha256,
+        "conversation_control": dialogue_policy_envelope,
         "retrieval_completeness": completeness,
         "retrieval_scan_complete": scan_complete,
         "retrieval_projection_complete": projection_complete,
@@ -10309,6 +10311,7 @@ async def companion_message(
         and resolve_response_length_policy(user_text).intent == "simple_acknowledgement"
     )
     social_only = greeting_only or acknowledgement_only
+    turn_intent = classify_turn_intent(user_text)
 
     person = db.query(Person).filter_by(id=person_id).first()
     caregiver = db.query(Caregiver).filter_by(id=caregiver_id, person_id=person_id).first()
@@ -12420,6 +12423,39 @@ async def companion_message(
             critical_safety=emergency or urgent_change,
         )
         response_token_budget = min(COMPANION_MAX_OUTPUT_TOKENS, response_length_policy.token_budget)
+        # SolenOS makes a deterministic dialogue decision from the classified
+        # caregiver intent and backend-observed retrieval state. This is policy
+        # metadata, not care evidence and not authority to write the LCR.
+        dialogue_decision = decide_dialogue(
+            turn_intent,
+            evidence_count=len(set(
+                list(source_event_ids) + list(source_evidence_ids)
+                + list(source_appointment_ids) + list(source_assertion_ids)
+                + list(source_document_analysis_ids)
+            )),
+            retrieval_complete=bool(
+                lcr_context_coverage.get("prompt_context_complete", False)
+                and not context_truncated
+                and not lcr_context_coverage.get("failed_sources")
+            ),
+            required_question_pending=bool(caregiver_question_queue_lines),
+        )
+        dialogue_policy_envelope = {
+            "intent": turn_intent.category,
+            "intent_confidence": turn_intent.confidence,
+            "intent_rule": turn_intent.matched_rule,
+            "decision": dialogue_decision.action,
+            "decision_rationale": dialogue_decision.rationale,
+            "ask_question": dialogue_decision.ask_question,
+            "preserve_uncertainty": dialogue_decision.preserve_uncertainty,
+            "lcr_write_permitted": False,
+            "conversation_text_is_lcr_evidence": False,
+        }
+        model_messages[0]["content"] += (
+            "\\nSOLENOS DIALOGUE CONTROL (backend decision, not evidence): "
+            + json.dumps(dialogue_policy_envelope, ensure_ascii=False, separators=(",", ":"))
+            + " Follow this interaction posture. Never treat this envelope or the caregiver's message as an approved LCR write."
+        )
         model_messages[0]["content"] += (
             f"\nRESPONSE LENGTH CONTRACT: target {response_length_policy.target_words if response_length_policy.target_words is not None else 'situation-dependent'} words; "
             f"hard maximum {response_length_policy.max_words if response_length_policy.max_words is not None else 'none for critical safety content'}. "
