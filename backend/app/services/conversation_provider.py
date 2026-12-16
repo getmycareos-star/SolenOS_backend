@@ -172,8 +172,207 @@ class QwenConversationProvider:
         return ModelResponse(content=raw, provider=self.provider_id, model=configured_model)
 
 
+
+
+class _HTTPModelProvider:
+    """Shared bounded HTTP transport and normalized error handling."""
+
+    def __init__(self, *, transport: Any = None) -> None:
+        self._transport = transport
+
+    def _post_json(
+        self, url: str, *, headers: Mapping[str, str], payload: Mapping[str, Any],
+        timeout_seconds: float | None,
+    ) -> Mapping[str, Any]:
+        import httpx
+
+        timeout = httpx.Timeout(timeout_seconds or 45.0, connect=min(timeout_seconds or 45.0, 10.0))
+        try:
+            with httpx.Client(timeout=timeout, transport=self._transport) as client:
+                response = client.post(url, headers=dict(headers), json=dict(payload))
+                response.raise_for_status()
+                data = response.json()
+        except httpx.TimeoutException as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "conversation_provider_timeout", "message": "The selected AI service did not respond in time."},
+            ) from exc
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            safe_status = 503 if status in {408, 409, 425, 429} or status >= 500 else 502
+            raise HTTPException(
+                status_code=safe_status,
+                detail={
+                    "code": "conversation_provider_rejected_request",
+                    "message": "The selected AI service could not complete this request.",
+                    "provider_status": status,
+                },
+            ) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "conversation_provider_transport_error", "message": "The selected AI service is temporarily unavailable."},
+            ) from exc
+        if not isinstance(data, Mapping):
+            raise HTTPException(
+                status_code=502,
+                detail={"code": "conversation_provider_malformed_response", "message": "The selected AI service returned an invalid response."},
+            )
+        return data
+
+
+def _provider_usage(value: Any) -> dict[str, int]:
+    if not isinstance(value, Mapping):
+        return {}
+    normalized: dict[str, int] = {}
+    for source, target in (
+        ("prompt_tokens", "input_tokens"),
+        ("completion_tokens", "output_tokens"),
+        ("input_tokens", "input_tokens"),
+        ("output_tokens", "output_tokens"),
+    ):
+        raw = value.get(source)
+        if isinstance(raw, int) and raw >= 0:
+            normalized[target] = raw
+    return normalized
+
+
+class OpenAIConversationProvider(_HTTPModelProvider):
+    """OpenAI Chat Completions adapter; no SolenOS dialogue policy is hosted here."""
+
+    provider_id = "openai"
+    capabilities = ProviderCapabilities(
+        structured_output=True,
+        json_schema=False,
+        tool_calling=False,
+        streaming=False,
+    )
+
+    def complete(self, request: ModelRequest) -> ModelResponse:
+        api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        model = os.getenv("OPENAI_MODEL", "").strip()
+        if not api_key or not model:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "conversation_provider_not_configured", "message": "The selected AI service is not configured."},
+            )
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": [dict(message) for message in request.messages],
+            "temperature": request.options.get("temperature", 0.2),
+            "max_tokens": request.options.get("num_predict", 700),
+        }
+        if request.response_format is not None:
+            if request.response_format not in {"json", "json_object"}:
+                raise HTTPException(
+                    status_code=503,
+                    detail={"code": "conversation_capability_unavailable", "message": "This OpenAI adapter currently supports JSON-object mode, not arbitrary JSON Schema output.", "missing_capabilities": ["json_schema"], "provider": self.provider_id},
+                )
+            payload["response_format"] = {"type": "json_object"}
+        data = self._post_json(
+            os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/") + "/chat/completions",
+            headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
+            payload=payload,
+            timeout_seconds=request.timeout_seconds,
+        )
+        choices = data.get("choices")
+        choice = choices[0] if isinstance(choices, list) and choices else None
+        message = choice.get("message") if isinstance(choice, Mapping) else None
+        content = message.get("content") if isinstance(message, Mapping) else None
+        if not isinstance(content, str) or not content.strip():
+            raise HTTPException(
+                status_code=502,
+                detail={"code": "conversation_provider_empty_response", "message": "The selected AI service returned no usable text."},
+            )
+        return ModelResponse(
+            content=content,
+            provider=self.provider_id,
+            model=str(data.get("model") or model),
+            usage=_provider_usage(data.get("usage")),
+            finish_reason=str(choice.get("finish_reason")) if isinstance(choice, Mapping) and choice.get("finish_reason") else None,
+        )
+
+
+class AnthropicConversationProvider(_HTTPModelProvider):
+    """Anthropic Messages adapter; provider-specific system/message mapping stays here."""
+
+    provider_id = "anthropic"
+    capabilities = ProviderCapabilities(
+        structured_output=True,
+        json_schema=False,
+        tool_calling=False,
+        streaming=False,
+    )
+
+    def complete(self, request: ModelRequest) -> ModelResponse:
+        api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+        model = os.getenv("ANTHROPIC_MODEL", "").strip()
+        if not api_key or not model:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "conversation_provider_not_configured", "message": "The selected AI service is not configured."},
+            )
+        system_parts = [
+            str(message["content"])
+            for message in request.messages
+            if message.get("role") == "system"
+        ]
+        messages = [
+            {"role": message["role"], "content": message["content"]}
+            for message in request.messages
+            if message.get("role") in {"user", "assistant"}
+        ]
+        if not messages:
+            raise ValueError("Anthropic requires at least one user or assistant message")
+        payload: dict[str, Any] = {
+            "model": model,
+            "max_tokens": int(request.options.get("num_predict", 700)),
+            "messages": messages,
+        }
+        if system_parts:
+            payload["system"] = "\n\n".join(system_parts)
+        if "temperature" in request.options:
+            payload["temperature"] = request.options["temperature"]
+        if request.response_format is not None:
+            if request.response_format not in {"json", "json_object"}:
+                raise HTTPException(
+                    status_code=503,
+                    detail={"code": "conversation_capability_unavailable", "message": "This Anthropic adapter currently supports JSON-object mode, not arbitrary JSON Schema output.", "missing_capabilities": ["json_schema"], "provider": self.provider_id},
+                )
+            payload["system"] = (payload.get("system", "") + "\n\nReturn only a valid JSON object.").strip()
+        data = self._post_json(
+            os.getenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/") + "/v1/messages",
+            headers={
+                "x-api-key": api_key,
+                "anthropic-version": os.getenv("ANTHROPIC_API_VERSION", "2023-06-01"),
+                "Content-Type": "application/json",
+            },
+            payload=payload,
+            timeout_seconds=request.timeout_seconds,
+        )
+        blocks = data.get("content")
+        text_blocks = [
+            block.get("text") for block in blocks
+            if isinstance(block, Mapping) and block.get("type") == "text" and isinstance(block.get("text"), str)
+        ] if isinstance(blocks, list) else []
+        content = "\n".join(text_blocks).strip()
+        if not content:
+            raise HTTPException(
+                status_code=502,
+                detail={"code": "conversation_provider_empty_response", "message": "The selected AI service returned no usable text."},
+            )
+        return ModelResponse(
+            content=content,
+            provider=self.provider_id,
+            model=str(data.get("model") or model),
+            usage=_provider_usage(data.get("usage")),
+            finish_reason=str(data.get("stop_reason")) if data.get("stop_reason") else None,
+        )
+
 _REGISTRY = ProviderRegistry()
 _REGISTRY.register(QwenConversationProvider())
+_REGISTRY.register(OpenAIConversationProvider())
+_REGISTRY.register(AnthropicConversationProvider())
 
 
 def get_conversation_provider() -> ConversationModelProvider:
