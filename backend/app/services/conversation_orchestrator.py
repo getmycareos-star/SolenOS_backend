@@ -242,7 +242,7 @@ def execute_conversation_turn(
     )
     provider = get_conversation_provider()
     try:
-        if provider.provider_id != "qwen":
+        if provider.solenos_policy_handling == "orchestrator":
             # Qwen's legacy gateway applies these exact SolenOS-owned contracts
             # internally. Hosted adapters receive the same contracts here.
             try:
