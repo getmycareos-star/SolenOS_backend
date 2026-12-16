@@ -79,7 +79,81 @@ _DEPENDENCY_TARGET_TABLES = {
     "care_uncertainty_assessment": "uncertainty_assessments",
     "insight": "insights",
     "assessment": "evidence_claim_assessments",
+    "evidence": "evidence",
 }
+
+
+_HANDOFF_SOURCE_TABLE_TYPES = {
+    "care_events": "care_event",
+    "care_assertions": "care_assertion",
+    "evidence": "evidence",
+    "appointments": "appointment",
+    "appointment_workspace_records": "appointment_workspace_record",
+    "caregiver_handoffs": "caregiver_handoff",
+    "actions": "action",
+    "changes": "change",
+    "patterns": "pattern",
+    "situations": "situation",
+    "contradictions": "contradiction",
+    "information_gaps": "information_gap",
+    "open_questions": "open_question",
+    "significance_assessments": "significance_assessment",
+    "daily_intelligence": "daily_intelligence",
+    "care_facts": "care_fact",
+    "care_timeline_entries": "care_timeline_entry",
+    "care_uncertainties": "care_uncertainty",
+    "insights": "insight",
+    "care_decisions": "care_decision",
+    "decision_outcomes": "decision_outcome",
+    "open_loop_records": "open_loop_record",
+}
+
+
+def _handoff_snapshot_dependency_edges(
+    snapshot: Any,
+    *,
+    dependent_type: str,
+    dependent_id: str,
+    edge_prefix: str,
+) -> tuple[list[Any], bool]:
+    """Translate immutable handoff source snapshots into explicit dependency edges.
+
+    A missing or unknown source reference makes the scan incomplete. Silently
+    ignoring an unrecognized source table would let a corrected source leave a
+    saved handoff looking current.
+    """
+    if not isinstance(snapshot, dict):
+        return [], True
+    records = snapshot.get("source_records")
+    if not isinstance(records, list):
+        return [], bool(snapshot.get("source_records_omitted_count") or snapshot.get("omitted_source_count"))
+    edges: list[Any] = []
+    incomplete = False
+    for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            incomplete = True
+            continue
+        source_table = str(record.get("source_table") or "").strip()
+        source_id = str(record.get("source_id") or "").strip()
+        source_type = _HANDOFF_SOURCE_TABLE_TYPES.get(source_table)
+        if not source_table or not source_id or not source_type:
+            incomplete = True
+            continue
+        edges.append(SimpleNamespace(
+            id=f"{edge_prefix}:{dependent_id}:{index}:{source_table}:{source_id}",
+            source_type=dependent_type,
+            source_id=str(dependent_id),
+            relationship_type="prepared_from",
+            target_type=source_type,
+            target_id=source_id,
+        ))
+    omitted = snapshot.get("omitted_source_references")
+    omitted_count = snapshot.get("omitted_source_count", snapshot.get("source_records_omitted_count", 0))
+    if (isinstance(omitted, list) and omitted) or (
+        isinstance(omitted_count, int) and not isinstance(omitted_count, bool) and omitted_count > 0
+    ):
+        incomplete = True
+    return edges, incomplete
 
 
 def _dependency_consumer_kind(record_type: str) -> str:
@@ -171,6 +245,15 @@ def _load_correction_dependency_edges(
     open_loop_intelligence_rows = db.query(OpenLoopIntelligence).filter(
         OpenLoopIntelligence.person_id == person_id,
     ).order_by(OpenLoopIntelligence.created_at.asc(), OpenLoopIntelligence.id.asc()).limit(bounded_limit + 1).all()
+    # Handoff drafts are immutable snapshots of the source records used to
+    # prepare a family-to-provider handoff. Their lineage must participate in
+    # correction invalidation even when no separate relationship row exists.
+    handoff_draft_rows = db.query(HandoffDraft).filter(
+        HandoffDraft.person_id == person_id,
+    ).order_by(HandoffDraft.created_at.asc(), HandoffDraft.id.asc()).limit(bounded_limit + 1).all()
+    handoff_revision_rows = db.query(HandoffDraftRevision).filter(
+        HandoffDraftRevision.person_id == person_id,
+    ).order_by(HandoffDraftRevision.created_at.asc(), HandoffDraftRevision.id.asc()).limit(bounded_limit + 1).all()
 
     truncated = any(
         len(rows) > bounded_limit
@@ -181,6 +264,7 @@ def _load_correction_dependency_edges(
             uncertainty_rows, action_rows, transition_rows,
             daily_intelligence_rows, significance_rows, action_outcome_rows,
             open_loop_rows, open_loop_dependency_rows, open_loop_intelligence_rows,
+            handoff_draft_rows, handoff_revision_rows,
         )
     )
     legacy_decision_edges: list[Any] = []
@@ -291,6 +375,32 @@ def _load_correction_dependency_edges(
         truncated = True
 
     edges: list[Any] = list(relationship_rows[:bounded_limit]) + legacy_decision_edges
+    for draft in handoff_draft_rows[:bounded_limit]:
+        draft_edges, draft_incomplete = _handoff_snapshot_dependency_edges(
+            draft.source_snapshot,
+            dependent_type="handoff_draft",
+            dependent_id=str(draft.id),
+            edge_prefix="handoff-draft-source",
+        )
+        edges.extend(draft_edges)
+        truncated = truncated or draft_incomplete
+    for revision in handoff_revision_rows[:bounded_limit]:
+        edges.append(SimpleNamespace(
+            id=f"handoff-draft-revision:{revision.id}",
+            source_type="handoff_draft_revision",
+            source_id=str(revision.id),
+            relationship_type="derived_from",
+            target_type="handoff_draft",
+            target_id=str(revision.draft_id),
+        ))
+        revision_edges, revision_incomplete = _handoff_snapshot_dependency_edges(
+            revision.source_snapshot,
+            dependent_type="handoff_draft_revision",
+            dependent_id=str(revision.id),
+            edge_prefix="handoff-draft-revision-source",
+        )
+        edges.extend(revision_edges)
+        truncated = truncated or revision_incomplete
     for assertion in assertion_rows[:bounded_limit]:
         if assertion.source_event_id:
             edges.append(SimpleNamespace(
