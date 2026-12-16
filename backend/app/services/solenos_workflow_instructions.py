@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from app.services.qwen_workflows import ENABLED_WORKFLOWS
+from app.services.solenos_workflows import ENABLED_WORKFLOWS
 
 # Keep these instructions operational and compact: retrieved care evidence and
 # output schemas must retain room in the model context.
