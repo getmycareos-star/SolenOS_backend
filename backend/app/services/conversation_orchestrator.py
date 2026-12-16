@@ -89,7 +89,7 @@ def has_active_retrieved_conflict(context: Mapping[str, Any] | None) -> bool:
     if not isinstance(sources, Mapping):
         return False
     source = sources.get("contradictions")
-    if not isinstance(source, Mapping) or source.get("status") not in {"available", "empty"}:
+    if not isinstance(source, Mapping) or source.get("status") not in {"available", "partial", "empty"}:
         return False
     items = source.get("items")
     if not isinstance(items, list):
