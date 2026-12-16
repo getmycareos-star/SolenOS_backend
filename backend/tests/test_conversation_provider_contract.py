@@ -216,6 +216,9 @@ def test_provider_capability_discovery_is_explicit_and_provider_specific():
     assert openai["capabilities"]["json_schema"] is False
     assert anthropic["capabilities"]["structured_output"] is False
     assert anthropic["capabilities"]["audio_input"] is False
+    assert qwen["solenos_policy_handling"] == "adapter"
+    assert openai["solenos_policy_handling"] == "orchestrator"
+    assert anthropic["solenos_policy_handling"] == "orchestrator"
 
 
 def test_provider_policy_handling_is_an_explicit_contract_not_a_vendor_name_branch():
