@@ -1049,7 +1049,7 @@ def collect_lcr_capability_evidence(
     evidence_by_capability["caregiver_burden_reduction"] = {
         "status": "partial" if burden_evidence else "insufficient_evidence",
         "exists": bool(burden_evidence),
-        "integrated": bool(learning_consent_active and workflow_baselines and duration_comparisons),
+        "integrated": bool(learning_consent_active and ((workflow_baselines and duration_comparisons) or burden_usage_events)),
         "evidence": burden_evidence,
         "reasons": (
             ["consented_duration_feedback_or_interaction_friction_evidence_found_but_not_causal"]
