@@ -386,7 +386,7 @@ QUALITY_METRIC_SOURCES = {
     "retrieval_accuracy": "versioned_retrieval_evaluation_cases",
     "handoff_completeness": "lcr.caregiver_handoffs",
     "correction_propagation": "care_continuity_execution_receipts",
-    "caregiver_effort": "consented_product_usage_and_caregiver_workflow_baselines",
+    "caregiver_effort": "consented_caregiver_reported_effort_feedback",
     "persistence_reliability": "postgresql_persistence_and_restore_verification_runs",
     "unsupported_inference_rate": "independently_reviewed_ai_output_evaluations",
 }
@@ -1633,6 +1633,17 @@ def collect_lcr_capability_evidence(
             "workflow_interaction_event_count": usage_event_count,
             "usage_event_sample_truncated": usage_events_truncated,
             "duration_comparison_count": len(duration_comparisons),
+            "duration_comparisons_truncated": usage_events_truncated or workflow_baselines_truncated,
+            "workflow_elapsed_measurement": (
+                "matched_task_start_to_completion_wall_clock"
+                if duration_comparisons and not usage_events_truncated and not workflow_baselines_truncated
+                else "not_available"
+            ),
+            "duration_interpretation_limit": (
+                "Elapsed time includes caregiver interaction, pauses, device activity and network or server waiting. "
+                "It is not active caregiver effort and cannot be reported as time saved."
+            ),
+            "caregiver_effort_measurement": "caregiver_self_reported_effort_change_only",
             "workflow_friction_event_counts": workflow_friction_counts if learning_consent_active and not usage_events_truncated else {},
             "workflow_friction_evidence_count": len(workflow_friction_refs),
             "duplicate_entry_event_count": len(duplication_refs),
