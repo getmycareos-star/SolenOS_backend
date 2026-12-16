@@ -2561,6 +2561,12 @@ def test_handoff_snapshot_unknown_or_omitted_sources_fail_closed():
         dependent_id="draft-4",
         edge_prefix="test-handoff",
     )
+    legacy_edges, legacy_incomplete = _handoff_snapshot_dependency_edges(
+        {"legacy_snapshot": True},
+        dependent_type="handoff_draft",
+        dependent_id="draft-5",
+        edge_prefix="test-handoff",
+    )
 
     assert unknown_edges == []
     assert unknown_incomplete is True
@@ -2568,4 +2574,6 @@ def test_handoff_snapshot_unknown_or_omitted_sources_fail_closed():
     assert omitted_incomplete is True
     assert missing_list_edges == []
     assert missing_list_incomplete is True
+    assert legacy_edges == []
+    assert legacy_incomplete is True
 
