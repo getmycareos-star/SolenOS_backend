@@ -194,6 +194,43 @@ def _adaptation_version_at(db, person_id: str, caregiver_id: str, occurred_at: d
     )
 
 
+def _task_start_adaptation_version(
+    db, person_id: str, caregiver_id: str, workflow: str,
+    task_key: str, task_instance_id: str, occurred_at: datetime,
+) -> int:
+    """Use the version captured when this exact caregiver task began.
+
+    A caregiver may change adaptation preferences while a workflow is open.
+    Its terminal event must retain the start version; otherwise a legitimate
+    completion is rejected or the same task is incorrectly split across two
+    adaptation cohorts.
+    """
+    start = db.query(ProductUsageEvent).filter(
+        ProductUsageEvent.person_id == person_id,
+        ProductUsageEvent.caregiver_id == caregiver_id,
+        ProductUsageEvent.workflow == workflow,
+        ProductUsageEvent.event_name == "workflow_started",
+        ProductUsageEvent.properties["task_key"].as_string() == task_key,
+        ProductUsageEvent.properties["task_instance_id"].as_string() == task_instance_id,
+        ProductUsageEvent.occurred_at <= occurred_at,
+    ).order_by(
+        ProductUsageEvent.occurred_at.desc(),
+        ProductUsageEvent.id.desc(),
+    ).first()
+    if start is None:
+        # Preserve ingestion compatibility for legacy orphan terminal events.
+        # They cannot form a matched duration sample without their start row.
+        return _adaptation_version_at(db, person_id, caregiver_id, occurred_at)
+    properties = start.properties if isinstance(start.properties, dict) else {}
+    version = properties.get("adaptation_version")
+    if isinstance(version, bool) or not isinstance(version, int) or version < 0:
+        raise HTTPException(
+            status_code=422,
+            detail="The matching workflow start has no verified adaptation version.",
+        )
+    return version
+
+
 def _update_signal(db, person_id, caregiver_id, workflow, event_name):
     if event_name not in FAILURES:
         return
@@ -488,9 +525,16 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
             ):
                 raise HTTPException(status_code=422, detail="The measured task reference is not valid.")
             if has_task_instance:
-                server_adaptation_version = _adaptation_version_at(
-                    db, person_id, caregiver_id, occurred,
-                )
+                if item.event_name == "workflow_started":
+                    server_adaptation_version = _adaptation_version_at(
+                        db, person_id, caregiver_id, occurred,
+                    )
+                else:
+                    server_adaptation_version = _task_start_adaptation_version(
+                        db, person_id, caregiver_id, item.workflow,
+                        str(properties["task_key"]), str(properties["task_instance_id"]),
+                        occurred,
+                    )
                 submitted_adaptation_version = properties.get("adaptation_version")
                 if (
                     submitted_adaptation_version is not None
