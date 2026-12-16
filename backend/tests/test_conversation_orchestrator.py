@@ -85,3 +85,65 @@ def test_orchestrator_normalizes_provider_result(monkeypatch):
     assert result.provider == "test-provider"
     assert result.usage == {"input_tokens": 10, "output_tokens": 5}
     assert observed["request"].audit_context == {"person_id": "person-1"}
+
+
+def test_dialogue_state_persists_message_pointer_not_message_text():
+    from app.services.conversation_orchestrator import (
+        advance_dialogue_state,
+        load_dialogue_state,
+    )
+
+    intent = classify_turn_intent("What happened after the appointment?")
+    decision = decide_dialogue(intent, evidence_count=0, retrieval_complete=True)
+    state = advance_dialogue_state(
+        None,
+        intent=intent,
+        decision=decision,
+        user_message_id="message-123",
+        timestamp="2026-12-16T08:00:00+00:00",
+    )
+    assert state["active_topic_message_id"] == "message-123"
+    assert state["last_turn"]["user_message_id"] == "message-123"
+    assert "What happened" not in str(state)
+    assert state["last_turn"]["lcr_write_permitted"] is False
+    assert load_dialogue_state(__import__("json").dumps(state)) == state
+
+
+def test_follow_up_retains_previous_active_topic_pointer():
+    from app.services.conversation_orchestrator import advance_dialogue_state
+
+    previous = {
+        "schema_version": 1,
+        "active_topic_message_id": "older-topic",
+        "last_turn": {"user_message_id": "older-topic"},
+    }
+    intent = classify_turn_intent("And what about that?")
+    state = advance_dialogue_state(
+        previous,
+        intent=intent,
+        decision=decide_dialogue(intent, evidence_count=0, retrieval_complete=False),
+        user_message_id="follow-up-message",
+        timestamp="2026-12-16T08:01:00+00:00",
+    )
+    assert state["active_topic_message_id"] == "older-topic"
+    assert state["last_turn"]["user_message_id"] == "follow-up-message"
+
+
+def test_courtesy_turn_does_not_replace_active_topic():
+    from app.services.conversation_orchestrator import advance_dialogue_state
+
+    previous = {
+        "schema_version": 1,
+        "active_topic_message_id": "care-topic",
+        "last_turn": {"user_message_id": "care-topic"},
+    }
+    intent = classify_turn_intent("Thanks.")
+    state = advance_dialogue_state(
+        previous,
+        intent=intent,
+        decision=decide_dialogue(intent, evidence_count=0, retrieval_complete=True),
+        user_message_id="thanks-message",
+        timestamp="2026-12-16T08:02:00+00:00",
+        track_topic=False,
+    )
+    assert state["active_topic_message_id"] == "care-topic"
