@@ -138,6 +138,71 @@ def test_person_understanding_marks_partial_retrieval_instead_of_assuming_empty_
 
 
 
+
+def test_person_understanding_does_not_treat_missing_baseline_coverage_as_complete():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            # An unknown baseline state is not proof that the baseline source
+            # was successfully scanned and found empty.
+            "personal_baseline_understanding": {
+                "status": "unknown",
+                "source_coverage": {},
+                "historical_baselines": [],
+            },
+            "evidence": [],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+        behavioral_intelligence={"status": "available", "behavioural_findings": []},
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    assert result["quality"]["baseline_retrieval_complete"] is False
+    assert result["quality"]["baseline_source_status"] is None
+    assert result["quality"]["retrieval_complete"] is False
+    assert result["status"] == "partial"
+
+
+def test_person_understanding_accepts_only_explicitly_available_empty_baseline_source():
+    result = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+            },
+            "personal_baseline_understanding": {
+                "status": "available",
+                "source_coverage": {"baseline_records": "empty"},
+                "historical_baselines": [],
+            },
+            "evidence": [],
+            "changes": [],
+            "patterns": [],
+            "preferences": [],
+            "conflicts": [],
+            "missing_information": [],
+        },
+        behavioral_intelligence={"status": "available", "behavioural_findings": []},
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    assert result["quality"]["baseline_retrieval_complete"] is True
+    assert result["quality"]["baseline_source_status"] == "empty"
+    assert result["quality"]["retrieval_complete"] is True
+    assert result["status"] == "available"
+
+
 def test_person_understanding_includes_source_evidence_and_non_causal_relationships():
     result = build_person_understanding_projection(
         person_id="person-1",
