@@ -12447,7 +12447,11 @@ async def companion_message(
                 caregiver_message=user_text,
                 retrieval_coverage=model_retrieval_coverage,
                 evidence_lines=bounded_context,
-                max_chars=COMPANION_PROMPT_CONTEXT_BUDGET_CHARS,
+                max_chars=(
+                    COMPANION_PROMPT_CONTEXT_BUDGET_CHARS
+                    + len(user_text)
+                    + 1200
+                ),
             )
             if context_package.manifest["context_truncated"]:
                 context_truncated = True
