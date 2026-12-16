@@ -440,9 +440,11 @@ def build_person_understanding_projection(
         baseline_source_coverage = {}
     baseline_source_status = baseline_source_coverage.get("baseline_records")
     baseline_understanding_status = baseline_understanding.get("status", "unknown")
+    # Baseline source coverage is a positive assertion, not a blacklist.
+    # Missing/unknown status must not be interpreted as a successful empty scan.
     baseline_retrieval_complete = (
-        baseline_understanding_status not in {"partial", "unavailable", "failed"}
-        and baseline_source_status not in {"partial", "unavailable", "failed"}
+        baseline_understanding_status == "available"
+        and baseline_source_status in {"available", "empty"}
     )
     retrieval_complete = (
         historical.get("retrieval_status") == "available"
