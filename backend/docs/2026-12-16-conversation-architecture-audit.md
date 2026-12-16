@@ -73,6 +73,7 @@ The provider boundary deliberately delegates Qwen transport to the existing audi
 ## 5. Verification status
 
 - Provider adapter, capability, dialogue-policy, dialogue-state, and context-compiler regression tests have been added (including mocked HTTP transport tests for OpenAI and Anthropic).
+- A PostgreSQL Companion route regression now selects OpenAI, asserts the SolenOS policy reaches the provider, proves the route does not resolve Qwen configuration, and verifies the turn does not create an LCR assertion. This uses a mocked model response, not a live OpenAI call.
 - No local pytest or Ruff execution is claimed. GitHub Actions runs for the current main commits were observed queued, not completed; no passing result is available.
 - PostgreSQL migration validation and live provider substitution remain unverified. No real Anthropic/OpenAI credentials were used and no live API call was made.
 - No Railway deployment was initiated.
