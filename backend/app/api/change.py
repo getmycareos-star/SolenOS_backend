@@ -1025,11 +1025,30 @@ def get_change_detail(
                     "The available evidence does not currently establish a meaningful change "
                     "that warrants heightened attention."
                 )
+            snapshot_coverage = (
+                assessment.source_snapshot.get("source_coverage")
+                if isinstance(assessment.source_snapshot, dict)
+                and isinstance(assessment.source_snapshot.get("source_coverage"), dict)
+                else {}
+            )
+            assertion_coverage = (
+                snapshot_coverage.get("care_assertions")
+                if isinstance(snapshot_coverage.get("care_assertions"), dict)
+                else {"status": "unknown", "current_assertions_in_scope": None}
+            )
+            assertion_coverage_complete = assertion_coverage.get("status") == "available"
             significance_assessment = {
                 "id": assessment.id,
                 "what_was_identified": assessment.explanation or change.explanation,
                 "supporting_lcr_record_ids": eligible_source_ids,
                 "evidence_traceability": "complete" if traceability_complete else "incomplete",
+                "source_coverage": snapshot_coverage,
+                "interpretation_limit": (
+                    None if assertion_coverage_complete else
+                    "Care assertion currentness could not be verified for this assessment. "
+                    "The result uses the separately linked event and evidence records shown; "
+                    "it must not be treated as a complete review of all care assertions."
+                ),
                 "unresolved_source_ids": sorted(set(assessment_source_ids) - set(eligible_source_ids)),
                 "what_changed": {
                     "previous_state": change.previous_state,
