@@ -422,6 +422,12 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert experience["duration_comparisons"][0]["baseline_adaptation_version"] == 0
     assert experience["duration_comparisons"][0]["adaptation_version"] == 1
     assert experience["duration_comparisons"][0]["observed_median_seconds"] == 95
+    assert experience["workflow_elapsed_measurement"] == "matched_task_start_to_completion_wall_clock"
+    assert "not active caregiver effort" in experience["duration_interpretation_limit"]
+    # A shorter elapsed workflow is not accepted as proof of reduced caregiver
+    # effort; that metric requires caregiver-reported effort feedback.
+    assert assessment["quality_metrics"]["caregiver_effort"]["status"] == "insufficient_evidence"
+    assert assessment["quality_metrics"]["caregiver_effort"]["numerator"] is None
     assert set(assessment["quality_metrics"]) == {
         "information_completeness", "provenance_coverage",
         "contradiction_resolution", "baseline_stability",
