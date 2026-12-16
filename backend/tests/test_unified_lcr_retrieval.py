@@ -4626,6 +4626,29 @@ def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_i
             )
             db.add_all([daughter_session, son_session])
             db.flush()
+            discharge_text = (
+                b"Discharge summary dated 2026-10-01. This is a historical medication schedule; "
+                b"confirm current instructions with the prescribing clinician."
+            )
+            db.execute(text("""
+                INSERT INTO evidence (id, person_id, evidence_status, epistemic_status)
+                VALUES (:id, :person_id, :status, :epistemic_status)
+            """), {
+                "id": "eleanor-discharge-document",
+                "person_id": person_id,
+                "status": "available",
+                "epistemic_status": "reported",
+            })
+            db.add(EvidenceUpload(
+                evidence_id="eleanor-discharge-document",
+                filename="October discharge summary.txt",
+                mime_type="text/plain",
+                content=discharge_text,
+                storage_backend="postgres",
+                size_bytes=len(discharge_text),
+                sha256=hashlib.sha256(discharge_text).hexdigest(),
+                created_at=datetime(2026, 10, 1, 12, 0, tzinfo=UTC),
+            ))
             db.add_all([
                 ConversationMessage(
                     id="eleanor-daughter-message", session_id=daughter_session.id,
@@ -4713,7 +4736,7 @@ def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_i
                         "currentness_warning": "must_not_be_assumed_current",
                     },
                     event_time_text="2026-10-01",
-                    evidence_ids=[],
+                    evidence_ids=["eleanor-discharge-document"],
                     assertion_status="reported",
                     epistemic_state="reported",
                     observed_at=datetime(2026, 10, 1, 12, 0, tzinfo=UTC),
@@ -4771,6 +4794,11 @@ def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_i
                 assert "did not witness it" in events_by_id["eleanor-fall-event"]["description"]
                 assertion_rows = context["sources"]["assertions"]["items"]
                 assertions_by_id = {str(row["id"]): row for row in assertion_rows}
+                discharge_upload = reader_db.query(EvidenceUpload).filter_by(
+                    evidence_id="eleanor-discharge-document"
+                ).one()
+                assert discharge_upload.filename == "October discharge summary.txt"
+                assert discharge_upload.sha256 == hashlib.sha256(discharge_upload.content).hexdigest()
                 assert {"eleanor-daughter-fall-date-report", "eleanor-son-fall-date-report"}.issubset(assertions_by_id)
                 assert assertions_by_id["eleanor-daughter-fall-date-report"]["asserted_value"] == "2026-11-01"
                 assert assertions_by_id["eleanor-son-fall-date-report"]["asserted_value"] == "2026-11-02"
@@ -4779,6 +4807,7 @@ def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_i
                 assert "eleanor-historical-medication" in assertions_by_id
                 assert assertions_by_id["eleanor-historical-medication"]["epistemic_state"] == "reported"
                 assert assertions_by_id["eleanor-historical-medication"]["source_context"]["freshness_status"] == "historical"
+                assert assertions_by_id["eleanor-historical-medication"]["evidence_ids"] == ["eleanor-discharge-document"]
                 assert "eleanor-person-preference" in assertions_by_id
                 assert assertions_by_id["eleanor-person-preference"]["source_context"]["directly_expressed"] is True
                 assert "I saw Eleanor fall in the bathroom last Sunday." in conversation_text
