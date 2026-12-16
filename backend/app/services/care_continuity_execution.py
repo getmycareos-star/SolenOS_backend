@@ -18,6 +18,7 @@ from sqlalchemy import MetaData, Table, func, inspect, select, text, or_
 from sqlalchemy.orm import Session
 
 from app.models.care import CareEvent, Correction, Evidence, Person
+from app.request_metrics import current_request_id
 from app.models.action import Action
 from app.models.change import Change, Pattern, Situation
 from app.models.time_location import CareTransition, DailyIntelligence
@@ -1447,6 +1448,7 @@ def _receipt_result(receipt: CareContinuityExecutionReceipt, *, replay: bool) ->
         "workflow": receipt.workflow,
         "person_id": receipt.person_id,
         "source_caregiver_id": refs.get("source_caregiver_id"),
+        "request_id": (refs.get("trace") or {}).get("request_id") if isinstance(refs.get("trace"), dict) else None,
         "source_event_id": event_ids[0] if len(event_ids) == 1 else None,
         "source_event_ids": event_ids,
         "source_evidence_id": evidence_ids[0] if len(evidence_ids) == 1 else None,
@@ -2138,6 +2140,13 @@ def execute_care_continuity_reconciliation(
         "reconcile_lcr": bool(reconcile_lcr),
         "reference_time": _stable_value(reference_time),
     })
+    # Trace metadata is deliberately added after request/idempotency fingerprints are
+    # computed: a retry has a new HTTP request ID but must replay the same durable
+    # care operation rather than creating a second execution receipt.
+    originating_request_id = current_request_id()
+    if originating_request_id:
+        source_refs["trace"] = {"request_id": originating_request_id}
+
     idempotency_fingerprint = (
         _execution_fingerprint({
             "person_id": person_id,
