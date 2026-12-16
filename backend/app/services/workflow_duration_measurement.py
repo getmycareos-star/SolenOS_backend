@@ -7,7 +7,7 @@ authorized caregiver and apply the consent policy before calling this module.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 
@@ -32,13 +32,17 @@ def pair_workflow_duration_events(
         dict[str, list[tuple[datetime, int, str]]],
     ] = defaultdict(lambda: {"starts": [], "completions": []})
 
-    ordered = sorted(
-        events,
-        key=lambda event: (
-            getattr(event, "occurred_at", None) or datetime.min,
-            str(getattr(event, "id", "")),
-        ),
-    )
+    def _event_order(event: Any) -> tuple[datetime, str]:
+        occurred_at = getattr(event, "occurred_at", None)
+        if not isinstance(occurred_at, datetime):
+            occurred_at = datetime.min.replace(tzinfo=timezone.utc)
+        elif occurred_at.tzinfo is None:
+            occurred_at = occurred_at.replace(tzinfo=timezone.utc)
+        else:
+            occurred_at = occurred_at.astimezone(timezone.utc)
+        return occurred_at, str(getattr(event, "id", ""))
+
+    ordered = sorted(events, key=_event_order)
     for event in ordered:
         properties = event.properties if isinstance(getattr(event, "properties", None), dict) else {}
         task_key = properties.get("task_key")
