@@ -1405,6 +1405,46 @@ def _run_qwen_support_assist(payload, request):
         inference_db.close()
 
 
+
+
+def _mark_document_intake_failure(
+    db,
+    job: QwenBackgroundJob,
+    error_code: str,
+) -> int:
+    """Persist a truthful failed extraction state for unfinished document sources."""
+    try:
+        evidence_ids = json.loads(job.evidence_ids_json or "[]")
+    except (TypeError, ValueError, json.JSONDecodeError):
+        evidence_ids = []
+    evidence_ids = list(dict.fromkeys(
+        value for value in evidence_ids
+        if isinstance(value, str) and value.strip()
+    )) if isinstance(evidence_ids, list) else []
+    if not evidence_ids:
+        return 0
+    from app.models.capture_analysis import CaptureAnalysis
+
+    analyses = db.query(CaptureAnalysis).filter(
+        CaptureAnalysis.person_id == job.person_id,
+        CaptureAnalysis.caregiver_id == job.caregiver_id,
+        CaptureAnalysis.source_evidence_id.in_(evidence_ids),
+    ).with_for_update().all()
+    updated = 0
+    for analysis in analyses:
+        if analysis.extraction_status != "available":
+            analysis.extraction_status = "failed"
+            execution = dict(analysis.execution_status or {})
+            execution.update({
+                "extraction": "failed",
+                "document_intake": "failed",
+                "document_intake_error_code": str(error_code or "document_intake_failed")[:48],
+            })
+            analysis.execution_status = execution
+            db.add(analysis)
+            updated += 1
+    return updated
+
 async def process_one_qwen_job(job_id: str | None = None) -> bool:
     db = SessionLocal()
     job = None
@@ -1467,6 +1507,10 @@ async def process_one_qwen_job(job_id: str | None = None) -> bool:
                     "originating_request_id": _job_originating_request_id(job),
                 },
             ))
+            if job.workflow == "document_intake":
+                _mark_document_intake_failure(
+                    db, job, "worker_crash_retry_exhausted"
+                )
             if job.workflow in {"daily_capture_extraction", "daily_capture_delta_reconciliation"}:
                 from app.models.capture_analysis import CaptureAnalysis
                 try:
@@ -1922,6 +1966,10 @@ async def process_one_qwen_job(job_id: str | None = None) -> bool:
                             current.available_at = datetime.now(timezone.utc) + timedelta(seconds=15 * current.attempt_count)
                         else:
                             current.status = "failed"
+                    if current.workflow == "document_intake":
+                        _mark_document_intake_failure(
+                            db, current, current.error_code or "document_intake_failed"
+                        )
                     if current.workflow == "daily_capture_extraction":
                         from app.models.capture_analysis import CaptureAnalysis
                         try:
