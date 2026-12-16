@@ -52,15 +52,15 @@ def classify_turn_intent(text: str) -> TurnIntent:
     if not value:
         return TurnIntent("unknown", "none", "empty_message")
     rules: tuple[tuple[str, str, str, bool, bool], ...] = (
-        ("correction", r"\b(?:i need to correct|correction:|that's not right|that is not right|that\s+is\s+wrong|i meant|i said .* not|please change what i said|you got that wrong|actually,?\s)", "explicit_correction", True, True),
+        ("correction", r"\b(?:i need to correct|correction:|that's not right|that is not right|that\s+is\s+wrong|i meant|i said .* not|please change what i said|you got that wrong)\b", "explicit_correction", True, True),
         ("historical_question", r"\b(?:what happened|what did (?:we|i|the caregiver|you) (?:say|record|note|save)|when did|who reported|what was recorded|remind me|do you remember|what do we know about|was there (?:a|any))\b", "historical_recall", False, True),
         ("summary_request", r"\b(?:summari[sz]e|give me (?:a )?summary|overview of|catch me up|where do things stand|what have we learned)\b", "summary_request", False, True),
         ("coordination_request", r"\b(?:who is (?:going to|supposed to)|who can (?:take|handle)|coordinate|arrange|schedule|handoff|handover|follow up with|remind .* to)\b", "coordination_language", False, True),
-        ("preference", r"\b(?:prefers?|preference|likes? to|doesn't like|does not like|would rather|wants? to|asked us to)\b", "preference_language", True, False),
+        ("preference", r"\b(?:the person prefers?|she prefers?|he prefers?|they prefer|mum prefers?|mom prefers?|dad prefers?|her preference|his preference)\b", "preference_language", True, False),
         ("concern", r"\b(?:i'm worried|i am worried|concerned about|i'm concerned|i am concerned|this worries me|i'm afraid|i am afraid|not sure what to do)\b", "concern_language", False, True),
         ("clarification", r"\b(?:what do you mean|can you clarify|i don't understand|i do not understand|which one|are you asking me|why are you asking)\b", "clarification_language", False, True),
         ("observation", r"\b(?:i noticed|i observed|today she|today he|this morning she|this morning he|last night she|last night he|she was|he was|they were|had a fall|nearly fell|almost fell|was wandering|seemed more)\b", "observation_language", True, False),
-        ("follow_up", r"\b(?:also|and what about|what about|going back to|on that point|as i mentioned|as we discussed|following up|to continue)\b", "continuation_language", False, True),
+        ("follow_up", r"\b(?:also|and what about|what about|going back to|on that point|as i mentioned|as we discussed|following up|to continue|i already told you|i have already told you|i said this already|why do i have to repeat|you keep asking)\b", "continuation_language", False, True),
     )
     for category, pattern, rule, requires_review, historical in rules:
         if re.search(pattern, value, re.IGNORECASE):
