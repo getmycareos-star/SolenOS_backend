@@ -4653,13 +4653,54 @@ def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_i
                     description="Son reported that Eleanor lost balance but did not fall.",
                     evidence_ids=[], created_by_caregiver_id=son_id,
                 ),
+                CareAssertion(
+                    id="eleanor-historical-medication",
+                    person_id=person_id,
+                    subject_type="person",
+                    subject_id=person_id,
+                    field="medication_regimen",
+                    assertion_kind="historical_state",
+                    asserted_value="October discharge summary listed a prior medication schedule.",
+                    source_label="October discharge summary",
+                    source_text="Historical medication schedule from 2026-10-01.",
+                    source_context={
+                        "source_document_date": "2026-10-01",
+                        "freshness_status": "historical",
+                        "currentness_warning": "must_not_be_assumed_current",
+                    },
+                    event_time_text="2026-10-01",
+                    evidence_ids=[],
+                    assertion_status="reported",
+                    epistemic_state="reported",
+                    observed_at=datetime(2026, 10, 1, 12, 0, tzinfo=UTC),
+                    created_by_caregiver_id=daughter_id,
+                ),
+                CareAssertion(
+                    id="eleanor-person-preference",
+                    person_id=person_id,
+                    subject_type="person",
+                    subject_id=person_id,
+                    field="person_preference",
+                    assertion_kind="preference",
+                    asserted_value="Prefers tea and a quiet room.",
+                    source_label="Eleanor directly expressed",
+                    source_text="I prefer tea and a quiet room.",
+                    source_context={
+                        "expressed_by": "person",
+                        "directly_expressed": True,
+                    },
+                    evidence_ids=[],
+                    assertion_status="reported",
+                    epistemic_state="reported",
+                    created_by_caregiver_id=daughter_id,
+                ),
             ])
             db.flush()
             from app.services.lcr_context import _load_source_schema
             _load_source_schema.cache_clear()
             context = build_unified_lcr_context(
                 db, person_id, daughter_id,
-                query="Show the saved fall and near-fall history.",
+                query="Show the saved fall and near-fall history, the historical medication information and Eleanor's preferences.",
                 limit_per_source=200,
                 include_all_history=True,
             )
@@ -4670,6 +4711,13 @@ def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_i
             conversation_text = " ".join(str(row.get("content") or "") for row in conversation_rows)
 
             assert {"eleanor-fall-event", "eleanor-near-fall-event"}.issubset(event_ids)
+            assertion_rows = context["sources"]["assertions"]["items"]
+            assertions_by_id = {str(row["id"]): row for row in assertion_rows}
+            assert "eleanor-historical-medication" in assertions_by_id
+            assert assertions_by_id["eleanor-historical-medication"]["epistemic_state"] == "reported"
+            assert assertions_by_id["eleanor-historical-medication"]["source_context"]["freshness_status"] == "historical"
+            assert "eleanor-person-preference" in assertions_by_id
+            assert assertions_by_id["eleanor-person-preference"]["source_context"]["directly_expressed"] is True
             assert "I saw Eleanor fall in the bathroom last Sunday." in conversation_text
             assert "SON PRIVATE CONTEXT" not in conversation_text
             assert context["retrieval_contract"]["conversation_is_evidence"] is False
