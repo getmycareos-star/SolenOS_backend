@@ -894,6 +894,7 @@ def _persist_correction_dependency_reassessments(
     correction: Correction,
     impact: dict[str, Any],
     caregiver_id: str | None,
+    request_id: str | None = None,
 ) -> dict[str, Any]:
     """Append one review-required outcome per explicitly linked downstream consumer.
 
@@ -901,6 +902,14 @@ def _persist_correction_dependency_reassessments(
     It creates a durable invalidation record that downstream approval/delivery
     paths can enforce until a caregiver reviews the affected output.
     """
+    trace_request_id = str(request_id or current_request_id() or "").strip() or None
+    correction_revision_sha256 = hashlib.sha256(json.dumps({
+        "correction_id": str(getattr(correction, "id", "") or ""),
+        "target_type": str(getattr(correction, "target_type", "") or ""),
+        "target_id": str(getattr(correction, "target_id", "") or ""),
+        "request_sha256": str(getattr(correction, "request_sha256", "") or ""),
+        "created_at": str(getattr(correction, "created_at", "") or ""),
+    }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     impacted = impact.get("impacted_records") if isinstance(impact, dict) else []
     impacted = impacted if isinstance(impacted, list) else []
     path_pairs: set[tuple[str, str]] = {
@@ -1056,6 +1065,8 @@ def _persist_correction_dependency_reassessments(
             prerequisite_revision_vector=revision_vector,
             outcome_status="review_required",
             reason_code="prerequisite_corrected",
+            request_id=trace_request_id,
+            correction_revision_sha256=correction_revision_sha256,
             created_by_caregiver_id=caregiver_id,
         ))
         created += 1
@@ -1134,6 +1145,8 @@ def _persist_correction_dependency_reassessments(
             outcome_status="review_required",
             reason_code="semantic_relationship_candidate",
             review_rationale=json.dumps(review_summary, sort_keys=True),
+            request_id=trace_request_id,
+            correction_revision_sha256=correction_revision_sha256,
             created_by_caregiver_id=caregiver_id,
         ))
         semantic_review_created += 1
@@ -1175,6 +1188,8 @@ def _persist_correction_dependency_reassessments(
             outcome_status="review_required",
             reason_code="dependency_graph_incomplete",
             review_rationale="The complete downstream dependency graph could not be proven. All derived outputs remain withheld until dependency enumeration is repaired and the correction is reassessed.",
+            request_id=trace_request_id,
+            correction_revision_sha256=correction_revision_sha256,
             created_by_caregiver_id=caregiver_id,
         ))
         created += 1
@@ -1197,6 +1212,8 @@ def _persist_correction_dependency_reassessments(
                 supersedes_id=str(barrier.id),
                 review_rationale="A complete person-scoped dependency graph was successfully enumerated on reassessment. Known dependent consumers retain their individual review gates.",
                 reason_code="dependency_graph_reenumerated_complete",
+                request_id=trace_request_id,
+                correction_revision_sha256=correction_revision_sha256,
                 created_by_caregiver_id=caregiver_id,
             ))
             created += 1
@@ -1950,6 +1967,7 @@ def execute_care_continuity_reconciliation(
             correction=correction,
             impact=correction_dependency_impact,
             caregiver_id=source_caregiver_id,
+            request_id=request_id or current_request_id(),
         )
 
     conversation = None
