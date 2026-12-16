@@ -160,6 +160,13 @@ def decide_dialogue(
             ask_saved_question=False,
             preserve_uncertainty=True,
         )
+    if intent.category in {"observation", "preference", "uncertain_report", "caregiver_preference"}:
+        return DialogueDecision(
+            "conversational_acknowledgement",
+            "New observations, preferences, and uncertain reports remain conversational unless separately submitted through the governed care-record workflow.",
+            ask_saved_question=False,
+            preserve_uncertainty=True,
+        )
     if not retrieval_complete:
         return DialogueDecision(
             "qualified_answer",
@@ -171,13 +178,6 @@ def decide_dialogue(
         return DialogueDecision(
             "state_not_found",
             "No relevant authorized evidence was supplied to this turn.",
-            ask_saved_question=False,
-            preserve_uncertainty=True,
-        )
-    if intent.category in {"observation", "preference", "uncertain_report", "caregiver_preference"}:
-        return DialogueDecision(
-            "conversational_acknowledgement",
-            "New observations, preferences, and uncertain reports remain conversational unless separately submitted through the governed care-record workflow.",
             ask_saved_question=False,
             preserve_uncertainty=True,
         )
