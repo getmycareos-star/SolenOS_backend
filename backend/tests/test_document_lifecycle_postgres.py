@@ -740,6 +740,14 @@ def test_postgres_document_upload_commits_evidence_and_intake_job_atomically(mon
                 job_id=job.id, event_type="document_intake_queued"
             ).one()
             assert queued_event.metadata_json["originating_request_id"] == originating_request_id
+            # Simulate a queued job created before request correlation was deployed.
+            job.context_text = ""
+            db.flush()
+            reused_job = collaboration_module._ensure_document_intake_job(
+                db, person_id, caregiver_id, evidence.id
+            )
+            assert reused_job.id == job.id
+            assert json.loads(reused_job.context_text)["originating_request_id"] == originating_request_id
     finally:
         engine.dispose()
 
