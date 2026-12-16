@@ -12487,9 +12487,12 @@ async def companion_message(
         )
         pending_question_ids_for_state = None
         if question_queue_status in {"available", "empty"}:
+            queue_items_for_state = question_queue_source.get("items", [])
+            if not isinstance(queue_items_for_state, list):
+                queue_items_for_state = []
             pending_question_ids_for_state = [
                 str(item.get("id"))
-                for item in question_queue_source.get("items", [])
+                for item in queue_items_for_state
                 if isinstance(item, dict) and item.get("id")
             ][:10]
         dialogue_decision = decide_dialogue(
