@@ -333,13 +333,13 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
             baseline_method="caregiver_estimate",
             sample_count=1,
             adaptation_version=0,
-            recorded_at=now,
+            recorded_at=now - timedelta(minutes=15),
         ))
         # Version zero is the legitimate initial preference baseline. Three
         # later version-one task instances must appear in the assessment.
         for index, duration in enumerate((90, 95, 100)):
             task_instance = f"initial-baseline-task-{index}"
-            started_at = now + timedelta(seconds=index * 60)
+            started_at = now - timedelta(minutes=10) + timedelta(minutes=index * 2)
             for event_name, suffix, occurred_at in (
                 ("workflow_started", "start", started_at),
                 ("workflow_completed", "complete", started_at + timedelta(seconds=duration)),
