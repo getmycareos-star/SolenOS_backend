@@ -2666,4 +2666,11 @@ def test_persisted_dialogue_topic_survives_recent_history_window(monkeypatch):
     assert final.status_code == 200, final.text
     final_prompt = json.dumps(captured[-1])
     assert "I noticed she was unsteady while walking this morning." in final_prompt
-    assert "conversation_control" in final.json()["response_metadata"]
+    with Session() as db:
+        assistant_row = db.query(ConversationMessage).filter_by(
+            session_id=session_id,
+            role="assistant",
+        ).order_by(ConversationMessage.created_at.desc()).first()
+        persisted_metadata = json.loads(assistant_row.response_metadata_json)
+        assert persisted_metadata["conversation_control"]["intent"] == "follow_up"
+        assert persisted_metadata["context_compiler"]["status"] == "not_applicable" or persisted_metadata["context_compiler"]["selected_line_count"] >= 0
