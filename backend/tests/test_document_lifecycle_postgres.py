@@ -2102,18 +2102,9 @@ def test_postgres_upload_idempotent_replay_reports_persisted_extraction_state():
         assert receipt["source_integrity"]["text_extraction_available"] is True
         assert receipt["source_integrity"]["text_extraction_status"] == "available"
 
-        verify_engine = create_engine(DATABASE_URL, pool_pre_ping=True)
-        try:
-            with verify_engine.connect() as connection:
-                evidence_count = connection.execute(
-                    text("SELECT count(*) FROM evidence WHERE id = :evidence_id"),
-                    {"evidence_id": evidence_id},
-                ).scalar_one()
-                analysis_count = connection.execute(
-                    text("SELECT count(*) FROM capture_analyses WHERE source_evidence_id = :evidence_id"),
-                    {"evidence_id": evidence_id},
-                ).scalar_one()
-                assert evidence_count == 1
-                assert analysis_count >= 1
-        finally:
-            verify_engine.dispose()
+        retrieved = client.get(
+            f"/api/v1/documents/analyses/{extracted.json()['analysis_id']}",
+            headers=headers,
+        )
+        assert retrieved.status_code == 200, retrieved.text
+        assert retrieved.json()["extracted_text"] == payload.decode("utf-8")
