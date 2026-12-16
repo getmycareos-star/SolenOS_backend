@@ -153,15 +153,16 @@ def advance_dialogue_state(
     decision: DialogueDecision,
     user_message_id: str,
     timestamp: str,
+    track_topic: bool = True,
 ) -> dict[str, Any]:
     """Advance dialogue pointers without copying chat text into care data."""
     prior = load_dialogue_state(__import__("json").dumps(dict(current or {})))
     active_topic_id = prior.get("active_topic_message_id")
-    if intent.category != "follow_up":
+    if track_topic and intent.category != "follow_up":
         active_topic_id = user_message_id
     return {
         "schema_version": 1,
-        "active_topic_message_id": active_topic_id or user_message_id,
+        "active_topic_message_id": active_topic_id,
         "last_turn": {
             "user_message_id": user_message_id,
             "intent": intent.category,
