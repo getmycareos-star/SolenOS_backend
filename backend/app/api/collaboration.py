@@ -101,7 +101,7 @@ from app.services.qwen_gateway import (
     qwen_readiness_status,
     qwen_runtime_status,
 )
-from app.services.conversation_provider import ModelRequest, complete_conversation_request
+from app.services.conversation_orchestrator import execute_conversation_turn
 from app.services.unified_lcr_retrieval import (
     MAX_CONVERSATION_CONTEXT_ITEMS,
     build_unified_lcr_context,
@@ -167,14 +167,14 @@ def qwen_chat(
     audit_context: dict | None = None,
 ) -> str:
     """Compatibility seam; Companion workflows resolve inference through SolenOS."""
-    return complete_conversation_request(ModelRequest(
+    return execute_conversation_turn(
         messages=messages,
         timeout_seconds=timeout,
         queue_timeout_seconds=queue_timeout,
         response_format=response_format,
         options=options or {},
         audit_context=audit_context or {},
-    )).content
+    ).content
 
 # Railway's observed 4,096-token model window must leave room for system rules and output.
 COMPANION_PROMPT_CONTEXT_BUDGET_CHARS = 3000
