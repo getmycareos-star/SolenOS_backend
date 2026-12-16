@@ -6,13 +6,28 @@ Status: **Stage 1 — source reconstruction and evidence inventory; not a comple
 
 Repositories inspected on their `main` branches:
 
-- Backend `getmycareos-star/SolenOS_backend`: initial full source baseline `3a606aafd8daf811a614d7ca09bc18a048d7ee44`; subsequent targeted source checks through current `main` HEAD `34653e9228c46c46303d0b6e2e09baa9c2ee3643`.
-- Frontend `getmycareos-star/SolenOS-landing`, inspected after audit-test repairs at HEAD `748cbf03cc1fdf840e6534032767b5eb6bf578a9`.
+- Backend `getmycareos-star/SolenOS_backend`: initial full source baseline `3a606aafd8daf811a614d7ca09bc18a048d7ee44`; subsequent targeted source checks through current `main` HEAD `f0183d0d1f491a2c87ca26cfbaf42eca2900bec5`.
+- Frontend `getmycareos-star/SolenOS-landing`, inspected through current `main` HEAD `12e497c996bf16d31f9193d358df2ebe6a6551e8`.
 
 This stage used GitHub source inspection, current tree/commit metadata, and historical/current GitHub Actions run metadata/logs. It did **not** connect to the production PostgreSQL database, execute the application locally, restart a backend process, exercise a deployed browser session, or invoke live model providers. Therefore, code-path reconstruction is not represented as runtime proof.
 
 The older `docs/UNIFIED_MVP_MAIN_BASELINE.md` is explicitly a 2026-11-09 snapshot and must not be treated as a current certification.
 
+## 0.1 Follow-on implementation — request-to-reconciliation correlation
+
+Backend `main` now exposes the middleware-generated opaque request ID through a `ContextVar` scoped to the active ASGI request. The context is reset in the middleware's `finally` path, so it cannot leak between requests handled by a reused worker.
+
+The shared care-continuity coordinator persists the originating request ID in the append-only execution receipt's existing JSON `source_refs.trace.request_id` field and returns it in the execution result. The trace field is added only after request/idempotency fingerprints are computed. Therefore a retry with a different HTTP request ID still resolves to the original idempotent receipt; trace metadata does not accidentally create a second care execution or change the content fingerprint.
+
+Daily Care's durable background job now carries `originating_request_id` in its existing job context. The worker passes that identifier to the coordinator after model/extraction work completes, preserving the link across the HTTP-to-queue boundary. No care text, identity token, or other sensitive payload is added to request telemetry.
+
+Implementation commits:
+- `427a641f` — request correlation context in HTTP middleware.
+- `c3f813b6`, `9720abde` — durable receipt trace and explicit async request-ID handoff.
+- `2d005e4f`, `f0183d0d` — Daily Care job enqueue/worker propagation.
+- `4202923c`, `f5541470`, `1f0b000a` — receipt replay, PostgreSQL persistence, and middleware context tests.
+
+Verification boundary: test code is committed, but the associated GitHub Actions runs were queued at the last inspection. This is not yet a passing test result. The PostgreSQL test is guarded to run only against a disposable PostgreSQL test/benchmark database.
 ## 1. Actual application entry points and request path
 
 ### Frontend
