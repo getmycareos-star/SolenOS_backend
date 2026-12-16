@@ -1430,6 +1430,15 @@ def queue_document_intake(evidence_id: str, request: Request, db: Session = Depe
         db.add(job)
         db.flush()
     else:
+        try:
+            existing_job_context = json.loads(job.context_text or "{}")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            existing_job_context = {}
+        if isinstance(existing_job_context, dict) and not existing_job_context.get("originating_request_id"):
+            originating_request_id = current_request_id()
+            if originating_request_id:
+                existing_job_context["originating_request_id"] = originating_request_id
+                job.context_text = json.dumps(existing_job_context, sort_keys=True)
         job.status = "queued"
         job.attempt_count = 0
         job.available_at = datetime.now(timezone.utc)
