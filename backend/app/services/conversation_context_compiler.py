@@ -35,7 +35,11 @@ def compile_conversation_context(
         "answer_restriction": coverage.get("answer_restriction", "unknown"),
         "context_truncated_before_compilation": bool(coverage.get("context_truncated", False)),
         "missing_required_sources": list(coverage.get("missing_required_sources") or [])[:30],
+        "missing_optional_sources": list(coverage.get("missing_optional_sources") or [])[:30],
         "failed_sources": list(coverage.get("failed_sources") or [])[:30],
+        "more_available_sources": list(coverage.get("more_available_sources") or [])[:30],
+        "selection_truncated_sources": list(coverage.get("selection_truncated_sources") or [])[:30],
+        "source_limits": coverage.get("source_limits") if isinstance(coverage.get("source_limits"), dict) else {},
         "sources": coverage.get("sources") if isinstance(coverage.get("sources"), dict) else {},
     }
     receipt_text = json.dumps(receipt, ensure_ascii=False, separators=(",", ":"), default=str)
@@ -98,6 +102,9 @@ def compile_conversation_context(
         ],
         "retrieval_completeness": receipt["retrieval_completeness"],
         "missing_required_sources": receipt["missing_required_sources"],
+        "missing_optional_sources": receipt["missing_optional_sources"],
         "failed_sources": receipt["failed_sources"],
+        "more_available_sources": receipt["more_available_sources"],
+        "selection_truncated_sources": receipt["selection_truncated_sources"],
     }
     return CompiledConversationContext(rendered_text=rendered, manifest=manifest)
