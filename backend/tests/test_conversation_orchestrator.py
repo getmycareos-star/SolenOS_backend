@@ -236,3 +236,39 @@ def test_hosted_provider_receives_solenos_workflow_specialist_instructions(monke
     assert "ACTIVE SOLENOS SPECIALIST RESPONSIBILITIES" in system_prompt
     assert "SPECIALIST: LCR RETRIEVAL AND CONTEXT INTELLIGENCE" in system_prompt
     assert "SPECIALIST: CAREGIVER COMPANION" in system_prompt
+
+
+def test_dialogue_state_preserves_open_question_pointers_until_backend_confirms_resolution():
+    from app.services.conversation_orchestrator import advance_dialogue_state, load_dialogue_state
+
+    intent = classify_turn_intent("What happened last Tuesday?")
+    decision = decide_dialogue(intent, evidence_count=0, retrieval_complete=True)
+    first = advance_dialogue_state(
+        None,
+        intent=intent,
+        decision=decision,
+        user_message_id="message-a",
+        timestamp="2026-12-16T09:00:00+00:00",
+        pending_question_ids=["open-question-1"],
+    )
+    assert load_dialogue_state(__import__("json").dumps(first))["pending_question_ids"] == ["open-question-1"]
+
+    unavailable = advance_dialogue_state(
+        first,
+        intent=intent,
+        decision=decision,
+        user_message_id="message-b",
+        timestamp="2026-12-16T09:01:00+00:00",
+        pending_question_ids=None,
+    )
+    assert unavailable["pending_question_ids"] == ["open-question-1"]
+
+    confirmed_empty = advance_dialogue_state(
+        unavailable,
+        intent=intent,
+        decision=decision,
+        user_message_id="message-c",
+        timestamp="2026-12-16T09:02:00+00:00",
+        pending_question_ids=[],
+    )
+    assert confirmed_empty["pending_question_ids"] == []
