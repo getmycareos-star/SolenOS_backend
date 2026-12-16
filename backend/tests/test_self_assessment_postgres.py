@@ -308,6 +308,20 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
             occurred_at=now - timedelta(days=90),
             recorded_at=now - timedelta(days=90),
         ))
+        for index, effort_change in enumerate((
+            "much_less", "a_little_less", "about_the_same",
+            "a_little_more", "not_sure",
+        )):
+            db.add(CaregiverAdaptationEvent(
+                id=str(uuid.uuid4()),
+                person_id=str(person_id),
+                caregiver_id=str(caregiver_id),
+                event_type="adaptation_feedback",
+                source="caregiver_report",
+                event_data={"effort_change": effort_change},
+                occurred_at=now - timedelta(days=2) + timedelta(minutes=index),
+                recorded_at=now - timedelta(days=2) + timedelta(minutes=index),
+            ))
         db.add(ProductUsageEvent(
             id=str(uuid.uuid4()),
             person_id=str(person_id),
@@ -438,10 +452,14 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert experience["workflow_elapsed_measurement"] == "matched_task_start_to_completion_wall_clock"
     assert "not active caregiver effort" in experience["duration_interpretation_limit"]
     # A shorter elapsed workflow is not accepted as proof of reduced caregiver
-    # effort; that metric requires caregiver-reported effort feedback.
-    assert assessment["quality_metrics"]["caregiver_effort"]["status"] == "insufficient_evidence"
-    assert assessment["quality_metrics"]["caregiver_effort"]["numerator"] is None
-    assert experience["caregiver_reported_effort_feedback_count"] == 0
+    # effort. The metric uses only the five current self-reports; the older
+    # sixth report is outside the 30-day measurement window.
+    effort_metric = assessment["quality_metrics"]["caregiver_effort"]
+    assert effort_metric["status"] == "measurable"
+    assert effort_metric["numerator"] == 2
+    assert effort_metric["denominator"] == 5
+    assert effort_metric["rate"] == 0.4
+    assert experience["caregiver_reported_effort_feedback_count"] == 5
     assert set(assessment["quality_metrics"]) == {
         "information_completeness", "provenance_coverage",
         "contradiction_resolution", "baseline_stability",
