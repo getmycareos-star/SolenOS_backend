@@ -26,12 +26,12 @@ from app.core.database import SessionLocal
 from app.models import qwen_background_job as _qwen_background_job  # noqa: F401
 from app.models.ai_output_governance import AIInferenceMetric
 from app.services.caregiver_language_boundary import contains_internal_caregiver_language
-from app.services.qwen_system_prompt import (
+from app.services.solenos_communication_contract import (
     SOLENOS_OPERATING_CONTRACT_VERSION,
     apply_solenos_system_contract,
     apply_solenos_context_budget_contract,
 )
-from app.services.qwen_specialized_prompts import apply_specialized_intelligence
+from app.services.solenos_workflow_instructions import apply_specialized_intelligence
 
 logger = logging.getLogger(__name__)
 
