@@ -1594,6 +1594,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                         "source_preserved": True,
                         "capture_mode": "natural_language_update" if natural_language_update else "structured_capture",
                         "written_to_lcr": False,
+                        "request_id": getattr(request.state, "request_id", None),
                     },
                 ))
                 db.commit()
