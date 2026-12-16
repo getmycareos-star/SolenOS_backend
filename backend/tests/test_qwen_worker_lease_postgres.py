@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
@@ -552,3 +553,69 @@ def test_postgres_worker_recovers_processing_job_with_missing_lease_timestamp(mo
             db.query(CareStateRevision).filter_by(person_id=person_id).delete(synchronize_session=False)
             db.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
             db.commit()
+
+def test_provider_request_timeout_is_retried_then_bounded_on_postgresql(monkeypatch):
+    """HTTP 408 must use the durable retry budget rather than fail on attempt one."""
+    monkeypatch.setenv("SOLENOS_QWEN_WORKER_ENABLED", "false")
+    job_id = str(uuid.uuid4())
+    person_id = None
+    caregiver_id = None
+
+    async def provider_timeout(*args, **kwargs):
+        raise HTTPException(status_code=408, detail="temporary provider request timeout")
+
+    monkeypatch.setattr(worker, "_classify_task", provider_timeout)
+    try:
+        with TestClient(app) as client:
+            created = client.post(
+                "/api/v1/sessions/anonymous",
+                json={"caregiver_name": "Provider timeout recovery caregiver"},
+            )
+            assert created.status_code == 201, created.text
+            person_id = created.json()["person"]["id"]
+            caregiver_id = created.json()["caregiver"]["id"]
+
+        with SessionLocal() as db:
+            db.add(QwenBackgroundJob(
+                id=job_id,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                task_text="Summarize the saved care update.",
+                context_text="",
+                evidence_ids_json="[]",
+                source_event_ids_json="[]",
+                source_evidence_ids_json="[]",
+                status="queued",
+                attempt_count=0,
+                available_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+            ))
+            db.commit()
+
+        for expected_attempt in (1, 2):
+            assert asyncio.run(worker.process_one_qwen_job(job_id)) is True
+            with SessionLocal() as db:
+                job = db.query(QwenBackgroundJob).filter_by(id=job_id).one()
+                assert job.status == "queued"
+                assert job.attempt_count == expected_attempt
+                assert job.locked_at is None
+                job.available_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+                db.commit()
+
+        assert asyncio.run(worker.process_one_qwen_job(job_id)) is True
+        with SessionLocal() as db:
+            job = db.query(QwenBackgroundJob).filter_by(id=job_id).one()
+            assert job.status == "failed"
+            assert job.attempt_count == 3
+            assert job.locked_at is None
+            assert db.query(QwenModelOutput).filter_by(job_id=job_id).count() == 0
+            events = db.query(QwenJobEvent).filter_by(job_id=job_id).all()
+            assert sum(event.event_type == "job_claimed" for event in events) == 3
+    finally:
+        if person_id and caregiver_id:
+            with SessionLocal() as db:
+                db.query(QwenJobEvent).filter_by(job_id=job_id).delete(synchronize_session=False)
+                db.query(QwenBackgroundJob).filter_by(id=job_id).delete(synchronize_session=False)
+                db.query(Caregiver).filter_by(id=caregiver_id).delete(synchronize_session=False)
+                db.query(CareStateRevision).filter_by(person_id=person_id).delete(synchronize_session=False)
+                db.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
+                db.commit()
