@@ -533,6 +533,21 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
             if occurred < now - timedelta(days=30) or occurred > now + timedelta(minutes=5):
                 raise HTTPException(status_code=422, detail="Usage event timestamp is outside the accepted window.")
             properties = _properties(item.properties)
+            companion_only_events = {
+                "repeated_information_requested", "history_reexplained",
+                "unnecessary_clarification", "manual_reconciliation_required",
+                "context_reuse_succeeded", "context_reuse_failed",
+            }
+            if item.event_name in companion_only_events and item.workflow != "companion":
+                raise HTTPException(
+                    status_code=422,
+                    detail="This caregiver-reported continuity event must belong to the Companion workflow.",
+                )
+            if item.event_name in {"duplicate_entry_detected", "duplicate_entry_candidate"} and item.workflow != "daily_care":
+                raise HTTPException(
+                    status_code=422,
+                    detail="Duplicate-entry interaction events must belong to Daily Care.",
+                )
             if "response_latency_ms" in properties and item.event_name not in {
                 "context_reuse_succeeded", "context_reuse_failed",
             }:
