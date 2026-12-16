@@ -2689,3 +2689,25 @@ def test_appointment_workspace_revision_malformed_sources_fail_closed():
     assert missing_edges == []
     assert missing_incomplete is True
 
+def test_handoff_source_allowlist_has_complete_typed_dependency_mappings():
+    expected_source_tables = {
+        "care_facts", "open_loop_records", "open_loop_intelligence",
+        "decision_outcomes", "care_action_outcomes", "contradictions",
+        "contradiction_resolution_events", "care_assertions",
+        "uncertainty_assessments", "care_decisions", "open_questions",
+        "information_gaps", "care_timeline_entries", "care_events",
+        "care_transitions", "caregiver_profiles", "caregiver_roles",
+        "caregiver_responsibilities", "caregiver_handoffs", "caregiver_contexts",
+        "caregiver_activities", "caregiver_observations", "caregiver_perspectives",
+        "care_network_relationships", "responsibility_gaps", "perspective_conflicts",
+        "duplicate_actions", "appointments", "actions",
+        "evidence_freshness_assessments", "evidence_review_records",
+        "evidence_claim_assessments", "evidence_completeness_policies",
+        "evidence_completeness_assessments", "evidence_freshness_policies",
+    }
+
+    assert expected_source_tables.issubset(execution._HANDOFF_SOURCE_TABLE_TYPES)
+    for source_table in expected_source_tables:
+        record_type = execution._HANDOFF_SOURCE_TABLE_TYPES[source_table]
+        assert record_type in execution._DEPENDENCY_TARGET_TABLES
+
