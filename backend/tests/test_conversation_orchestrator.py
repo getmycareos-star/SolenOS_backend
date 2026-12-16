@@ -106,6 +106,7 @@ def test_orchestrator_normalizes_provider_result(monkeypatch):
 
     class FakeProvider:
         provider_id = "test-provider"
+        solenos_policy_handling = "orchestrator"
         capabilities = orchestrator.get_conversation_provider().capabilities
 
         def complete(self, request):
@@ -211,6 +212,7 @@ def test_hosted_provider_receives_solenos_workflow_specialist_instructions(monke
 
     class FakeOpenAIProvider:
         provider_id = "openai"
+        solenos_policy_handling = "orchestrator"
         capabilities = orchestrator.get_conversation_provider().capabilities
 
         def complete(self, request):
