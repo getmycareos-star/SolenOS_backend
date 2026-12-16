@@ -77,7 +77,8 @@ def compile_conversation_context(
         "\nSome candidate context was omitted to respect the conversation context budget. "
         "Do not imply that the displayed context is the complete care history."
     )
-    reserve_notice = len(truncation_notice) if normalized_lines else 0
+    empty_context_notice = "No matching authorized care-record context was retrieved."
+    reserve_notice = len(truncation_notice) if normalized_lines else len(empty_context_notice)
     for line in normalized_lines:
         candidate_cost = len(line) + (1 if selected else 0)
         if used + candidate_cost + reserve_notice > max_chars:
