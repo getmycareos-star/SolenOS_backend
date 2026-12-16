@@ -19,6 +19,7 @@ def test_context_compiler_preserves_whole_lines_and_hard_budget():
             "context_truncated": False,
             "missing_required_sources": ["appointments"],
             "failed_sources": ["documents"],
+            "source_limits": [{"source_type": "documents", "interpretation_limit": "source history is incomplete"}],
         },
         evidence_lines=lines,
         max_chars=1100,
@@ -26,6 +27,7 @@ def test_context_compiler_preserves_whole_lines_and_hard_budget():
     assert len(result.rendered_text) <= 1100
     assert "retrieval_completeness" in result.rendered_text
     assert "failed_sources" in result.rendered_text
+    assert "source history is incomplete" in result.rendered_text
     assert result.manifest["selected_line_count"] >= 1
     assert result.manifest["context_truncated"] is True
     assert all(len(value) == 64 for value in result.manifest["selected_line_sha256"])
