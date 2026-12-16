@@ -862,7 +862,13 @@ def collect_lcr_capability_evidence(
             ProductUsageEvent.caregiver_id == str(caregiver_id),
             ProductUsageEvent.occurred_at >= assessment_time - timedelta(days=30),
             ProductUsageEvent.occurred_at <= assessment_time,
-            ProductUsageEvent.event_name.in_(["workflow_started", "workflow_completed"]),
+            ProductUsageEvent.event_name.in_([
+                "workflow_started", "workflow_completed", "workflow_abandoned",
+                "validation_failed", "save_failed", "retrieval_empty",
+                "document_extraction_failed", "document_review_corrected",
+                "ai_suggestion_corrected", "ai_suggestion_rejected",
+                "navigation_repeated", "api_write_failed", "api_write_succeeded",
+            ]),
         ).order_by(ProductUsageEvent.occurred_at.asc(), ProductUsageEvent.id.asc()).limit(2001).all()
         usage_events_truncated = len(usage_events) > 2000
         usage_event_count = min(len(usage_events), 2000)
@@ -950,6 +956,31 @@ def collect_lcr_capability_evidence(
         "observed_at": row.recorded_at.isoformat(),
         "revision": row.occurred_at.isoformat(),
     } for row in effort_feedback if row.recorded_at is not None]
+
+    # These are direct interaction-friction observations, not inferred burden
+    # scores. They are collected only under the explicit improvement consent
+    # gate above and remain caregiver/person scoped.
+    burden_event_names = {
+        "workflow_abandoned", "validation_failed", "save_failed",
+        "retrieval_empty", "document_extraction_failed",
+        "document_review_corrected", "ai_suggestion_corrected",
+        "ai_suggestion_rejected", "navigation_repeated",
+        "api_write_failed", "api_write_succeeded",
+    }
+    burden_usage_events = [
+        row for row in usage_events
+        if row.event_name in burden_event_names
+    ] if learning_consent_active and not usage_events_truncated else []
+    burden_usage_counts = {
+        name: sum(1 for row in burden_usage_events if row.event_name == name)
+        for name in sorted(burden_event_names)
+    }
+    burden_usage_refs = [{
+        "source": "product_usage_events",
+        "ref": str(row.id),
+        "observed_at": row.occurred_at.isoformat(),
+        "revision": row.event_name,
+    } for row in burden_usage_events if row.occurred_at is not None]
     capacity_assessment = build_caregiver_capacity_assessment(
         adaptation_events, now=assessment_time, sample_truncated=adaptation_events_truncated,
     )
@@ -990,7 +1021,7 @@ def collect_lcr_capability_evidence(
     # caregiver-reported burden events count as a signal, not a measured effort
     # reduction outcome.
     burden_events = [row for row in adaptation_events if row.event_type == "burden_source_reported"]
-    burden_evidence = effort_feedback_refs + duration_evidence_refs + [{
+    burden_evidence = effort_feedback_refs + duration_evidence_refs + burden_usage_refs + [{
         "source": "caregiver_adaptation_events", "ref": str(row.id),
         "observed_at": row.recorded_at.isoformat(), "revision": row.occurred_at.isoformat(),
     } for row in burden_events if row.recorded_at is not None]
@@ -1011,13 +1042,30 @@ def collect_lcr_capability_evidence(
                 "sources": ["caregiver_workflow_baselines", "product_usage_events", "caregiver_adaptation_events"],
                 "reasons": ["matched_task_comparisons_are_descriptive_not_causal"] if duration_comparisons else ["no_valid_matched_task_comparison"],
             },
+            "workflow_friction": {
+                "status": (
+                    "partial" if learning_consent_active and not usage_events_truncated and burden_usage_events
+                    else "insufficient_evidence"
+                ),
+                "evidence_count": len(burden_usage_refs),
+                "sources": ["product_usage_events"],
+                "counts": burden_usage_counts if learning_consent_active and not usage_events_truncated else {},
+                "window_days": 30,
+                "reasons": (
+                    ["observed_interaction_events_are_counts_not_proof_of_cognitive_or_emotional_burden"]
+                    if burden_usage_events else
+                    ["explicit_improvement_consent_inactive"] if not learning_consent_active else
+                    ["product_usage_event_sample_truncated"] if usage_events_truncated else
+                    ["no_eligible_interaction_friction_events_recorded"]
+                ),
+            },
             "duplication": {
                 "status": "insufficient_evidence", "evidence_count": 0, "sources": [],
-                "reasons": ["duplicate_information_entry_not_independently_measured"],
+                "reasons": ["duplicate_information_entry_has_no_dedicated_verified_telemetry_event"],
             },
             "repeated_entry": {
                 "status": "insufficient_evidence", "evidence_count": 0, "sources": [],
-                "reasons": ["repeated_entry_not_independently_measured"],
+                "reasons": ["repeated_information_entry_has_no_dedicated_verified_telemetry_event"],
             },
         },
     }
