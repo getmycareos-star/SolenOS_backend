@@ -1570,6 +1570,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                     context_text=json.dumps({
                         "capture_mode": "natural_language_update" if natural_language_update else "structured_capture",
                         "event_type": event_type,
+                        "originating_request_id": getattr(request.state, "request_id", None),
                     }),
                     evidence_ids_json=json.dumps([evidence.id]),
                     workflow="daily_capture_extraction",
