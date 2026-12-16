@@ -1031,7 +1031,7 @@ def collect_lcr_capability_evidence(
         "integrated": bool(learning_consent_active and workflow_baselines and duration_comparisons),
         "evidence": burden_evidence,
         "reasons": (
-            ["consented_task_duration_and_caregiver_feedback_evidence_found_but_not_causal"]
+            ["consented_duration_feedback_or_interaction_friction_evidence_found_but_not_causal"]
             if burden_evidence else
             ["product_usage_measurement_requires_explicit_improvement_consent_and_matched_task_evidence"]
         ),
