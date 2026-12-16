@@ -1703,6 +1703,19 @@ def _ensure_document_intake_job(db: Session, person_id: str, caregiver_id: str, 
         QwenBackgroundJob.evidence_ids_json == evidence_ids_json,
     ).order_by(QwenBackgroundJob.created_at.desc()).first()
     if existing is not None and existing.status in {"queued", "processing", "completed"}:
+        originating_request_id = current_request_id()
+        try:
+            existing_context = json.loads(existing.context_text or "{}")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            existing_context = {}
+        if (
+            isinstance(existing_context, dict)
+            and originating_request_id
+            and not existing_context.get("originating_request_id")
+        ):
+            existing_context["originating_request_id"] = originating_request_id
+            existing.context_text = json.dumps(existing_context, sort_keys=True)
+            db.flush()
         return existing
     job = QwenBackgroundJob(
         person_id=person_id,
