@@ -2550,9 +2550,15 @@ def test_handoff_snapshot_unknown_or_omitted_sources_fail_closed():
         edge_prefix="test-handoff",
     )
     omitted_edges, omitted_incomplete = _handoff_snapshot_dependency_edges(
-        {"source_records": [], "source_records_omitted_count": 2},
+        {"source_records": [], "model_context_omitted_source_count": 2},
         dependent_type="handoff_draft",
         dependent_id="draft-3",
+        edge_prefix="test-handoff",
+    )
+    missing_list_edges, missing_list_incomplete = _handoff_snapshot_dependency_edges(
+        {"model_context_omitted_source_count": 1},
+        dependent_type="handoff_draft",
+        dependent_id="draft-4",
         edge_prefix="test-handoff",
     )
 
@@ -2560,4 +2566,6 @@ def test_handoff_snapshot_unknown_or_omitted_sources_fail_closed():
     assert unknown_incomplete is True
     assert omitted_edges == []
     assert omitted_incomplete is True
+    assert missing_list_edges == []
+    assert missing_list_incomplete is True
 
