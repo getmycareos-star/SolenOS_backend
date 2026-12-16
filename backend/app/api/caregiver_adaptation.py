@@ -2503,6 +2503,11 @@ def get_caregiver_adaptation_outcomes(
         for baseline in baselines:
             latest_baselines.setdefault((baseline.workflow, baseline.task_key), baseline)
         for key, baseline in latest_baselines.items():
+            # A capped event stream is not a representative cohort. Suppress
+            # duration comparisons rather than calculating a median from the
+            # oldest 2,000 rows while silently excluding later observations.
+            if duration_sample_truncated:
+                continue
             versioned_samples = [
                 (version, sorted(
                     seconds for seconds, started_at in samples
