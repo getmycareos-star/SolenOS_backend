@@ -311,6 +311,17 @@ def test_appointment_workspace_persists_versions_and_revision_history(client):
     assert record["payload"]["caregiver_report"].startswith("Family-reported")
     record_id = record["id"]
 
+    with TestSessionLocal() as revision_db:
+        assert revision_db.query(CareStateRevision).filter_by(
+            person_id=session["person"]["id"],
+            target_type="appointment_workspace_records",
+            target_id=record_id,
+        ).count() == 1
+        assert revision_db.query(CareStateRevision).filter_by(
+            person_id=session["person"]["id"],
+            target_type="appointment_workspace_revisions",
+        ).count() == 1
+
     from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
     db = TestSessionLocal()
     synced = db.query(OpenLoopRecord).filter(
@@ -338,6 +349,18 @@ def test_appointment_workspace_persists_versions_and_revision_history(client):
     })
     assert updated.status_code == 200, updated.text
     assert updated.json()["version_number"] == 2
+    with TestSessionLocal() as revision_db:
+        workspace_revisions = revision_db.query(CareStateRevision).filter_by(
+            person_id=session["person"]["id"],
+            target_type="appointment_workspace_records",
+            target_id=record_id,
+        ).order_by(CareStateRevision.revision_number.asc()).all()
+        immutable_revision_audits = revision_db.query(CareStateRevision).filter_by(
+            person_id=session["person"]["id"],
+            target_type="appointment_workspace_revisions",
+        ).all()
+        assert [row.revision_number for row in workspace_revisions] == [1, 2]
+        assert len(immutable_revision_audits) == 2
     db = TestSessionLocal()
     synced_after_update = db.query(OpenLoopRecord).filter(
         OpenLoopRecord.person_id == session["person"]["id"],
