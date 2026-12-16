@@ -918,6 +918,33 @@ def test_duration_baseline_uses_preference_version_not_total_profile_revision():
     assert adapted.json()["version"] == 5
 
     post_task_samples(2, "preference-change", (120, 100, 110))
+    # A duplicate start makes this task instance ambiguous. It must not add
+    # another duration sample or overwrite the original start timestamp.
+    ambiguous_started_at = datetime.now(timezone.utc)
+    ambiguous_events = []
+    for event_name, suffix, occurred_at in (
+        ("workflow_started", "start-a", ambiguous_started_at),
+        ("workflow_started", "start-b", ambiguous_started_at + timedelta(seconds=2)),
+        ("workflow_completed", "complete", ambiguous_started_at + timedelta(seconds=100)),
+    ):
+        ambiguous_events.append({
+            "idempotency_key": f"ambiguous-duration-{suffix}",
+            "event_name": event_name,
+            "workflow": "daily_care",
+            "outcome": "success" if suffix == "complete" else "neutral",
+            "properties": {
+                "task_key": "record_daily_update",
+                "task_instance_id": "ambiguous-duration-instance",
+                "adaptation_version": 2,
+            },
+            "occurred_at": occurred_at.isoformat(),
+        })
+    ambiguous_ingest = client.post(
+        "/api/v1/learning/usage-events", headers=headers,
+        json={"events": ambiguous_events},
+    )
+    assert ambiguous_ingest.status_code == 200, ambiguous_ingest.text
+
     changed = client.get("/api/v1/caregiver/adaptation/outcomes", headers=headers)
     assert changed.status_code == 200, changed.text
     comparison = changed.json()["duration_comparisons"]
