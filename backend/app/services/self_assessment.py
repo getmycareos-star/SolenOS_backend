@@ -916,30 +916,11 @@ def collect_lcr_capability_evidence(
         ).order_by(ProductUsageEvent.occurred_at.asc(), ProductUsageEvent.id.asc()).limit(2001).all()
         usage_events_truncated = len(usage_events) > 2000
         usage_event_count = min(len(usage_events), 2000)
-        starts = {}
-        durations = {}
-        usage_rows_for_pairing = [] if usage_events_truncated else usage_events[:2000]
-        for usage in usage_rows_for_pairing:
-            properties = usage.properties if isinstance(usage.properties, dict) else {}
-            task_key = properties.get("task_key")
-            instance_id = properties.get("task_instance_id")
-            adaptation_version = properties.get("adaptation_version")
-            if (
-                not isinstance(task_key, str) or not isinstance(instance_id, str)
-                or isinstance(adaptation_version, bool) or not isinstance(adaptation_version, int)
-            ):
-                continue
-            key = (usage.workflow, task_key, instance_id)
-            if usage.event_name == "workflow_started":
-                starts[key] = (usage.occurred_at, adaptation_version, usage.id)
-            elif usage.event_name == "workflow_completed" and key in starts:
-                started_at, started_version, started_id = starts.pop(key)
-                if started_version != adaptation_version:
-                    continue
-                seconds = int((usage.occurred_at - started_at).total_seconds())
-                if 5 <= seconds <= 14400:
-                    group_key = (usage.workflow, task_key, adaptation_version)
-                    durations.setdefault(group_key, []).append((seconds, started_at, usage.occurred_at, started_id, usage.id))
+        from app.services.workflow_duration_measurement import pair_workflow_duration_events
+        durations, pairing_truncated = pair_workflow_duration_events(
+            usage_events, max_events=2000,
+        )
+        usage_events_truncated = usage_events_truncated or pairing_truncated
         latest_baselines = {}
         for baseline in workflow_baselines:
             latest_baselines.setdefault((baseline.workflow, baseline.task_key), baseline)
@@ -953,11 +934,19 @@ def collect_lcr_capability_evidence(
             baseline_version = _baseline_preference_version(
                 db, str(person_id), str(caregiver_id), baseline.recorded_at,
             )
-            if baseline_version is None or version <= baseline_version or len(samples) < 3:
+            post_baseline_samples = [
+                sample for sample in samples if sample[1] >= baseline.recorded_at
+            ]
+            if (
+                usage_events_truncated
+                or baseline_version is None
+                or version <= baseline_version
+                or len(post_baseline_samples) < 3
+            ):
                 continue
             if baseline.baseline_method == "timed_observation" and baseline.sample_count < 3:
                 continue
-            sample_seconds = sorted(item[0] for item in samples)
+            sample_seconds = sorted(item[0] for item in post_baseline_samples)
             midpoint = len(sample_seconds) // 2
             median_seconds = (
                 sample_seconds[midpoint] if len(sample_seconds) % 2
@@ -971,7 +960,7 @@ def collect_lcr_capability_evidence(
                 "baseline_sample_count": int(baseline.sample_count),
                 "baseline_adaptation_version": int(baseline_version),
                 "observed_median_seconds": median_seconds,
-                "observed_sample_count": len(samples),
+                "observed_sample_count": len(post_baseline_samples),
                 "adaptation_version": version,
                 "lower_than_baseline": median_seconds < int(baseline.baseline_seconds),
                 "interpretation": "descriptive_comparison_not_causal_time_saved",
@@ -983,7 +972,7 @@ def collect_lcr_capability_evidence(
                 "observed_at": baseline.recorded_at.isoformat(),
                 "revision": str(baseline_version),
             })
-            for _, started_at, completed_at, start_id, complete_id in samples:
+            for _, started_at, completed_at, start_id, complete_id in post_baseline_samples:
                 for event_id, occurred_at in ((start_id, started_at), (complete_id, completed_at)):
                     duration_evidence_refs.append({
                         "source": "product_usage_events",
