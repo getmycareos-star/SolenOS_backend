@@ -68,3 +68,19 @@ def test_context_compiler_preserves_missing_not_negative_semantics():
     assert "appointments" in result.rendered_text
     assert "No matching authorized care-record context was retrieved." in result.rendered_text
     assert result.manifest["retrieval_completeness"] == "partial"
+
+
+def test_context_compiler_reserves_both_notices_when_prior_context_was_truncated():
+    result = compile_conversation_context(
+        caregiver_message="Question",
+        retrieval_coverage={
+            "retrieval_completeness": "partial",
+            "context_truncated": True,
+        },
+        evidence_lines=[],
+        max_chars=700,
+    )
+    assert len(result.rendered_text) <= 700
+    assert "No matching authorized care-record context was retrieved." in result.rendered_text
+    assert "Some candidate context was omitted" in result.rendered_text
+    assert result.manifest["context_truncated"] is True
