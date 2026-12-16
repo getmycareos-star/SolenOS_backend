@@ -557,6 +557,16 @@ def test_daily_capture_is_durable_and_retrievable_by_authorized_companion_contex
             assert companion_request_id and len(companion_request_id) == 32
             companion_daily_body = companion_daily.json()
             assert companion_daily_body["retrieval_receipt"]["request_id"] == companion_request_id
+            with SessionLocal() as db:
+                persisted_companion_turn = db.query(ConversationMessage).filter(
+                    ConversationMessage.session_id == companion_daily_body["session_id"],
+                    ConversationMessage.role == "assistant",
+                ).order_by(ConversationMessage.created_at.desc()).first()
+                assert persisted_companion_turn is not None
+                persisted_companion_metadata = json.loads(persisted_companion_turn.response_metadata_json or "{}")
+                assert persisted_companion_metadata["retrieval_receipt"]["request_id"] == companion_request_id
+                assert event_id in persisted_companion_metadata["source_event_ids"]
+                assert evidence_id in persisted_companion_metadata["source_evidence_ids"]
             assert event_id in companion_daily_body.get("source_event_ids", [])
             assert evidence_id in companion_daily_body.get("source_evidence_ids", [])
             assert review_body["assertion_id"] in companion_daily_body.get("source_assertion_ids", []), "Companion must retrieve the same caregiver-approved assertion from the shared LCR"
