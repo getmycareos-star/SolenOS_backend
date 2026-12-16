@@ -308,6 +308,20 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
             },
             occurred_at=now,
         ))
+        db.add(ProductUsageEvent(
+            id=str(uuid.uuid4()),
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            idempotency_key="history-reexplained-" + uuid.uuid4().hex,
+            event_name="history_reexplained",
+            workflow="companion",
+            outcome="partial",
+            properties={
+                "stage": "historical_recall",
+                "purpose": "caregiver_reported_reexplanation",
+            },
+            occurred_at=now,
+        ))
         db.commit()
 
     run = client.post("/api/v1/self-assessment/run", headers=headers)
@@ -323,6 +337,10 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert duplication["status"] == "partial"
     assert duplication["counts"]["duplicate_entry_detected"] == 1
     assert any(item["source"] == "product_usage_events" for item in duplication["evidence"])
+    repeated_entry = burden["dimensions"]["repeated_entry"]
+    assert repeated_entry["status"] == "partial"
+    assert repeated_entry["counts"]["history_reexplained"] == 1
+    assert any(item["source"] == "product_usage_events" for item in repeated_entry["evidence"])
     assert set(assessment["quality_metrics"]) == {
         "information_completeness", "provenance_coverage",
         "contradiction_resolution", "baseline_stability",
