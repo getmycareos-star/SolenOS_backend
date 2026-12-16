@@ -1568,35 +1568,38 @@ def collect_lcr_capability_evidence(
         "consented_product_usage_cursor": usage_cursor,
         "consent_state": consent_cursor,
     })
-    effort_source = "consented_product_usage_events_and_caregiver_workflow_baselines"
+    effort_source = "consented_caregiver_reported_effort_feedback"
     if not learning_consent_active:
         metrics["caregiver_effort"] = _measurement(
             "caregiver_effort", None, None, source=effort_source,
             limitations=["explicit_data_improvement_consent_not_active"],
             measured_at=assessment_time,
         )
-    elif usage_events_truncated or workflow_baselines_truncated:
+    elif adaptation_events_truncated:
         metrics["caregiver_effort"] = _measurement(
             "caregiver_effort", None, None, source=effort_source,
-            limitations=["caregiver_effort_source_sample_truncated"],
+            limitations=["caregiver_effort_feedback_sample_truncated"],
             measured_at=assessment_time,
         )
-    elif duration_comparisons:
-        improved_comparisons = sum(1 for item in duration_comparisons if item["lower_than_baseline"])
+    elif effort_feedback:
+        reduced_effort_reports = sum(
+            1 for row in effort_feedback
+            if row.event_data.get("effort_change") in {"much_less", "a_little_less"}
+        )
         metrics["caregiver_effort"] = _measurement(
-            "caregiver_effort", improved_comparisons, len(duration_comparisons),
+            "caregiver_effort", reduced_effort_reports, len(effort_feedback),
             source=effort_source,
             limitations=[
-                "within_caregiver_before_after_comparison_is_descriptive_not_causal",
-                "only_matched_start_completion_pairs_with_versioned_baselines_are_included",
-                "lower_duration_does_not_prove_lower_cognitive_or_emotional_burden",
+                "self_reported_effort_change_not_objective_task_time",
+                "within_caregiver_feedback_is_descriptive_not_causal",
+                "responses_are_not_a_representative_caregiver_cohort",
             ],
             measured_at=assessment_time,
         )
     else:
         metrics["caregiver_effort"] = _measurement(
             "caregiver_effort", None, None, source=effort_source,
-            limitations=["no_matched_versioned_workflow_baseline_and_start_completion_pairs"],
+            limitations=["no_eligible_caregiver_reported_effort_feedback"],
             measured_at=assessment_time,
         )
 
