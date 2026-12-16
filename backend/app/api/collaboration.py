@@ -14108,6 +14108,7 @@ async def companion_message(
                 decision=dialogue_decision,
                 user_message_id=str(user_row.id),
                 timestamp=turn_timestamp.isoformat(),
+                track_topic=not social_only,
             ),
             ensure_ascii=False,
             separators=(",", ":"),
