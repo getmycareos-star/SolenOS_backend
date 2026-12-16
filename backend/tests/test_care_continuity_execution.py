@@ -2147,12 +2147,20 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         evidence_links=[{"evidence_id": "evidence-c"}],
         created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
     )
+    workspace_revision = SimpleNamespace(
+        id="workspace-revision-dependent",
+        record_id="workspace-record-dependent",
+        person_id="person-edge-loader",
+        changed_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        payload={"attachedEvidenceIds": ["evidence-workspace"]},
+    )
     db = _session({
         CareRecordRelationship: [],
         CareAssertion: [assertion],
         EvidenceClaimDependency: [claim_dependency],
         EvidenceClaimAssessment: [assessment],
         CareEvent: [event],
+        AppointmentWorkspaceRevision: [workspace_revision],
     })
 
     edges, truncated = execution._load_correction_dependency_edges(
@@ -2186,6 +2194,14 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
     assert (
         "care_event", "event-root", "uses_as_evidence",
         "evidence", "evidence-b",
+    ) in pairs
+    assert (
+        "appointment_workspace_revision", "workspace-revision-dependent", "derived_from",
+        "appointment_workspace_record", "workspace-record-dependent",
+    ) in pairs
+    assert (
+        "appointment_workspace_revision", "workspace-revision-dependent", "uses_as_evidence",
+        "evidence", "evidence-workspace",
     ) in pairs
 
 
