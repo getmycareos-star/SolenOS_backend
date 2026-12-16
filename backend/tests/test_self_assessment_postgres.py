@@ -21,6 +21,7 @@ from app.models.self_assessment import SelfAssessmentInvalidationEvent, SelfAsse
 from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
 from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
+from app.models.caregiver_adaptation import CaregiverAdaptationEvent
 from app.services.lcr_context import SOURCE_SPECS
 
 
@@ -294,6 +295,18 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
             no_advertising_acknowledged=True,
             data_improvement_consent=True,
             accepted_at=now,
+        ))
+        # Historical self-reports outside the 30-day metric window must
+        # not be counted as current caregiver-effort evidence.
+        db.add(CaregiverAdaptationEvent(
+            id=str(uuid.uuid4()),
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            event_type="adaptation_feedback",
+            source="caregiver_report",
+            event_data={"effort_change": "much_less"},
+            occurred_at=now - timedelta(days=90),
+            recorded_at=now - timedelta(days=90),
         ))
         db.add(ProductUsageEvent(
             id=str(uuid.uuid4()),
