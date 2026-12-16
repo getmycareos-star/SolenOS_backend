@@ -176,9 +176,10 @@ from app.models.care import Caregiver, Evidence, Person
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care_continuity import CareAssertion
 from app.models.collaboration import ConversationMessage, ConversationSession, EvidenceUpload
-from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput
+from app.models.qwen_background_job import QwenBackgroundJob, QwenJobEvent, QwenModelOutput
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence
 from app.models.uncertainty import OpenQuestion
+import app.api.collaboration as collaboration_module
 from app.api.collaboration import (
     upload_evidence,
     delete_uploaded_document,
@@ -680,11 +681,13 @@ def test_postgres_clearer_page_copy_retains_source_document_and_page_number_and_
 
 
 
-def test_postgres_document_upload_commits_evidence_and_intake_job_atomically():
+def test_postgres_document_upload_commits_evidence_and_intake_job_atomically(monkeypatch):
     """The initial document job and immutable upload share one database commit."""
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
+    originating_request_id = f"document-upload-request-{suffix}"
+    monkeypatch.setattr(collaboration_module, "current_request_id", lambda: originating_request_id)
     person_id = f"doc-atomic-person-{suffix}"
     caregiver_id = f"doc-atomic-caregiver-{suffix}"
     try:
@@ -732,6 +735,11 @@ def test_postgres_document_upload_commits_evidence_and_intake_job_atomically():
             assert binary.sha256 == uploaded["sha256"]
             assert job.id == uploaded["document_processing_job_id"]
             assert job.status == "queued"
+            assert json.loads(job.context_text)["originating_request_id"] == originating_request_id
+            queued_event = db.query(QwenJobEvent).filter_by(
+                job_id=job.id, event_type="document_intake_queued"
+            ).one()
+            assert queued_event.metadata_json["originating_request_id"] == originating_request_id
     finally:
         engine.dispose()
 
