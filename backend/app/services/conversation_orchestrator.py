@@ -5,6 +5,7 @@ It never treats chat text as LCR evidence and never performs care-record writes.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -18,6 +19,11 @@ from .conversation_provider import (
     get_conversation_provider,
     validate_provider_capabilities,
 )
+from app.services.solenos_communication_contract import (
+    SOLENOS_OPERATING_CONTRACT_VERSION,
+    apply_solenos_system_contract,
+)
+from app.services.solenos_workflow_instructions import apply_specialized_intelligence
 
 logger = logging.getLogger(__name__)
 
@@ -234,6 +240,33 @@ def execute_conversation_turn(
     )
     provider = get_conversation_provider()
     try:
+        if provider.provider_id != "qwen":
+            # Qwen's legacy gateway applies these exact SolenOS-owned contracts
+            # internally. Hosted adapters receive the same contracts here.
+            try:
+                prepared_messages = apply_solenos_system_contract(
+                    apply_specialized_intelligence(
+                        [dict(message) for message in request.messages]
+                    )
+                )
+            except (ValueError, RuntimeError) as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail={
+                        "code": "conversation_policy_routing_unavailable",
+                        "message": "SolenOS could not safely select the instructions for this conversation. No model inference was run.",
+                    },
+                ) from exc
+            request = ModelRequest(
+                messages=prepared_messages,
+                requested_model=request.requested_model,
+                timeout_seconds=request.timeout_seconds,
+                queue_timeout_seconds=request.queue_timeout_seconds,
+                response_format=request.response_format,
+                options=request.options,
+                audit_context=request.audit_context,
+                required_capabilities=request.required_capabilities,
+            )
         validate_provider_capabilities(provider, request.required_capabilities)
         response: ModelResponse = provider.complete(request)
         if not isinstance(response.content, str) or not response.content.strip():
@@ -246,6 +279,7 @@ def execute_conversation_turn(
                 "request_id": (audit_context or {}).get("request_id"),
                 "outcome": "error",
                 "provider": provider.provider_id,
+                "operating_contract_version": SOLENOS_OPERATING_CONTRACT_VERSION,
                 "error_type": type(exc).__name__,
                 "duration_ms": max(0, round((time.perf_counter() - started) * 1000)),
             }, separators=(",", ":"), sort_keys=True),
@@ -260,6 +294,14 @@ def execute_conversation_turn(
             "outcome": "success",
             "provider": response.provider,
             "model": response.model,
+            "operating_contract_version": SOLENOS_OPERATING_CONTRACT_VERSION,
+            "system_prompt_sha256": hashlib.sha256(
+                "\\n".join(
+                    str(message.get("content") or "")
+                    for message in request.messages
+                    if message.get("role") == "system"
+                ).encode("utf-8")
+            ).hexdigest(),
             "usage": dict(response.usage),
             "finish_reason": response.finish_reason,
             "required_capabilities": sorted(request.required_capabilities),
