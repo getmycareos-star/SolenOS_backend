@@ -197,6 +197,11 @@ def _handoff_snapshot_dependency_edges(
         isinstance(omitted_count, int) and not isinstance(omitted_count, bool) and omitted_count > 0
     ):
         incomplete = True
+    if snapshot.get("retrieval_complete") is False:
+        incomplete = True
+    partial_sources = snapshot.get("partial_sources")
+    if isinstance(partial_sources, list) and partial_sources:
+        incomplete = True
     return edges, incomplete
 
 
