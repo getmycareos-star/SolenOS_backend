@@ -12680,6 +12680,8 @@ async def companion_message(
                 )[:30],
             },
         }
+        selected_provider_id = None
+        selected_provider_model = None
         try:
             if urgent_change:
                 reply, safety_note = _acute_change_response_for_message(user_text)
@@ -12736,6 +12738,7 @@ async def companion_message(
                     )
                 inference_timeout, inference_queue_timeout = inference_deadlines
                 selected_provider = get_conversation_provider()
+                selected_provider_id = selected_provider.provider_id
                 if selected_provider.provider_id == "qwen":
                     # Preserve the existing Qwen readiness/configuration path only
                     # when Qwen is the explicitly selected Companion provider.
@@ -12743,6 +12746,7 @@ async def companion_message(
                 else:
                     base = ""
                     model = get_conversation_model_label(selected_provider)
+                selected_provider_model = model
                 reply = await _await_companion_inference(request,
                     _run_companion_inference_with_metrics,
                     companion_request_id,
@@ -14017,6 +14021,8 @@ async def companion_message(
 
     response_metadata = {
         "request_sha256": request_sha256,
+        "model_provider": selected_provider_id,
+        "model": selected_provider_model,
         "conversation_control": dialogue_policy_envelope,
         "context_compiler": (
             dict(context_package.manifest) if context_package is not None else {"status": "not_applicable"}
