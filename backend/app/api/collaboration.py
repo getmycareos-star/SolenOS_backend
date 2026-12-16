@@ -12473,6 +12473,25 @@ async def companion_message(
         # SolenOS makes a deterministic dialogue decision from the classified
         # caregiver intent and backend-observed retrieval state. This is policy
         # metadata, not care evidence and not authority to write the LCR.
+        shared_sources_for_dialogue = (
+            shared_lcr_context.get("sources", {})
+            if isinstance(shared_lcr_context, dict) else {}
+        )
+        question_queue_source = (
+            shared_sources_for_dialogue.get("caregiver_question_queue", {})
+            if isinstance(shared_sources_for_dialogue, dict) else {}
+        )
+        question_queue_status = (
+            question_queue_source.get("status")
+            if isinstance(question_queue_source, dict) else None
+        )
+        pending_question_ids_for_state = None
+        if question_queue_status in {"available", "empty"}:
+            pending_question_ids_for_state = [
+                str(item.get("id"))
+                for item in question_queue_source.get("items", [])
+                if isinstance(item, dict) and item.get("id")
+            ][:10]
         dialogue_decision = decide_dialogue(
             turn_intent,
             evidence_count=len(set(
@@ -14161,6 +14180,7 @@ async def companion_message(
                 user_message_id=str(user_row.id),
                 timestamp=turn_timestamp.isoformat(),
                 track_topic=not social_only,
+                pending_question_ids=pending_question_ids_for_state,
             ),
             ensure_ascii=False,
             separators=(",", ":"),
