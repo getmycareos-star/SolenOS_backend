@@ -225,3 +225,16 @@ def test_provider_policy_handling_is_an_explicit_contract_not_a_vendor_name_bran
     assert conversation_provider.QwenConversationProvider().solenos_policy_handling == "adapter"
     assert conversation_provider.OpenAIConversationProvider().solenos_policy_handling == "orchestrator"
     assert conversation_provider.AnthropicConversationProvider().solenos_policy_handling == "orchestrator"
+
+
+def test_model_request_rejects_non_positive_or_non_finite_timeouts():
+    with pytest.raises(ValueError):
+        conversation_provider.ModelRequest(
+            messages=[{"role": "user", "content": "Question"}],
+            timeout_seconds=0,
+        )
+    with pytest.raises(ValueError):
+        conversation_provider.ModelRequest(
+            messages=[{"role": "user", "content": "Question"}],
+            queue_timeout_seconds=float("inf"),
+        )
