@@ -44,11 +44,13 @@ class ModelRequest:
                 raise ValueError("Model message role is not supported")
             if not isinstance(message.get("content"), str):
                 raise ValueError("Model message content must be text")
-        if self.response_format is not None and "structured_output" not in self.required_capabilities:
-            object.__setattr__(
-                self, "required_capabilities",
-                self.required_capabilities | frozenset({"structured_output"}),
-            )
+        inferred = set(self.required_capabilities)
+        if self.response_format is not None:
+            inferred.add("structured_output")
+        if isinstance(self.response_format, dict):
+            inferred.add("json_schema")
+        if inferred != set(self.required_capabilities):
+            object.__setattr__(self, "required_capabilities", frozenset(inferred))
 
 
 @dataclass(frozen=True)
