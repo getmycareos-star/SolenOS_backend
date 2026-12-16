@@ -205,3 +205,14 @@ def test_provider_adapters_reject_tool_turns_instead_of_silently_dropping_them(m
     with pytest.raises(HTTPException) as error:
         conversation_provider.OpenAIConversationProvider().complete(request)
     assert error.value.detail["code"] == "conversation_capability_unavailable"
+
+
+def test_provider_capability_discovery_is_explicit_and_provider_specific():
+    qwen = conversation_provider.discover_conversation_provider_capabilities("qwen")
+    openai = conversation_provider.discover_conversation_provider_capabilities("openai")
+    anthropic = conversation_provider.discover_conversation_provider_capabilities("anthropic")
+    assert qwen["capabilities"]["json_schema"] is True
+    assert openai["capabilities"]["structured_output"] is True
+    assert openai["capabilities"]["json_schema"] is False
+    assert anthropic["capabilities"]["structured_output"] is False
+    assert anthropic["capabilities"]["audio_input"] is False
