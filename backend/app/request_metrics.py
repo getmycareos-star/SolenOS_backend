@@ -13,6 +13,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
+from contextvars import ContextVar
 
 from app.db_metrics import (
     RequestDatabaseMetrics,
@@ -21,6 +22,13 @@ from app.db_metrics import (
 )
 
 logger = logging.getLogger("solenos.http")
+_request_id_context: ContextVar[str | None] = ContextVar("solenos_request_id", default=None)
+
+
+def current_request_id() -> str | None:
+    """Return the opaque HTTP request ID for the active async execution context."""
+    return _request_id_context.get()
+
 # Root logging may be WARNING in production; retain successful request events too.
 logger.setLevel(logging.INFO)
 
@@ -39,6 +47,7 @@ class RequestMetricsMiddleware:
         request_id = uuid.uuid4().hex
         # Share the same opaque request ID with endpoint-level stage telemetry.
         scope.setdefault("state", {})["request_id"] = request_id
+        request_id_token = _request_id_context.set(request_id)
         started = time.perf_counter()
         db_metrics = RequestDatabaseMetrics()
         db_metrics_token = request_database_metrics.set(db_metrics)
@@ -120,3 +129,4 @@ class RequestMetricsMiddleware:
                     logger.info(message)
             finally:
                 request_database_metrics.reset(db_metrics_token)
+                _request_id_context.reset(request_id_token)
