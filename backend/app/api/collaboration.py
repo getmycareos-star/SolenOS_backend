@@ -101,7 +101,9 @@ from app.services.qwen_gateway import (
 )
 from app.services.conversation_provider import get_conversation_provider, get_conversation_model_label
 from app.services.conversation_orchestrator import execute_conversation_turn
-from app.services.conversation_orchestrator import classify_turn_intent, decide_dialogue
+from app.services.conversation_orchestrator import (
+    classify_turn_intent, decide_dialogue, has_active_retrieved_conflict,
+)
 from app.services.conversation_orchestrator import load_dialogue_state, advance_dialogue_state
 from app.services.conversation_context_compiler import compile_conversation_context
 from app.services.unified_lcr_retrieval import (
@@ -12476,6 +12478,7 @@ async def companion_message(
                 and not lcr_context_coverage.get("failed_sources")
             ),
             required_question_pending=bool(caregiver_question_queue_lines),
+            has_conflicts=has_active_retrieved_conflict(shared_lcr_context),
         )
         dialogue_policy_envelope = {
             "intent": turn_intent.category,
