@@ -20,6 +20,7 @@ from app.models.care_continuity import CareStateRevision, CareContinuityExecutio
 from app.models.self_assessment import SelfAssessmentInvalidationEvent, SelfAssessmentRun, QualityEngineEvidence
 from app.models.collaboration import ConsentRecord
 from app.models.learning_system import ProductUsageEvent
+from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
 from app.services.lcr_context import SOURCE_SPECS
 
 
@@ -322,6 +323,42 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
             },
             occurred_at=now,
         ))
+        db.add(CaregiverWorkflowBaseline(
+            id=str(uuid.uuid4()),
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            workflow="daily_care",
+            task_key="record_daily_update",
+            baseline_seconds=180,
+            baseline_method="caregiver_estimate",
+            sample_count=1,
+            adaptation_version=0,
+            recorded_at=now,
+        ))
+        # Version zero is the legitimate initial preference baseline. Three
+        # later version-one task instances must appear in the assessment.
+        for index, duration in enumerate((90, 95, 100)):
+            task_instance = f"initial-baseline-task-{index}"
+            started_at = now + timedelta(seconds=index * 60)
+            for event_name, suffix, occurred_at in (
+                ("workflow_started", "start", started_at),
+                ("workflow_completed", "complete", started_at + timedelta(seconds=duration)),
+            ):
+                db.add(ProductUsageEvent(
+                    id=str(uuid.uuid4()),
+                    person_id=str(person_id),
+                    caregiver_id=str(caregiver_id),
+                    idempotency_key=f"initial-baseline-{index}-{suffix}-" + uuid.uuid4().hex,
+                    event_name=event_name,
+                    workflow="daily_care",
+                    outcome="success" if suffix == "complete" else "neutral",
+                    properties={
+                        "task_key": "record_daily_update",
+                        "task_instance_id": task_instance,
+                        "adaptation_version": 1,
+                    },
+                    occurred_at=occurred_at,
+                ))
         for event_name, outcome in (
             ("context_reuse_succeeded", "success"),
             ("context_reuse_failed", "partial"),
@@ -380,6 +417,11 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert workflow_friction["status"] == "partial"
     assert workflow_friction["counts"].get("context_reuse_succeeded", 0) == 0
     assert workflow_friction["counts"]["context_reuse_failed"] == 1
+    experience = assessment["evidence_context"]["caregiver_experience_measurement"]
+    assert experience["duration_comparison_count"] == 1
+    assert experience["duration_comparisons"][0]["baseline_adaptation_version"] == 0
+    assert experience["duration_comparisons"][0]["adaptation_version"] == 1
+    assert experience["duration_comparisons"][0]["observed_median_seconds"] == 95
     assert set(assessment["quality_metrics"]) == {
         "information_completeness", "provenance_coverage",
         "contradiction_resolution", "baseline_stability",
