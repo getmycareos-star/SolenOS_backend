@@ -1974,6 +1974,7 @@ def test_correction_dependency_outcomes_capture_consumer_and_prerequisite_revisi
         correction=correction,
         impact=impact,
         caregiver_id="caregiver-vector",
+        request_id="request-correction-vector",
     )
 
     assert result == {
@@ -1993,6 +1994,8 @@ def test_correction_dependency_outcomes_capture_consumer_and_prerequisite_revisi
     assert outcome.dependency_path == impact["impacted_records"][0]["dependency_path"]
     assert outcome.prerequisite_revision_vector[0]["revision_number"] == 4
     assert outcome.prerequisite_revision_vector[1]["revision_number"] == 2
+    assert outcome.request_id == "request-correction-vector"
+    assert len(outcome.correction_revision_sha256) == 64
 
 
 def test_dependent_output_review_appends_superseding_event_only_when_prerequisites_match():
