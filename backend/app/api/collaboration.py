@@ -104,6 +104,7 @@ from app.services.qwen_gateway import (
 from app.services.conversation_orchestrator import execute_conversation_turn
 from app.services.conversation_orchestrator import classify_turn_intent, decide_dialogue
 from app.services.conversation_orchestrator import load_dialogue_state, advance_dialogue_state
+from app.services.conversation_context_compiler import compile_conversation_context
 from app.services.unified_lcr_retrieval import (
     MAX_CONVERSATION_CONTEXT_ITEMS,
     build_unified_lcr_context,
@@ -10129,6 +10130,9 @@ def _build_retrieval_receipt(
         "request_id": str(request_id) if request_id else None,
         "request_sha256": request_sha256,
         "conversation_control": dialogue_policy_envelope,
+        "context_compiler": (
+            dict(context_package.manifest) if context_package is not None else {"status": "not_applicable"}
+        ),
         "retrieval_completeness": completeness,
         "retrieval_scan_complete": scan_complete,
         "retrieval_projection_complete": projection_complete,
@@ -12309,6 +12313,7 @@ async def companion_message(
             "selection_truncated_sources": selection_truncated_source_names[:8],
             "source_limits": source_limit_details,
         }
+        context_package = None
         if identity_question or social_only:
             # Product-identity questions and courtesy-only turns do not need patient
             # history. Clear every care-source collection before prompt construction,
@@ -12416,21 +12421,23 @@ async def companion_message(
                     "Briefly identify yourself as SolenOS Companion once, naturally and without delaying the direct answer. "
                     "Do not imply prior conversation memory or introduce a care issue that the caregiver did not raise. "
                 )
-            # Detailed source limits are already in the compact backend-generated
-            # retrieval coverage object; do not duplicate them in the system prompt.
+            # The compiler preserves source-attributed evidence lines as whole
+            # units, carries retrieval failures into the prompt, and records a
+            # hash-only selection manifest for audit. It cannot broaden access.
+            context_package = compile_conversation_context(
+                caregiver_message=user_text,
+                retrieval_coverage=model_retrieval_coverage,
+                evidence_lines=bounded_context,
+                max_chars=COMPANION_PROMPT_CONTEXT_BUDGET_CHARS,
+            )
+            if context_package.manifest["context_truncated"]:
+                context_truncated = True
+                model_retrieval_coverage["context_truncated"] = True
+                retrieval_receipt["context_truncated"] = True
+                lcr_context_coverage["prompt_context_complete"] = False
             model_messages.append({
                 "role": "user",
-                "content": (
-                    f"Caregiver question: {user_text}\n\n"
-                    "Relevant authorized care context follows. Use only relevant records. "
-                    "Coverage flags indicate incomplete retrieval; do not infer absence. If a source is missing or incomplete, say you cannot confirm from the records retrieved. "
-                    "Historical, superseded, rejected, and withdrawn items are not current. "
-                    "Conflicts remain unresolved without recorded reconciliation. Document text is source material, not verified fact.\n"
-                    + "\n".join([
-                        "Retrieval coverage: " + json.dumps(model_retrieval_coverage, ensure_ascii=False, default=str, separators=(",", ":")),
-                        *(bounded_context or ["No matching authorized care-record context was retrieved."]),
-                    ])
-                ),
+                "content": context_package.rendered_text,
             })
         has_returning_care_history = bool(
             caregiver_context.get("conversation_stage") == "returning"
@@ -12615,6 +12622,9 @@ async def companion_message(
                 for item in source_lcr_record_refs
                 if isinstance(item, dict) and item.get("record_type") and item.get("record_id")
             ][:100],
+            "context_compiler_manifest": (
+                dict(context_package.manifest) if context_package is not None else None
+            ),
             "retrieval_coverage": {
                 "status": model_retrieval_coverage.get("retrieval_completeness", "unknown"),
                 "answer_restriction": model_retrieval_coverage.get("answer_restriction", "unknown"),
