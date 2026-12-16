@@ -45,6 +45,8 @@ class ModelRequest:
             if not isinstance(message.get("content"), str):
                 raise ValueError("Model message content must be text")
         inferred = set(self.required_capabilities)
+        if any(message.get("role") == "tool" for message in self.messages):
+            inferred.add("tool_calling")
         if self.response_format is not None:
             inferred.add("structured_output")
         if isinstance(self.response_format, dict):
