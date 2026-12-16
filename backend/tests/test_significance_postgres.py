@@ -139,7 +139,7 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             assert assessment.algorithm_version == "care-significance-evidence-v6-conservative-baseline"
             assert len(assessment.evidence_fingerprint or "") == 64
             snapshot = assessment.source_snapshot
-            assert snapshot["snapshot_version"] == "care-significance-source-snapshot.v5"
+            assert snapshot["snapshot_version"] == "care-significance-source-snapshot.v6"
             assert snapshot["functional_domain_registry"]["version"] == "functional-care-domains-v2"
             assert len(snapshot["functional_domain_registry"]["event_domains"]) == 24
             assert len(snapshot["functional_domain_registry"]["registered_domains"]) == 11
@@ -150,6 +150,8 @@ def test_postgres_assessment_lineage_is_person_scoped_and_retires_after_source_w
             assert snapshot["functional_domain_registry"]["quick_check_in_domains"]["mood_and_behavior"] == "mood_behavior"
             assert snapshot["algorithm_version"] == assessment.algorithm_version
             assert snapshot["person_id"] == person_id
+            assert snapshot["source_coverage"]["care_assertions"]["status"] == "available"
+            assert isinstance(snapshot["source_coverage"]["care_assertions"]["current_assertions_in_scope"], int)
             assert assessment.evidence_status == EvidenceStatus.REPORTED
             # The withdrawn source remains in the immutable lineage snapshot,
             # but it must not be attached to the assessment's supporting IDs
