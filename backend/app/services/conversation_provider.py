@@ -149,7 +149,7 @@ class QwenConversationProvider:
     )
 
     def complete(self, request: ModelRequest) -> ModelResponse:
-        from app.services.qwen_gateway import qwen_chat
+        from app.services.qwen_gateway import get_ollama_config, qwen_chat
 
         # Keep configuration validation and its durable failure receipt inside
         # the existing gateway. A second preflight here would bypass that audit
