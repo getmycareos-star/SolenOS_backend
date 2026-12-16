@@ -2475,10 +2475,16 @@ def recover_pending_situation_captures(
         if not batch:
             break
 
-        for marker in batch:
-            marker_id = str(
-                getattr(marker, "id", f"recovery-marker-{len(visited_marker_ids)}")
-            )
+        new_markers = [
+            marker for marker in batch
+            if str(getattr(marker, "id", None) or f"object:{id(marker)}") not in visited_marker_ids
+        ]
+        if not new_markers:
+            break
+        for marker in new_markers:
+            marker_id = str(getattr(marker, "id", None) or f"object:{id(marker)}")
+            if marker_id in visited_marker_ids:
+                continue
             visited_marker_ids.add(marker_id)
             if len(recovered) >= bounded_limit:
                 break
