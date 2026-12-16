@@ -976,7 +976,7 @@ def test_duration_baseline_is_opt_in_and_persisted():
             })
     ingested = client.post(
         "/api/v1/learning/usage-events", headers=headers,
-        json={"events": measured_events},
+        json={"events": list(reversed(measured_events))},
     )
     assert ingested.status_code == 200, ingested.text
     assert ingested.json()["accepted"] == 6
