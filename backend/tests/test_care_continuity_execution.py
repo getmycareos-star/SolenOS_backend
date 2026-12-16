@@ -4,7 +4,7 @@ from unittest.mock import Mock
 from concurrent.futures import ThreadPoolExecutor
 import os
 import uuid
-from threading import Barrier
+from threading import Barrier, current_thread
 from urllib.parse import urlparse
 
 import pytest
@@ -1166,7 +1166,10 @@ def test_postgres_execution_receipt_is_persisted_and_concurrent_retries_are_idem
     caregiver_id = f"receipt-caregiver-{suffix}"
     evidence_id = f"receipt-evidence-{suffix}"
     event_id = f"receipt-event-{suffix}"
-    monkeypatch.setattr(execution, "current_request_id", lambda: f"postgres-request-{suffix}")
+    monkeypatch.setattr(
+        execution, "current_request_id",
+        lambda: f"postgres-request-{current_thread().name}-{suffix}",
+    )
     barrier = Barrier(2)
 
     try:
@@ -1235,7 +1238,9 @@ def test_postgres_execution_receipt_is_persisted_and_concurrent_retries_are_idem
                 CareContinuityExecutionReceipt.person_id == person_id,
                 CareContinuityExecutionReceipt.workflow == "postgres_receipt_idempotency_test",
             ).one()
-            assert receipt.source_refs["trace"]["request_id"] == f"postgres-request-{suffix}"
+            persisted_request_id = receipt.source_refs["trace"]["request_id"]
+            assert persisted_request_id in {first["request_id"], second["request_id"]}
+            assert first["request_id"] == second["request_id"] == persisted_request_id
     finally:
         with Session() as db:
             db.execute(delete(CareContinuityExecutionReceipt.__table__).where(CareContinuityExecutionReceipt.person_id == person_id))
