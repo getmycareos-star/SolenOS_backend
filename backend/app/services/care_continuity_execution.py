@@ -1505,6 +1505,7 @@ def execute_care_continuity_reconciliation(
     reference_time: datetime | None = None,
     stage_statuses: dict[str, str] | None = None,
     idempotency_key: str | None = None,
+    request_id: str | None = None,
 ) -> dict[str, Any]:
     """Validate persisted lineage and stage the shared LCR reconciliation.
 
@@ -2143,7 +2144,10 @@ def execute_care_continuity_reconciliation(
     # Trace metadata is deliberately added after request/idempotency fingerprints are
     # computed: a retry has a new HTTP request ID but must replay the same durable
     # care operation rather than creating a second execution receipt.
-    originating_request_id = current_request_id()
+    originating_request_id = (
+        request_id.strip() if isinstance(request_id, str) and request_id.strip()
+        else current_request_id()
+    )
     if originating_request_id:
         source_refs["trace"] = {"request_id": originating_request_id}
 
