@@ -888,7 +888,7 @@ def collect_lcr_capability_evidence(
             key = (usage.workflow, task_key, instance_id)
             if usage.event_name == "workflow_started":
                 starts[key] = (usage.occurred_at, adaptation_version, usage.id)
-            elif key in starts:
+            elif usage.event_name == "workflow_completed" and key in starts:
                 started_at, started_version, started_id = starts.pop(key)
                 if started_version != adaptation_version:
                     continue
