@@ -23,6 +23,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.request_metrics import current_request_id
 from app.services.document_binary_storage import read_document_binary
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.api.document_lifecycle import (
@@ -1444,7 +1445,11 @@ def queue_document_intake(evidence_id: str, request: Request, db: Session = Depe
         event_type="document_intake_retried" if previous_status else "document_intake_queued",
         from_status=previous_status,
         to_status="queued",
-        metadata_json={"source_evidence_id": evidence_id, "written_to_lcr": False},
+        metadata_json={
+            "source_evidence_id": evidence_id,
+            "written_to_lcr": False,
+            "originating_request_id": current_request_id(),
+        },
     ))
     db.commit()
     db.refresh(job)
