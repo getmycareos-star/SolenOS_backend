@@ -93,11 +93,8 @@ from app.models.time_location import Appointment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.services.qwen_workflows import QwenWorkflow
 from app.services.qwen_gateway import (
-    QWEN_HTTP_MAX_QUEUE_SECONDS,
-    QWEN_HTTP_RESPONSE_RESERVE_SECONDS,
     extract_review_candidates,
     get_ollama_config,
-    qwen_http_request_budget_seconds,
     qwen_readiness_status,
     qwen_runtime_status,
 )
@@ -158,6 +155,10 @@ from app.services.care_continuity import (
 )
 
 router = APIRouter(tags=["community and companion"])
+
+# Request and turn-queue budgets belong to SolenOS, not to a model provider.
+COMPANION_MAX_TURN_QUEUE_SECONDS = 2.5
+COMPANION_RESPONSE_RESERVE_SECONDS = 4.0
 
 
 def qwen_chat(
@@ -1345,12 +1346,12 @@ async def _acquire_companion_turn_lease(
         requested_wait = 2.5
     if not math.isfinite(requested_wait):
         requested_wait = 2.5
-    wait_timeout_seconds = max(0.0, min(requested_wait, QWEN_HTTP_MAX_QUEUE_SECONDS))
+    wait_timeout_seconds = max(0.0, min(requested_wait, COMPANION_MAX_TURN_QUEUE_SECONDS))
     if request_started is not None:
         remaining = (
             _companion_request_budget_seconds()
             - max(0.0, _time.perf_counter() - request_started)
-            - QWEN_HTTP_RESPONSE_RESERVE_SECONDS
+            - COMPANION_RESPONSE_RESERVE_SECONDS
         )
         if remaining < 1.0:
             raise HTTPException(
@@ -3317,19 +3318,25 @@ def _companion_inference_timeout_seconds() -> float:
 
 
 def _companion_request_budget_seconds() -> float:
-    """Use the same HTTP inference budget enforced centrally by qwen_gateway."""
-    return qwen_http_request_budget_seconds()
+    """Return SolenOS's bounded HTTP turn budget, independent of model provider."""
+    try:
+        configured = float(os.getenv("SOLENOS_COMPANION_REQUEST_BUDGET_SECONDS", "22"))
+    except (TypeError, ValueError):
+        configured = 22.0
+    if not math.isfinite(configured):
+        configured = 22.0
+    return max(10.0, min(configured, 22.0))
 
 
 def _companion_inference_deadlines(request_started: float) -> tuple[float, float] | None:
     """Reserve time for retrieval, deterministic fallback and response persistence."""
     elapsed = max(0.0, _time.perf_counter() - request_started)
-    remaining = _companion_request_budget_seconds() - elapsed - QWEN_HTTP_RESPONSE_RESERVE_SECONDS
+    remaining = _companion_request_budget_seconds() - elapsed - COMPANION_RESPONSE_RESERVE_SECONDS
     # Below two seconds, starting a model call is more likely to produce a
     # disconnected request than a useful caregiver response. Use safe fallback.
     if remaining < 2.0:
         return None
-    queue_timeout = min(QWEN_HTTP_MAX_QUEUE_SECONDS, remaining * 0.15)
+    queue_timeout = min(COMPANION_MAX_TURN_QUEUE_SECONDS, remaining * 0.15)
     inference_timeout = min(_companion_inference_timeout_seconds(), remaining - queue_timeout)
     if inference_timeout < 1.0:
         return None
