@@ -630,6 +630,43 @@ def _load_correction_dependency_edges(
                     relationship_type="informed_by",
                     target_type=evidence_type, target_id=evidence_id,
                 ))
+            # Appointment follow-up evidence carries a workspace-specific
+            # reference shape. Preserve both the parent and exact revision.
+            workspace_id = str(evidence_item.get("record_id") or "").strip()
+            if evidence_item.get("record_type") == "appointment_workspace" and workspace_id:
+                edges.append(SimpleNamespace(
+                    id=f"open-loop-workspace:{loop.id}:{workspace_id}",
+                    source_type="open_loop_record", source_id=str(loop.id),
+                    relationship_type="informed_by",
+                    target_type="appointment_workspace_record", target_id=workspace_id,
+                ))
+            workspace_revision_id = str(evidence_item.get("workspace_revision_id") or "").strip()
+            if workspace_revision_id:
+                edges.append(SimpleNamespace(
+                    id=f"open-loop-workspace-revision:{loop.id}:{workspace_revision_id}",
+                    source_type="open_loop_record", source_id=str(loop.id),
+                    relationship_type="informed_by",
+                    target_type="appointment_workspace_revision", target_id=workspace_revision_id,
+                ))
+            appointment_id = str(evidence_item.get("appointment_id") or "").strip()
+            if appointment_id:
+                edges.append(SimpleNamespace(
+                    id=f"open-loop-appointment:{loop.id}:{appointment_id}",
+                    source_type="open_loop_record", source_id=str(loop.id),
+                    relationship_type="informed_by",
+                    target_type="appointment", target_id=appointment_id,
+                ))
+            raw_evidence_ids = evidence_item.get("evidence_ids")
+            if isinstance(raw_evidence_ids, list):
+                for raw_evidence_id in raw_evidence_ids:
+                    if isinstance(raw_evidence_id, str) and raw_evidence_id.strip():
+                        normalized_evidence_id = raw_evidence_id.strip()
+                        edges.append(SimpleNamespace(
+                            id=f"open-loop-attached-evidence:{loop.id}:{normalized_evidence_id}",
+                            source_type="open_loop_record", source_id=str(loop.id),
+                            relationship_type="uses_as_evidence",
+                            target_type="evidence", target_id=normalized_evidence_id,
+                        ))
     for dependency in open_loop_dependency_rows[:bounded_limit]:
         edges.append(SimpleNamespace(
             id=f"open-loop-dependency:{dependency.id}",
