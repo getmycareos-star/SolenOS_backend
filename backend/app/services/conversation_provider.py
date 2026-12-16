@@ -170,7 +170,10 @@ class QwenConversationProvider:
                     "message": "The AI service did not return a usable response.",
                 },
             )
-        configured_model = request.requested_model or os.getenv("OLLAMA_MODEL", "qwen3.5:4b").strip()
+        try:
+            _, configured_model, _ = get_ollama_config()
+        except Exception:
+            configured_model = request.requested_model or os.getenv("OLLAMA_MODEL", "qwen3.5:4b").strip()
         return ModelResponse(content=raw, provider=self.provider_id, model=configured_model)
 
 
