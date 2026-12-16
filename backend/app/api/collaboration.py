@@ -10140,10 +10140,6 @@ def _build_retrieval_receipt(
         "schema_version": "1",
         "request_id": str(request_id) if request_id else None,
         "request_sha256": request_sha256,
-        "conversation_control": dialogue_policy_envelope,
-        "context_compiler": (
-            dict(context_package.manifest) if context_package is not None else {"status": "not_applicable"}
-        ),
         "retrieval_completeness": completeness,
         "retrieval_scan_complete": scan_complete,
         "retrieval_projection_complete": projection_complete,
@@ -14021,6 +14017,10 @@ async def companion_message(
 
     response_metadata = {
         "request_sha256": request_sha256,
+        "conversation_control": dialogue_policy_envelope,
+        "context_compiler": (
+            dict(context_package.manifest) if context_package is not None else {"status": "not_applicable"}
+        ),
         "source_event_ids": source_event_ids,
         "source_evidence_ids": source_evidence_ids,
         "source_document_analysis_ids": source_document_analysis_ids,
