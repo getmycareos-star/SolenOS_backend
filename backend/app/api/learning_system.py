@@ -55,7 +55,7 @@ PROPERTIES = {
     "stage", "attempt_count", "duration_bucket", "task_key", "task_instance_id",
     "task_elapsed_ms", "adaptation_version", "failure_code", "source_kind", "surface",
     "result_count_bucket", "correction_kind", "latency_bucket", "entry_point", "action",
-    "purpose", "decision", "requested_status", "reuse_result", "clarification_reason",
+    "purpose", "decision", "requested_status", "reuse_result", "clarification_reason", "detection_scope",
     "matched_source_count", "duplicate_kind",
 }
 
