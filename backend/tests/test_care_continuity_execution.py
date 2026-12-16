@@ -1036,6 +1036,7 @@ def test_handoff_inbox_keeps_accepted_but_uncompleted_responsibilities_visible()
 
 
 def test_shared_coordinator_persists_receipt_and_replays_same_execution_without_reconciling(monkeypatch):
+    monkeypatch.setattr(execution, "current_request_id", lambda: "request-trace-test-001")
     from app.models.care_continuity import CareContinuityExecutionReceipt
 
     person = SimpleNamespace(id="person-1")
@@ -1059,6 +1060,8 @@ def test_shared_coordinator_persists_receipt_and_replays_same_execution_without_
     assert isinstance(receipt, CareContinuityExecutionReceipt)
     assert first["execution_receipt_id"] == receipt.id
     assert first["idempotency_key"] == receipt.idempotency_key
+    assert receipt.source_refs["trace"] == {"request_id": "request-trace-test-001"}
+    assert first["request_id"] == "request-trace-test-001"
     assert first["lifecycle_status"] == "completed_in_caller_transaction"
     assert first["stages"]["reconciliation"] == "completed_in_caller_transaction"
     assert receipt.status == "completed_in_caller_transaction"
@@ -1097,6 +1100,7 @@ def test_shared_coordinator_persists_receipt_and_replays_same_execution_without_
     )
 
     assert replay["execution_receipt_id"] == receipt.id
+    assert replay["request_id"] == "request-trace-test-001"
     assert replay["idempotent_replay"] is True
     replay_reconciled.assert_not_called()
     replay_db.add.assert_not_called()
