@@ -55,7 +55,10 @@ def _is_permanent_qwen_http_error(exc: Exception) -> bool:
         return False
     status = int(exc.status_code)
     if 400 <= status < 500:
-        return status != 429
+        # Request timeouts and rate limits are transient. Treating 408 as
+        # permanent would strand recoverable provider interruptions in failed
+        # state after a single attempt, bypassing the worker's bounded retry.
+        return status not in {408, 429}
     return "unsupported_care_claim" in _qwen_exception_error_code(exc).casefold()
 
 
