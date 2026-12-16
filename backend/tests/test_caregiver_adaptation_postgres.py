@@ -872,6 +872,61 @@ def test_duration_baseline_uses_preference_version_not_total_profile_revision():
     # explicit preference revision has occurred and is the event cohort key.
     assert saved.json()["adaptation_version"] == 1
 
+    def post_task_samples(version: int, prefix: str, seconds: tuple[int, int, int]):
+        now = datetime.now(timezone.utc)
+        events = []
+        for index, duration in enumerate(seconds):
+            instance = f"{prefix}-instance-{index}"
+            started = now + timedelta(seconds=index * 60)
+            for event_name, suffix, occurred_at in (
+                ("workflow_started", "start", started),
+                ("workflow_completed", "complete", started + timedelta(seconds=duration)),
+            ):
+                events.append({
+                    "idempotency_key": f"{prefix}-{index}-{suffix}-event",
+                    "event_name": event_name,
+                    "workflow": "daily_care",
+                    "outcome": "success" if suffix == "complete" else "neutral",
+                    "properties": {
+                        "task_key": "record_daily_update",
+                        "task_instance_id": instance,
+                        "adaptation_version": version,
+                    },
+                    "occurred_at": occurred_at.isoformat(),
+                })
+        response = client.post(
+            "/api/v1/learning/usage-events", headers=headers,
+            json={"events": list(reversed(events))},
+        )
+        assert response.status_code == 200, response.text
+
+    # A care-profile revision alone must not create a false post-preference cohort.
+    post_task_samples(1, "care-profile-only", (90, 95, 100))
+    unchanged = client.get("/api/v1/caregiver/adaptation/outcomes", headers=headers)
+    assert unchanged.status_code == 200, unchanged.text
+    assert unchanged.json()["duration_comparisons"] == []
+
+    adapted = client.put(
+        "/api/v1/caregiver/adaptation",
+        headers=headers,
+        json={
+            "expected_version": 4,
+            "preferences": {"communication_style": "concise", "response_length": "short"},
+        },
+    )
+    assert adapted.status_code == 200, adapted.text
+    assert adapted.json()["version"] == 5
+
+    post_task_samples(2, "preference-change", (120, 100, 110))
+    changed = client.get("/api/v1/caregiver/adaptation/outcomes", headers=headers)
+    assert changed.status_code == 200, changed.text
+    comparison = changed.json()["duration_comparisons"]
+    assert len(comparison) == 1
+    assert comparison[0]["baseline_adaptation_version"] == 1
+    assert comparison[0]["adaptation_version"] == 2
+    assert comparison[0]["observed_median_seconds"] == 110
+    assert comparison[0]["observed_sample_count"] == 3
+
 
 def test_duration_baseline_is_opt_in_and_persisted():
     client = TestClient(app)
