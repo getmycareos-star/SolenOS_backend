@@ -97,7 +97,6 @@ from app.services.qwen_gateway import (
     QWEN_HTTP_RESPONSE_RESERVE_SECONDS,
     extract_review_candidates,
     get_ollama_config,
-    qwen_chat,
     qwen_http_request_budget_seconds,
     qwen_readiness_status,
     qwen_runtime_status,
@@ -156,6 +155,26 @@ from app.services.care_continuity import (
 )
 
 router = APIRouter(tags=["community and companion"])
+
+
+def qwen_chat(
+    messages: list[dict],
+    *,
+    timeout: float | None = None,
+    queue_timeout: float | None = None,
+    response_format: dict | str | None = None,
+    options: dict | None = None,
+    audit_context: dict | None = None,
+) -> str:
+    """Compatibility seam; Companion workflows resolve inference through SolenOS."""
+    return complete_conversation_request(ModelRequest(
+        messages=messages,
+        timeout_seconds=timeout,
+        queue_timeout_seconds=queue_timeout,
+        response_format=response_format,
+        options=options or {},
+        audit_context=audit_context or {},
+    )).content
 
 # Railway's observed 4,096-token model window must leave room for system rules and output.
 COMPANION_PROMPT_CONTEXT_BUDGET_CHARS = 3000
@@ -3349,26 +3368,23 @@ def _ollama_chat(
     # Companion must not block a caregiver for the much longer background
     # extraction timeout. If the model is slow or unavailable, the route uses
     # its bounded, source-grounded deterministic response instead.
-    # SolenOS selects the provider through its own registry. The adapter
-    # preserves the existing audited Qwen gateway while keeping provider
-    # transport out of the Companion dialogue route.
-    result = complete_conversation_request(ModelRequest(
-        messages=messages,
-        requested_model=model or None,
-        timeout_seconds=(
+    # Keep the established injection seam for focused route tests while
+    # routing the default implementation through SolenOS's provider registry.
+    return qwen_chat(
+        messages,
+        timeout=(
             _companion_inference_timeout_seconds()
             if timeout_seconds is None else timeout_seconds
         ),
         # Companion shares one CPU-bound model with background workflows. Do
         # not let a chat request wait behind a long document/analysis inference;
         # return the existing safe fallback while preserving queue capacity.
-        queue_timeout_seconds=(
+        queue_timeout=(
             2.5 if queue_timeout_seconds is None else queue_timeout_seconds
         ),
-        options=options or {},
-        audit_context=audit_context or {},
-    ))
-    return result.content
+        options=options,
+        audit_context=audit_context,
+    )
 
 
 def _run_companion_inference_with_metrics(
