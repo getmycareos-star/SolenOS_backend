@@ -13,6 +13,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+from fastapi import HTTPException
+
 from .conversation_provider import (
     ModelRequest,
     ModelResponse,
