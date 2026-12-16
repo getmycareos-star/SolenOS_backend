@@ -566,16 +566,18 @@ def test_provider_request_timeout_is_retried_then_bounded_on_postgresql(monkeypa
 
     monkeypatch.setattr(worker, "_classify_task", provider_timeout)
     try:
-        with TestClient(app) as client:
-            created = client.post(
-                "/api/v1/sessions/anonymous",
-                json={"caregiver_name": "Provider timeout recovery caregiver"},
-            )
-            assert created.status_code == 201, created.text
-            person_id = created.json()["person"]["id"]
-            caregiver_id = created.json()["caregiver"]["id"]
-
+        person_id = f"provider-timeout-person-{uuid.uuid4().hex}"
+        caregiver_id = f"provider-timeout-caregiver-{uuid.uuid4().hex}"
         with SessionLocal() as db:
+            db.add(Person(id=person_id, name="Provider timeout recovery recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id,
+                name="Provider timeout recovery caregiver",
+                relationship="family",
+                person_id=person_id,
+            ))
+            db.flush()
             db.add(QwenBackgroundJob(
                 id=job_id,
                 person_id=person_id,
