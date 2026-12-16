@@ -128,6 +128,10 @@ def test_orchestrator_normalizes_provider_result(monkeypatch):
     assert result.provider == "test-provider"
     assert result.usage == {"input_tokens": 10, "output_tokens": 5}
     assert observed["request"].audit_context == {"person_id": "person-1"}
+    system_prompt = observed["request"].messages[0]["content"]
+    assert "SOLENOS OPERATING CONTRACT VERSION" in system_prompt
+    assert "Identity constitution:" in system_prompt
+    assert "INFORMATION STEWARDSHIP" in system_prompt
 
 
 def test_dialogue_state_persists_message_pointer_not_message_text():
@@ -197,3 +201,36 @@ def test_incomplete_history_retrieval_never_produces_not_found_decision():
     decision = decide_dialogue(intent, evidence_count=0, retrieval_complete=False)
     assert decision.action == "qualified_answer"
     assert decision.preserve_uncertainty is True
+
+
+def test_hosted_provider_receives_solenos_workflow_specialist_instructions(monkeypatch):
+    from app.services import conversation_orchestrator as orchestrator
+    from app.services.conversation_provider import ModelResponse
+
+    captured = {}
+
+    class FakeOpenAIProvider:
+        provider_id = "openai"
+        capabilities = orchestrator.get_conversation_provider().capabilities
+
+        def complete(self, request):
+            captured["messages"] = request.messages
+            return ModelResponse(
+                content="SolenOS response",
+                provider="openai",
+                model="test-model",
+            )
+
+    monkeypatch.setattr(orchestrator, "get_conversation_provider", lambda: FakeOpenAIProvider())
+    result = execute_conversation_turn(
+        messages=[
+            {"role": "system", "content": "SOLENOS_WORKFLOW_ID: companion\nAnswer the caregiver."},
+            {"role": "user", "content": "What is recorded?"},
+        ]
+    )
+    assert result.provider == "openai"
+    system_prompt = captured["messages"][0]["content"]
+    assert "SOLENOS OPERATING CONTRACT VERSION" in system_prompt
+    assert "ACTIVE SOLENOS SPECIALIST RESPONSIBILITIES" in system_prompt
+    assert "SPECIALIST: LCR RETRIEVAL AND CONTEXT INTELLIGENCE" in system_prompt
+    assert "SPECIALIST: CAREGIVER COMPANION" in system_prompt
