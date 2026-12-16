@@ -908,7 +908,10 @@ def collect_lcr_capability_evidence(
             latest_baselines.setdefault((baseline.workflow, baseline.task_key), baseline)
         for (workflow, task_key, version), samples in durations.items():
             baseline = latest_baselines.get((workflow, task_key))
-            if baseline is None or baseline.adaptation_version <= 0:
+            # Version zero is the valid initial preference cohort. A
+            # baseline captured before the caregiver changes preferences must
+            # be eligible for comparison against later versioned task samples.
+            if baseline is None:
                 continue
             if version <= baseline.adaptation_version or len(samples) < 3:
                 continue
