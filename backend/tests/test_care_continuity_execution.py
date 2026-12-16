@@ -26,6 +26,8 @@ from app.services.care_continuity import get_freshness
 class _Query:
     def __init__(self, row):
         self.row = row
+        self.limit_value = None
+        self.for_update_options = None
 
     def filter(self, *args):
         return self
@@ -37,13 +39,25 @@ class _Query:
         if self.row is None:
             return []
         if isinstance(self.row, (list, tuple)):
-            return list(self.row)
-        return [self.row]
+            rows = list(self.row)
+        else:
+            rows = [self.row]
+        return rows[:self.limit_value] if self.limit_value is not None else rows
+
+    def count(self):
+        if self.row is None:
+            return 0
+        return len(self.row) if isinstance(self.row, (list, tuple)) else 1
 
     def order_by(self, *args):
         return self
 
     def limit(self, value):
+        self.limit_value = value
+        return self
+
+    def with_for_update(self, **kwargs):
+        self.for_update_options = kwargs
         return self
 
 
@@ -2577,3 +2591,23 @@ def test_handoff_snapshot_unknown_or_omitted_sources_fail_closed():
     assert legacy_edges == []
     assert legacy_incomplete is True
 
+
+
+def test_recovery_claims_only_a_bounded_skip_locked_batch():
+    pending = [
+        SimpleNamespace(source_refs={"source_event_ids": []})
+        for _ in range(5)
+    ]
+    pending_query = _Query(pending)
+    completed_query = _Query([])
+    queries = iter([pending_query, completed_query])
+    db = Mock()
+    db.query.side_effect = lambda model: next(queries)
+
+    result = execution.recover_pending_situation_captures(db, "person-bounded", limit=2)
+
+    assert result["pending_count"] == 5
+    assert result["recovered_count"] == 0
+    assert result["skipped_count"] == 2
+    assert pending_query.limit_value == 2
+    assert pending_query.for_update_options == {"skip_locked": True}
