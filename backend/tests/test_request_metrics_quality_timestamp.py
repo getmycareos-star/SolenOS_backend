@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import pytest
 from datetime import datetime
 
 from types import SimpleNamespace
 
 from app.request_metrics import RequestMetricsMiddleware, current_request_id
+import app.request_metrics as request_metrics_module
 
 
 def test_request_middleware_emits_timezone_aware_timestamp_and_opaque_request_id(caplog):
@@ -56,3 +58,29 @@ def test_request_middleware_emits_timezone_aware_timestamp_and_opaque_request_id
     )
     assert "body" not in event
     assert "query_string" not in event
+
+
+def test_request_context_resets_even_if_database_metric_cleanup_raises(monkeypatch):
+    async def application(scope, receive, send):
+        assert current_request_id() is not None
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(_message):
+        return None
+
+    scope = {
+        "type": "http", "method": "GET", "path": "/api/v1/health",
+        "route": SimpleNamespace(path="/api/v1/health"), "headers": [], "state": {},
+    }
+    monkeypatch.setattr(
+        request_metrics_module.request_database_metrics,
+        "reset",
+        lambda _token: (_ for _ in ()).throw(RuntimeError("cleanup_failed")),
+    )
+    with pytest.raises(RuntimeError, match="cleanup_failed"):
+        asyncio.run(RequestMetricsMiddleware(application)(scope, receive, send))
+    assert current_request_id() is None
