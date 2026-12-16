@@ -190,3 +190,10 @@ def test_courtesy_turn_does_not_replace_active_topic():
         track_topic=False,
     )
     assert state["active_topic_message_id"] == "care-topic"
+
+
+def test_incomplete_history_retrieval_never_produces_not_found_decision():
+    intent = classify_turn_intent("What happened last Tuesday?")
+    decision = decide_dialogue(intent, evidence_count=0, retrieval_complete=False)
+    assert decision.action == "qualified_answer"
+    assert decision.preserve_uncertainty is True
