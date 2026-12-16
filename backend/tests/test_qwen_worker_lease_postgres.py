@@ -1,5 +1,6 @@
 """PostgreSQL-only regression coverage for Qwen worker lease ownership."""
 import asyncio
+import json
 from concurrent.futures import ThreadPoolExecutor
 import os
 import threading
