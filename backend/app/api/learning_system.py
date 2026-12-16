@@ -499,7 +499,14 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
         raise HTTPException(status_code=429, detail="Usage event limit reached. Retry later.")
     accepted = duplicates = 0
     try:
-        for item in payload.events:
+        ordered_events = sorted(
+            payload.events,
+            key=lambda event: (
+                event.occurred_at,
+                0 if event.event_name == "workflow_started" else 1,
+            ),
+        )
+        for item in ordered_events:
             existing = db.query(ProductUsageEvent.id).filter_by(person_id=person_id, caregiver_id=caregiver_id, idempotency_key=item.idempotency_key).first()
             if existing:
                 duplicates += 1
