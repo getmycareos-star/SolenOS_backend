@@ -2601,8 +2601,18 @@ def get_caregiver_adaptation_outcomes(
         "effort_observations": effort_observations,
         "effort_observations_truncated": effort_truncated,
         "workflow_activity_consent": "active" if learning_consent_active else "not_enabled",
-        "time_saved_measurement": "matched_task_duration_comparisons_only" if duration_comparisons else "not_available",
-        "interpretation": "These are caregiver-reported signals and consented interaction counts. They do not prove that SolenOS caused a change in caregiver burden. Task-duration comparisons are shown only when a baseline and at least three matched, consented start/completion observations exist. Repeated effort reports are self-assessments, not proof of causation; differences are descriptive and do not establish time saved or work avoided.",
+        "time_saved_measurement": "not_established",
+        "workflow_elapsed_measurement": (
+            "matched_task_start_to_completion_wall_clock"
+            if duration_comparisons and not duration_sample_truncated
+            else "not_available"
+        ),
+        "duration_sample_truncated": duration_sample_truncated if learning_consent_active else False,
+        "duration_interpretation_limit": (
+            "Elapsed time includes caregiver interaction, pauses, device activity and network or server waiting. "
+            "It is not active caregiver effort and cannot be reported as time saved."
+        ),
+        "interpretation": "These are caregiver-reported signals and consented interaction counts. They do not prove that SolenOS caused a change in caregiver burden. Workflow elapsed-time comparisons are shown only when a baseline and at least three unambiguous, matched, consented start/completion observations exist and the event sample is not truncated. Elapsed time includes interaction, pauses and network/server waiting; it is not active caregiver effort. Repeated effort reports are self-assessments, not proof of causation; differences are descriptive and do not establish time saved or work avoided.",
     }
 
 
