@@ -3025,6 +3025,10 @@ def test_daily_care_scenario_01_preserves_the_day_as_four_source_reports(monkeyp
                 job = db.query(QwenBackgroundJob).filter_by(id=receipt["qwen_job_id"]).one()
                 job_context = json.loads(job.context_text)
                 assert job_context["originating_request_id"] == request_ids[index]
+                queued_event = db.query(QwenJobEvent).filter_by(
+                    job_id=job.id, event_type="job_queued"
+                ).one()
+                assert queued_event.metadata_json["request_id"] == request_ids[index]
                 execution_receipts = db.query(CareContinuityExecutionReceipt).filter_by(
                     person_id="person-daily-test", workflow="daily_care_entry"
                 ).all()
