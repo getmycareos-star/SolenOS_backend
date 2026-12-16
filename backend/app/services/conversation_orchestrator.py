@@ -66,10 +66,12 @@ def classify_turn_intent(text: str) -> TurnIntent:
         return TurnIntent("unknown", "none", "empty_message")
     rules: tuple[tuple[str, str, str, bool, bool], ...] = (
         ("correction", r"\b(?:i need to correct|correction:|that's not right|that is not right|that\s+is\s+wrong|i meant|i said .* not|please change what i said|you got that wrong)\b", "explicit_correction", True, True),
+        ("uncertain_report", r"\b(?:i'm not sure whether|i am not sure whether|i don't know if|i do not know if|might have|may have|possibly|perhaps|can't remember exactly|cannot remember exactly|not certain whether)\b", "uncertainty_language", True, False),
         ("historical_question", r"\b(?:what happened|what did (?:we|i|the caregiver|you) (?:say|record|note|save)|when did|who reported|what was recorded|remind me|do you remember|what do we know about|was there (?:a|any))\b", "historical_recall", False, True),
         ("summary_request", r"\b(?:summari[sz]e|give me (?:a )?summary|overview of|catch me up|where do things stand|what have we learned)\b", "summary_request", False, True),
         ("coordination_request", r"\b(?:who is (?:going to|supposed to)|who can (?:take|handle)|coordinate|arrange|schedule|handoff|handover|follow up with|remind .* to)\b", "coordination_language", False, True),
         ("preference", r"\b(?:the person prefers?|she prefers?|he prefers?|they prefer|mum prefers?|mom prefers?|dad prefers?|her preference|his preference)\b", "preference_language", True, False),
+        ("caregiver_preference", r"\b(?:i prefer|i'd rather|i would rather|i feel more comfortable with|i find it easier when)\b", "caregiver_preference_language", False, False),
         ("concern", r"\b(?:i'm worried|i am worried|concerned about|i'm concerned|i am concerned|this worries me|i'm afraid|i am afraid|not sure what to do)\b", "concern_language", False, True),
         ("clarification", r"\b(?:what do you mean|can you clarify|i don't understand|i do not understand|which one|are you asking me|why are you asking)\b", "clarification_language", False, True),
         ("observation", r"\b(?:i noticed|i observed|today she|today he|this morning she|this morning he|last night she|last night he|she was|he was|they were|had a fall|nearly fell|almost fell|was wandering|seemed more)\b", "observation_language", True, False),
@@ -172,10 +174,10 @@ def decide_dialogue(
             ask_saved_question=False,
             preserve_uncertainty=True,
         )
-    if intent.category in {"observation", "preference"}:
+    if intent.category in {"observation", "preference", "uncertain_report", "caregiver_preference"}:
         return DialogueDecision(
             "conversational_acknowledgement",
-            "New observations and preferences remain conversational unless separately submitted through the governed care-record workflow.",
+            "New observations, preferences, and uncertain reports remain conversational unless separately submitted through the governed care-record workflow.",
             ask_saved_question=False,
             preserve_uncertainty=True,
         )
