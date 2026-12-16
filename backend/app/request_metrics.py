@@ -128,5 +128,7 @@ class RequestMetricsMiddleware:
                 else:
                     logger.info(message)
             finally:
-                request_database_metrics.reset(db_metrics_token)
-                _request_id_context.reset(request_id_token)
+                try:
+                    request_database_metrics.reset(db_metrics_token)
+                finally:
+                    _request_id_context.reset(request_id_token)
