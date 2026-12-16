@@ -511,7 +511,12 @@ def test_frontend_caregiver_decision_event_taxonomy_is_accepted():
             "context_reuse_failed",
         } else "success" if name in {"ai_suggestion_accepted", "context_reuse_succeeded"} else "neutral",
         "occurred_at": datetime.now(timezone.utc).isoformat(),
-        "properties": {"stage": "caregiver_review", **({"correction_kind": "caregiver_correction"} if name in {"ai_suggestion_corrected", "document_review_corrected"} else {}), **({"reuse_result": "matched" } if name == "context_reuse_succeeded" else {"reuse_result": "not_found"} if name == "context_reuse_failed" else {})},
+        "properties": {
+            "stage": "caregiver_review",
+            **({"correction_kind": "caregiver_correction"} if name in {"ai_suggestion_corrected", "document_review_corrected"} else {}),
+            **({"reuse_result": "matched"} if name == "context_reuse_succeeded" else {"reuse_result": "not_found"} if name == "context_reuse_failed" else {}),
+            **({"detection_scope": "same_component_session"} if name == "duplicate_entry_detected" else {}),
+        },
     } for name in names]
     response = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": events})
     assert response.status_code == 200, response.text
