@@ -1067,6 +1067,21 @@ def test_upload_retry_key_returns_same_evidence_and_rejects_changed_payload(clie
     assert replay.json()["idempotent_replay"] is True
     assert replay.json()["document_processing_job_id"] == first_job_id
 
+    extracted = test_client.post(f"/api/v1/documents/{first_id}/extract", headers=auth)
+    assert extracted.status_code == 201, extracted.text
+    assert extracted.json()["extraction_status"] == "available"
+
+    replay_after_extraction = test_client.post(
+        "/api/v1/upload",
+        headers=auth,
+        data=form,
+        files={"file": ("care-note.txt", payload, "text/plain")},
+    )
+    assert replay_after_extraction.status_code == 201, replay_after_extraction.text
+    replay_integrity = replay_after_extraction.json()["source_integrity"]
+    assert replay_integrity["text_extraction_available"] is True
+    assert replay_integrity["text_extraction_status"] == "available"
+
     changed = test_client.post(
         "/api/v1/upload",
         headers=auth,
