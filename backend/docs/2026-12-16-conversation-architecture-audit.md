@@ -64,7 +64,7 @@ Commit `84ec2c1c79e49415a35ff1f84b6a4596bf151f84` introduced:
 - `backend/tests/test_conversation_provider_contract.py`
 - Companion routing through `complete_conversation_request(ModelRequest(...))` in `backend/app/api/collaboration.py`.
 
-Follow-up commits `3161b464f779ce3f2677548faf82c14ae272c049` and `06a1ae3ffaf16b803fa65d88507d9af8397d20b7` preserve gateway-owned inference configuration/audit failure handling and update the corresponding adapter test.
+Follow-up commits `3161b464f779ce3f2677548faf82c14ae272c049` and `06a1ae3ffaf16b803fa65d88507d9af8397d20b7` preserve gateway-owned inference configuration/audit failure handling and update the corresponding adapter test. Commits `36a6184677e042944878356370234d6e4561450e`, `7e4db7abcda7f7da458a18f12aeb61909b80e37f`, and `bff2e97ee5bdbdc3c49644842d620f3e5624ec7f` preserve the established Companion inference injection seam and distinguish JSON-schema capability requirements.
 
 The provider boundary deliberately delegates Qwen transport to the existing audited gateway. It does not yet replace the gateway's Qwen-specific prompt assembly, audit schema, or inference runtime.
 
