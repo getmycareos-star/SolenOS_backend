@@ -2610,3 +2610,60 @@ def test_companion_history_keeps_valid_person_scoped_freshness_assessment_source
     assert assistant_after_deletion["text"] == "This earlier response is unavailable because one or more saved sources have changed or are no longer available."
     assert assistant_after_deletion["source_record_refs"] == []
 
+
+
+def test_persisted_dialogue_topic_survives_recent_history_window(monkeypatch):
+    suffix = uuid.uuid4().hex[:10]
+    client = TestClient(app)
+    created = _new_anonymous(client, f"Dialogue state recipient {suffix}")
+    person_id = created["person"]["id"]
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    captured = []
+
+    def fake_qwen(base, model, messages, options=None, audit_context=None):
+        captured.append(messages)
+        return "I can help you keep that detail in context."
+
+    monkeypatch.setattr(collaboration, "_ollama_url", lambda: ("http://qwen.test", "qwen-test"))
+    monkeypatch.setattr(collaboration, "_ollama_chat", fake_qwen)
+
+    first = client.post(
+        "/api/v1/conversation/message",
+        headers=headers,
+        json={"person_id": person_id, "text": "I noticed she was unsteady while walking this morning."},
+    )
+    assert first.status_code == 200, first.text
+    session_id = first.json()["session_id"]
+
+    with Session() as db:
+        session = db.query(ConversationSession).filter_by(id=session_id).one()
+        state = json.loads(session.dialogue_state_json)
+        assert state["active_topic_message_id"]
+        assert state["last_turn"]["intent"] == "observation"
+        assert state["last_turn"]["lcr_write_permitted"] is False
+
+    for _ in range(8):
+        follow_up = client.post(
+            "/api/v1/conversation/message",
+            headers=headers,
+            json={
+                "person_id": person_id,
+                "session_id": session_id,
+                "text": "And what about that?",
+            },
+        )
+        assert follow_up.status_code == 200, follow_up.text
+
+    final = client.post(
+        "/api/v1/conversation/message",
+        headers=headers,
+        json={
+            "person_id": person_id,
+            "session_id": session_id,
+            "text": "And what about that?",
+        },
+    )
+    assert final.status_code == 200, final.text
+    final_prompt = json.dumps(captured[-1])
+    assert "I noticed she was unsteady while walking this morning." in final_prompt
+    assert "conversation_control" in final.json()["response_metadata"]
