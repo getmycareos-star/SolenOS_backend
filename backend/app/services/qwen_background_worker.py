@@ -983,6 +983,11 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
             "assessment": assessment_status,
             "review": review_status,
         },
+        request_id=(
+            str(job_context.get("originating_request_id"))
+            if isinstance(job_context, dict) and job_context.get("originating_request_id")
+            else None
+        ),
     )
 
     # Commit the canonical evidence/change reconciliation and release source
