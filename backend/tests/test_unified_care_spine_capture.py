@@ -24,7 +24,7 @@ from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
 from app.models.capture_analysis import CaptureAnalysis
-from app.models.care_continuity import CareAssertion, CareDeltaRun, CareRecordRelationship, CareStateRevision
+from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareDeltaRun, CareRecordRelationship, CareStateRevision
 from app.models.ai_output_governance import AIOutputLCRProposal
 from app.models.collaboration import ConversationMessage, ConversationSession, EvidenceUpload
 from app.models.memory import LearningEvent
@@ -230,6 +230,8 @@ def test_daily_capture_is_durable_and_retrievable_by_authorized_companion_contex
             )
             assert response.status_code == 200, response.text
             receipt = response.json()
+            daily_request_id = response.headers.get("x-request-id")
+            assert daily_request_id and len(daily_request_id) == 32
             assert receipt["success"] is True
             assert len(receipt["evidence_ids"]) == 1
             assert receipt["qwen_processing_status"] == "queued"
@@ -272,6 +274,18 @@ def test_daily_capture_is_durable_and_retrievable_by_authorized_companion_contex
                 completed_job = db.query(QwenBackgroundJob).filter_by(
                     id=job_id, person_id=person_id, caregiver_id=caregiver_id
                 ).one()
+                job_context = json.loads(completed_job.context_text or "{}")
+                assert job_context["originating_request_id"] == daily_request_id
+                queued_event = db.query(QwenJobEvent).filter_by(
+                    job_id=job_id, event_type="job_queued"
+                ).one()
+                assert queued_event.metadata_json["request_id"] == daily_request_id
+                execution_receipt = db.query(CareContinuityExecutionReceipt).filter(
+                    CareContinuityExecutionReceipt.person_id == person_id,
+                    CareContinuityExecutionReceipt.workflow == "daily_care_entry",
+                ).one()
+                assert event_id in execution_receipt.source_refs["source_event_ids"]
+                assert execution_receipt.source_refs["trace"]["request_id"] == daily_request_id
                 completed_analysis = db.query(CaptureAnalysis).filter_by(
                     person_id=person_id, caregiver_id=caregiver_id,
                     source_event_id=event_id, source_evidence_id=evidence_id,
@@ -539,7 +553,10 @@ def test_daily_capture_is_durable_and_retrievable_by_authorized_companion_contex
                 },
             )
             assert companion_daily.status_code == 200, companion_daily.text
+            companion_request_id = companion_daily.headers.get("x-request-id")
+            assert companion_request_id and len(companion_request_id) == 32
             companion_daily_body = companion_daily.json()
+            assert companion_daily_body["retrieval_receipt"]["request_id"] == companion_request_id
             assert event_id in companion_daily_body.get("source_event_ids", [])
             assert evidence_id in companion_daily_body.get("source_evidence_ids", [])
             assert review_body["assertion_id"] in companion_daily_body.get("source_assertion_ids", []), "Companion must retrieve the same caregiver-approved assertion from the shared LCR"
