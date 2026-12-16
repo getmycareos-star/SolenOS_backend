@@ -299,11 +299,11 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
             person_id=str(person_id),
             caregiver_id=str(caregiver_id),
             idempotency_key="duplicate-entry-" + uuid.uuid4().hex,
-            event_name="duplicate_entry_detected",
+            event_name="duplicate_entry_candidate",
             workflow="daily_care",
             outcome="partial",
             properties={
-                "task_key": "record_daily_update",
+                "entry_point": "natural_language_update",
                 "detection_scope": "same_component_session",
             },
             occurred_at=now,
@@ -322,6 +322,22 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
             },
             occurred_at=now,
         ))
+        for event_name, outcome in (
+            ("context_reuse_succeeded", "success"),
+            ("context_reuse_failed", "partial"),
+            ("unnecessary_clarification", "partial"),
+        ):
+            db.add(ProductUsageEvent(
+                id=str(uuid.uuid4()),
+                person_id=str(person_id),
+                caregiver_id=str(caregiver_id),
+                idempotency_key=event_name + "-" + uuid.uuid4().hex,
+                event_name=event_name,
+                workflow="companion",
+                outcome=outcome,
+                properties={"stage": "historical_recall"},
+                occurred_at=now,
+            ))
         db.commit()
 
     run = client.post("/api/v1/self-assessment/run", headers=headers)
@@ -335,12 +351,25 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     burden = assessment["capabilities"]["caregiver_burden_reduction"]
     duplication = burden["dimensions"]["duplication"]
     assert duplication["status"] == "partial"
-    assert duplication["counts"]["duplicate_entry_detected"] == 1
+    assert duplication["counts"]["duplicate_entry_detected"] == 0
+    assert duplication["counts"]["duplicate_entry_candidate"] == 1
     assert any(item["source"] == "product_usage_events" for item in duplication["evidence"])
     repeated_entry = burden["dimensions"]["repeated_entry"]
     assert repeated_entry["status"] == "partial"
     assert repeated_entry["counts"]["history_reexplained"] == 1
     assert any(item["source"] == "product_usage_events" for item in repeated_entry["evidence"])
+    clarification = burden["dimensions"]["clarification_burden"]
+    assert clarification["status"] == "partial"
+    assert len(clarification["evidence"]) == 1
+    context_reuse = burden["dimensions"]["context_reuse"]
+    assert context_reuse["status"] == "partial"
+    assert context_reuse["success_count"] == 1
+    assert context_reuse["failure_count"] == 1
+    assert context_reuse["success_rate"] == 0.5
+    workflow_friction = burden["dimensions"]["workflow_friction"]
+    assert workflow_friction["status"] == "partial"
+    assert workflow_friction["counts"].get("context_reuse_succeeded", 0) == 0
+    assert workflow_friction["counts"]["context_reuse_failed"] == 1
     assert set(assessment["quality_metrics"]) == {
         "information_completeness", "provenance_coverage",
         "contradiction_resolution", "baseline_stability",
