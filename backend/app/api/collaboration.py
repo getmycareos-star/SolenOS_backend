@@ -2011,15 +2011,41 @@ async def upload_evidence(
             document_job_id = None
             document_job_status = "not_applicable"
             prior_source_text = bool(prior.source_text)
+            prior_extraction = None
+            prior_extraction_status = "not_applicable"
             if prior_type == "document":
+                # A retry receipt must describe the persisted extraction, not
+                # assume every replay is still waiting for server extraction.
+                # Ignore superseded analyses so a correction/retry cannot make
+                # an older partial result look current.
+                prior_analyses = (
+                    db.query(CaptureAnalysis)
+                    .filter(
+                        CaptureAnalysis.person_id == scoped_person_id,
+                        CaptureAnalysis.caregiver_id == scoped_caregiver_id,
+                        CaptureAnalysis.source_evidence_id == prior_evidence_id,
+                    )
+                    .order_by(CaptureAnalysis.created_at.desc(), CaptureAnalysis.id.desc())
+                    .all()
+                )
+                for candidate in prior_analyses:
+                    candidate_metadata = candidate.candidates if isinstance(candidate.candidates, dict) else {}
+                    if candidate_metadata.get("kind") != "document_extraction_v1":
+                        continue
+                    if candidate_metadata.get("superseded_by_analysis_id"):
+                        continue
+                    prior_extraction = candidate
+                    prior_extraction_status = str(candidate.extraction_status or "unknown")
+                    break
                 document_job_status = "queue_unavailable"
                 try:
                     document_job = _ensure_document_intake_job(
                         db, scoped_person_id, scoped_caregiver_id, prior_evidence_id
                     )
                     db.commit()
-                    document_job_id = str(document_job.id)
-                    document_job_status = str(document_job.status)
+                    if document_job is not None:
+                        document_job_id = str(document_job.id)
+                        document_job_status = str(document_job.status)
                 except Exception:
                     db.rollback()
                     logger.exception("Document processing could not be queued for existing evidence %s", prior_evidence_id)
@@ -2041,8 +2067,14 @@ async def upload_evidence(
                 "source_integrity": {
                     "binary_sha256_computed_at_ingest": True,
                     "original_binary_persisted": True,
-                    "text_extraction_available": prior_source_text,
-                    "text_extraction_status": "server_extraction_pending",
+                    "text_extraction_available": bool(
+                        prior_extraction and (prior_extraction.source_text or "").strip()
+                    ) if prior_type == "document" else prior_source_text,
+                    "text_extraction_status": (
+                        prior_extraction_status
+                        if prior_extraction is not None
+                        else "server_extraction_pending"
+                    ),
                     "client_supplied_document_text_ignored": client_text_submitted,
                 },
             }
