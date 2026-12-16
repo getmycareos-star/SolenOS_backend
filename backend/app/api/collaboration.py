@@ -103,6 +103,7 @@ from app.services.qwen_gateway import (
 )
 from app.services.conversation_orchestrator import execute_conversation_turn
 from app.services.conversation_orchestrator import classify_turn_intent, decide_dialogue
+from app.services.conversation_orchestrator import load_dialogue_state, advance_dialogue_state
 from app.services.unified_lcr_retrieval import (
     MAX_CONVERSATION_CONTEXT_ITEMS,
     build_unified_lcr_context,
@@ -10782,6 +10783,7 @@ async def companion_message(
     ).first()
     if session is None:
         raise HTTPException(status_code=409, detail="This conversation is no longer active. Start a new conversation to continue")
+    dialogue_state = load_dialogue_state(session.dialogue_state_json)
 
     lowered = user_text.casefold()
     # Use the shared safety classifier rather than a narrower route-local list.
@@ -11120,6 +11122,25 @@ async def companion_message(
             .limit(8)
             .all()
         )
+        # The durable topic pointer survives long gaps and history-window
+        # truncation. Resolve it only inside this authenticated session/person/
+        # caregiver scope; it remains conversational context, never LCR evidence.
+        active_topic_id = dialogue_state.get("active_topic_message_id")
+        if turn_intent.historical_retrieval and active_topic_id and not any(
+            str(getattr(row, "id", "")) == active_topic_id for row in prior_messages
+        ):
+            active_topic = db.query(ConversationMessage).join(
+                ConversationSession,
+                ConversationMessage.session_id == ConversationSession.id,
+            ).filter(
+                ConversationMessage.id == active_topic_id,
+                ConversationMessage.role == "user",
+                ConversationSession.id == str(session.id),
+                ConversationSession.person_id == person_id,
+                ConversationSession.caregiver_id == caregiver_id,
+            ).first()
+            if active_topic is not None:
+                prior_messages = [active_topic, *prior_messages[:7]]
         retrieval_query = _context_query_with_history(user_text, prior_messages)
 
         # Recent-only retrieval can hide an older but directly relevant observation
@@ -14077,6 +14098,20 @@ async def companion_message(
             created_at=turn_timestamp + timedelta(microseconds=1),
         )
         db.add(assistant_row)
+        # Persist dialogue pointers atomically with the validated assistant turn.
+        # The state stores message IDs and deterministic policy metadata only;
+        # it does not duplicate message text or promote it into the LCR.
+        current_conversation.dialogue_state_json = json.dumps(
+            advance_dialogue_state(
+                load_dialogue_state(current_conversation.dialogue_state_json),
+                intent=turn_intent,
+                decision=dialogue_decision,
+                user_message_id=str(user_row.id),
+                timestamp=turn_timestamp.isoformat(),
+            ),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
         if await request.is_disconnected():
             db.rollback()
             raise asyncio.CancelledError
