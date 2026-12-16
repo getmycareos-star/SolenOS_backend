@@ -7,9 +7,9 @@ from app.services.conversation_context_compiler import compile_conversation_cont
 
 def test_context_compiler_preserves_whole_lines_and_hard_budget():
     lines = [
-        "Care event source: caregiver report; event date unknown; reported by caregiver A.",
-        "Evidence source: document extraction; page 2; not independently verified.",
-        "Historical record: superseded; do not treat as current.",
+        "Care event source: caregiver report; event date unknown; reported by caregiver A. " + ("detail " * 35),
+        "Evidence source: document extraction; page 2; not independently verified. " + ("detail " * 35),
+        "Historical record: superseded; do not treat as current. " + ("detail " * 35),
     ]
     result = compile_conversation_context(
         caregiver_message="What is known?",
