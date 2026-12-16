@@ -2157,6 +2157,8 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
     )
     follow_up_loop = SimpleNamespace(
         id="follow-up-loop-dependent",
+        source_type="appointment_workspace_follow_up",
+        source_id="workspace-record-dependent:follow-up-1",
         evidence=[{
             "record_type": "appointment_workspace",
             "record_id": "workspace-record-dependent",
