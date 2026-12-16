@@ -12,6 +12,8 @@ handler write set, transaction boundary, authorization test or end-to-end eviden
 from __future__ import annotations
 
 import argparse
+import ast
+import inspect
 import json
 import re
 from collections import defaultdict
@@ -261,6 +263,104 @@ def _authentication_disposition(path: str, method: str) -> str:
     return "inspect route dependencies and middleware explicitly"
 
 
+_OPERATION_PERMISSION_HELPERS = {
+    "require_caregiver_permission",
+    "require_request_caregiver_permission",
+    "require_operation_permission",
+    "require_scoped_permission",
+    "require_member_permission",
+    "require_caregiver_access",
+}
+
+
+def _call_name(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
+
+
+def _static_operation_authorization_scan(endpoint: Any) -> dict[str, Any]:
+    """Find explicit permission-helper calls in the handler's local call graph.
+
+    This is deliberately a review aid, not an authorization proof: dynamic
+    dispatch, imported helpers, middleware, decorators and resource ownership
+    checks cannot be certified by this bounded AST scan.
+    """
+    source_file = inspect.getsourcefile(endpoint)
+    if not source_file:
+        return {
+            "status": "source_unavailable",
+            "permission_helpers": [],
+            "literal_permissions": [],
+            "limitations": ["handler_source_file_unavailable"],
+        }
+    try:
+        module_tree = ast.parse(Path(source_file).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, UnicodeError):
+        return {
+            "status": "source_unavailable",
+            "permission_helpers": [],
+            "literal_permissions": [],
+            "limitations": ["handler_module_could_not_be_parsed"],
+        }
+
+    definitions = {
+        node.name: node
+        for node in ast.walk(module_tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    root_name = getattr(endpoint, "__name__", "")
+    pending = [root_name] if root_name in definitions else []
+    visited: set[str] = set()
+    helper_calls: set[str] = set()
+    literal_permissions: set[str] = set()
+    dynamic_permissions: set[str] = set()
+
+    while pending:
+        function_name = pending.pop()
+        if function_name in visited:
+            continue
+        visited.add(function_name)
+        function_node = definitions.get(function_name)
+        if function_node is None:
+            continue
+        for call in (node for node in ast.walk(function_node) if isinstance(node, ast.Call)):
+            called = _call_name(call.func)
+            if called in _OPERATION_PERMISSION_HELPERS:
+                helper_calls.add(called)
+                permission_index = {
+                    "require_caregiver_permission": 3,
+                    "require_request_caregiver_permission": 2,
+                }.get(called)
+                permission_node = (
+                    call.args[permission_index]
+                    if permission_index is not None and len(call.args) > permission_index
+                    else next((kw.value for kw in call.keywords if kw.arg == "permission"), None)
+                )
+                if isinstance(permission_node, ast.Constant) and isinstance(permission_node.value, str):
+                    literal_permissions.add(permission_node.value)
+                else:
+                    dynamic_permissions.add(called)
+            elif called in definitions and called not in visited:
+                pending.append(called)
+
+    return {
+        "status": "permission_helper_detected" if helper_calls else "no_explicit_permission_helper_detected",
+        "permission_helpers": sorted(helper_calls),
+        "literal_permissions": sorted(literal_permissions),
+        "dynamic_or_indirect_permission_arguments": sorted(dynamic_permissions),
+        "local_functions_inspected": sorted(visited),
+        "limitations": [
+            "static_indicator_only_not_authorization_proof",
+            "imported_or_decorated_helpers_may_not_be_visible",
+            "does_not_prove_resource_person_scope_or_transaction_safety",
+            "runtime_and_adversarial_permission_tests_remain_required",
+        ],
+    }
+
+
 def _registered_route_contexts():
     if iter_route_contexts is not None:
         yield from iter_route_contexts(app.routes)
@@ -369,6 +469,7 @@ def build_inventory() -> dict[str, Any]:
                     "declared_fastapi_dependencies": declared_dependencies,
                     "runtime_middleware": "app middleware is enforced independently of OpenAPI security declarations",
                 },
+                "operation_authorization_static_scan": _static_operation_authorization_scan(effective_endpoint),
                 "persistence": (
                     {
                         "domain_tables": persistence_domain,
@@ -446,6 +547,14 @@ def build_inventory() -> dict[str, Any]:
         ),
         "registered_but_not_in_openapi_count": sum(
             not route["included_in_openapi"] for route in entries
+        ),
+        "operation_permission_helper_detected_count": sum(
+            route["operation_authorization_static_scan"]["status"] == "permission_helper_detected"
+            for route in entries
+        ),
+        "operation_permission_scan_unknown_count": sum(
+            route["operation_authorization_static_scan"]["status"] == "source_unavailable"
+            for route in entries
         ),
         "classification_policy": (
             "Unclassified entries are explicit work items; this export does not "
