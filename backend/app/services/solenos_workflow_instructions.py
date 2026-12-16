@@ -135,7 +135,7 @@ _unclassified_workflows = set(WORKFLOWS_WITHOUT_SPECIALISTS)
 if _specialist_workflows & _unclassified_workflows:
     raise RuntimeError("SolenOS workflows cannot be both specialist-routed and specialist-free")
 if not _enabled_workflows <= (_specialist_workflows | _unclassified_workflows):
-    raise RuntimeError("Every enabled Qwen workflow must have exactly one routing decision")
+    raise RuntimeError("Every enabled SolenOS workflow must have exactly one routing decision")
 if not _unclassified_workflows <= _enabled_workflows:
     raise RuntimeError("Specialist-free routing contains a workflow that is not enabled")
 if _enabled_workflows & INTERNAL_API_WORKFLOWS:
