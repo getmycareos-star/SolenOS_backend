@@ -2676,3 +2676,65 @@ def test_persisted_dialogue_topic_survives_recent_history_window(monkeypatch):
         assert persisted_metadata["model_provider"] == "qwen"
         assert persisted_metadata["model"] == "qwen-test"
         assert persisted_metadata["context_compiler"]["status"] == "not_applicable" or persisted_metadata["context_compiler"]["selected_line_count"] >= 0
+
+
+def test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write(monkeypatch):
+    from app.services import conversation_provider
+    from app.services.conversation_provider import ModelResponse
+
+    suffix = uuid.uuid4().hex[:10]
+    client = TestClient(app)
+    created = _new_anonymous(client, f"Provider substitution recipient {suffix}")
+    person_id = created["person"]["id"]
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    monkeypatch.setenv("SOLENOS_CONVERSATION_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-test-model")
+
+    def qwen_must_not_be_resolved():
+        raise AssertionError("OpenAI Companion request must not require Qwen configuration")
+
+    def fake_openai_complete(self, request):
+        system_prompt = next(
+            message["content"] for message in request.messages
+            if message["role"] == "system"
+        )
+        assert "SOLENOS OPERATING CONTRACT VERSION" in system_prompt
+        assert "INFORMATION STEWARDSHIP" in system_prompt
+        return ModelResponse(
+            content="I can only confirm what is present in the authorized care record.",
+            provider="openai",
+            model="gpt-test-model",
+            usage={"input_tokens": 120, "output_tokens": 18},
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(collaboration, "_ollama_url", qwen_must_not_be_resolved)
+    monkeypatch.setattr(
+        conversation_provider.OpenAIConversationProvider,
+        "complete",
+        fake_openai_complete,
+    )
+
+    with Session() as db:
+        before_assertions = db.query(CareAssertion).filter_by(person_id=person_id).count()
+
+    response = client.post(
+        "/api/v1/conversation/message",
+        headers=headers,
+        json={"person_id": person_id, "text": "What information is currently recorded?"},
+    )
+    assert response.status_code == 200, response.text
+
+    with Session() as db:
+        session_id = response.json()["session_id"]
+        assistant_row = db.query(ConversationMessage).filter_by(
+            session_id=session_id,
+            role="assistant",
+        ).order_by(ConversationMessage.created_at.desc()).first()
+        metadata = json.loads(assistant_row.response_metadata_json)
+        after_assertions = db.query(CareAssertion).filter_by(person_id=person_id).count()
+
+    assert metadata["model_provider"] == "openai"
+    assert metadata["model"] == "gpt-test-model"
+    assert after_assertions == before_assertions
