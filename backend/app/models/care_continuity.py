@@ -31,6 +31,10 @@ class CareContinuityExecutionReceipt(Base):
         ),
         Index("ix_care_continuity_execution_person_created", "person_id", "created_at"),
         Index("ix_care_continuity_execution_status_created", "status", "created_at"),
+        Index(
+            "ix_care_continuity_pending_recovery",
+            "person_id", "workflow", "status", "created_at", "id",
+        ),
     )
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
