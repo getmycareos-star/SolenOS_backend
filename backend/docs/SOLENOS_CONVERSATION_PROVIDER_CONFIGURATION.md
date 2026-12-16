@@ -1,0 +1,48 @@
+# SolenOS Companion provider configuration
+
+Companion provider selection is controlled by SolenOS. Set `SOLENOS_CONVERSATION_PROVIDER` to one of:
+
+- `qwen` (default): existing Ollama/Qwen gateway.
+- `openai`: OpenAI Chat Completions adapter.
+- `anthropic`: Anthropic Messages adapter.
+
+There is no automatic provider fallback. An unknown, unconfigured, unavailable, or capability-incompatible provider fails closed and the Companion route may use only its existing source-grounded deterministic fallback.
+
+## Qwen
+
+Required runtime configuration remains owned by the existing Qwen gateway, including its Ollama base URL and model settings. The adapter delegates inference and inference-failure receipts to that gateway.
+
+## OpenAI
+
+Required:
+- `OPENAI_API_KEY`
+- `OPENAI_MODEL`
+
+Optional:
+- `OPENAI_BASE_URL` (defaults to `https://api.openai.com/v1`)
+
+The adapter currently supports plain text completion and JSON-object response mode. It does not advertise JSON Schema, tool calling, streaming, vision, or audio.
+
+## Anthropic
+
+Required:
+- `ANTHROPIC_API_KEY`
+- `ANTHROPIC_MODEL`
+
+Optional:
+- `ANTHROPIC_BASE_URL` (defaults to `https://api.anthropic.com`)
+- `ANTHROPIC_API_VERSION` (defaults to `2023-06-01`)
+
+The adapter currently supports plain text completion only. It does not advertise guaranteed structured output, tool calling, streaming, vision, or audio. A request requiring one of those capabilities is rejected before inference.
+
+## SolenOS request controls
+
+- `SOLENOS_COMPANION_TIMEOUT_SECONDS`: per-provider call timeout, bounded by the Companion request budget.
+- `SOLENOS_COMPANION_REQUEST_BUDGET_SECONDS`: whole-turn budget, bounded to 10–22 seconds to preserve the existing HTTP response reserve.
+- `SOLENOS_CONVERSATION_PROVIDER`: selected provider ID.
+
+Do not store provider credentials in source control, client-side settings, conversation messages, or audit metadata. Configure credentials only as server-side environment secrets.
+
+## Validation boundary
+
+The adapter tests use mocked HTTP transports and do not validate live credentials, model availability, model quality, billing, rate limits, or production latency. Before switching production traffic, run the provider substitution regression suite against a non-production environment with explicit credentials and compare the same caregiver scenarios. Do not deploy or change Railway configuration as part of this document.
