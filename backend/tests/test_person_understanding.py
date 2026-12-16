@@ -13,6 +13,7 @@ def test_person_understanding_composes_seven_dimensions_without_guessing_unknown
         },
         "personal_baseline_understanding": {
             "status": "available",
+            "source_coverage": {"baseline_records": "available"},
             "historical_baselines": [{
                 "baseline_id": "baseline-dressing",
                 "subject_type": "daily_activity",
@@ -1490,7 +1491,11 @@ def test_complete_wellbeing_source_contributes_to_person_understanding_status():
                 "retrieval_projection_complete": True,
                 "historical_projection_complete": True,
             },
-            "personal_baseline_understanding": {},
+            "personal_baseline_understanding": {
+                "status": "available",
+                "source_coverage": {"baseline_records": "empty"},
+                "historical_baselines": [],
+            },
         },
         wellbeing_intelligence={
             "status": "available",
