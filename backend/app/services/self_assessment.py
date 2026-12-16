@@ -867,7 +867,11 @@ def collect_lcr_capability_evidence(
                 "validation_failed", "save_failed", "retrieval_empty",
                 "document_extraction_failed", "document_review_corrected",
                 "ai_suggestion_corrected", "ai_suggestion_rejected",
-                "navigation_repeated", "api_write_failed",
+                "navigation_repeated", "duplicate_entry_detected",
+                "repeated_information_requested", "history_reexplained",
+                "unnecessary_clarification", "manual_reconciliation_required",
+                "context_reuse_succeeded", "context_reuse_failed",
+                "api_write_failed",
             ]),
         ).order_by(ProductUsageEvent.occurred_at.asc(), ProductUsageEvent.id.asc()).limit(2001).all()
         usage_events_truncated = len(usage_events) > 2000
@@ -965,7 +969,10 @@ def collect_lcr_capability_evidence(
         "retrieval_empty", "document_extraction_failed",
         "document_review_corrected", "ai_suggestion_corrected",
         "ai_suggestion_rejected", "navigation_repeated",
-        "api_write_failed",
+        "duplicate_entry_detected", "repeated_information_requested",
+        "history_reexplained", "unnecessary_clarification",
+        "manual_reconciliation_required", "context_reuse_succeeded",
+        "context_reuse_failed", "api_write_failed",
     }
     burden_usage_events = [
         row for row in usage_events
@@ -975,6 +982,20 @@ def collect_lcr_capability_evidence(
         name: sum(1 for row in burden_usage_events if row.event_name == name)
         for name in sorted(burden_event_names)
     }
+    def _burden_refs_for(event_names: set[str]) -> list[dict[str, Any]]:
+        return [{
+            "source": "product_usage_events",
+            "ref": str(row.id),
+            "observed_at": row.occurred_at.isoformat(),
+            "revision": row.event_name,
+        } for row in burden_usage_events
+          if row.event_name in event_names and row.occurred_at is not None]
+    duplication_refs = _burden_refs_for({"duplicate_entry_detected"})
+    repeated_entry_refs = _burden_refs_for({"repeated_information_requested", "history_reexplained"})
+    clarification_refs = _burden_refs_for({"unnecessary_clarification", "manual_reconciliation_required"})
+    context_reuse_refs = _burden_refs_for({"context_reuse_succeeded", "context_reuse_failed"})
+    context_reuse_success_count = burden_usage_counts.get("context_reuse_succeeded", 0)
+    context_reuse_failure_count = burden_usage_counts.get("context_reuse_failed", 0)
     burden_usage_refs = [{
         "source": "product_usage_events",
         "ref": str(row.id),
@@ -1060,12 +1081,44 @@ def collect_lcr_capability_evidence(
                 ),
             },
             "duplication": {
-                "status": "insufficient_evidence", "evidence_count": 0, "sources": [],
-                "reasons": ["duplicate_information_entry_has_no_dedicated_verified_telemetry_event"],
+                "status": "partial" if duplication_refs else "insufficient_evidence",
+                "evidence_count": len(duplication_refs),
+                "sources": ["product_usage_events"],
+                "counts": {"duplicate_entry_detected": burden_usage_counts.get("duplicate_entry_detected", 0)} if learning_consent_active and not usage_events_truncated else {},
+                "evidence": duplication_refs,
+                "reasons": ["duplicate-entry telemetry is observed interaction evidence, not proof of every duplicate"] if duplication_refs else ["no_duplicate_entry_events_recorded_or_eligible"],
             },
             "repeated_entry": {
-                "status": "insufficient_evidence", "evidence_count": 0, "sources": [],
-                "reasons": ["repeated_information_entry_has_no_dedicated_verified_telemetry_event"],
+                "status": "partial" if repeated_entry_refs else "insufficient_evidence",
+                "evidence_count": len(repeated_entry_refs),
+                "sources": ["product_usage_events"],
+                "counts": {
+                    "repeated_information_requested": burden_usage_counts.get("repeated_information_requested", 0),
+                    "history_reexplained": burden_usage_counts.get("history_reexplained", 0),
+                } if learning_consent_active and not usage_events_truncated else {},
+                "evidence": repeated_entry_refs,
+                "reasons": ["repetition telemetry is observed interaction evidence, not proof of all repeated explanations"] if repeated_entry_refs else ["no_repeated_information_events_recorded_or_eligible"],
+            },
+            "clarification_burden": {
+                "status": "partial" if clarification_refs else "insufficient_evidence",
+                "evidence_count": len(clarification_refs),
+                "sources": ["product_usage_events"],
+                "evidence": clarification_refs,
+                "reasons": ["recorded unnecessary clarification and manual reconciliation events"] if clarification_refs else ["no_clarification_burden_events_recorded_or_eligible"],
+            },
+            "context_reuse": {
+                "status": "partial" if context_reuse_refs else "insufficient_evidence",
+                "evidence_count": len(context_reuse_refs),
+                "sources": ["product_usage_events"],
+                "success_count": context_reuse_success_count if learning_consent_active and not usage_events_truncated else None,
+                "failure_count": context_reuse_failure_count if learning_consent_active and not usage_events_truncated else None,
+                "success_rate": (
+                    round(context_reuse_success_count / (context_reuse_success_count + context_reuse_failure_count), 4)
+                    if context_reuse_success_count + context_reuse_failure_count > 0
+                    and learning_consent_active and not usage_events_truncated else None
+                ),
+                "evidence": context_reuse_refs,
+                "reasons": ["reuse success rate is descriptive and depends on complete event instrumentation"] if context_reuse_refs else ["no_context_reuse_events_recorded_or_eligible"],
             },
         },
     }
@@ -1508,6 +1561,11 @@ def collect_lcr_capability_evidence(
             "duration_comparison_count": len(duration_comparisons),
             "workflow_friction_event_counts": burden_usage_counts if learning_consent_active and not usage_events_truncated else {},
             "workflow_friction_evidence_count": len(burden_usage_refs),
+            "duplicate_entry_event_count": len(duplication_refs),
+            "repeated_information_event_count": len(repeated_entry_refs),
+            "clarification_burden_event_count": len(clarification_refs),
+            "context_reuse_success_count": context_reuse_success_count if learning_consent_active and not usage_events_truncated else None,
+            "context_reuse_failure_count": context_reuse_failure_count if learning_consent_active and not usage_events_truncated else None,
             "duration_comparisons": duration_comparisons,
             "caregiver_reported_effort_feedback_count": len(effort_feedback_refs),
             "capacity_assessment": {
