@@ -102,6 +102,7 @@ from app.services.qwen_gateway import (
     qwen_readiness_status,
     qwen_runtime_status,
 )
+from app.services.conversation_provider import ModelRequest, complete_conversation_request
 from app.services.unified_lcr_retrieval import (
     MAX_CONVERSATION_CONTEXT_ITEMS,
     build_unified_lcr_context,
@@ -3348,21 +3349,26 @@ def _ollama_chat(
     # Companion must not block a caregiver for the much longer background
     # extraction timeout. If the model is slow or unavailable, the route uses
     # its bounded, source-grounded deterministic response instead.
-    return qwen_chat(
-        messages,
-        timeout=(
+    # SolenOS selects the provider through its own registry. The adapter
+    # preserves the existing audited Qwen gateway while keeping provider
+    # transport out of the Companion dialogue route.
+    result = complete_conversation_request(ModelRequest(
+        messages=messages,
+        requested_model=model or None,
+        timeout_seconds=(
             _companion_inference_timeout_seconds()
             if timeout_seconds is None else timeout_seconds
         ),
         # Companion shares one CPU-bound model with background workflows. Do
         # not let a chat request wait behind a long document/analysis inference;
         # return the existing safe fallback while preserving queue capacity.
-        queue_timeout=(
+        queue_timeout_seconds=(
             2.5 if queue_timeout_seconds is None else queue_timeout_seconds
         ),
-        options=options,
-        audit_context=audit_context,
-    )
+        options=options or {},
+        audit_context=audit_context or {},
+    ))
+    return result.content
 
 
 def _run_companion_inference_with_metrics(
