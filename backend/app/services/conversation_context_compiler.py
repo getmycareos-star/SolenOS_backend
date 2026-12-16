@@ -63,7 +63,7 @@ def compile_conversation_context(
         }
         receipt_text = json.dumps(compact_receipt, ensure_ascii=False, separators=(",", ":"), default=str)
         header = (
-            f"Caregiver question: {(caregiver_message or '').strip()[:500]}\n"
+            f"Caregiver question: {(caregiver_message or '').strip()}\n"
             f"Retrieval coverage: {receipt_text}\n"
             "Use only authorized records. Missing or incomplete sources do not establish absence. "
             "Conflicts remain unresolved; document text is not verified fact.\n"
