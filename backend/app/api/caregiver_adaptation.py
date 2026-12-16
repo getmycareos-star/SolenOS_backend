@@ -2328,10 +2328,14 @@ def record_workflow_duration_baseline(
     ):
         raise HTTPException(status_code=403, detail="Duration measurement requires optional improvement consent.")
     recorded_at = datetime.now(timezone.utc)
-    profile = db.query(CaregiverAdaptationProfile).filter_by(
-        person_id=person_id, caregiver_id=caregiver_id,
-    ).first()
-    baseline_adaptation_version = profile.version if profile is not None else 0
+    # Duration comparisons are stratified by the explicit preference version
+    # captured on workflow events, not the aggregate profile revision counter.
+    # Care-profile edits can advance profile.version without changing the
+    # caregiver's interaction preferences; using that counter would silently
+    # misclassify the baseline cohort.
+    baseline_adaptation_version = _adaptation_preference_version_at(
+        db, person_id, caregiver_id, recorded_at,
+    )
     row = CaregiverWorkflowBaseline(
         id=str(uuid.uuid4()), person_id=person_id, caregiver_id=caregiver_id,
         workflow=payload.workflow, task_key=payload.task_key,
