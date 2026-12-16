@@ -583,7 +583,7 @@ def test_worker_processes_document_intake_job_without_qwen_output(tmp_path, monk
         person_id="person-test",
         caregiver_id="caregiver-test",
         task_text="Process saved document for caregiver review.",
-        context_text="",
+        context_text=json.dumps({"originating_request_id": "document-request-trace-001"}),
         evidence_ids_json=json.dumps(["evidence-document-1"]),
         workflow="document_intake",
         status="queued",
@@ -623,6 +623,7 @@ def test_worker_processes_document_intake_job_without_qwen_output(tmp_path, monk
     event = db.query(QwenJobEvent).filter_by(job_id=job_id, event_type="document_intake_completed").one()
     assert event.metadata_json["review_required"] is True
     assert event.metadata_json["written_to_lcr"] is False
+    assert event.metadata_json["originating_request_id"] == "document-request-trace-001"
     db.close()
 
 
