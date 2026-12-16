@@ -308,7 +308,7 @@ class AnthropicConversationProvider(_HTTPModelProvider):
 
     provider_id = "anthropic"
     capabilities = ProviderCapabilities(
-        structured_output=True,
+        structured_output=False,
         json_schema=False,
         tool_calling=False,
         streaming=False,
@@ -349,12 +349,10 @@ class AnthropicConversationProvider(_HTTPModelProvider):
         if "temperature" in request.options:
             payload["temperature"] = request.options["temperature"]
         if request.response_format is not None:
-            if not isinstance(request.response_format, str) or request.response_format not in {"json", "json_object"}:
-                raise HTTPException(
-                    status_code=503,
-                    detail={"code": "conversation_capability_unavailable", "message": "This Anthropic adapter currently supports JSON-object mode, not arbitrary JSON Schema output.", "missing_capabilities": ["json_schema"], "provider": self.provider_id},
-                )
-            payload["system"] = (payload.get("system", "") + "\n\nReturn only a valid JSON object.").strip()
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "conversation_capability_unavailable", "message": "This Anthropic adapter does not advertise guaranteed structured-output support.", "missing_capabilities": ["structured_output"], "provider": self.provider_id},
+            )
         data = self._post_json(
             os.getenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/") + "/v1/messages",
             headers={
