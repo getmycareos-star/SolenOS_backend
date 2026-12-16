@@ -26,6 +26,16 @@ from app.services.qwen_workflows import ENABLED_WORKFLOWS
 logger = logging.getLogger(__name__)
 
 
+def _job_originating_request_id(job: QwenBackgroundJob) -> str | None:
+    """Read only the opaque request ID retained in the durable job envelope."""
+    try:
+        context = json.loads(job.context_text or "{}")
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None
+    value = context.get("originating_request_id") if isinstance(context, dict) else None
+    return value.strip()[:128] if isinstance(value, str) and value.strip() else None
+
+
 def _qwen_exception_error_code(exc: Exception) -> str:
     """Persist a bounded, non-sensitive error code for both string and structured HTTP details."""
     if isinstance(exc, HTTPException):
@@ -1556,6 +1566,7 @@ async def process_one_qwen_job(job_id: str | None = None) -> bool:
                             "retry_delay_seconds": delay_seconds,
                             "unprocessed_page_numbers": pending_pages,
                             "written_to_lcr": False,
+                            "originating_request_id": _job_originating_request_id(job),
                         },
                     ))
                     db.commit()
@@ -1592,6 +1603,7 @@ async def process_one_qwen_job(job_id: str | None = None) -> bool:
                             "retry_exhausted_page_numbers": retry_exhausted_pages,
                             "remaining_window_page_numbers": remaining_window_pages,
                             "written_to_lcr": False,
+                            "originating_request_id": _job_originating_request_id(job),
                         },
                     ))
                     db.commit()
@@ -1614,6 +1626,7 @@ async def process_one_qwen_job(job_id: str | None = None) -> bool:
                             "retry_exhausted_page_numbers": retry_exhausted_pages,
                             "unprocessed_page_numbers": pending_pages,
                             "written_to_lcr": False,
+                            "originating_request_id": _job_originating_request_id(job),
                         },
                     ))
                     db.commit()
@@ -1650,6 +1663,7 @@ async def process_one_qwen_job(job_id: str | None = None) -> bool:
                     "analysis_count": len(completed),
                     "review_required": True,
                     "written_to_lcr": False,
+                    "originating_request_id": _job_originating_request_id(job),
                 },
             ))
             db.commit()
