@@ -28,6 +28,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.request_metrics import current_request_id
 from app.services.epistemic_contract import assertion_information_status
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
@@ -1721,7 +1722,11 @@ def _ensure_document_intake_job(db: Session, person_id: str, caregiver_id: str, 
         event_type="document_intake_queued",
         from_status=None,
         to_status="queued",
-        metadata_json={"source_evidence_id": evidence_id, "written_to_lcr": False},
+        metadata_json={
+            "source_evidence_id": evidence_id,
+            "written_to_lcr": False,
+            "originating_request_id": current_request_id(),
+        },
     ))
     return job
 
