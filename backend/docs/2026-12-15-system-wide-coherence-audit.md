@@ -218,3 +218,18 @@ Existing source contains PostgreSQL-oriented and browser journey tests, includin
 - Exact database migration head and trigger/RLS state in production.
 
 **Stage 1 conclusion:** SolenOS has several real shared boundaries—especially the Daily Care writer, multi-source LCR projection, unified Companion retrieval, governed AI proposal review and transaction-aware reconciliation. It is not yet justified to call the system fully unified. The active risks are multiple write implementations, a multi-source LCR projection whose downstream freshness must be proven, and missing full PostgreSQL/restart evidence for the end-to-end journeys. No production deployment was performed.
+
+## 10. Stage 2 implementation — request-to-reconciliation correlation
+
+The P2 observability gap is now partially implemented in backend `main`:
+
+- `RequestMetricsMiddleware` establishes an opaque request ID in a `ContextVar`, exposes it through `current_request_id()` to synchronous/asynchronous domain execution, returns it as `X-Request-ID`, and resets the context in `finally`. The ID contains no person, caregiver, or care content.
+- Daily Care persists the originating request ID in the durable `QwenBackgroundJob.context_text` and the `job_queued` lifecycle event metadata. The worker explicitly forwards that ID to `execute_care_continuity_reconciliation`; the coordinator records it under `CareContinuityExecutionReceipt.source_refs.trace.request_id`.
+- The execution fingerprint is computed before trace metadata is attached. Therefore a transport retry with a new request ID does not alter the care-operation fingerprint or create a second receipt. Replays return the original receipt's request ID, preserving the causal origin.
+- Document upload and document-intake retry creation now persist the originating request ID in job context; the queue lifecycle event also carries the ID. Document intake remains extraction/review-only: it does not create LCR assertions until explicit caregiver acceptance.
+- Tests were extended for middleware context propagation/reset, Daily Care request → queue event/job → reconciliation receipt continuity, and a PostgreSQL coordinator concurrency test that checks two concurrent retries return the same durable originating request ID. The PostgreSQL document-upload atomicity test also checks request-ID persistence on the job and queue event.
+
+**Important verification boundary:** these tests have been committed, but the current GitHub Actions runs are queued; no green result is claimed here. The PostgreSQL tests require the CI disposable PostgreSQL database. The Daily Care cross-layer request trace test in `test_daily_capture.py` uses that module's existing test fixture and is not a substitute for the separate PostgreSQL concurrency proof. Document worker completion and Companion retrieval correlation are not yet joined to this trace.
+
+**Remaining observability work:** add a stable trace reference to Companion retrieval audit records and correction-triggered dependency refreshes; propagate correlation through document page-window/retry events; then prove the complete request → job → source → receipt → retrieval chain with PostgreSQL and a fresh process.
+
