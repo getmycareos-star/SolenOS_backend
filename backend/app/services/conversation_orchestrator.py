@@ -108,6 +108,26 @@ def has_active_retrieved_conflict(context: Mapping[str, Any] | None) -> bool:
     return False
 
 
+def retrieval_is_complete(
+    coverage: Mapping[str, Any] | None,
+    *,
+    bypass: bool = False,
+) -> bool:
+    """Trust only the canonical retrieval receipt's complete-for-scope status."""
+    if bypass:
+        return True
+    if not isinstance(coverage, Mapping):
+        return False
+    return bool(
+        coverage.get("retrieval_completeness") == "complete_for_retrieval_scope"
+        and not coverage.get("context_truncated")
+        and not coverage.get("missing_required_sources")
+        and not coverage.get("failed_sources")
+        and not coverage.get("more_available_sources")
+        and not coverage.get("selection_truncated_sources")
+    )
+
+
 def decide_dialogue(
     intent: TurnIntent,
     *,
