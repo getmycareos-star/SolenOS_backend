@@ -2607,7 +2607,6 @@ def get_caregiver_adaptation_outcomes(
             if duration_comparisons and not duration_sample_truncated
             else "not_available"
         ),
-        "duration_sample_truncated": duration_sample_truncated if learning_consent_active else False,
         "duration_interpretation_limit": (
             "Elapsed time includes caregiver interaction, pauses, device activity and network or server waiting. "
             "It is not active caregiver effort and cannot be reported as time saved."
