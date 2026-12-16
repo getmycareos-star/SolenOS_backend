@@ -161,6 +161,62 @@ def _handoff_snapshot_dependency_edges(
     return edges, incomplete
 
 
+def _appointment_workspace_revision_dependency_edges(
+    revision: Any,
+) -> tuple[list[Any], bool]:
+    """Bind an immutable appointment-workspace revision to its parent and sources."""
+    revision_id = str(getattr(revision, "id", "") or "").strip()
+    record_id = str(getattr(revision, "record_id", "") or "").strip()
+    if not revision_id or not record_id:
+        return [], True
+    edges = [SimpleNamespace(
+        id=f"appointment-workspace-revision-parent:{revision_id}",
+        source_type="appointment_workspace_revision",
+        source_id=revision_id,
+        relationship_type="derived_from",
+        target_type="appointment_workspace_record",
+        target_id=record_id,
+    )]
+    payload = getattr(revision, "payload", None)
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except (TypeError, ValueError):
+            return edges, True
+    if not isinstance(payload, dict):
+        return edges, True
+    appointment_id = str(payload.get("appointmentId") or payload.get("appointment_id") or "").strip()
+    if appointment_id:
+        edges.append(SimpleNamespace(
+            id=f"appointment-workspace-revision-appointment:{revision_id}:{appointment_id}",
+            source_type="appointment_workspace_revision",
+            source_id=revision_id,
+            relationship_type="depends_on",
+            target_type="appointment",
+            target_id=appointment_id,
+        ))
+    evidence_ids = payload.get("attachedEvidenceIds", payload.get("attached_evidence_ids", []))
+    if evidence_ids is None:
+        evidence_ids = []
+    if not isinstance(evidence_ids, list):
+        return edges, True
+    incomplete = False
+    for index, evidence_id in enumerate(evidence_ids):
+        if not isinstance(evidence_id, str) or not evidence_id.strip():
+            incomplete = True
+            continue
+        normalized_id = evidence_id.strip()
+        edges.append(SimpleNamespace(
+            id=f"appointment-workspace-revision-evidence:{revision_id}:{index}:{normalized_id}",
+            source_type="appointment_workspace_revision",
+            source_id=revision_id,
+            relationship_type="uses_as_evidence",
+            target_type="evidence",
+            target_id=normalized_id,
+        ))
+    return edges, incomplete
+
+
 def _dependency_consumer_kind(record_type: str) -> str:
     value = str(record_type or "").casefold()
     if "appointment" in value:
@@ -259,6 +315,9 @@ def _load_correction_dependency_edges(
     handoff_revision_rows = db.query(HandoffDraftRevision).filter(
         HandoffDraftRevision.person_id == person_id,
     ).order_by(HandoffDraftRevision.created_at.asc(), HandoffDraftRevision.id.asc()).limit(bounded_limit + 1).all()
+    appointment_workspace_revision_rows = db.query(AppointmentWorkspaceRevision).filter(
+        AppointmentWorkspaceRevision.person_id == person_id,
+    ).order_by(AppointmentWorkspaceRevision.changed_at.asc(), AppointmentWorkspaceRevision.id.asc()).limit(bounded_limit + 1).all()
 
     truncated = any(
         len(rows) > bounded_limit
@@ -270,6 +329,7 @@ def _load_correction_dependency_edges(
             daily_intelligence_rows, significance_rows, action_outcome_rows,
             open_loop_rows, open_loop_dependency_rows, open_loop_intelligence_rows,
             handoff_draft_rows, handoff_revision_rows,
+            appointment_workspace_revision_rows,
         )
     )
     legacy_decision_edges: list[Any] = []
@@ -380,6 +440,10 @@ def _load_correction_dependency_edges(
         truncated = True
 
     edges: list[Any] = list(relationship_rows[:bounded_limit]) + legacy_decision_edges
+    for revision in appointment_workspace_revision_rows[:bounded_limit]:
+        revision_edges, revision_incomplete = _appointment_workspace_revision_dependency_edges(revision)
+        edges.extend(revision_edges)
+        truncated = truncated or revision_incomplete
     for draft in handoff_draft_rows[:bounded_limit]:
         draft_edges, draft_incomplete = _handoff_snapshot_dependency_edges(
             draft.source_snapshot,
