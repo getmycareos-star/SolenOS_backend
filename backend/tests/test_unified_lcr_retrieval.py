@@ -4641,17 +4641,61 @@ def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_i
                     id="eleanor-fall-event", person_id=person_id,
                     event_type="daily_observation", status="recorded",
                     occurred_at=datetime(2026, 11, 1, 9, 15, tzinfo=UTC),
+                    occurred_at_precision="exact",
+                    occurred_at_timezone="UTC",
+                    time_provenance="caregiver_reported_event_time",
+                    recorded_at=datetime(2026, 12, 10, 9, 0, tzinfo=UTC),
                     title="Eleanor fell in the bathroom",
-                    description="Daughter reported a fall in the bathroom.",
+                    description="Daughter reported a fall in the bathroom; she did not witness it and cannot confirm the exact time.",
                     evidence_ids=[], created_by_caregiver_id=daughter_id,
                 ),
                 CareEvent(
                     id="eleanor-near-fall-event", person_id=person_id,
                     event_type="daily_observation", status="recorded",
                     occurred_at=datetime(2026, 11, 18, 19, 30, tzinfo=UTC),
+                    occurred_at_precision="approximate",
+                    occurred_at_timezone="UTC",
+                    time_provenance="caregiver_reported_approximate",
+                    recorded_at=datetime(2026, 11, 19, 8, 0, tzinfo=UTC),
                     title="Eleanor nearly fell by the stairs",
                     description="Son reported that Eleanor lost balance but did not fall.",
                     evidence_ids=[], created_by_caregiver_id=son_id,
+                ),
+                CareAssertion(
+                    id="eleanor-daughter-fall-date-report",
+                    person_id=person_id,
+                    subject_type="person",
+                    subject_id=person_id,
+                    field="fall_occurred_at",
+                    assertion_kind="historical_report",
+                    asserted_value="2026-11-01",
+                    source_event_id="eleanor-fall-event",
+                    source_label="Daughter",
+                    source_text="I believe the fall happened on November 1.",
+                    source_context={"reporter_role": "daughter", "date_precision": "reported_date"},
+                    event_time_text="November 1",
+                    evidence_ids=[],
+                    assertion_status="reported",
+                    epistemic_state="reported",
+                    created_by_caregiver_id=daughter_id,
+                ),
+                CareAssertion(
+                    id="eleanor-son-fall-date-report",
+                    person_id=person_id,
+                    subject_type="person",
+                    subject_id=person_id,
+                    field="fall_occurred_at",
+                    assertion_kind="historical_report",
+                    asserted_value="2026-11-02",
+                    source_event_id="eleanor-fall-event",
+                    source_label="Son",
+                    source_text="I remember the fall being on November 2.",
+                    source_context={"reporter_role": "son", "date_precision": "reported_date"},
+                    event_time_text="November 2",
+                    evidence_ids=[],
+                    assertion_status="reported",
+                    epistemic_state="reported",
+                    created_by_caregiver_id=son_id,
                 ),
                 CareAssertion(
                     id="eleanor-historical-medication",
@@ -4711,8 +4755,18 @@ def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_i
             conversation_text = " ".join(str(row.get("content") or "") for row in conversation_rows)
 
             assert {"eleanor-fall-event", "eleanor-near-fall-event"}.issubset(event_ids)
+            events_by_id = {str(row["id"]): row for row in event_rows}
+            assert events_by_id["eleanor-fall-event"]["recorded_at"] > events_by_id["eleanor-fall-event"]["occurred_at"]
+            assert events_by_id["eleanor-fall-event"]["occurred_at_precision"] == "exact"
+            assert events_by_id["eleanor-near-fall-event"]["occurred_at_precision"] == "approximate"
+            assert "did not witness it" in events_by_id["eleanor-fall-event"]["description"]
             assertion_rows = context["sources"]["assertions"]["items"]
             assertions_by_id = {str(row["id"]): row for row in assertion_rows}
+            assert {"eleanor-daughter-fall-date-report", "eleanor-son-fall-date-report"}.issubset(assertions_by_id)
+            assert assertions_by_id["eleanor-daughter-fall-date-report"]["asserted_value"] == "2026-11-01"
+            assert assertions_by_id["eleanor-son-fall-date-report"]["asserted_value"] == "2026-11-02"
+            assert assertions_by_id["eleanor-daughter-fall-date-report"]["source_label"] == "Daughter"
+            assert assertions_by_id["eleanor-son-fall-date-report"]["source_label"] == "Son"
             assert "eleanor-historical-medication" in assertions_by_id
             assert assertions_by_id["eleanor-historical-medication"]["epistemic_state"] == "reported"
             assert assertions_by_id["eleanor-historical-medication"]["source_context"]["freshness_status"] == "historical"
