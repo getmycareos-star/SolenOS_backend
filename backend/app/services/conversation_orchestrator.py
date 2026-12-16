@@ -130,17 +130,17 @@ def decide_dialogue(
             ask_saved_question=False,
             preserve_uncertainty=True,
         )
-    if intent.category == "historical_question" and evidence_count == 0:
-        return DialogueDecision(
-            "state_not_found",
-            "No relevant authorized evidence was supplied to this turn.",
-            ask_saved_question=False,
-            preserve_uncertainty=True,
-        )
     if not retrieval_complete:
         return DialogueDecision(
             "qualified_answer",
             "Retrieval is incomplete; absence of retrieved evidence is not evidence of absence.",
+            ask_saved_question=False,
+            preserve_uncertainty=True,
+        )
+    if intent.category == "historical_question" and evidence_count == 0:
+        return DialogueDecision(
+            "state_not_found",
+            "No relevant authorized evidence was supplied to this turn.",
             ask_saved_question=False,
             preserve_uncertainty=True,
         )
