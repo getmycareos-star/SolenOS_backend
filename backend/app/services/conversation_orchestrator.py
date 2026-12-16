@@ -123,6 +123,57 @@ def decide_dialogue(
     )
 
 
+def load_dialogue_state(raw: str | None) -> dict[str, Any]:
+    """Load bounded, versioned state; malformed legacy state degrades to empty."""
+    import json
+
+    try:
+        value = json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        return {"schema_version": 1, "active_topic_message_id": None, "last_turn": None}
+    if not isinstance(value, dict) or value.get("schema_version") != 1:
+        return {"schema_version": 1, "active_topic_message_id": None, "last_turn": None}
+    active_id = value.get("active_topic_message_id")
+    if not isinstance(active_id, str) or len(active_id) > 64:
+        active_id = None
+    last_turn = value.get("last_turn")
+    if not isinstance(last_turn, dict):
+        last_turn = None
+    return {
+        "schema_version": 1,
+        "active_topic_message_id": active_id,
+        "last_turn": last_turn,
+    }
+
+
+def advance_dialogue_state(
+    current: Mapping[str, Any] | None,
+    *,
+    intent: TurnIntent,
+    decision: DialogueDecision,
+    user_message_id: str,
+    timestamp: str,
+) -> dict[str, Any]:
+    """Advance dialogue pointers without copying chat text into care data."""
+    prior = load_dialogue_state(__import__("json").dumps(dict(current or {})))
+    active_topic_id = prior.get("active_topic_message_id")
+    if intent.category != "follow_up":
+        active_topic_id = user_message_id
+    return {
+        "schema_version": 1,
+        "active_topic_message_id": active_topic_id or user_message_id,
+        "last_turn": {
+            "user_message_id": user_message_id,
+            "intent": intent.category,
+            "intent_confidence": intent.confidence,
+            "decision": decision.action,
+            "occurred_at": timestamp,
+            "conversation_text_is_lcr_evidence": False,
+            "lcr_write_permitted": False,
+        },
+    }
+
+
 def execute_conversation_turn(
     *,
     messages: Sequence[Mapping[str, Any]],
