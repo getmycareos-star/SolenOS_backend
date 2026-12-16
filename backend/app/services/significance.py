@@ -36,7 +36,7 @@ from app.core.care_taxonomy import (
 # identifiers. Keep the accepted event taxonomy and its domain assignment in
 # one place so scoring and caregiver-facing interpretation cannot drift.
 SIGNIFICANCE_ALGORITHM_VERSION = "care-significance-evidence-v6-conservative-baseline"
-SIGNIFICANCE_SOURCE_SNAPSHOT_VERSION = "care-significance-source-snapshot.v5"
+SIGNIFICANCE_SOURCE_SNAPSHOT_VERSION = "care-significance-source-snapshot.v6"
 
 
 def verify_significance_source_snapshot(snapshot, expected_fingerprint=None):
@@ -1074,6 +1074,15 @@ def assess_change(
             "quick_check_in_domains": QUICK_CHECK_IN_FUNCTIONAL_DOMAINS,
         },
         "person_id": str(person_id),
+        # Currentness is a required dependency for using CareAssertion rows.
+        # Persist its outcome in the fingerprint so an assessment that had to
+        # omit assertions cannot be mistaken for a complete source review.
+        "source_coverage": {
+            "care_assertions": {
+                "status": "available" if currentness_established else "unavailable_currentness_check",
+                "current_assertions_in_scope": len(relevant_assertions),
+            },
+        },
         "change": {
             "id": str(change.id),
             "subject_type": change.subject_type,
@@ -1171,6 +1180,7 @@ def assess_change(
         "baseline": fingerprint_payload["baseline"],
         "comparison": comparison,
         "events": source_snapshot,
+        "source_coverage": fingerprint_payload["source_coverage"],
         "source_records": source_reference_snapshot,
         "fingerprint_payload": fingerprint_payload,
         "fingerprint_sha256": evidence_fingerprint,
