@@ -307,3 +307,6 @@ def test_intent_classifier_distinguishes_uncertain_reports_from_caregiver_prefer
     caregiver_preference = classify_turn_intent("I prefer to receive updates in the evening.")
     assert caregiver_preference.category == "caregiver_preference"
     assert caregiver_preference.requires_review is False
+    decision = decide_dialogue(caregiver_preference, evidence_count=0, retrieval_complete=False)
+    assert decision.action == "conversational_acknowledgement"
+    assert decision.lcr_write_permitted is False
