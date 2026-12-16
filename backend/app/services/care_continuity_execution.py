@@ -1228,6 +1228,10 @@ def _persist_correction_dependency_reassessments(
         "impact_complete": impact.get("impact_complete") is True,
         "semantic_review_created_count": semantic_review_created,
         "semantic_review_existing_count": semantic_review_existing,
+        "trace": {
+            "request_id": trace_request_id,
+            "correction_revision_sha256": correction_revision_sha256,
+        },
     }
 
 
