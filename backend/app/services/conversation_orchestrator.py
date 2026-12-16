@@ -64,6 +64,37 @@ def classify_turn_intent(text: str) -> TurnIntent:
     return TurnIntent("general", "low", "no_specific_signal")
 
 
+def has_active_retrieved_conflict(context: Mapping[str, Any] | None) -> bool:
+    """Detect only retrieved contradictions that still have unresolved scope."""
+    if not isinstance(context, Mapping):
+        return False
+    sources = context.get("sources")
+    if not isinstance(sources, Mapping):
+        return False
+    source = sources.get("contradictions")
+    if not isinstance(source, Mapping) or source.get("status") not in {"available", "empty"}:
+        return False
+    items = source.get("items")
+    if not isinstance(items, list):
+        return False
+    active_states = {
+        "unresolved", "open", "reopened", "qualified",
+        "partially_resolved", "contested", "pending", "in_review",
+    }
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        status = str(item.get("resolution_status") or "").strip().casefold()
+        if status not in active_states:
+            continue
+        if status == "partially_resolved" and not str(item.get("unresolved_remainder") or "").strip():
+            # Partial resolution without an explicit remainder is malformed;
+            # it must not be used to imply a well-defined active conflict.
+            continue
+        return True
+    return False
+
+
 def decide_dialogue(
     intent: TurnIntent,
     *,
