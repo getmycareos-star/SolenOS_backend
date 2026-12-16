@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 import threading
 import uuid
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -753,6 +754,74 @@ def test_postgres_repeated_worker_crashes_exhaust_retry_budget(monkeypatch):
         with SessionLocal() as db:
             db.query(QwenJobEvent).filter_by(job_id=job_id).delete(synchronize_session=False)
             db.query(QwenBackgroundJob).filter_by(id=job_id).delete(synchronize_session=False)
+            db.query(Caregiver).filter_by(id=caregiver_id).delete(synchronize_session=False)
+            db.query(CareStateRevision).filter_by(person_id=person_id).delete(synchronize_session=False)
+            db.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
+            db.commit()
+
+
+def test_document_worker_failure_marks_only_incomplete_extractions_failed():
+    person_id = f"document-failure-person-{uuid.uuid4().hex}"
+    caregiver_id = f"document-failure-caregiver-{uuid.uuid4().hex}"
+    pending_evidence_id = f"pending-evidence-{uuid.uuid4().hex}"
+    completed_evidence_id = f"completed-evidence-{uuid.uuid4().hex}"
+    analysis_ids = []
+    try:
+        with SessionLocal() as db:
+            db.add(Person(id=person_id, name="Document failure recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id,
+                name="Document failure caregiver",
+                relationship="family",
+                person_id=person_id,
+            ))
+            db.flush()
+            pending = CaptureAnalysis(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                source_evidence_id=pending_evidence_id,
+                source_text="",
+                extraction_status="queued",
+                candidates={"kind": "document_extraction_v1"},
+                execution_status={"extraction": "processing"},
+            )
+            completed = CaptureAnalysis(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                source_evidence_id=completed_evidence_id,
+                source_text="Verified extracted text",
+                extraction_status="available",
+                candidates={"kind": "document_extraction_v1"},
+                execution_status={"extraction": "available"},
+            )
+            db.add_all([pending, completed])
+            db.flush()
+            analysis_ids = [pending.id, completed.id]
+            job = SimpleNamespace(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                evidence_ids_json=json.dumps([pending_evidence_id, completed_evidence_id]),
+            )
+
+            updated = worker._mark_document_intake_failure(
+                db, job, "worker_crash_retry_exhausted"
+            )
+            db.commit()
+
+            assert updated == 1
+            db.expire_all()
+            pending = db.query(CaptureAnalysis).filter_by(id=analysis_ids[0]).one()
+            completed = db.query(CaptureAnalysis).filter_by(id=analysis_ids[1]).one()
+            assert pending.extraction_status == "failed"
+            assert pending.execution_status["extraction"] == "failed"
+            assert pending.execution_status["document_intake"] == "failed"
+            assert pending.execution_status["document_intake_error_code"] == "worker_crash_retry_exhausted"
+            assert completed.extraction_status == "available"
+            assert completed.execution_status["extraction"] == "available"
+    finally:
+        with SessionLocal() as db:
+            db.query(CaptureAnalysis).filter(CaptureAnalysis.id.in_(analysis_ids or ["__none__"])).delete(synchronize_session=False)
             db.query(Caregiver).filter_by(id=caregiver_id).delete(synchronize_session=False)
             db.query(CareStateRevision).filter_by(person_id=person_id).delete(synchronize_session=False)
             db.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
