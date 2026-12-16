@@ -55,8 +55,11 @@ def compile_conversation_context(
     if len(header) >= max_chars:
         # Preserve the actual coverage status even if a source inventory is unusually large.
         compact_receipt = {
-            key: value for key, value in receipt.items()
-            if key != "sources"
+            "retrieval_completeness": receipt["retrieval_completeness"],
+            "answer_restriction": receipt["answer_restriction"],
+            "context_truncated_before_compilation": receipt["context_truncated_before_compilation"],
+            "missing_required_sources": receipt["missing_required_sources"][:8],
+            "failed_sources": receipt["failed_sources"][:8],
         }
         receipt_text = json.dumps(compact_receipt, ensure_ascii=False, separators=(",", ":"), default=str)
         header = (
