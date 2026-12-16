@@ -12498,7 +12498,12 @@ async def companion_message(
             "intent_rule": turn_intent.matched_rule,
             "decision": dialogue_decision.action,
             "decision_rationale": dialogue_decision.rationale,
-            "ask_question": dialogue_decision.ask_question,
+            "ask_saved_question": dialogue_decision.ask_saved_question,
+            "clarification_policy": (
+                "ask_one_backend_approved_question"
+                if dialogue_decision.ask_saved_question
+                else "ask_one_only_if_an_essential_detail_is_missing"
+            ),
             "preserve_uncertainty": dialogue_decision.preserve_uncertainty,
             "lcr_write_permitted": False,
             "conversation_text_is_lcr_evidence": False,
