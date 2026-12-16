@@ -12507,9 +12507,16 @@ async def companion_message(
                 + list(source_document_analysis_ids)
             )),
             retrieval_complete=bool(
-                lcr_context_coverage.get("prompt_context_complete", False)
-                and not context_truncated
-                and not lcr_context_coverage.get("failed_sources")
+                identity_question
+                or social_only
+                or (
+                    model_retrieval_coverage.get("retrieval_completeness") == "complete_for_retrieval_scope"
+                    and not model_retrieval_coverage.get("context_truncated")
+                    and not model_retrieval_coverage.get("missing_required_sources")
+                    and not model_retrieval_coverage.get("failed_sources")
+                    and not model_retrieval_coverage.get("more_available_sources")
+                    and not model_retrieval_coverage.get("selection_truncated_sources")
+                )
             ),
             required_question_pending=bool(caregiver_question_queue_lines),
             has_conflicts=has_active_retrieved_conflict(shared_lcr_context),
