@@ -104,17 +104,21 @@ def test_orchestrator_normalizes_provider_result(monkeypatch):
 
     observed = {}
 
-    def complete(request):
-        observed["request"] = request
-        return ModelResponse(
-            content="  A grounded answer.  ",
-            provider="test-provider",
-            model="test-model",
-            usage={"input_tokens": 10, "output_tokens": 5},
-            finish_reason="stop",
-        )
+    class FakeProvider:
+        provider_id = "test-provider"
+        capabilities = orchestrator.get_conversation_provider().capabilities
 
-    monkeypatch.setattr(orchestrator, "complete_conversation_request", complete)
+        def complete(self, request):
+            observed["request"] = request
+            return ModelResponse(
+                content="  A grounded answer.  ",
+                provider="test-provider",
+                model="test-model",
+                usage={"input_tokens": 10, "output_tokens": 5},
+                finish_reason="stop",
+            )
+
+    monkeypatch.setattr(orchestrator, "get_conversation_provider", lambda: FakeProvider())
     result = execute_conversation_turn(
         messages=[{"role": "user", "content": "Question"}],
         audit_context={"person_id": "person-1"},
