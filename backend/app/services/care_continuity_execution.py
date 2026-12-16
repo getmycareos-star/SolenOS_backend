@@ -126,11 +126,9 @@ def _handoff_snapshot_dependency_edges(
         return [], True
     records = snapshot.get("source_records")
     if not isinstance(records, list):
-        return [], bool(
-            snapshot.get("source_records_omitted_count")
-            or snapshot.get("omitted_source_count")
-            or snapshot.get("model_context_omitted_source_count")
-        )
+        # Legacy or malformed snapshots without an explicit source list cannot
+        # establish that no sources were used. Treat them as incomplete.
+        return [], True
     edges: list[Any] = []
     incomplete = False
     for index, record in enumerate(records):
