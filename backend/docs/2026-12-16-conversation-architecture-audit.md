@@ -82,6 +82,7 @@ The provider boundary deliberately delegates Qwen transport to the existing audi
 - `backend/app/services/conversation_provider.py`: Qwen, OpenAI, and Anthropic synchronous text adapters; normalized transport errors; explicit capabilities; model identity; provider capability discovery.
 - `backend/app/services/conversation_orchestrator.py`: deterministic intent classification, conflict-aware dialogue decisions, provider resolution/capability validation, normalized model results, provider-neutral inference telemetry, and bounded dialogue-state helpers.
 - `backend/app/services/conversation_context_compiler.py`: whole-line evidence packing, retrieval coverage preservation, deterministic truncation notice, and SHA-256 line-selection manifest.
+- `backend/app/services/solenos_communication_contract.py` and `backend/app/services/solenos_workflow_instructions.py`: moved the shared identity/authority/personality contract and specialist routing under SolenOS-owned module names. Legacy `qwen_system_prompt.py` and `qwen_specialized_prompts.py` now re-export compatibility symbols. The orchestrator applies the same SolenOS identity and specialist contracts to OpenAI/Anthropic; the Qwen gateway applies those same modules on the Qwen path.
 - `backend/app/models/collaboration.py` and `backend/alembic/versions/20261216_03_conversation_dialogue_state.py`: durable session-scoped dialogue pointers and last-turn policy state, separate from the LCR.
 - `backend/app/api/collaboration.py`: Companion routes through the orchestrator, uses provider-neutral request budgets, pins old active-topic messages for referential follow-ups, compiles bounded evidence context, and persists provider/dialogue/context metadata atomically with the response.
 - `backend/alembic/env.py`: registers the collaboration model for migration metadata.
@@ -92,7 +93,7 @@ The provider boundary deliberately delegates Qwen transport to the existing audi
 1. Execute the new provider and orchestration tests on main; fix failures before enabling provider selection in production.
 2. Run PostgreSQL migration validation for `20261216_03_conversation_dialogue_state` and exercise turn persistence, idempotent replay, and RLS/session isolation.
 3. Complete extraction of the Companion lifecycle from the 14k-line API module into explicit SolenOS orchestration services without duplicating retrieval or safety logic.
-4. Move the remaining SolenOS identity/behavioural contract runtime out of Qwen-named prompt ownership while retaining backward compatibility for specialist Qwen-only workflows.
+4. Remove remaining Qwen-named workflow-catalog dependencies from SolenOS instruction routing where safe; preserve legacy imports while ensuring the policy source remains SolenOS-owned.
 5. Extend dialogue state to track pending clarifications and topic resolution with evidence-backed transitions; do not infer resolution from model wording alone.
 6. Extend context compiler tests for contradictory records, corrections, permission changes, and long-gap topic retrieval.
 7. Implement provider-neutral output validation and durable provider-neutral inference receipts; current telemetry is structured logging plus response metadata, not a dedicated append-only inference ledger.
