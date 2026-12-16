@@ -11,6 +11,30 @@ from app.models.qwen_background_job import QwenBackgroundJob, QwenJobEvent
 from app.services import qwen_background_worker as worker
 
 
+def test_qwen_http_request_timeout_is_retryable():
+    from fastapi import HTTPException
+
+    assert worker._is_permanent_qwen_http_error(
+        HTTPException(status_code=408, detail="provider request timed out")
+    ) is False
+
+
+def test_qwen_http_rate_limit_is_retryable():
+    from fastapi import HTTPException
+
+    assert worker._is_permanent_qwen_http_error(
+        HTTPException(status_code=429, detail="provider rate limited")
+    ) is False
+
+
+def test_qwen_http_validation_error_is_permanent():
+    from fastapi import HTTPException
+
+    assert worker._is_permanent_qwen_http_error(
+        HTTPException(status_code=422, detail="invalid request")
+    ) is True
+
+
 def test_background_classifier_accepts_only_enabled_workflows(monkeypatch):
     monkeypatch.setattr(
         worker,
