@@ -69,7 +69,7 @@ def test_care_understanding_discards_unverifiable_fragments_and_links(monkeypatc
             {"text": "The fall caused the call.", "causation_claimed": False},
         ],
     }
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *_args, **_kwargs: json.dumps(model_output))
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *_args, **_kwargs: json.dumps(model_output))
 
     result = collaboration.qwen_care_understanding(_request(), request=None, db=None)
 
@@ -88,7 +88,7 @@ def test_care_understanding_rejects_unauthorized_request_before_qwen(monkeypatch
         called = True
         return "{}"
 
-    monkeypatch.setattr(collaboration, "qwen_chat", fake_qwen)
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", fake_qwen)
     with pytest.raises(HTTPException) as error:
         collaboration.qwen_care_understanding(_request(), request=None, db=None)
 
@@ -98,7 +98,7 @@ def test_care_understanding_rejects_unauthorized_request_before_qwen(monkeypatch
 
 def test_care_understanding_fails_closed_on_malformed_qwen_output(monkeypatch):
     _allow(monkeypatch)
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *_args, **_kwargs: "not-json")
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *_args, **_kwargs: "not-json")
 
     with pytest.raises(HTTPException) as error:
         collaboration.qwen_care_understanding(_request(), request=None, db=None)
@@ -121,7 +121,7 @@ def test_care_understanding_does_not_accept_unverifiable_fragments(monkeypatch):
         "non_care_facts": [],
         "possible_links": [],
     }
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *_args, **_kwargs: json.dumps(model_output))
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *_args, **_kwargs: json.dumps(model_output))
 
     result = collaboration.qwen_care_understanding(_request(), request=None, db=None)
 
@@ -169,7 +169,7 @@ def test_care_understanding_rejects_invalid_field_types_enums_and_oversized_valu
             "causation_claimed": True,
         }],
     }
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *_args, **_kwargs: json.dumps(model_output))
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *_args, **_kwargs: json.dumps(model_output))
 
     result = collaboration.qwen_care_understanding(_request(), request=None, db=None)
 
@@ -210,7 +210,7 @@ def test_care_understanding_rejects_paraphrases_even_with_a_valid_raw_fragment(m
         "non_care_facts": [],
         "possible_links": [],
     }
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *_args, **_kwargs: json.dumps(model_output))
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *_args, **_kwargs: json.dumps(model_output))
 
     result = collaboration.qwen_care_understanding(_request(), request=None, db=None)
 
@@ -253,7 +253,7 @@ def test_care_understanding_does_not_label_explicit_causal_source_as_noncausal_l
             "causation_claimed": False,
         }],
     }
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *_args, **_kwargs: json.dumps(model_output))
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *_args, **_kwargs: json.dumps(model_output))
     result = collaboration.qwen_care_understanding(payload, request=None, db=None)
     assert result["understanding"]["possible_links"] == []
 
@@ -276,7 +276,7 @@ def test_causal_wording_is_rejected_even_when_model_denies_causation(monkeypatch
             "causation_claimed": False,
         }],
     }
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *_args, **_kwargs: json.dumps(model_output))
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *_args, **_kwargs: json.dumps(model_output))
 
     result = collaboration.qwen_care_understanding(payload, request=None, db=None)
 
@@ -305,7 +305,7 @@ def test_care_understanding_does_not_drop_source_negation(monkeypatch):
         "non_care_facts": [],
         "possible_links": [],
     }
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *_args, **_kwargs: json.dumps(model_output))
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *_args, **_kwargs: json.dumps(model_output))
 
     result = collaboration.qwen_care_understanding(payload, request=None, db=None)
 
@@ -340,7 +340,7 @@ def test_care_understanding_preserves_positive_claim_after_unrelated_negated_cla
         "non_care_facts": [],
         "possible_links": [],
     }
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *_args, **_kwargs: json.dumps(model_output))
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *_args, **_kwargs: json.dumps(model_output))
 
     result = collaboration.qwen_care_understanding(payload, request=None, db=None)
 
