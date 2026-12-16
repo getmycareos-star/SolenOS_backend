@@ -126,7 +126,11 @@ def _handoff_snapshot_dependency_edges(
         return [], True
     records = snapshot.get("source_records")
     if not isinstance(records, list):
-        return [], bool(snapshot.get("source_records_omitted_count") or snapshot.get("omitted_source_count"))
+        return [], bool(
+            snapshot.get("source_records_omitted_count")
+            or snapshot.get("omitted_source_count")
+            or snapshot.get("model_context_omitted_source_count")
+        )
     edges: list[Any] = []
     incomplete = False
     for index, record in enumerate(records):
@@ -148,7 +152,10 @@ def _handoff_snapshot_dependency_edges(
             target_id=source_id,
         ))
     omitted = snapshot.get("omitted_source_references")
-    omitted_count = snapshot.get("omitted_source_count", snapshot.get("source_records_omitted_count", 0))
+    omitted_count = snapshot.get(
+        "omitted_source_count",
+        snapshot.get("source_records_omitted_count", snapshot.get("model_context_omitted_source_count", 0)),
+    )
     if (isinstance(omitted, list) and omitted) or (
         isinstance(omitted_count, int) and not isinstance(omitted_count, bool) and omitted_count > 0
     ):
