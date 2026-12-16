@@ -265,7 +265,7 @@ class OpenAIConversationProvider(_HTTPModelProvider):
             "model": model,
             "messages": [dict(message) for message in request.messages],
             "temperature": request.options.get("temperature", 0.2),
-            "max_tokens": request.options.get("num_predict", 700),
+            "max_completion_tokens": request.options.get("num_predict", 700),
         }
         if request.response_format is not None:
             if not isinstance(request.response_format, str) or request.response_format not in {"json", "json_object"}:
