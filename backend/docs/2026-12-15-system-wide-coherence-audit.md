@@ -224,6 +224,7 @@ Existing source contains PostgreSQL-oriented and browser journey tests, includin
 The P2 observability gap is now partially implemented in backend `main`:
 
 - `RequestMetricsMiddleware` establishes an opaque request ID in a `ContextVar`, exposes it through `current_request_id()` to synchronous/asynchronous domain execution, returns it as `X-Request-ID`, and resets the context in `finally`. The ID contains no person, caregiver, or care content.
+- Frontend `src/api/client.ts` now retains the backend `X-Request-ID` on `ApiResponseError.requestId` without copying raw backend details into caregiver-facing error text. Its source-level routing verification script asserts this contract.
 - Daily Care persists the originating request ID in the durable `QwenBackgroundJob.context_text` and the `job_queued` lifecycle event metadata. The worker explicitly forwards that ID to `execute_care_continuity_reconciliation`; the coordinator records it under `CareContinuityExecutionReceipt.source_refs.trace.request_id`.
 - The execution fingerprint is computed before trace metadata is attached. Therefore a transport retry with a new request ID does not alter the care-operation fingerprint or create a second receipt. Replays return the original receipt's request ID, preserving the causal origin.
 - Document upload and document-intake retry creation now persist the originating request ID in job context; the queue lifecycle event also carries the ID. Document intake remains extraction/review-only: it does not create LCR assertions until explicit caregiver acceptance.
