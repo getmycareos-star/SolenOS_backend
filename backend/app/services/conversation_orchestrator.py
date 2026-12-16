@@ -87,10 +87,6 @@ def has_active_retrieved_conflict(context: Mapping[str, Any] | None) -> bool:
         status = str(item.get("resolution_status") or "").strip().casefold()
         if status not in active_states:
             continue
-        if status == "partially_resolved" and not str(item.get("unresolved_remainder") or "").strip():
-            # Partial resolution without an explicit remainder is malformed;
-            # it must not be used to imply a well-defined active conflict.
-            continue
         return True
     return False
 
