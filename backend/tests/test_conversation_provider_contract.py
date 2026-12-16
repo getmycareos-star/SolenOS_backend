@@ -37,6 +37,12 @@ def test_model_request_marks_structured_output_as_required():
     )
     assert "structured_output" in request.required_capabilities
 
+    schema_request = conversation_provider.ModelRequest(
+        messages=[{"role": "user", "content": "Return schema-constrained JSON"}],
+        response_format={"type": "object", "properties": {"answer": {"type": "string"}}},
+    )
+    assert schema_request.required_capabilities == frozenset({"structured_output", "json_schema"})
+
 
 def test_qwen_adapter_preserves_existing_audited_gateway_contract(monkeypatch):
     observed = {}
