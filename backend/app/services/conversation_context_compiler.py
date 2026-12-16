@@ -39,7 +39,10 @@ def compile_conversation_context(
         "failed_sources": list(coverage.get("failed_sources") or [])[:30],
         "more_available_sources": list(coverage.get("more_available_sources") or [])[:30],
         "selection_truncated_sources": list(coverage.get("selection_truncated_sources") or [])[:30],
-        "source_limits": coverage.get("source_limits") if isinstance(coverage.get("source_limits"), dict) else {},
+        "source_limits": (
+            coverage.get("source_limits")
+            if isinstance(coverage.get("source_limits"), (dict, list)) else {}
+        ),
         "sources": coverage.get("sources") if isinstance(coverage.get("sources"), dict) else {},
     }
     receipt_text = json.dumps(receipt, ensure_ascii=False, separators=(",", ":"), default=str)
