@@ -37,6 +37,8 @@ class ConversationSession(Base):
     caregiver_id = Column(String, ForeignKey("caregivers.id"), nullable=False, index=True)
     title = Column(String, nullable=True)
     status = Column(String, nullable=False, default="active")
+    # SolenOS-owned dialogue continuity only. This is not LCR content or model memory.
+    dialogue_state_json = Column(Text, nullable=False, default="{}", server_default="{}")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
