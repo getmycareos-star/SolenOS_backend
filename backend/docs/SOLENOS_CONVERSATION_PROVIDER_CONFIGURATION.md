@@ -8,6 +8,8 @@ Companion provider selection is controlled by SolenOS. Set `SOLENOS_CONVERSATION
 
 There is no automatic provider fallback. An unknown, unconfigured, unavailable, or capability-incompatible provider fails closed and the Companion route may use only its existing source-grounded deterministic fallback.
 
+The SolenOS-owned identity, personality, information-stewardship, and workflow-specialist instructions are applied before every provider call. The Qwen gateway and hosted adapters use the same SolenOS policy modules; provider adapters do not define a separate product personality.
+
 ## Qwen
 
 Required runtime configuration remains owned by the existing Qwen gateway, including its Ollama base URL and model settings. The adapter delegates inference and inference-failure receipts to that gateway.
