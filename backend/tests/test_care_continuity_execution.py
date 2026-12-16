@@ -1983,7 +1983,14 @@ def test_correction_dependency_outcomes_capture_consumer_and_prerequisite_revisi
         "existing_count": 0,
         "impacted_count": 1,
         "impact_complete": True,
+        "semantic_review_created_count": 0,
+        "semantic_review_existing_count": 0,
+        "trace": {
+            "request_id": "request-correction-vector",
+            "correction_revision_sha256": result["trace"]["correction_revision_sha256"],
+        },
     }
+    assert len(result["trace"]["correction_revision_sha256"]) == 64
     outcome = next(
         item for call in db.add.call_args_list
         for item in call.args
