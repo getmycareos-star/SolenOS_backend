@@ -57,7 +57,7 @@ PROPERTIES = {
     "task_elapsed_ms", "adaptation_version", "failure_code", "source_kind", "surface",
     "result_count_bucket", "correction_kind", "latency_bucket", "entry_point", "action",
     "purpose", "decision", "requested_status", "reuse_result", "clarification_reason", "detection_scope",
-    "matched_source_count", "duplicate_kind",
+    "matched_source_count", "duplicate_kind", "response_latency_ms",
 }
 
 class UsageEvent(BaseModel):
@@ -145,12 +145,12 @@ def _properties(value):
     for key, item in value.items():
         if key not in PROPERTIES: raise HTTPException(status_code=422, detail="Unsupported usage event property.")
         if isinstance(item, bool):
-            if key == "task_elapsed_ms":
-                raise HTTPException(status_code=422, detail="Task elapsed time must be an integer duration.")
+            if key in {"task_elapsed_ms", "response_latency_ms"}:
+                raise HTTPException(status_code=422, detail="Measured durations must be integer milliseconds.")
             result[key] = item
         elif isinstance(item, int) and (
-            (-100000 <= item <= 100000 and key != "task_elapsed_ms")
-            or (key == "task_elapsed_ms" and 0 <= item <= 1800000)
+            (-100000 <= item <= 100000 and key not in {"task_elapsed_ms", "response_latency_ms"})
+            or (key in {"task_elapsed_ms", "response_latency_ms"} and 0 <= item <= 1800000)
         ): result[key] = item
         elif isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", item): result[key] = item
         else: raise HTTPException(status_code=422, detail="Usage event property value is invalid.")
@@ -533,6 +533,13 @@ def ingest_usage_events(payload: UsageBatch, request: Request, db: Session = Dep
             if occurred < now - timedelta(days=30) or occurred > now + timedelta(minutes=5):
                 raise HTTPException(status_code=422, detail="Usage event timestamp is outside the accepted window.")
             properties = _properties(item.properties)
+            if "response_latency_ms" in properties and item.event_name not in {
+                "context_reuse_succeeded", "context_reuse_failed",
+            }:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Response latency is valid only for historical context-reuse events.",
+                )
             has_task_key = "task_key" in properties
             has_task_instance = "task_instance_id" in properties
             if has_task_key != has_task_instance:
