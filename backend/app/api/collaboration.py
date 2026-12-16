@@ -88,7 +88,7 @@ from app.models.reminder import CareReminder
 from app.models.privacy_delivery import AuditLogEvent, NotificationReadReceipt
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput, QwenJobEvent, QwenSafetyEvaluation
 from app.models.ai_output_governance import AIOutputRejection, AISafetyCheck
-from app.services.qwen_system_prompt import SOLENOS_OPERATING_CONTRACT_VERSION
+from app.services.solenos_communication_contract import SOLENOS_OPERATING_CONTRACT_VERSION
 from app.models.time_location import Appointment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.services.qwen_workflows import QwenWorkflow
