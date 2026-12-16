@@ -2453,47 +2453,10 @@ def get_caregiver_adaptation_outcomes(
             ProductUsageEvent.occurred_at.asc(),
             ProductUsageEvent.id.asc(),
         ).limit(2001).all()
-        duration_sample_truncated = len(usage_events) > 2000
-        # Pair by a stable task-instance identity. Duplicate starts or
-        # completions make that instance ambiguous and must not be converted
-        # into a duration sample by overwriting whichever event arrived first.
-        task_events: dict[
-            tuple[str, str, str],
-            dict[str, list[tuple[datetime, int]]],
-        ] = {}
-        for usage in usage_events[:2000]:
-            properties = usage.properties if isinstance(usage.properties, dict) else {}
-            task_key = properties.get("task_key")
-            instance_id = properties.get("task_instance_id")
-            adaptation_version = properties.get("adaptation_version")
-            if (
-                not isinstance(task_key, str) or not task_key.strip()
-                or not isinstance(instance_id, str) or not instance_id.strip()
-                or isinstance(adaptation_version, bool) or not isinstance(adaptation_version, int)
-                or adaptation_version < 0
-            ):
-                continue
-            instance_key = (usage.workflow, task_key, instance_id)
-            bucket = task_events.setdefault(instance_key, {"starts": [], "completions": []})
-            event = (usage.occurred_at, adaptation_version)
-            if usage.event_name == "workflow_started":
-                bucket["starts"].append(event)
-            elif usage.event_name == "workflow_completed":
-                bucket["completions"].append(event)
-
-        durations: dict[tuple[str, str, int], list[tuple[int, datetime]]] = {}
-        for (workflow, task_key, _instance_id), events in task_events.items():
-            if len(events["starts"]) != 1 or len(events["completions"]) != 1:
-                continue
-            started_at, started_version = events["starts"][0]
-            completed_at, completed_version = events["completions"][0]
-            if completed_version != started_version or completed_at <= started_at:
-                continue
-            seconds = int((completed_at - started_at).total_seconds())
-            if 5 <= seconds <= 14400:
-                durations.setdefault((workflow, task_key, started_version), []).append(
-                    (seconds, started_at)
-                )
+        from app.services.workflow_duration_measurement import pair_workflow_duration_events
+        durations, duration_sample_truncated = pair_workflow_duration_events(
+            usage_events, max_events=2000,
+        )
 
         baselines = db.query(CaregiverWorkflowBaseline).filter(
             CaregiverWorkflowBaseline.person_id == person_id,
@@ -2510,8 +2473,8 @@ def get_caregiver_adaptation_outcomes(
                 continue
             versioned_samples = [
                 (version, sorted(
-                    seconds for seconds, started_at in samples
-                    if started_at >= baseline.recorded_at
+                    sample[0] for sample in samples
+                    if sample[1] >= baseline.recorded_at
                 ))
                 for (workflow, task_key, version), samples in durations.items()
                 if (workflow, task_key) == key
