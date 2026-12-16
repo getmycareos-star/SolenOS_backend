@@ -8,6 +8,7 @@ from app.core.database import Base
 from app.models import cuaf as _cuaf_models  # register CUAF tables in migration metadata
 from app.models import plugins as _plugin_models  # register plugin tables in migration metadata
 from app.models import calendar_intelligence as _calendar_models  # register calendar intelligence tables
+from app.models import collaboration as _collaboration_models  # register Companion dialogue-state columns
 from app.core.database_config import configure_database_url, is_railway_runtime, resolve_migration_database_url
 
 config = context.config
