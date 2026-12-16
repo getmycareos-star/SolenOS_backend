@@ -127,34 +127,34 @@ def decide_dialogue(
         return DialogueDecision(
             "acknowledge_correction_for_review",
             "A correction is conversational input and requires the governed review path before changing care information.",
-            ask_question=False,
+            ask_saved_question=False,
             preserve_uncertainty=True,
         )
     if intent.category == "historical_question" and evidence_count == 0:
         return DialogueDecision(
             "state_not_found",
             "No relevant authorized evidence was supplied to this turn.",
-            ask_question=False,
+            ask_saved_question=False,
             preserve_uncertainty=True,
         )
     if not retrieval_complete:
         return DialogueDecision(
             "qualified_answer",
             "Retrieval is incomplete; absence of retrieved evidence is not evidence of absence.",
-            ask_question=False,
+            ask_saved_question=False,
             preserve_uncertainty=True,
         )
     if intent.category in {"observation", "preference"}:
         return DialogueDecision(
             "conversational_acknowledgement",
             "New observations and preferences remain conversational unless separately submitted through the governed care-record workflow.",
-            ask_question=False,
+            ask_saved_question=False,
             preserve_uncertainty=True,
         )
     return DialogueDecision(
         "answer_or_clarify",
         "Answer from available authorized evidence; ask only if one essential detail is missing.",
-        ask_question=False,
+        ask_saved_question=False,
         preserve_uncertainty=True,
     )
 
