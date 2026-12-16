@@ -2414,21 +2414,36 @@ def recover_pending_situation_captures(
     receipts and never commits; the caller owns the retry transaction.
     """
     bounded_limit = max(1, min(int(limit or 100), 500))
+    pending_query = db.query(CareContinuityExecutionReceipt).filter(
+        CareContinuityExecutionReceipt.person_id == person_id,
+        CareContinuityExecutionReceipt.workflow == "situation_capture_pending",
+        CareContinuityExecutionReceipt.status == "awaiting_reconciliation",
+    )
+    # Count independently from the bounded claim. A large backlog must not
+    # materialize every append-only receipt into application memory.
+    pending_count = pending_query.count()
+    if not pending_count:
+        return {"status": "no_pending_work", "pending_count": 0, "recovered_count": 0, "skipped_count": 0}
+    # Claim a bounded batch and hold its row locks until the caller commits.
+    # PostgreSQL SKIP LOCKED lets concurrent reassessment requests work on
+    # different captures instead of duplicating expensive reconciliation.
     pending_receipts = (
-        db.query(CareContinuityExecutionReceipt)
-        .filter(
-            CareContinuityExecutionReceipt.person_id == person_id,
-            CareContinuityExecutionReceipt.workflow == "situation_capture_pending",
-            CareContinuityExecutionReceipt.status == "awaiting_reconciliation",
-        )
+        pending_query
         .order_by(
             CareContinuityExecutionReceipt.created_at.asc(),
             CareContinuityExecutionReceipt.id.asc(),
         )
+        .limit(bounded_limit)
+        .with_for_update(skip_locked=True)
         .all()
     )
     if not pending_receipts:
-        return {"status": "no_pending_work", "pending_count": 0, "recovered_count": 0, "skipped_count": 0}
+        return {
+            "status": "work_claimed_elsewhere",
+            "pending_count": pending_count,
+            "recovered_count": 0,
+            "skipped_count": 0,
+        }
 
     completed_receipts = (
         db.query(CareContinuityExecutionReceipt)
@@ -2508,7 +2523,7 @@ def recover_pending_situation_captures(
 
     return {
         "status": "completed" if recovered else "no_recoverable_work",
-        "pending_count": len(pending_receipts),
+        "pending_count": pending_count,
         "recovered_count": len(recovered),
         "skipped_count": skipped,
         "items": recovered,
