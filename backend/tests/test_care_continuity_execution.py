@@ -2154,8 +2154,16 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         changed_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
         payload={"attachedEvidenceIds": ["evidence-workspace"]},
     )
+    workspace_event_dependency = SimpleNamespace(
+        id="workspace-event-dependency",
+        source_type="appointment_workspace_record",
+        source_id="workspace-record-dependent",
+        relationship_type="depends_on",
+        target_type="care_event",
+        target_id="event-root",
+    )
     db = _session({
-        CareRecordRelationship: [],
+        CareRecordRelationship: [workspace_event_dependency],
         CareAssertion: [assertion],
         EvidenceClaimDependency: [claim_dependency],
         EvidenceClaimAssessment: [assessment],
@@ -2203,6 +2211,16 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         "appointment_workspace_revision", "workspace-revision-dependent", "uses_as_evidence",
         "evidence", "evidence-workspace",
     ) in pairs
+    impact = execution.build_typed_record_dependency_impact(
+        edges, "care_event", "event-root",
+    )
+    impacted_pairs = {
+        (item["record_type"], item["record_id"])
+        for item in impact["impacted_records"]
+    }
+    assert ("appointment_workspace_record", "workspace-record-dependent") in impacted_pairs
+    assert ("appointment_workspace_revision", "workspace-revision-dependent") in impacted_pairs
+    assert impact["impact_complete"] is True
 
 
 def test_completed_correction_reports_downstream_review_required_without_claiming_consumers_are_reassessed(monkeypatch):
