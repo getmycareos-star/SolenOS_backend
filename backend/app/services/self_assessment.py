@@ -999,6 +999,12 @@ def collect_lcr_capability_evidence(
     context_reuse_refs = _burden_refs_for({"context_reuse_succeeded", "context_reuse_failed"})
     context_reuse_success_count = burden_usage_counts.get("context_reuse_succeeded", 0)
     context_reuse_failure_count = burden_usage_counts.get("context_reuse_failed", 0)
+    workflow_friction_event_names = burden_event_names - {"context_reuse_succeeded"}
+    workflow_friction_refs = _burden_refs_for(workflow_friction_event_names)
+    workflow_friction_counts = {
+        name: burden_usage_counts.get(name, 0)
+        for name in sorted(workflow_friction_event_names)
+    }
     burden_usage_refs = [{
         "source": "product_usage_events",
         "ref": str(row.id),
@@ -1068,16 +1074,16 @@ def collect_lcr_capability_evidence(
             },
             "workflow_friction": {
                 "status": (
-                    "partial" if learning_consent_active and not usage_events_truncated and burden_usage_events
+                    "partial" if learning_consent_active and not usage_events_truncated and workflow_friction_refs
                     else "insufficient_evidence"
                 ),
-                "evidence_count": len(burden_usage_refs),
+                "evidence_count": len(workflow_friction_refs),
                 "sources": ["product_usage_events"],
-                "counts": burden_usage_counts if learning_consent_active and not usage_events_truncated else {},
+                "counts": workflow_friction_counts if learning_consent_active and not usage_events_truncated else {},
                 "window_days": 30,
                 "reasons": (
                     ["observed_interaction_events_are_counts_not_proof_of_cognitive_or_emotional_burden"]
-                    if burden_usage_events else
+                    if workflow_friction_refs else
                     ["explicit_improvement_consent_inactive"] if not learning_consent_active else
                     ["product_usage_event_sample_truncated"] if usage_events_truncated else
                     ["no_eligible_interaction_friction_events_recorded"]
@@ -1565,8 +1571,8 @@ def collect_lcr_capability_evidence(
             "workflow_interaction_event_count": usage_event_count,
             "usage_event_sample_truncated": usage_events_truncated,
             "duration_comparison_count": len(duration_comparisons),
-            "workflow_friction_event_counts": burden_usage_counts if learning_consent_active and not usage_events_truncated else {},
-            "workflow_friction_evidence_count": len(burden_usage_refs),
+            "workflow_friction_event_counts": workflow_friction_counts if learning_consent_active and not usage_events_truncated else {},
+            "workflow_friction_evidence_count": len(workflow_friction_refs),
             "duplicate_entry_event_count": len(duplication_refs),
             "repeated_information_event_count": len(repeated_entry_refs),
             "clarification_burden_event_count": len(clarification_refs),
