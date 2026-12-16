@@ -5,12 +5,16 @@ It never treats chat text as LCR evidence and never performs care-record writes.
 """
 from __future__ import annotations
 
+import json
+import logging
 import re
 import time
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from .conversation_provider import ModelRequest, ModelResponse, complete_conversation_request
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -223,14 +227,42 @@ def execute_conversation_turn(
         audit_context=audit_context or {},
         required_capabilities=required_capabilities,
     )
-    response: ModelResponse = complete_conversation_request(request)
-    if not isinstance(response.content, str) or not response.content.strip():
-        raise ValueError("Provider returned an empty conversation turn")
+    try:
+        response: ModelResponse = complete_conversation_request(request)
+        if not isinstance(response.content, str) or not response.content.strip():
+            raise ValueError("Provider returned an empty conversation turn")
+    except Exception as exc:
+        logger.warning(
+            "solenos_conversation_inference %s",
+            json.dumps({
+                "event": "provider_turn_complete",
+                "request_id": (audit_context or {}).get("request_id"),
+                "outcome": "error",
+                "error_type": type(exc).__name__,
+                "duration_ms": max(0, round((time.perf_counter() - started) * 1000)),
+            }, separators=(",", ":"), sort_keys=True),
+        )
+        raise
+    duration_ms = max(0, round((time.perf_counter() - started) * 1000))
+    logger.info(
+        "solenos_conversation_inference %s",
+        json.dumps({
+            "event": "provider_turn_complete",
+            "request_id": (audit_context or {}).get("request_id"),
+            "outcome": "success",
+            "provider": response.provider,
+            "model": response.model,
+            "usage": dict(response.usage),
+            "finish_reason": response.finish_reason,
+            "required_capabilities": sorted(request.required_capabilities),
+            "duration_ms": duration_ms,
+        }, separators=(",", ":"), sort_keys=True),
+    )
     return ConversationTurnResult(
         content=response.content.strip(),
         provider=response.provider,
         model=response.model,
         usage=response.usage,
         finish_reason=response.finish_reason,
-        duration_ms=max(0, round((time.perf_counter() - started) * 1000)),
+        duration_ms=duration_ms,
     )
