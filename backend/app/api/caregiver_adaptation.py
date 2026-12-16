@@ -64,7 +64,7 @@ def _adaptation_preference_version_at(db: Session, person_id: str, caregiver_id:
             return int(latest.preference_version)
         # Old append-only revisions predate separate version dimensions.
         # Reconstruct the preference counter without rewriting those rows.
-        version = 1
+        version = 1 if history[0].change_source in {"explicit_preference", "restore"} else 0
         for revision in history[1:]:
             if revision.change_source in {"explicit_preference", "restore"}:
                 version += 1
