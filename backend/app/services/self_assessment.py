@@ -867,7 +867,7 @@ def collect_lcr_capability_evidence(
                 "validation_failed", "save_failed", "retrieval_empty",
                 "document_extraction_failed", "document_review_corrected",
                 "ai_suggestion_corrected", "ai_suggestion_rejected",
-                "navigation_repeated", "api_write_failed", "api_write_succeeded",
+                "navigation_repeated", "api_write_failed",
             ]),
         ).order_by(ProductUsageEvent.occurred_at.asc(), ProductUsageEvent.id.asc()).limit(2001).all()
         usage_events_truncated = len(usage_events) > 2000
@@ -965,7 +965,7 @@ def collect_lcr_capability_evidence(
         "retrieval_empty", "document_extraction_failed",
         "document_review_corrected", "ai_suggestion_corrected",
         "ai_suggestion_rejected", "navigation_repeated",
-        "api_write_failed", "api_write_succeeded",
+        "api_write_failed",
     }
     burden_usage_events = [
         row for row in usage_events
