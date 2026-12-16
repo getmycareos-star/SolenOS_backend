@@ -233,8 +233,8 @@ def execute_conversation_turn(
         required_capabilities=required_capabilities,
     )
     provider = get_conversation_provider()
-    validate_provider_capabilities(provider, request.required_capabilities)
     try:
+        validate_provider_capabilities(provider, request.required_capabilities)
         response: ModelResponse = provider.complete(request)
         if not isinstance(response.content, str) or not response.content.strip():
             raise ValueError("Provider returned an empty conversation turn")
