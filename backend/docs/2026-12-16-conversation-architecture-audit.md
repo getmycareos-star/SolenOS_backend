@@ -22,8 +22,8 @@ This audit is based on source inspection of the backend tree and the repository'
 ### Confirmed Qwen-specific dependencies
 
 - `backend/app/services/qwen_gateway.py` owns Ollama configuration, Qwen model validation, native Ollama request/response translation, queueing, timeout/resource bounds, inference audit receipts, and Qwen-specific response handling.
-- `backend/app/services/qwen_system_prompt.py` applies the shared SolenOS operating contract inside the Qwen gateway.
-- `backend/app/services/qwen_specialized_prompts.py` activates workflow-specific prompt responsibilities.
+- Shared identity, personality, information-stewardship, and specialist instructions now live in `solenos_communication_contract.py` and `solenos_workflow_instructions.py`. The old Qwen-named modules are compatibility re-exports only.
+- The Qwen gateway applies these SolenOS-owned contracts for Qwen requests; the central orchestrator applies the same contracts to OpenAI and Anthropic requests.
 - `backend/app/api/collaboration.py` imports Qwen gateway functions and previously called `qwen_chat` directly from its Companion inference helper.
 - The Companion route still constructs substantial workflow/context instructions itself. Communication policy and context preparation are therefore not yet fully separated from the route.
 - Other AI workflows also call `qwen_chat` directly, including Delta Engine and handoff draft generation. This is an inference dependency inventory, not proof that every such workflow belongs in the Companion provider selector.
@@ -31,7 +31,7 @@ This audit is based on source inspection of the backend tree and the repository'
 ### Identity and policy assets already owned by SolenOS
 
 - The repository contains SolenOS identity, personality, information-stewardship, and Companion identity-constitution assets.
-- These assets express product-owned rules, but their runtime assembly is coupled to Qwen-named prompt/gateway modules. The ownership is conceptually SolenOS; the execution boundary is not yet provider-neutral.
+- These assets express product-owned rules and now have SolenOS-named runtime modules. Provider-specific transport remains separate from policy assembly.
 
 ### Providers and channels
 
