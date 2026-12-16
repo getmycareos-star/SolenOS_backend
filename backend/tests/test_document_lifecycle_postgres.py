@@ -2159,3 +2159,54 @@ def test_postgres_concurrent_same_upload_retry_key_creates_one_evidence_row():
         stored = client.get(f"/api/v1/upload/{evidence_id}", headers=headers)
         assert stored.status_code == 200, stored.text
         assert stored.content == payload
+
+
+def test_postgres_upload_retry_key_rejects_changed_payload_without_mutating_original():
+    """A retry token cannot be repurposed to replace the bytes it originally saved."""
+    suffix = uuid.uuid4().hex
+    ingestion_key = f"pg-upload-payload-conflict-{suffix}"
+    original = b"Original caregiver document bytes. These must remain immutable."
+    changed = b"Different bytes submitted with the same retry key."
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/v1/sessions/anonymous",
+            json={"caregiver_name": "Upload conflict caregiver"},
+        )
+        assert created.status_code == 201, created.text
+        body = created.json()
+        headers = {"Authorization": f"Bearer {body['access_token']}"}
+        form = {
+            "person_id": body["person"]["id"],
+            "caregiver_id": body["caregiver"]["id"],
+            "evidence_type": "document",
+            "ingestion_key": ingestion_key,
+        }
+        saved = client.post(
+            "/api/v1/upload",
+            headers=headers,
+            data=form,
+            files={"file": ("immutable-note.txt", original, "text/plain")},
+        )
+        assert saved.status_code == 201, saved.text
+        evidence_id = saved.json()["evidence_id"]
+
+        conflict = client.post(
+            "/api/v1/upload",
+            headers=headers,
+            data=form,
+            files={"file": ("immutable-note.txt", changed, "text/plain")},
+        )
+        assert conflict.status_code == 409, conflict.text
+
+        retrieved = client.get(f"/api/v1/upload/{evidence_id}", headers=headers)
+        assert retrieved.status_code == 200, retrieved.text
+        assert retrieved.content == original
+        replay = client.post(
+            "/api/v1/upload",
+            headers=headers,
+            data=form,
+            files={"file": ("immutable-note.txt", original, "text/plain")},
+        )
+        assert replay.status_code == 201, replay.text
+        assert replay.json()["evidence_id"] == evidence_id
+        assert replay.json()["idempotent_replay"] is True
