@@ -41,10 +41,7 @@ def test_model_request_marks_structured_output_as_required():
 def test_qwen_adapter_preserves_existing_audited_gateway_contract(monkeypatch):
     observed = {}
 
-    monkeypatch.setattr(
-        "app.services.qwen_gateway.get_ollama_config",
-        lambda: ("http://ollama", "qwen3.5:4b", 30.0),
-    )
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen3.5:4b")
 
     def complete(messages, **kwargs):
         observed["messages"] = messages
