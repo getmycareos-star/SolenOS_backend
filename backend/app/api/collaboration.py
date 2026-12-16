@@ -14112,7 +14112,7 @@ async def companion_message(
     if current_bearer_session is None:
         db.rollback()
         raise HTTPException(status_code=401, detail="Your SolenOS session expired or was revoked before this response could be saved")
-    current_conversation = db.query(ConversationSession.id).filter(
+    current_conversation = db.query(ConversationSession).filter(
         ConversationSession.id == conversation_session_id,
         ConversationSession.person_id == person_id,
         ConversationSession.caregiver_id == caregiver_id,
