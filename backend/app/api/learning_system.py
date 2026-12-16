@@ -38,10 +38,26 @@ EVENTS = {
     "workflow_started", "workflow_completed", "workflow_abandoned", "validation_failed",
     "save_failed", "ai_suggestion_accepted", "ai_suggestion_corrected", "ai_suggestion_rejected",
     "retrieval_empty", "document_extraction_failed", "document_review_corrected",
-    "appointment_created", "handoff_shared", "navigation_repeated", "api_write_succeeded", "api_write_failed",
+    "appointment_created", "handoff_shared", "navigation_repeated",
+    "duplicate_entry_detected", "repeated_information_requested", "history_reexplained",
+    "unnecessary_clarification", "manual_reconciliation_required",
+    "context_reuse_succeeded", "context_reuse_failed",
+    "api_write_succeeded", "api_write_failed",
 }
-FAILURES = {"validation_failed", "save_failed", "retrieval_empty", "document_extraction_failed", "document_review_corrected", "ai_suggestion_corrected", "ai_suggestion_rejected", "api_write_failed"}
-PROPERTIES = {"stage", "attempt_count", "duration_bucket", "task_key", "task_instance_id", "task_elapsed_ms", "adaptation_version", "failure_code", "source_kind", "surface", "result_count_bucket", "correction_kind", "latency_bucket", "entry_point", "action", "purpose", "decision", "requested_status"}
+FAILURES = {
+    "validation_failed", "save_failed", "retrieval_empty", "document_extraction_failed",
+    "document_review_corrected", "ai_suggestion_corrected", "ai_suggestion_rejected",
+    "workflow_abandoned", "navigation_repeated", "duplicate_entry_detected",
+    "repeated_information_requested", "history_reexplained", "unnecessary_clarification",
+    "manual_reconciliation_required", "context_reuse_failed", "api_write_failed",
+}
+PROPERTIES = {
+    "stage", "attempt_count", "duration_bucket", "task_key", "task_instance_id",
+    "task_elapsed_ms", "adaptation_version", "failure_code", "source_kind", "surface",
+    "result_count_bucket", "correction_kind", "latency_bucket", "entry_point", "action",
+    "purpose", "decision", "requested_status", "reuse_result", "clarification_reason",
+    "matched_source_count", "duplicate_kind",
+}
 
 class UsageEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
