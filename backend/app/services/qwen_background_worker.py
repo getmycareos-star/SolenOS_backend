@@ -1432,17 +1432,20 @@ def _mark_document_intake_failure(
     ).with_for_update().all()
     updated = 0
     for analysis in analyses:
+        execution = dict(analysis.execution_status or {})
         if analysis.extraction_status != "available":
             analysis.extraction_status = "failed"
-            execution = dict(analysis.execution_status or {})
-            execution.update({
-                "extraction": "failed",
-                "document_intake": "failed",
-                "document_intake_error_code": str(error_code or "document_intake_failed")[:48],
-            })
-            analysis.execution_status = execution
-            db.add(analysis)
-            updated += 1
+            execution["extraction"] = "failed"
+        # Extraction and document understanding are separate stages. Preserve
+        # verified text when downstream interpretation failed, while exposing
+        # the terminal job failure independently.
+        execution.update({
+            "document_intake": "failed",
+            "document_intake_error_code": str(error_code or "document_intake_failed")[:48],
+        })
+        analysis.execution_status = execution
+        db.add(analysis)
+        updated += 1
     return updated
 
 async def process_one_qwen_job(job_id: str | None = None) -> bool:
