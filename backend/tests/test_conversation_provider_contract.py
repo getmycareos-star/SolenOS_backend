@@ -71,3 +71,113 @@ def test_qwen_adapter_preserves_existing_audited_gateway_contract(monkeypatch):
     assert observed["timeout"] == 8
     assert observed["queue_timeout"] == 1
     assert observed["audit_context"] == {"request_id": "test-request"}
+
+
+def test_openai_adapter_translates_messages_and_normalizes_usage(monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-test")
+    observed = {}
+
+    def handler(request):
+        observed["url"] = str(request.url)
+        observed["headers"] = dict(request.headers)
+        observed["body"] = __import__("json").loads(request.content)
+        return httpx.Response(200, json={
+            "model": "gpt-test",
+            "choices": [{"message": {"content": "Answer"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 12, "completion_tokens": 7},
+        })
+
+    response = conversation_provider.OpenAIConversationProvider(
+        transport=httpx.MockTransport(handler)
+    ).complete(conversation_provider.ModelRequest(
+        messages=[
+            {"role": "system", "content": "SolenOS rules"},
+            {"role": "user", "content": "Question"},
+        ],
+        options={"temperature": 0.1, "num_predict": 200},
+    ))
+    assert response.content == "Answer"
+    assert response.provider == "openai"
+    assert response.usage == {"input_tokens": 12, "output_tokens": 7}
+    assert observed["body"]["model"] == "gpt-test"
+    assert observed["headers"]["authorization"] == "Bearer test-key"
+
+
+def test_anthropic_adapter_separates_system_and_conversation_messages(monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setenv("ANTHROPIC_MODEL", "claude-test")
+    observed = {}
+
+    def handler(request):
+        observed["headers"] = dict(request.headers)
+        observed["body"] = __import__("json").loads(request.content)
+        return httpx.Response(200, json={
+            "model": "claude-test",
+            "content": [{"type": "text", "text": "Grounded answer"}],
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": 15, "output_tokens": 9},
+        })
+
+    response = conversation_provider.AnthropicConversationProvider(
+        transport=httpx.MockTransport(handler)
+    ).complete(conversation_provider.ModelRequest(
+        messages=[
+            {"role": "system", "content": "SolenOS identity"},
+            {"role": "user", "content": "Question"},
+        ],
+        options={"temperature": 0.2, "num_predict": 250},
+    ))
+    assert response.content == "Grounded answer"
+    assert response.provider == "anthropic"
+    assert response.usage == {"input_tokens": 15, "output_tokens": 9}
+    assert observed["body"]["system"] == "SolenOS identity"
+    assert observed["body"]["messages"] == [{"role": "user", "content": "Question"}]
+    assert observed["headers"]["x-api-key"] == "test-key"
+
+
+def test_provider_http_failure_is_normalized_without_leaking_body(monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-test")
+
+    def handler(request):
+        return httpx.Response(429, json={"error": {"message": "private provider detail"}})
+
+    provider = conversation_provider.OpenAIConversationProvider(
+        transport=httpx.MockTransport(handler)
+    )
+    with pytest.raises(HTTPException) as error:
+        provider.complete(conversation_provider.ModelRequest(
+            messages=[{"role": "user", "content": "Question"}]
+        ))
+    assert error.value.status_code == 503
+    assert error.value.detail["code"] == "conversation_provider_rejected_request"
+    assert "private provider detail" not in str(error.value.detail)
+
+
+def test_provider_registry_has_three_explicit_adapters():
+    assert isinstance(conversation_provider._REGISTRY.resolve("qwen"), conversation_provider.QwenConversationProvider)
+    assert isinstance(conversation_provider._REGISTRY.resolve("openai"), conversation_provider.OpenAIConversationProvider)
+    assert isinstance(conversation_provider._REGISTRY.resolve("anthropic"), conversation_provider.AnthropicConversationProvider)
+
+
+def test_anthropic_and_openai_fail_closed_when_credentials_missing(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_MODEL", raising=False)
+    request = conversation_provider.ModelRequest(messages=[{"role": "user", "content": "Question"}])
+    for provider in (
+        conversation_provider.OpenAIConversationProvider(),
+        conversation_provider.AnthropicConversationProvider(),
+    ):
+        with pytest.raises(HTTPException) as error:
+            provider.complete(request)
+        assert error.value.status_code == 503
+        assert error.value.detail["code"] == "conversation_provider_not_configured"
