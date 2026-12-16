@@ -621,3 +621,75 @@ def test_provider_request_timeout_is_retried_then_bounded_on_postgresql(monkeypa
                 db.query(CareStateRevision).filter_by(person_id=person_id).delete(synchronize_session=False)
                 db.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
                 db.commit()
+
+
+def test_postgres_two_workers_cannot_claim_the_same_queued_job(monkeypatch):
+    """FOR UPDATE SKIP LOCKED permits one claimant while another worker is active."""
+    monkeypatch.setenv("SOLENOS_QWEN_WORKER_ENABLED", "false")
+    job_id = str(uuid.uuid4())
+    person_id = f"parallel-claim-person-{uuid.uuid4().hex}"
+    caregiver_id = f"parallel-claim-caregiver-{uuid.uuid4().hex}"
+    classifier_entered = threading.Event()
+    release_classifier = threading.Event()
+
+    async def blocked_permanent_classifier(*args, **kwargs):
+        classifier_entered.set()
+        assert release_classifier.wait(15), "classifier test gate was not released"
+        raise HTTPException(status_code=422, detail="deterministic invalid task")
+
+    monkeypatch.setattr(worker, "_classify_task", blocked_permanent_classifier)
+    try:
+        with SessionLocal() as db:
+            db.add(Person(id=person_id, name="Parallel claim recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id,
+                name="Parallel claim caregiver",
+                relationship="family",
+                person_id=person_id,
+            ))
+            db.flush()
+            db.add(QwenBackgroundJob(
+                id=job_id,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                task_text="A deterministic worker-claim test task.",
+                context_text="",
+                evidence_ids_json="[]",
+                source_event_ids_json="[]",
+                source_evidence_ids_json="[]",
+                status="queued",
+                attempt_count=0,
+                available_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+            ))
+            db.commit()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(asyncio.run, worker.process_one_qwen_job(job_id))
+            assert classifier_entered.wait(10), "first worker did not acquire the job"
+            # The first transaction has committed its processing lease and is
+            # blocked in classification. A second worker must skip the locked
+            # row rather than double-process it.
+            second = pool.submit(asyncio.run, worker.process_one_qwen_job(job_id))
+            assert second.result(timeout=10) is False
+            release_classifier.set()
+            assert first.result(timeout=20) is True
+
+        with SessionLocal() as db:
+            job = db.query(QwenBackgroundJob).filter_by(id=job_id).one()
+            assert job.status == "failed"
+            assert job.attempt_count == 1
+            assert job.locked_at is None
+            claimed = db.query(QwenJobEvent).filter_by(
+                job_id=job_id, event_type="job_claimed"
+            ).count()
+            assert claimed == 1
+    finally:
+        release_classifier.set()
+        with SessionLocal() as db:
+            db.query(QwenJobEvent).filter_by(job_id=job_id).delete(synchronize_session=False)
+            db.query(QwenBackgroundJob).filter_by(id=job_id).delete(synchronize_session=False)
+            db.query(Caregiver).filter_by(id=caregiver_id).delete(synchronize_session=False)
+            db.query(CareStateRevision).filter_by(person_id=person_id).delete(synchronize_session=False)
+            db.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
+            db.commit()
