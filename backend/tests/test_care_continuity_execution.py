@@ -20,6 +20,7 @@ from app.models.appointment_workspace import AppointmentWorkspaceRecord, Appoint
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
 from app.services import care_continuity_execution as execution
 from app.services.care_continuity_execution import _handoff_snapshot_dependency_edges
+from app.services.care_continuity_execution import _appointment_workspace_revision_dependency_edges
 from app.services.care_continuity import get_freshness
 
 
@@ -2627,3 +2628,48 @@ def test_recovery_claims_only_a_bounded_skip_locked_batch():
     for batch in (first_batch, second_batch, third_batch):
         assert batch.limit_value == 2
         assert batch.for_update_options == {"skip_locked": True}
+
+def test_appointment_workspace_revision_tracks_parent_appointment_and_evidence():
+    revision = SimpleNamespace(
+        id="workspace-revision-1",
+        record_id="workspace-1",
+        payload={
+            "appointmentId": "appointment-1",
+            "attachedEvidenceIds": ["evidence-1", "evidence-2"],
+        },
+    )
+
+    edges, incomplete = _appointment_workspace_revision_dependency_edges(revision)
+
+    assert incomplete is False
+    assert {
+        (edge.source_type, edge.source_id, edge.relationship_type, edge.target_type, edge.target_id)
+        for edge in edges
+    } == {
+        ("appointment_workspace_revision", "workspace-revision-1", "derived_from", "appointment_workspace_record", "workspace-1"),
+        ("appointment_workspace_revision", "workspace-revision-1", "depends_on", "appointment", "appointment-1"),
+        ("appointment_workspace_revision", "workspace-revision-1", "uses_as_evidence", "evidence", "evidence-1"),
+        ("appointment_workspace_revision", "workspace-revision-1", "uses_as_evidence", "evidence", "evidence-2"),
+    }
+
+
+def test_appointment_workspace_revision_malformed_sources_fail_closed():
+    malformed_payload = SimpleNamespace(
+        id="workspace-revision-2",
+        record_id="workspace-2",
+        payload={"attachedEvidenceIds": "not-a-list"},
+    )
+    missing_parent = SimpleNamespace(
+        id="workspace-revision-3",
+        record_id=None,
+        payload={"attachedEvidenceIds": []},
+    )
+
+    edges, incomplete = _appointment_workspace_revision_dependency_edges(malformed_payload)
+    missing_edges, missing_incomplete = _appointment_workspace_revision_dependency_edges(missing_parent)
+
+    assert len(edges) == 1
+    assert incomplete is True
+    assert missing_edges == []
+    assert missing_incomplete is True
+
