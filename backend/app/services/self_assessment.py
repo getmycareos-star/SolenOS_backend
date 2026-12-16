@@ -23,7 +23,7 @@ CAPABILITY_REGISTRY = (
     ("intelligence_quality", "Quality Engine and retrieval evaluation", ("grounding", "detection", "unsupported_conclusions")),
     ("caregiver_adaptation", "Caregiver Adaptation Engine", ("authorization", "integration", "usefulness")),
     ("early_identification", "Behavioural intelligence and longitudinal observations", ("longitudinal_evidence", "reviewed_changes")),
-    ("caregiver_burden_reduction", "Product learning, caregiver feedback and workflow telemetry", ("effort", "duplication", "repeated_entry")),
+    ("caregiver_burden_reduction", "Product learning, caregiver feedback and workflow telemetry", ("effort", "duplication", "repeated_entry", "clarification_burden", "context_reuse", "workflow_friction")),
     ("information_integration", "LCR context and source ingestion", ("source_coverage", "reconciliation", "lineage")),
     ("relationship_discovery", "Behavioural intelligence and temporal associations", ("evidence_links", "uncertainty", "review")),
     ("trust_and_reliability", "Persistence, authorization, provenance and dependencies", ("integrity", "isolation", "correction_propagation")),
@@ -714,6 +714,9 @@ def collect_lcr_capability_evidence(
                 "effort": (),
                 "duplication": (),
                 "repeated_entry": (),
+                "clarification_burden": (),
+                "context_reuse": (),
+                "workflow_friction": (),
             },
             "information_integration": {
                 "source_coverage": ("evidence", "assertions", "evidence_observations"),
