@@ -11141,9 +11141,14 @@ async def companion_message(
         # truncation. Resolve it only inside this authenticated session/person/
         # caregiver scope; it remains conversational context, never LCR evidence.
         active_topic_id = dialogue_state.get("active_topic_message_id")
-        if turn_intent.historical_retrieval and active_topic_id and not any(
-            str(getattr(row, "id", "")) == active_topic_id for row in prior_messages
-        ):
+        active_topic = next(
+            (
+                row for row in prior_messages
+                if str(getattr(row, "id", "")) == active_topic_id
+            ),
+            None,
+        )
+        if turn_intent.category == "follow_up" and active_topic_id and active_topic is None:
             active_topic = db.query(ConversationMessage).join(
                 ConversationSession,
                 ConversationMessage.session_id == ConversationSession.id,
@@ -11157,6 +11162,13 @@ async def companion_message(
             if active_topic is not None:
                 prior_messages = [active_topic, *prior_messages[:7]]
         retrieval_query = _context_query_with_history(user_text, prior_messages)
+        # Pin the last distinct user topic for referential follow-ups even when
+        # it falls outside the ordinary recent-message window. Assistant text
+        # is never used as a retrieval query or care evidence.
+        if turn_intent.category == "follow_up" and active_topic is not None:
+            active_topic_text = (active_topic.content or "").strip()[:500]
+            if active_topic_text and active_topic_text.casefold() not in retrieval_query.casefold():
+                retrieval_query = (retrieval_query + " " + active_topic_text).strip()
 
         # Recent-only retrieval can hide an older but directly relevant observation
         # behind a burst of unrelated daily notes. Supplement the recency window with
