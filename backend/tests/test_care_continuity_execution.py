@@ -1149,7 +1149,7 @@ def test_execution_fingerprint_is_stable_for_reordered_dictionary_keys():
     assert first == second
 
 
-def test_postgres_execution_receipt_is_persisted_and_concurrent_retries_are_idempotent():
+def test_postgres_execution_receipt_is_persisted_and_concurrent_retries_are_idempotent(monkeypatch):
     database_url = os.getenv("DATABASE_URL")
     database_name = urlparse(database_url).path.rsplit("/", 1)[-1].lower() if database_url else ""
     if not database_url or not any(token in database_name for token in ("test", "benchmark")):
@@ -1166,6 +1166,7 @@ def test_postgres_execution_receipt_is_persisted_and_concurrent_retries_are_idem
     caregiver_id = f"receipt-caregiver-{suffix}"
     evidence_id = f"receipt-evidence-{suffix}"
     event_id = f"receipt-event-{suffix}"
+    monkeypatch.setattr(execution, "current_request_id", lambda: f"postgres-request-{suffix}")
     barrier = Barrier(2)
 
     try:
@@ -1230,6 +1231,11 @@ def test_postgres_execution_receipt_is_persisted_and_concurrent_retries_are_idem
                 CareContinuityExecutionReceipt.workflow == "postgres_receipt_idempotency_test",
             ).count()
             assert receipt_count == 1
+            receipt = db.query(CareContinuityExecutionReceipt).filter(
+                CareContinuityExecutionReceipt.person_id == person_id,
+                CareContinuityExecutionReceipt.workflow == "postgres_receipt_idempotency_test",
+            ).one()
+            assert receipt.source_refs["trace"]["request_id"] == f"postgres-request-{suffix}"
     finally:
         with Session() as db:
             db.execute(delete(CareContinuityExecutionReceipt.__table__).where(CareContinuityExecutionReceipt.person_id == person_id))
