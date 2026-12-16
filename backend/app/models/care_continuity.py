@@ -119,6 +119,8 @@ class CareDependencyReassessment(Base):
     supersedes_id = Column(String(36), ForeignKey("care_dependency_reassessments.id", ondelete="RESTRICT"), nullable=True)
     review_rationale = Column(Text, nullable=True)
     reason_code = Column(String(80), nullable=False, default="prerequisite_corrected", server_default="prerequisite_corrected")
+    request_id = Column(String(64), nullable=True)
+    correction_revision_sha256 = Column(String(64), nullable=True)
     created_by_caregiver_id = Column(String, ForeignKey("caregivers.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
