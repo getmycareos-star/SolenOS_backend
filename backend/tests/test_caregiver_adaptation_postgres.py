@@ -820,6 +820,59 @@ def test_duration_baselines_require_consent_and_are_caregiver_scoped():
 
 
 
+def test_duration_baseline_uses_preference_version_not_total_profile_revision():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Versioned baseline recipient", "caregiver_name": "Versioned baseline caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    data = created.json()
+    headers = {"Authorization": "Bearer " + data["access_token"]}
+
+    with Session() as db:
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ), {"person_id": data["person"]["id"], "caregiver_id": data["caregiver"]["id"]})
+        db.add(ConsentRecord(
+            id=str(uuid.uuid4()), person_id=data["person"]["id"],
+            caregiver_id=data["caregiver"]["id"],
+            medical_disclaimer_acknowledged=True, privacy_model_acknowledged=True,
+            multi_caregiver_acknowledged=True, no_advertising_acknowledged=True,
+            data_improvement_consent=True, accepted_at=datetime.now(timezone.utc),
+        ))
+        db.add(CaregiverAdaptationProfile(
+            id=str(uuid.uuid4()), person_id=data["person"]["id"],
+            caregiver_id=data["caregiver"]["id"], version=4,
+            care_profile_version=3, revision_version=4,
+            preferences={"communication_style": "concise"},
+            capacity_state={}, adaptation_state={}, care_profile_state={"version": 3},
+        ))
+        db.add(CaregiverAdaptationRevision(
+            id=str(uuid.uuid4()), person_id=data["person"]["id"],
+            caregiver_id=data["caregiver"]["id"], version=4,
+            preference_version=1, care_profile_version=3,
+            snapshot={"preferences": {"communication_style": "concise"}, "care_profile_state": {"version": 3}},
+            change_source="care_profile_update",
+        ))
+        db.commit()
+
+    saved = client.post(
+        "/api/v1/caregiver/adaptation/duration-baselines",
+        headers=headers,
+        json={
+            "workflow": "daily_care", "task_key": "record_daily_update",
+            "baseline_seconds": 180, "baseline_method": "caregiver_estimate",
+            "sample_count": 1,
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    # Profile revision 4 includes three care-profile revisions; only one
+    # explicit preference revision has occurred and is the event cohort key.
+    assert saved.json()["adaptation_version"] == 1
+
+
 def test_duration_baseline_is_opt_in_and_persisted():
     client = TestClient(app)
     response = client.post("/api/v1/sessions/anonymous", json={
