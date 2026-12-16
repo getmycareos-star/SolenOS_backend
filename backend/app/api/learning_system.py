@@ -187,7 +187,7 @@ def _adaptation_version_at(db, person_id: str, caregiver_id: str, occurred_at: d
         CaregiverAdaptationRevision.id.asc(),
     ).all()
     if history:
-        preference_version = 1
+        preference_version = 1 if history[0].change_source in {"explicit_preference", "restore"} else 0
         for historical_revision in history[1:]:
             if historical_revision.change_source in {"explicit_preference", "restore"}:
                 preference_version += 1
