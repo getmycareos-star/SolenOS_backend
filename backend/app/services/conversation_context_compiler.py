@@ -73,9 +73,14 @@ def compile_conversation_context(
 
     selected: list[str] = []
     used = len(header)
+    truncation_notice = (
+        "\nSome candidate context was omitted to respect the conversation context budget. "
+        "Do not imply that the displayed context is the complete care history."
+    )
+    reserve_notice = len(truncation_notice) if normalized_lines else 0
     for line in normalized_lines:
         candidate_cost = len(line) + (1 if selected else 0)
-        if used + candidate_cost > max_chars:
+        if used + candidate_cost + reserve_notice > max_chars:
             break
         selected.append(line)
         used += candidate_cost
@@ -84,10 +89,7 @@ def compile_conversation_context(
     truncated = bool(receipt["context_truncated_before_compilation"] or omitted)
     body = "\n".join(selected) if selected else "No matching authorized care-record context was retrieved."
     if truncated:
-        body += (
-            "\nSome candidate context was omitted to respect the conversation context budget. "
-            "Do not imply that the displayed context is the complete care history."
-        )
+        body += truncation_notice
     rendered = header + body
     if len(rendered) > max_chars:
         raise AssertionError("Compiled conversation context exceeded its hard character budget")
