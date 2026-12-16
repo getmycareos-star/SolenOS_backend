@@ -337,7 +337,11 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
                 event_name=event_name,
                 workflow="companion",
                 outcome=outcome,
-                properties={"stage": "historical_recall"},
+                properties={
+                    "stage": "historical_recall",
+                    **({"response_latency_ms": 1250 if event_name == "context_reuse_succeeded" else 3000}
+                       if event_name in {"context_reuse_succeeded", "context_reuse_failed"} else {}),
+                },
                 occurred_at=now,
             ))
         db.commit()
@@ -369,6 +373,9 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert context_reuse["success_count"] == 1
     assert context_reuse["failure_count"] == 1
     assert context_reuse["success_rate"] == 0.5
+    assert context_reuse["response_latency_sample_count"] == 2
+    assert context_reuse["response_latency_median_ms"] == 2125
+    assert context_reuse["response_latency_interpretation"] == "browser_request_to_response_elapsed_time_not_total_caregiver_retrieval_effort"
     workflow_friction = burden["dimensions"]["workflow_friction"]
     assert workflow_friction["status"] == "partial"
     assert workflow_friction["counts"].get("context_reuse_succeeded", 0) == 0
