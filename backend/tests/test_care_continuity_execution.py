@@ -18,6 +18,7 @@ from app.models.care_continuity import CareAssertion, CareContinuityExecutionRec
 from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
+from app.models.open_loop import OpenLoopRecord
 from app.services import care_continuity_execution as execution
 from app.services.care_continuity_execution import _handoff_snapshot_dependency_edges
 from app.services.care_continuity_execution import _appointment_workspace_revision_dependency_edges
@@ -2154,6 +2155,18 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         changed_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
         payload={"attachedEvidenceIds": ["evidence-workspace"]},
     )
+    follow_up_loop = SimpleNamespace(
+        id="follow-up-loop-dependent",
+        evidence=[{
+            "record_type": "appointment_workspace",
+            "record_id": "workspace-record-dependent",
+            "workspace_revision_id": "workspace-revision-dependent",
+            "appointment_id": "appointment-dependent",
+            "source_type": "appointment_workspace_follow_up",
+            "evidence_ids": ["evidence-follow-up"],
+        }],
+        created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    )
     workspace_event_dependency = SimpleNamespace(
         id="workspace-event-dependency",
         source_type="appointment_workspace_record",
@@ -2169,6 +2182,7 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         EvidenceClaimAssessment: [assessment],
         CareEvent: [event],
         AppointmentWorkspaceRevision: [workspace_revision],
+        OpenLoopRecord: [follow_up_loop],
     })
 
     edges, truncated = execution._load_correction_dependency_edges(
@@ -2211,6 +2225,22 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         "appointment_workspace_revision", "workspace-revision-dependent", "uses_as_evidence",
         "evidence", "evidence-workspace",
     ) in pairs
+    assert (
+        "open_loop_record", "follow-up-loop-dependent", "informed_by",
+        "appointment_workspace_revision", "workspace-revision-dependent",
+    ) in pairs
+    assert (
+        "open_loop_record", "follow-up-loop-dependent", "informed_by",
+        "appointment_workspace_record", "workspace-record-dependent",
+    ) in pairs
+    assert (
+        "open_loop_record", "follow-up-loop-dependent", "informed_by",
+        "appointment", "appointment-dependent",
+    ) in pairs
+    assert (
+        "open_loop_record", "follow-up-loop-dependent", "uses_as_evidence",
+        "evidence", "evidence-follow-up",
+    ) in pairs
     impact = execution.build_typed_record_dependency_impact(
         edges, "care_event", "event-root",
     )
@@ -2220,6 +2250,7 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
     }
     assert ("appointment_workspace_record", "workspace-record-dependent") in impacted_pairs
     assert ("appointment_workspace_revision", "workspace-revision-dependent") in impacted_pairs
+    assert ("open_loop_record", "follow-up-loop-dependent") in impacted_pairs
     assert impact["impact_complete"] is True
 
 
