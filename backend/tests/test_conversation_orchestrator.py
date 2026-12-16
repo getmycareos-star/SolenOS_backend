@@ -39,6 +39,45 @@ def test_dialogue_decision_never_authorizes_lcr_writes():
         assert decision.lcr_write_permitted is False
 
 
+def test_active_retrieved_conflicts_drive_conflict_posture_without_treating_resolved_rows_as_open():
+    from app.services.conversation_orchestrator import has_active_retrieved_conflict
+
+    assert has_active_retrieved_conflict({
+        "sources": {
+            "contradictions": {
+                "status": "available",
+                "items": [{"resolution_status": "unresolved"}],
+            }
+        }
+    }) is True
+    # A partial resolution remains active even when legacy data omitted the
+    # explicit remainder; missing detail is not evidence of full resolution.
+    assert has_active_retrieved_conflict({
+        "sources": {
+            "contradictions": {
+                "status": "available",
+                "items": [{"resolution_status": "partially_resolved"}],
+            }
+        }
+    }) is True
+    assert has_active_retrieved_conflict({
+        "sources": {
+            "contradictions": {
+                "status": "available",
+                "items": [{"resolution_status": "resolved"}],
+            }
+        }
+    }) is False
+    assert has_active_retrieved_conflict({
+        "sources": {
+            "contradictions": {
+                "status": "unsearchable",
+                "items": [{"resolution_status": "unresolved"}],
+            }
+        }
+    }) is False
+
+
 def test_dialogue_decision_prioritizes_saved_question_and_conflict():
     intent = TurnIntent("general", "low", "no_specific_signal")
     saved = decide_dialogue(
