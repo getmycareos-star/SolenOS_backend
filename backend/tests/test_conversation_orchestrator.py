@@ -298,3 +298,12 @@ def test_retrieval_completeness_requires_complete_canonical_receipt_and_no_trunc
         assert retrieval_is_complete(candidate) is False
     assert retrieval_is_complete(None) is False
     assert retrieval_is_complete(None, bypass=True) is True
+
+
+def test_intent_classifier_distinguishes_uncertain_reports_from_caregiver_preferences():
+    uncertain = classify_turn_intent("I am not sure whether she took breakfast.")
+    assert uncertain.category == "uncertain_report"
+    assert uncertain.requires_review is True
+    caregiver_preference = classify_turn_intent("I prefer to receive updates in the evening.")
+    assert caregiver_preference.category == "caregiver_preference"
+    assert caregiver_preference.requires_review is False
