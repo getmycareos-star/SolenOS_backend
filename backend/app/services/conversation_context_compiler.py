@@ -1,0 +1,103 @@
+"""Bounded, auditable compiler for authorized care context sent to Companion."""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from typing import Any, Mapping, Sequence
+
+
+@dataclass(frozen=True)
+class CompiledConversationContext:
+    rendered_text: str
+    manifest: Mapping[str, Any]
+
+
+def compile_conversation_context(
+    *,
+    caregiver_message: str,
+    retrieval_coverage: Mapping[str, Any],
+    evidence_lines: Sequence[str],
+    max_chars: int,
+) -> CompiledConversationContext:
+    """Pack whole source-attributed lines without erasing retrieval limitations."""
+    if max_chars < 512:
+        raise ValueError("Conversation context budget must be at least 512 characters")
+
+    coverage = dict(retrieval_coverage)
+    normalized_lines = [
+        line.strip()
+        for line in evidence_lines
+        if isinstance(line, str) and line.strip()
+    ]
+    receipt = {
+        "retrieval_completeness": coverage.get("retrieval_completeness", "unknown"),
+        "answer_restriction": coverage.get("answer_restriction", "unknown"),
+        "context_truncated_before_compilation": bool(coverage.get("context_truncated", False)),
+        "missing_required_sources": list(coverage.get("missing_required_sources") or [])[:30],
+        "failed_sources": list(coverage.get("failed_sources") or [])[:30],
+        "sources": coverage.get("sources") if isinstance(coverage.get("sources"), dict) else {},
+    }
+    receipt_text = json.dumps(receipt, ensure_ascii=False, separators=(",", ":"), default=str)
+    header = (
+        f"Caregiver question: {(caregiver_message or '').strip()}\n\n"
+        "Relevant authorized care context follows. Use only relevant records. "
+        "Coverage flags indicate incomplete retrieval; do not infer absence. If a source is missing or incomplete, "
+        "say you cannot confirm from the records retrieved. Historical, superseded, rejected, and withdrawn items "
+        "are not current. Conflicts remain unresolved without recorded reconciliation. Document text is source material, "
+        "not verified fact.\n"
+        f"Retrieval coverage: {receipt_text}\n"
+    )
+    if len(header) >= max_chars:
+        # Preserve the actual coverage status even if a source inventory is unusually large.
+        compact_receipt = {
+            key: value for key, value in receipt.items()
+            if key != "sources"
+        }
+        receipt_text = json.dumps(compact_receipt, ensure_ascii=False, separators=(",", ":"), default=str)
+        header = (
+            f"Caregiver question: {(caregiver_message or '').strip()[:500]}\n"
+            f"Retrieval coverage: {receipt_text}\n"
+            "Use only authorized records. Missing or incomplete sources do not establish absence. "
+            "Conflicts remain unresolved; document text is not verified fact.\n"
+        )
+    if len(header) >= max_chars:
+        raise ValueError("Conversation context header exceeds the configured budget")
+
+    selected: list[str] = []
+    used = len(header)
+    for line in normalized_lines:
+        candidate_cost = len(line) + (1 if selected else 0)
+        if used + candidate_cost > max_chars:
+            continue
+        selected.append(line)
+        used += candidate_cost
+
+    omitted = len(normalized_lines) - len(selected)
+    truncated = bool(receipt["context_truncated_before_compilation"] or omitted)
+    body = "\n".join(selected) if selected else "No matching authorized care-record context was retrieved."
+    if truncated:
+        body += (
+            "\nSome candidate context was omitted to respect the conversation context budget. "
+            "Do not imply that the displayed context is the complete care history."
+        )
+    rendered = header + body
+    if len(rendered) > max_chars:
+        raise AssertionError("Compiled conversation context exceeded its hard character budget")
+
+    manifest = {
+        "schema_version": 1,
+        "selected_line_count": len(selected),
+        "candidate_line_count": len(normalized_lines),
+        "omitted_line_count": omitted,
+        "context_chars": len(rendered),
+        "max_chars": max_chars,
+        "context_truncated": truncated,
+        "selected_line_sha256": [
+            hashlib.sha256(line.encode("utf-8")).hexdigest() for line in selected
+        ],
+        "retrieval_completeness": receipt["retrieval_completeness"],
+        "missing_required_sources": receipt["missing_required_sources"],
+        "failed_sources": receipt["failed_sources"],
+    }
+    return CompiledConversationContext(rendered_text=rendered, manifest=manifest)
