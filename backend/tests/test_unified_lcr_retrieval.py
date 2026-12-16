@@ -4672,6 +4672,24 @@ def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_i
                     description="Daughter reported a fall in the bathroom; she did not witness it and cannot confirm the exact time.",
                     evidence_ids=[], created_by_caregiver_id=daughter_id,
                 ),
+                AppointmentWorkspaceRecord(
+                    id="eleanor-open-appointment-followup",
+                    person_id=person_id,
+                    appointment_id=None,
+                    created_by_caregiver_id=daughter_id,
+                    status="preparation",
+                    version_number=1,
+                    payload={
+                        "healthcareInteraction": {
+                            "questions": [{
+                                "id": "eleanor-scan-result-call",
+                                "question": "Who will call the family about the scan result?",
+                                "status": "open",
+                            }]
+                        }
+                    },
+                    idempotency_key="eleanor-appointment-followup-v1",
+                ),
                 CareEvent(
                     id="eleanor-near-fall-event", person_id=person_id,
                     event_type="daily_observation", status="recorded",
@@ -4776,11 +4794,21 @@ def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_i
                 _load_source_schema.cache_clear()
                 context = build_unified_lcr_context(
                     reader_db, person_id, daughter_id,
-                    query="Show the saved fall and near-fall history, the historical medication information and Eleanor's preferences.",
+                    query="Show the saved fall and near-fall history, historical medication, Eleanor's preferences and unresolved scan-result follow-up.",
                     limit_per_source=200,
                     include_all_history=True,
                 )
 
+                appointment_rows = context["sources"]["appointment_workspaces"]["items"]
+                assert any(
+                    row["id"] == "eleanor-open-appointment-followup"
+                    and any(
+                        question.get("id") == "eleanor-scan-result-call"
+                        and question.get("status") == "open"
+                        for question in (row.get("payload", {}).get("healthcareInteraction", {}).get("questions", []))
+                    )
+                    for row in appointment_rows
+                )
                 event_rows = context["sources"]["events"]["items"]
                 event_ids = {str(row["id"]) for row in event_rows}
                 conversation_rows = context["sources"]["companion_conversation"]["items"]
