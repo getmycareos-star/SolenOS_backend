@@ -968,7 +968,7 @@ def test_qwen_support_covers_all_care_workflows_without_lcr_writes(monkeypatch):
                 return "Emergency contacts and an emergency plan are not recorded in the supplied care-record context; confirm them with the caregiver."
             return "I can help organize the recorded information and identify what still needs review."
 
-        monkeypatch.setattr(collaboration, "qwen_chat", fake_qwen)
+        monkeypatch.setattr(collaboration, "qwen_workflow_chat", fake_qwen)
         headers = {"Authorization": f"Bearer {token}"}
         workflows = [
             "daily_capture", "add_record", "document", "living_care_record",
@@ -1043,7 +1043,7 @@ def test_qwen_lcr_assist_uses_shared_projection_and_scopes_document_extractions(
         captured = []
         monkeypatch.setattr(
             collaboration,
-            "qwen_chat",
+            "qwen_workflow_chat",
             lambda messages, **kwargs: captured.append(messages) or "The reviewed care record notes reduced breakfast intake.",
         )
         peer_caregiver_id = "same-person-peer-caregiver"
@@ -1143,7 +1143,7 @@ def test_community_qwen_assist_is_disabled_and_does_not_call_model(monkeypatch):
     client, token, person_id, _, _, _ = setup_client(monkeypatch)
     try:
         calls = []
-        monkeypatch.setattr(collaboration, "qwen_chat", lambda *args, **kwargs: calls.append(args) or "should not run")
+        monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *args, **kwargs: calls.append(args) or "should not run")
         response = client.post(
             "/api/v1/assistant/assist",
             headers={"Authorization": f"Bearer {token}"},
@@ -1392,7 +1392,7 @@ def test_read_only_qwen_assist_rejects_unrequested_saba_without_lcr_write(monkey
 
         monkeypatch.setattr(
             collaboration,
-            "qwen_chat",
+            "qwen_workflow_chat",
             lambda messages, **kwargs: "Saba is the key thing to remember. Saba, saba.",
         )
         headers = {"Authorization": f"Bearer {token}"}
@@ -1430,7 +1430,7 @@ def test_qwen_status_is_public_health_and_assist_is_session_scoped(monkeypatch):
         })
         monkeypatch.setattr(
             collaboration,
-            "qwen_chat",
+            "qwen_workflow_chat",
             lambda messages, **kwargs: "I can help organize the available appointment details and identify unanswered questions.",
         )
         headers = {"Authorization": f"Bearer {token}"}
@@ -1480,7 +1480,7 @@ def test_qwen_assist_uses_local_model_to_repair_unclear_draft_without_canned_fal
             calls.append(messages)
             return next(replies)
 
-        monkeypatch.setattr(collaboration, "qwen_chat", qwen_chat)
+        monkeypatch.setattr(collaboration, "qwen_workflow_chat", qwen_chat)
         headers = {"Authorization": f"Bearer {token}"}
         response = client.post(
             "/api/v1/assistant/assist",
