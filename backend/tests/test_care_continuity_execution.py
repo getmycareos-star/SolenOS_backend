@@ -19,6 +19,7 @@ from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
 from app.services import care_continuity_execution as execution
+from app.services.care_continuity_execution import _handoff_snapshot_dependency_edges
 from app.services.care_continuity import get_freshness
 
 
@@ -2514,3 +2515,49 @@ def test_dependent_output_review_refuses_when_prerequisite_revision_is_unavailab
             caregiver_id="caregiver-review-unknown",
         )
     db.add.assert_not_called()
+
+
+def test_handoff_snapshot_sources_become_typed_correction_dependencies():
+    edges, incomplete = _handoff_snapshot_dependency_edges(
+        {
+            "source_records": [
+                {"source_table": "care_events", "source_id": "event-1"},
+                {"source_table": "care_assertions", "source_id": "assertion-1"},
+                {"source_table": "evidence", "source_id": "evidence-1"},
+            ],
+        },
+        dependent_type="handoff_draft",
+        dependent_id="draft-1",
+        edge_prefix="test-handoff",
+    )
+
+    assert incomplete is False
+    assert {
+        (edge.source_type, edge.source_id, edge.relationship_type, edge.target_type, edge.target_id)
+        for edge in edges
+    } == {
+        ("handoff_draft", "draft-1", "prepared_from", "care_event", "event-1"),
+        ("handoff_draft", "draft-1", "prepared_from", "care_assertion", "assertion-1"),
+        ("handoff_draft", "draft-1", "prepared_from", "evidence", "evidence-1"),
+    }
+
+
+def test_handoff_snapshot_unknown_or_omitted_sources_fail_closed():
+    unknown_edges, unknown_incomplete = _handoff_snapshot_dependency_edges(
+        {"source_records": [{"source_table": "future_unmapped_table", "source_id": "source-1"}]},
+        dependent_type="handoff_draft",
+        dependent_id="draft-2",
+        edge_prefix="test-handoff",
+    )
+    omitted_edges, omitted_incomplete = _handoff_snapshot_dependency_edges(
+        {"source_records": [], "source_records_omitted_count": 2},
+        dependent_type="handoff_draft",
+        dependent_id="draft-3",
+        edge_prefix="test-handoff",
+    )
+
+    assert unknown_edges == []
+    assert unknown_incomplete is True
+    assert omitted_edges == []
+    assert omitted_incomplete is True
+
