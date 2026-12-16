@@ -36,7 +36,7 @@ class TurnIntent:
 class DialogueDecision:
     action: str
     rationale: str
-    ask_question: bool
+    ask_saved_question: bool
     preserve_uncertainty: bool
     lcr_write_permitted: bool = False
 
@@ -113,14 +113,14 @@ def decide_dialogue(
         return DialogueDecision(
             "ask_saved_question",
             "A backend-approved question is pending for this caregiver.",
-            ask_question=True,
+            ask_saved_question=True,
             preserve_uncertainty=True,
         )
     if has_conflicts:
         return DialogueDecision(
             "explain_conflict",
             "Relevant sources disagree; do not reconcile them without reviewed evidence.",
-            ask_question=False,
+            ask_saved_question=False,
             preserve_uncertainty=True,
         )
     if intent.category == "correction":
