@@ -870,7 +870,7 @@ def collect_lcr_capability_evidence(
                 "validation_failed", "save_failed", "retrieval_empty",
                 "document_extraction_failed", "document_review_corrected",
                 "ai_suggestion_corrected", "ai_suggestion_rejected",
-                "navigation_repeated", "duplicate_entry_detected",
+                "navigation_repeated", "duplicate_entry_detected", "duplicate_entry_candidate",
                 "repeated_information_requested", "history_reexplained",
                 "unnecessary_clarification", "manual_reconciliation_required",
                 "context_reuse_succeeded", "context_reuse_failed",
@@ -972,7 +972,7 @@ def collect_lcr_capability_evidence(
         "retrieval_empty", "document_extraction_failed",
         "document_review_corrected", "ai_suggestion_corrected",
         "ai_suggestion_rejected", "navigation_repeated",
-        "duplicate_entry_detected", "repeated_information_requested",
+        "duplicate_entry_detected", "duplicate_entry_candidate", "repeated_information_requested",
         "history_reexplained", "unnecessary_clarification",
         "manual_reconciliation_required", "context_reuse_succeeded",
         "context_reuse_failed", "api_write_failed",
@@ -993,7 +993,7 @@ def collect_lcr_capability_evidence(
             "revision": row.event_name,
         } for row in burden_usage_events
           if row.event_name in event_names and row.occurred_at is not None]
-    duplication_refs = _burden_refs_for({"duplicate_entry_detected"})
+    duplication_refs = _burden_refs_for({"duplicate_entry_detected", "duplicate_entry_candidate"})
     repeated_entry_refs = _burden_refs_for({"repeated_information_requested", "history_reexplained"})
     clarification_refs = _burden_refs_for({"unnecessary_clarification", "manual_reconciliation_required"})
     context_reuse_refs = _burden_refs_for({"context_reuse_succeeded", "context_reuse_failed"})
@@ -1087,9 +1087,12 @@ def collect_lcr_capability_evidence(
                 "status": "partial" if duplication_refs else "insufficient_evidence",
                 "evidence_count": len(duplication_refs),
                 "sources": ["product_usage_events"],
-                "counts": {"duplicate_entry_detected": burden_usage_counts.get("duplicate_entry_detected", 0)} if learning_consent_active and not usage_events_truncated else {},
+                "counts": {
+                    "duplicate_entry_detected": burden_usage_counts.get("duplicate_entry_detected", 0),
+                    "duplicate_entry_candidate": burden_usage_counts.get("duplicate_entry_candidate", 0),
+                } if learning_consent_active and not usage_events_truncated else {},
                 "evidence": duplication_refs,
-                "reasons": ["duplicate-entry telemetry is observed interaction evidence, not proof of every duplicate"] if duplication_refs else ["no_duplicate_entry_events_recorded_or_eligible"],
+                "reasons": ["counts distinguish confirmed duplicate events from same-session repeated-text candidates; candidates are not proof of duplicate saved records"] if duplication_refs else ["no_duplicate_entry_events_recorded_or_eligible"],
             },
             "repeated_entry": {
                 "status": "partial" if repeated_entry_refs else "insufficient_evidence",
