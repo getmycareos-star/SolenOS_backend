@@ -97,7 +97,9 @@ from app.services.qwen_gateway import (
     get_ollama_config,
     qwen_readiness_status,
     qwen_runtime_status,
+    qwen_chat as qwen_workflow_chat,
 )
+from app.services.conversation_provider import get_conversation_provider, get_conversation_model_label
 from app.services.conversation_orchestrator import execute_conversation_turn
 from app.services.conversation_orchestrator import classify_turn_intent, decide_dialogue
 from app.services.conversation_orchestrator import load_dialogue_state, advance_dialogue_state
@@ -3249,7 +3251,7 @@ async def community_experience(payload: dict, request: Request, db: Session = De
     if matches:
         try:
             summary = await asyncio.to_thread(
-                qwen_chat,
+                qwen_workflow_chat,
                 [
                     {
                         "role": "system",
@@ -6096,7 +6098,7 @@ def evaluate_deployed_qwen(request: Request):
     results = []
     for case in cases:
         try:
-            answer = qwen_chat(
+            answer = qwen_workflow_chat(
                 [
                     {"role": "system", "content": case["system"]},
                     {"role": "user", "content": case["context"] + "\n\nQuestion: " + case["question"]},
@@ -6588,7 +6590,7 @@ def qwen_claim_extraction(payload: QwenClaimExtractionRequest, request: Request,
             if label == "A"
             else "Second independent pass: re-read the original source from scratch. Do not assume the first pass is complete; independently check for omitted distinct claims while keeping the same strict evidence standard."
         )
-        raw = qwen_chat(
+        raw = qwen_workflow_chat(
             [{"role": "system", "content": system + " " + run_instruction},
              {"role": "user", "content": "Original source text:\n" + source}],
             response_format="json",
@@ -6717,7 +6719,7 @@ def qwen_care_understanding(payload: QwenCareUnderstandingRequest, request: Requ
         "do not paraphrase or normalize them. Preserve who said/observed it, negation, uncertainty and time. "
         "Never diagnose, advise, infer cause, or invent missing details. Empty arrays when unsupported."
     )
-    raw = qwen_chat(
+    raw = qwen_workflow_chat(
         [{"role": "system", "content": system}, {"role": "user", "content": "Original source text:\n" + source}],
         response_format="json",
         options={"temperature": 0, "num_predict": 1600},
@@ -12717,7 +12719,14 @@ async def companion_message(
                         },
                     )
                 inference_timeout, inference_queue_timeout = inference_deadlines
-                base, model = _ollama_url()
+                selected_provider = get_conversation_provider()
+                if selected_provider.provider_id == "qwen":
+                    # Preserve the existing Qwen readiness/configuration path only
+                    # when Qwen is the explicitly selected Companion provider.
+                    base, model = _ollama_url()
+                else:
+                    base = ""
+                    model = get_conversation_model_label(selected_provider)
                 reply = await _await_companion_inference(request,
                     _run_companion_inference_with_metrics,
                     companion_request_id,
