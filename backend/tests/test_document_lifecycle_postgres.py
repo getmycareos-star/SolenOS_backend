@@ -8,6 +8,7 @@ import math
 import os
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 
 import pytest
@@ -2108,3 +2109,53 @@ def test_postgres_upload_idempotent_replay_reports_persisted_extraction_state():
         )
         assert retrieved.status_code == 200, retrieved.text
         assert retrieved.json()["extracted_text"] == payload.decode("utf-8")
+
+
+def test_postgres_concurrent_same_upload_retry_key_creates_one_evidence_row():
+    """Concurrent retries of one client capture key must converge on one durable row."""
+    suffix = uuid.uuid4().hex
+    payload = b"Concurrent upload idempotency fixture. Original bytes must be stored once."
+    ingestion_key = f"pg-concurrent-upload-{suffix}"
+    with TestClient(app) as client:
+        session = client.post(
+            "/api/v1/sessions/anonymous",
+            json={"caregiver_name": "Concurrent upload caregiver"},
+        )
+        assert session.status_code == 201, session.text
+        body = session.json()
+        headers = {"Authorization": f"Bearer {body['access_token']}"}
+        form = {
+            "person_id": body["person"]["id"],
+            "caregiver_id": body["caregiver"]["id"],
+            "evidence_type": "document",
+            "ingestion_key": ingestion_key,
+        }
+
+        def submit():
+            return client.post(
+                "/api/v1/upload",
+                headers=headers,
+                data=form,
+                files={"file": ("concurrent-note.txt", payload, "text/plain")},
+            )
+
+        # Both requests begin independently. PostgreSQL's transaction-scoped
+        # idempotency lock must make the second request observe the first commit.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(submit), pool.submit(submit)]
+            responses = [future.result(timeout=45) for future in futures]
+
+        assert [response.status_code for response in responses] == [201, 201], [
+            response.text for response in responses
+        ]
+        receipts = [response.json() for response in responses]
+        evidence_ids = {receipt["evidence_id"] for receipt in receipts}
+        assert len(evidence_ids) == 1
+        assert all(receipt["persisted"] is True for receipt in receipts)
+        assert sorted(receipt["idempotent_replay"] for receipt in receipts) == [False, True]
+        assert all(receipt["sha256"] == hashlib.sha256(payload).hexdigest() for receipt in receipts)
+
+        evidence_id = next(iter(evidence_ids))
+        stored = client.get(f"/api/v1/upload/{evidence_id}", headers=headers)
+        assert stored.status_code == 200, stored.text
+        assert stored.content == payload
