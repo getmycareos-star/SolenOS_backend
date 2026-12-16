@@ -193,7 +193,7 @@ def test_production_evaluation_can_be_the_first_inference_after_deployment(monke
         "model": "qwen3.5:4b",
         "failure_reason": None,
     })
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *args, **kwargs: "Synthetic model response.")
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *args, **kwargs: "Synthetic model response.")
     from app.api import handoff_drafts
     monkeypatch.setattr(handoff_drafts, "_generate_grounded_handoff", lambda *args, **kwargs: {
         "status": "generated",
