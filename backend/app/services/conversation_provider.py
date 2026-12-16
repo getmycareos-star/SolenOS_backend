@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import asdict, dataclass, field
-from typing import Any, Mapping, Protocol
+from typing import Any, Literal, Mapping, Protocol
 
 from fastapi import HTTPException
 
@@ -67,6 +67,7 @@ class ModelResponse:
 class ConversationModelProvider(Protocol):
     provider_id: str
     capabilities: ProviderCapabilities
+    solenos_policy_handling: Literal["adapter", "orchestrator"]
 
     def complete(self, request: ModelRequest) -> ModelResponse:
         """Complete one bounded request or raise a normalized provider error."""
@@ -138,6 +139,7 @@ class QwenConversationProvider:
     """Adapter to the existing audited Qwen gateway; no dialogue policy lives here."""
 
     provider_id = "qwen"
+    solenos_policy_handling = "adapter"
     capabilities = ProviderCapabilities(
         structured_output=True,
         json_schema=True,
@@ -246,6 +248,7 @@ class OpenAIConversationProvider(_HTTPModelProvider):
     """OpenAI Chat Completions adapter; no SolenOS dialogue policy is hosted here."""
 
     provider_id = "openai"
+    solenos_policy_handling = "orchestrator"
     capabilities = ProviderCapabilities(
         structured_output=True,
         json_schema=False,
@@ -307,6 +310,7 @@ class AnthropicConversationProvider(_HTTPModelProvider):
     """Anthropic Messages adapter; provider-specific system/message mapping stays here."""
 
     provider_id = "anthropic"
+    solenos_policy_handling = "orchestrator"
     capabilities = ProviderCapabilities(
         structured_output=False,
         json_schema=False,
