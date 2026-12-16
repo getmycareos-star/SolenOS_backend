@@ -2414,36 +2414,18 @@ def recover_pending_situation_captures(
     receipts and never commits; the caller owns the retry transaction.
     """
     bounded_limit = max(1, min(int(limit or 100), 500))
-    pending_query = db.query(CareContinuityExecutionReceipt).filter(
+    pending_base_filters = (
         CareContinuityExecutionReceipt.person_id == person_id,
         CareContinuityExecutionReceipt.workflow == "situation_capture_pending",
         CareContinuityExecutionReceipt.status == "awaiting_reconciliation",
     )
-    # Count independently from the bounded claim. A large backlog must not
+    # Count independently from the bounded claims. A large backlog must not
     # materialize every append-only receipt into application memory.
-    pending_count = pending_query.count()
+    pending_count = db.query(CareContinuityExecutionReceipt).filter(
+        *pending_base_filters
+    ).count()
     if not pending_count:
         return {"status": "no_pending_work", "pending_count": 0, "recovered_count": 0, "skipped_count": 0}
-    # Claim a bounded batch and hold its row locks until the caller commits.
-    # PostgreSQL SKIP LOCKED lets concurrent reassessment requests work on
-    # different captures instead of duplicating expensive reconciliation.
-    pending_receipts = (
-        pending_query
-        .order_by(
-            CareContinuityExecutionReceipt.created_at.asc(),
-            CareContinuityExecutionReceipt.id.asc(),
-        )
-        .limit(bounded_limit)
-        .with_for_update(skip_locked=True)
-        .all()
-    )
-    if not pending_receipts:
-        return {
-            "status": "work_claimed_elsewhere",
-            "pending_count": pending_count,
-            "recovered_count": 0,
-            "skipped_count": 0,
-        }
 
     completed_receipts = (
         db.query(CareContinuityExecutionReceipt)
@@ -2465,64 +2447,88 @@ def recover_pending_situation_captures(
     recovered = []
     skipped = 0
     visited: set[str] = set()
-    for marker in pending_receipts:
-        if len(recovered) >= bounded_limit:
+    batch_size = min(bounded_limit, 100)
+    while len(recovered) < bounded_limit:
+        # Exclude already inspected append-only markers so malformed or
+        # permanently missing sources cannot pin the first batch forever.
+        batch_query = db.query(CareContinuityExecutionReceipt).filter(
+            *pending_base_filters
+        )
+        if visited:
+            batch_query = batch_query.filter(
+                CareContinuityExecutionReceipt.id.notin_(visited)
+            )
+        batch = (
+            batch_query
+            .order_by(
+                CareContinuityExecutionReceipt.created_at.asc(),
+                CareContinuityExecutionReceipt.id.asc(),
+            )
+            .limit(batch_size)
+            .with_for_update(skip_locked=True)
+            .all()
+        )
+        if not batch:
             break
-        refs = marker.source_refs if isinstance(marker.source_refs, dict) else {}
+        for marker in batch:
+            marker_id = str(marker.id)
+            visited.add(marker_id)
+            if len(recovered) >= bounded_limit:
+                break
+            refs = marker.source_refs if isinstance(marker.source_refs, dict) else {}
         event_ids = [
             str(value) for value in (refs.get("source_event_ids") or []) if value
         ]
         evidence_ids = [
             str(value) for value in (refs.get("source_evidence_ids") or []) if value
         ]
-        if len(event_ids) != 1:
-            skipped += 1
-            continue
-        event_id = event_ids[0]
-        if event_id in visited or event_id in completed_event_ids:
-            skipped += 1
-            continue
-        visited.add(event_id)
-        event = db.query(CareEvent).filter(
+            if len(event_ids) != 1:
+                skipped += 1
+                continue
+            event_id = event_ids[0]
+            if event_id in completed_event_ids:
+                skipped += 1
+                continue
+            event = db.query(CareEvent).filter(
             CareEvent.id == event_id,
             CareEvent.person_id == person_id,
         ).first()
-        if event is None:
-            skipped += 1
-            continue
-        # Evidence may have been physically removed by a privacy lifecycle
+            if event is None:
+                skipped += 1
+                continue
+            # Evidence may have been physically removed by a privacy lifecycle
         # operation after the capture was saved. Keep only still-addressable,
         # same-person evidence references in the receipt; the event's original
         # evidence_ids remain in its snapshot so the detector can retire claims
         # whose source rows no longer exist.
-        existing_related_evidence_ids = [
-            str(row[0])
-            for row in db.query(Evidence.id).filter(
-                Evidence.person_id == person_id,
-                Evidence.id.in_(evidence_ids or ["__none__"]),
-            ).all()
-        ] if evidence_ids else []
-        result = execute_care_continuity_reconciliation(
-            db,
-            person_id,
-            workflow="situation_capture",
-            source_caregiver_id=refs.get("source_caregiver_id"),
-            source_event_id=event_id,
-            # Preserve evidence lineage even if a source was later withdrawn.
-            # The detector will exclude retired evidence while still being able
-            # to retire assessments that depended on it.
-            source_related_evidence_ids=existing_related_evidence_ids,
-            reference_time=getattr(event, "occurred_at", None),
-        )
-        recovered.append({
-            "source_event_id": event_id,
-            "execution_receipt_id": result.get("execution_receipt_id"),
-            "idempotent_replay": bool(result.get("idempotent_replay")),
-            "lifecycle_status": result.get("lifecycle_status"),
-        })
+            existing_related_evidence_ids = [
+                str(row[0])
+                for row in db.query(Evidence.id).filter(
+                    Evidence.person_id == person_id,
+                    Evidence.id.in_(evidence_ids or ["__none__"]),
+                ).all()
+            ] if evidence_ids else []
+            result = execute_care_continuity_reconciliation(
+                db,
+                person_id,
+                workflow="situation_capture",
+                source_caregiver_id=refs.get("source_caregiver_id"),
+                source_event_id=event_id,
+                # Preserve evidence lineage even if a source was later withdrawn.
+                # The detector will exclude retired evidence while still being able
+                # to retire assessments that depended on it.
+                source_related_evidence_ids=existing_related_evidence_ids,
+                reference_time=getattr(event, "occurred_at", None),
+            )
+            recovered.append({
+                "source_event_id": event_id,
+                "execution_receipt_id": result.get("execution_receipt_id"),
+                "idempotent_replay": bool(result.get("idempotent_replay")),
+                "lifecycle_status": result.get("lifecycle_status"),
+            })
 
     return {
-        "status": "completed" if recovered else "no_recoverable_work",
+        "status": "completed" if recovered else ("work_claimed_elsewhere" if len(visited) < pending_count else "no_recoverable_work"),
         "pending_count": pending_count,
         "recovered_count": len(recovered),
         "skipped_count": skipped,
