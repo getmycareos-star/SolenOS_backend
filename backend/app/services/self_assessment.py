@@ -980,9 +980,12 @@ def collect_lcr_capability_evidence(
                         "observed_at": occurred_at.isoformat(),
                         "revision": str(version),
                     })
+    effort_feedback_window_start = assessment_time - timedelta(days=30)
     effort_feedback = [
         row for row in adaptation_events
-        if row.event_type == "adaptation_feedback"
+        if row.recorded_at is not None
+        and effort_feedback_window_start <= row.recorded_at <= assessment_time
+        and row.event_type == "adaptation_feedback"
         and isinstance(row.event_data, dict)
         and row.event_data.get("effort_change") in {
             "much_less", "a_little_less", "about_the_same",
