@@ -1837,10 +1837,12 @@ def test_recovery_retries_pending_situation_capture_from_persisted_sources(monke
     )
     db = Mock()
     queries = iter([
-        _Query([pending]),
-        _Query([]),
+        _Query([pending]),  # pending count
+        _Query([]),         # completed execution receipts
+        _Query([pending]),  # first locked batch
         _Query(event),
         _Query([("evidence-recovery",)]),
+        _Query([]),         # no further unvisited markers
     ])
     db.query.side_effect = lambda model: next(queries)
     execution_call = Mock(return_value={
@@ -1878,8 +1880,10 @@ def test_recovery_skips_situation_capture_with_completed_execution_receipt(monke
     })
     db = Mock()
     queries = iter([
-        _Query([pending]),
+        _Query([pending]),  # pending count
         _Query([completed]),
+        _Query([pending]),  # first locked batch
+        _Query([]),         # no further unvisited markers
     ])
     db.query.side_effect = lambda model: next(queries)
     execution_call = Mock()
@@ -2598,9 +2602,20 @@ def test_recovery_claims_only_a_bounded_skip_locked_batch():
         SimpleNamespace(source_refs={"source_event_ids": []})
         for _ in range(5)
     ]
-    pending_query = _Query(pending)
+    pending_count_query = _Query(pending)
     completed_query = _Query([])
-    queries = iter([pending_query, completed_query])
+    first_batch = _Query(pending[:2])
+    second_batch = _Query(pending[2:4])
+    third_batch = _Query(pending[4:])
+    empty_batch = _Query([])
+    queries = iter([
+        pending_count_query,
+        completed_query,
+        first_batch,
+        second_batch,
+        third_batch,
+        empty_batch,
+    ])
     db = Mock()
     db.query.side_effect = lambda model: next(queries)
 
@@ -2608,6 +2623,7 @@ def test_recovery_claims_only_a_bounded_skip_locked_batch():
 
     assert result["pending_count"] == 5
     assert result["recovered_count"] == 0
-    assert result["skipped_count"] == 2
-    assert pending_query.limit_value == 2
-    assert pending_query.for_update_options == {"skip_locked": True}
+    assert result["skipped_count"] == 5
+    for batch in (first_batch, second_batch, third_batch):
+        assert batch.limit_value == 2
+        assert batch.for_update_options == {"skip_locked": True}
