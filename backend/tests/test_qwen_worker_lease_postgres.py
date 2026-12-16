@@ -693,3 +693,67 @@ def test_postgres_two_workers_cannot_claim_the_same_queued_job(monkeypatch):
             db.query(CareStateRevision).filter_by(person_id=person_id).delete(synchronize_session=False)
             db.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
             db.commit()
+
+
+def test_postgres_repeated_worker_crashes_exhaust_retry_budget(monkeypatch):
+    """A repeatedly abandoned lease reaches a terminal state instead of recycling forever."""
+    monkeypatch.setenv("SOLENOS_QWEN_WORKER_ENABLED", "false")
+    job_id = str(uuid.uuid4())
+    person_id = f"crash-budget-person-{uuid.uuid4().hex}"
+    caregiver_id = f"crash-budget-caregiver-{uuid.uuid4().hex}"
+
+    async def classifier_must_not_run(*args, **kwargs):
+        raise AssertionError("an exhausted stale job must not be claimed for inference")
+
+    monkeypatch.setattr(worker, "_classify_task", classifier_must_not_run)
+    try:
+        with SessionLocal() as db:
+            db.add(Person(id=person_id, name="Crash budget recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id,
+                name="Crash budget caregiver",
+                relationship="family",
+                person_id=person_id,
+            ))
+            db.flush()
+            db.add(QwenBackgroundJob(
+                id=job_id,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                task_text="This job was abandoned by three worker processes.",
+                context_text="",
+                evidence_ids_json="[]",
+                source_event_ids_json="[]",
+                source_evidence_ids_json="[]",
+                workflow="companion",
+                status="processing",
+                attempt_count=3,
+                locked_at=datetime.now(timezone.utc) - timedelta(minutes=11),
+                available_at=datetime.now(timezone.utc) - timedelta(minutes=12),
+            ))
+            db.commit()
+
+        assert asyncio.run(worker.process_one_qwen_job(job_id)) is True
+        with SessionLocal() as db:
+            job = db.query(QwenBackgroundJob).filter_by(id=job_id).one()
+            assert job.status == "failed"
+            assert job.attempt_count == 3
+            assert job.locked_at is None
+            assert job.error_code == "worker_crash_retry_exhausted"
+            event = db.query(QwenJobEvent).filter_by(
+                job_id=job_id,
+                event_type="job_failed_or_requeued",
+            ).one()
+            assert event.from_status == "processing"
+            assert event.to_status == "failed"
+            assert event.error_code == "worker_crash_retry_exhausted"
+            assert event.metadata_json["reason"] == "worker_crash_retry_exhausted"
+    finally:
+        with SessionLocal() as db:
+            db.query(QwenJobEvent).filter_by(job_id=job_id).delete(synchronize_session=False)
+            db.query(QwenBackgroundJob).filter_by(id=job_id).delete(synchronize_session=False)
+            db.query(Caregiver).filter_by(id=caregiver_id).delete(synchronize_session=False)
+            db.query(CareStateRevision).filter_by(person_id=person_id).delete(synchronize_session=False)
+            db.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
+            db.commit()
