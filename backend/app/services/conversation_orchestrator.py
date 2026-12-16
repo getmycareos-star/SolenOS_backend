@@ -196,9 +196,9 @@ def load_dialogue_state(raw: str | None) -> dict[str, Any]:
     try:
         value = json.loads(raw or "{}")
     except (TypeError, ValueError):
-        return {"schema_version": 1, "active_topic_message_id": None, "last_turn": None}
+        return {"schema_version": 1, "active_topic_message_id": None, "pending_question_ids": [], "last_turn": None}
     if not isinstance(value, dict) or value.get("schema_version") != 1:
-        return {"schema_version": 1, "active_topic_message_id": None, "last_turn": None}
+        return {"schema_version": 1, "active_topic_message_id": None, "pending_question_ids": [], "last_turn": None}
     active_id = value.get("active_topic_message_id")
     if not isinstance(active_id, str) or len(active_id) > 64:
         active_id = None
