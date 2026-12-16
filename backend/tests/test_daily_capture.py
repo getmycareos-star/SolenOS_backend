@@ -3025,12 +3025,15 @@ def test_daily_care_scenario_01_preserves_the_day_as_four_source_reports(monkeyp
                 job = db.query(QwenBackgroundJob).filter_by(id=receipt["qwen_job_id"]).one()
                 job_context = json.loads(job.context_text)
                 assert job_context["originating_request_id"] == request_ids[index]
-                execution_receipt = db.query(CareContinuityExecutionReceipt).filter_by(
-                    person_id="person-daily-test",
-                    workflow="daily_care_entry",
-                    source_event_id=receipt["id"],
-                ).one()
-                assert execution_receipt.source_refs["trace"]["request_id"] == request_ids[index]
+                execution_receipts = db.query(CareContinuityExecutionReceipt).filter_by(
+                    person_id="person-daily-test", workflow="daily_care_entry"
+                ).all()
+                matching_receipts = [
+                    item for item in execution_receipts
+                    if receipt["id"] in (item.source_refs or {}).get("source_event_ids", [])
+                ]
+                assert len(matching_receipts) == 1
+                assert matching_receipts[0].source_refs["trace"]["request_id"] == request_ids[index]
             assert [json.loads(event.description)["notes"] for event in events] == reports
             assert all(event.created_by_caregiver_id == "caregiver-daily-test" for event in events)
             assert [event.recorded_at for event in events] == sorted(event.recorded_at for event in events)
