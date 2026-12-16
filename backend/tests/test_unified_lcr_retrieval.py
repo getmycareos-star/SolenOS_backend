@@ -4740,41 +4740,53 @@ def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_i
                 ),
             ])
             db.flush()
-            from app.services.lcr_context import _load_source_schema
-            _load_source_schema.cache_clear()
-            context = build_unified_lcr_context(
-                db, person_id, daughter_id,
-                query="Show the saved fall and near-fall history, the historical medication information and Eleanor's preferences.",
-                limit_per_source=200,
-                include_all_history=True,
-            )
+            db.commit()
 
-            event_rows = context["sources"]["events"]["items"]
-            event_ids = {str(row["id"]) for row in event_rows}
-            conversation_rows = context["sources"]["companion_conversation"]["items"]
-            conversation_text = " ".join(str(row.get("content") or "") for row in conversation_rows)
+        # Reopen through a new PostgreSQL connection and Session. This proves
+        # the retrieval projection is reconstructed from persisted rows rather
+        # than surviving only in the writer's identity map or transaction.
+        reader_connection = engine.connect()
+        reader_connection.exec_driver_sql(f'SET search_path TO "{schema}"')
+        try:
+            with Session(bind=reader_connection) as reader_db:
+                from app.services.lcr_context import _load_source_schema
+                _load_source_schema.cache_clear()
+                context = build_unified_lcr_context(
+                    reader_db, person_id, daughter_id,
+                    query="Show the saved fall and near-fall history, the historical medication information and Eleanor's preferences.",
+                    limit_per_source=200,
+                    include_all_history=True,
+                )
 
-            assert {"eleanor-fall-event", "eleanor-near-fall-event"}.issubset(event_ids)
-            events_by_id = {str(row["id"]): row for row in event_rows}
-            assert events_by_id["eleanor-fall-event"]["recorded_at"] > events_by_id["eleanor-fall-event"]["occurred_at"]
-            assert events_by_id["eleanor-fall-event"]["occurred_at_precision"] == "exact"
-            assert events_by_id["eleanor-near-fall-event"]["occurred_at_precision"] == "approximate"
-            assert "did not witness it" in events_by_id["eleanor-fall-event"]["description"]
-            assertion_rows = context["sources"]["assertions"]["items"]
-            assertions_by_id = {str(row["id"]): row for row in assertion_rows}
-            assert {"eleanor-daughter-fall-date-report", "eleanor-son-fall-date-report"}.issubset(assertions_by_id)
-            assert assertions_by_id["eleanor-daughter-fall-date-report"]["asserted_value"] == "2026-11-01"
-            assert assertions_by_id["eleanor-son-fall-date-report"]["asserted_value"] == "2026-11-02"
-            assert assertions_by_id["eleanor-daughter-fall-date-report"]["source_label"] == "Daughter"
-            assert assertions_by_id["eleanor-son-fall-date-report"]["source_label"] == "Son"
-            assert "eleanor-historical-medication" in assertions_by_id
-            assert assertions_by_id["eleanor-historical-medication"]["epistemic_state"] == "reported"
-            assert assertions_by_id["eleanor-historical-medication"]["source_context"]["freshness_status"] == "historical"
-            assert "eleanor-person-preference" in assertions_by_id
-            assert assertions_by_id["eleanor-person-preference"]["source_context"]["directly_expressed"] is True
-            assert "I saw Eleanor fall in the bathroom last Sunday." in conversation_text
-            assert "SON PRIVATE CONTEXT" not in conversation_text
-            assert context["retrieval_contract"]["conversation_is_evidence"] is False
-            assert context["retrieval_contract"]["caregiver_scope_applied"] is True
+                event_rows = context["sources"]["events"]["items"]
+                event_ids = {str(row["id"]) for row in event_rows}
+                conversation_rows = context["sources"]["companion_conversation"]["items"]
+                conversation_text = " ".join(str(row.get("content") or "") for row in conversation_rows)
+
+                assert {"eleanor-fall-event", "eleanor-near-fall-event"}.issubset(event_ids)
+                events_by_id = {str(row["id"]): row for row in event_rows}
+                assert events_by_id["eleanor-fall-event"]["recorded_at"] > events_by_id["eleanor-fall-event"]["occurred_at"]
+                assert events_by_id["eleanor-fall-event"]["occurred_at_precision"] == "exact"
+                assert events_by_id["eleanor-near-fall-event"]["occurred_at_precision"] == "approximate"
+                assert "did not witness it" in events_by_id["eleanor-fall-event"]["description"]
+                assertion_rows = context["sources"]["assertions"]["items"]
+                assertions_by_id = {str(row["id"]): row for row in assertion_rows}
+                assert {"eleanor-daughter-fall-date-report", "eleanor-son-fall-date-report"}.issubset(assertions_by_id)
+                assert assertions_by_id["eleanor-daughter-fall-date-report"]["asserted_value"] == "2026-11-01"
+                assert assertions_by_id["eleanor-son-fall-date-report"]["asserted_value"] == "2026-11-02"
+                assert assertions_by_id["eleanor-daughter-fall-date-report"]["source_label"] == "Daughter"
+                assert assertions_by_id["eleanor-son-fall-date-report"]["source_label"] == "Son"
+                assert "eleanor-historical-medication" in assertions_by_id
+                assert assertions_by_id["eleanor-historical-medication"]["epistemic_state"] == "reported"
+                assert assertions_by_id["eleanor-historical-medication"]["source_context"]["freshness_status"] == "historical"
+                assert "eleanor-person-preference" in assertions_by_id
+                assert assertions_by_id["eleanor-person-preference"]["source_context"]["directly_expressed"] is True
+                assert "I saw Eleanor fall in the bathroom last Sunday." in conversation_text
+                assert "SON PRIVATE CONTEXT" not in conversation_text
+                assert context["retrieval_contract"]["conversation_is_evidence"] is False
+                assert context["retrieval_contract"]["caregiver_scope_applied"] is True
+        finally:
+            reader_connection.close()
+
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
