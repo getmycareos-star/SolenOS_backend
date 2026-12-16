@@ -1,0 +1,157 @@
+"""SolenOS-owned conversation turn policy and orchestration.
+
+This module owns deterministic intent classification and the model-call lifecycle.
+It never treats chat text as LCR evidence and never performs care-record writes.
+"""
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass
+from typing import Any, Mapping, Sequence
+
+from .conversation_provider import ModelRequest, ModelResponse, complete_conversation_request
+
+
+@dataclass(frozen=True)
+class TurnIntent:
+    category: str
+    confidence: str
+    matched_rule: str
+    requires_review: bool = False
+    historical_retrieval: bool = False
+    conversational_only: bool = True
+
+
+@dataclass(frozen=True)
+class DialogueDecision:
+    action: str
+    rationale: str
+    ask_question: bool
+    preserve_uncertainty: bool
+    lcr_write_permitted: bool = False
+
+
+@dataclass(frozen=True)
+class ConversationTurnResult:
+    content: str
+    provider: str
+    model: str
+    usage: Mapping[str, int]
+    finish_reason: str | None
+    duration_ms: int
+
+
+def classify_turn_intent(text: str) -> TurnIntent:
+    """Classify explicit linguistic signals; ambiguous messages remain unknown."""
+    value = (text or "").strip().casefold()
+    if not value:
+        return TurnIntent("unknown", "none", "empty_message")
+    rules: tuple[tuple[str, str, str, bool, bool], ...] = (
+        ("correction", r"\b(?:i need to correct|correction:|that's not right|that is not right|that\s+is\s+wrong|i meant|i said .* not|please change what i said|you got that wrong|actually,?\s)", "explicit_correction", True, True),
+        ("historical_question", r"\b(?:what happened|what did (?:we|i|the caregiver|you) (?:say|record|note|save)|when did|who reported|what was recorded|remind me|do you remember|what do we know about|was there (?:a|any))\b", "historical_recall", False, True),
+        ("summary_request", r"\b(?:summari[sz]e|give me (?:a )?summary|overview of|catch me up|where do things stand|what have we learned)\b", "summary_request", False, True),
+        ("coordination_request", r"\b(?:who is (?:going to|supposed to)|who can (?:take|handle)|coordinate|arrange|schedule|handoff|handover|follow up with|remind .* to)\b", "coordination_language", False, True),
+        ("preference", r"\b(?:prefers?|preference|likes? to|doesn't like|does not like|would rather|wants? to|asked us to)\b", "preference_language", True, False),
+        ("concern", r"\b(?:i'm worried|i am worried|concerned about|i'm concerned|i am concerned|this worries me|i'm afraid|i am afraid|not sure what to do)\b", "concern_language", False, True),
+        ("clarification", r"\b(?:what do you mean|can you clarify|i don't understand|i do not understand|which one|are you asking me|why are you asking)\b", "clarification_language", False, True),
+        ("observation", r"\b(?:i noticed|i observed|today she|today he|this morning she|this morning he|last night she|last night he|she was|he was|they were|had a fall|nearly fell|almost fell|was wandering|seemed more)\b", "observation_language", True, False),
+        ("follow_up", r"\b(?:also|and what about|what about|going back to|on that point|as i mentioned|as we discussed|following up|to continue)\b", "continuation_language", False, True),
+    )
+    for category, pattern, rule, requires_review, historical in rules:
+        if re.search(pattern, value, re.IGNORECASE):
+            return TurnIntent(category, "rule_based", rule, requires_review, historical)
+    return TurnIntent("general", "low", "no_specific_signal")
+
+
+def decide_dialogue(
+    intent: TurnIntent,
+    *,
+    evidence_count: int,
+    retrieval_complete: bool,
+    has_conflicts: bool = False,
+    required_question_pending: bool = False,
+) -> DialogueDecision:
+    """Choose a bounded dialogue posture from backend-observed evidence state."""
+    if required_question_pending:
+        return DialogueDecision(
+            "ask_saved_question",
+            "A backend-approved question is pending for this caregiver.",
+            ask_question=True,
+            preserve_uncertainty=True,
+        )
+    if has_conflicts:
+        return DialogueDecision(
+            "explain_conflict",
+            "Relevant sources disagree; do not reconcile them without reviewed evidence.",
+            ask_question=False,
+            preserve_uncertainty=True,
+        )
+    if intent.category == "correction":
+        return DialogueDecision(
+            "acknowledge_correction_for_review",
+            "A correction is conversational input and requires the governed review path before changing care information.",
+            ask_question=False,
+            preserve_uncertainty=True,
+        )
+    if intent.category == "historical_question" and evidence_count == 0:
+        return DialogueDecision(
+            "state_not_found",
+            "No relevant authorized evidence was supplied to this turn.",
+            ask_question=False,
+            preserve_uncertainty=True,
+        )
+    if not retrieval_complete:
+        return DialogueDecision(
+            "qualified_answer",
+            "Retrieval is incomplete; absence of retrieved evidence is not evidence of absence.",
+            ask_question=False,
+            preserve_uncertainty=True,
+        )
+    if intent.category in {"observation", "preference"}:
+        return DialogueDecision(
+            "conversational_acknowledgement",
+            "New observations and preferences remain conversational unless separately submitted through the governed care-record workflow.",
+            ask_question=False,
+            preserve_uncertainty=True,
+        )
+    return DialogueDecision(
+        "answer_or_clarify",
+        "Answer from available authorized evidence; ask only if one essential detail is missing.",
+        ask_question=False,
+        preserve_uncertainty=True,
+    )
+
+
+def execute_conversation_turn(
+    *,
+    messages: Sequence[Mapping[str, Any]],
+    options: Mapping[str, Any] | None = None,
+    audit_context: Mapping[str, Any] | None = None,
+    timeout_seconds: float | None = None,
+    queue_timeout_seconds: float | None = None,
+    response_format: dict | str | None = None,
+    required_capabilities: frozenset[str] = frozenset(),
+) -> ConversationTurnResult:
+    """Run one provider call under SolenOS control and normalize its result."""
+    started = time.perf_counter()
+    request = ModelRequest(
+        messages=tuple(messages),
+        timeout_seconds=timeout_seconds,
+        queue_timeout_seconds=queue_timeout_seconds,
+        response_format=response_format,
+        options=options or {},
+        audit_context=audit_context or {},
+        required_capabilities=required_capabilities,
+    )
+    response: ModelResponse = complete_conversation_request(request)
+    if not isinstance(response.content, str) or not response.content.strip():
+        raise ValueError("Provider returned an empty conversation turn")
+    return ConversationTurnResult(
+        content=response.content.strip(),
+        provider=response.provider,
+        model=response.model,
+        usage=response.usage,
+        finish_reason=response.finish_reason,
+        duration_ms=max(0, round((time.perf_counter() - started) * 1000)),
+    )
