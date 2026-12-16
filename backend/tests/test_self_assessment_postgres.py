@@ -18,6 +18,8 @@ from app.core.database import SessionLocal, engine
 from app.models.care import CareEvent, Correction
 from app.models.care_continuity import CareStateRevision, CareContinuityExecutionReceipt, CareDependencyReassessment
 from app.models.self_assessment import SelfAssessmentInvalidationEvent, SelfAssessmentRun, QualityEngineEvidence
+from app.models.collaboration import ConsentRecord
+from app.models.learning_system import ProductUsageEvent
 from app.services.lcr_context import SOURCE_SPECS
 
 
@@ -279,6 +281,33 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
                         created_by_caregiver_id=str(caregiver_id),
                         created_at=now,
                     ))
+        # Product-improvement telemetry is admitted only with the complete
+        # explicit consent record. The event contains no care text or content hash.
+        db.add(ConsentRecord(
+            id=str(uuid.uuid4()),
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            medical_disclaimer_acknowledged=True,
+            privacy_model_acknowledged=True,
+            multi_caregiver_acknowledged=True,
+            no_advertising_acknowledged=True,
+            data_improvement_consent=True,
+            accepted_at=now,
+        ))
+        db.add(ProductUsageEvent(
+            id=str(uuid.uuid4()),
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            idempotency_key="duplicate-entry-" + uuid.uuid4().hex,
+            event_name="duplicate_entry_detected",
+            workflow="daily_care",
+            outcome="partial",
+            properties={
+                "task_key": "record_daily_update",
+                "detection_scope": "same_component_session",
+            },
+            occurred_at=now,
+        ))
         db.commit()
 
     run = client.post("/api/v1/self-assessment/run", headers=headers)
@@ -289,6 +318,11 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     assert assessment["capabilities"]["continuous_care_understanding"]["evidence_count"] >= 1
     assert assessment["capabilities"]["continuous_care_understanding"]["status"] == "partial"
     assert assessment["capabilities"]["caregiver_adaptation"]["dimensions"]["authorization"]["status"] == "partial"
+    burden = assessment["capabilities"]["caregiver_burden_reduction"]
+    duplication = burden["dimensions"]["duplication"]
+    assert duplication["status"] == "partial"
+    assert duplication["counts"]["duplicate_entry_detected"] == 1
+    assert any(item["source"] == "product_usage_events" for item in duplication["evidence"])
     assert set(assessment["quality_metrics"]) == {
         "information_completeness", "provenance_coverage",
         "contradiction_resolution", "baseline_stability",
