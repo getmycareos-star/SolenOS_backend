@@ -8,6 +8,7 @@ permission checks are adequate.
 import re
 
 from app.main import app, PUBLIC_V1_ENDPOINTS
+from scripts.export_registered_routes import _static_operation_authorization_scan
 
 
 LEGACY_HANDLER_BOUNDARIES = {
@@ -130,3 +131,34 @@ def test_every_protected_v1_route_rejects_requests_without_a_bearer_session():
         )
 
     assert verified, "The runtime route inventory did not exercise protected v1 routes."
+
+
+# These functions are source fixtures for the bounded AST inventory. They are
+# intentionally never executed; the scan must follow a same-module helper call.
+def _permission_scan_fixture_scope(request, db):
+    require_request_caregiver_permission(request, db, "view_lcr")
+
+
+def _permission_scan_fixture_route(request, db):
+    _permission_scan_fixture_scope(request, db)
+
+
+def _permission_scan_fixture_dynamic(db, person_id, caregiver_id, permission):
+    require_caregiver_permission(db, person_id, caregiver_id, permission)
+
+
+def test_registered_route_inventory_detects_local_operation_permission_helper_calls():
+    result = _static_operation_authorization_scan(_permission_scan_fixture_route)
+    assert result["status"] == "permission_helper_detected"
+    assert result["permission_helpers"] == ["require_request_caregiver_permission"]
+    assert result["literal_permissions"] == ["view_lcr"]
+    assert "_permission_scan_fixture_scope" in result["local_functions_inspected"]
+    assert "static_indicator_only_not_authorization_proof" in result["limitations"]
+
+
+def test_registered_route_inventory_marks_dynamic_permission_arguments_for_review():
+    result = _static_operation_authorization_scan(_permission_scan_fixture_dynamic)
+    assert result["status"] == "permission_helper_detected"
+    assert result["permission_helpers"] == ["require_caregiver_permission"]
+    assert result["literal_permissions"] == []
+    assert result["dynamic_or_indirect_permission_arguments"] == ["require_caregiver_permission"]
