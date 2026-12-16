@@ -35,8 +35,8 @@ def reconcile_person_change_intelligence(
     reference_time: Optional[datetime] = None,
     *,
     protected_assertion_ids: Optional[list[str]] = None,
-) -> None:
-    """Recompute assessments while preserving caller-designated source assertions."""
+) -> dict[str, object]:
+    """Recompute assessments and return the persisted stage outcomes to the caller."""
     protected_ids = list(dict.fromkeys(
         str(value) for value in (protected_assertion_ids or []) if value
     ))
