@@ -2620,6 +2620,16 @@ def test_handoff_snapshot_unknown_or_omitted_sources_fail_closed():
         dependent_id="draft-5",
         edge_prefix="test-handoff",
     )
+    partial_edges, partial_incomplete = _handoff_snapshot_dependency_edges(
+        {
+            "source_records": [{"source_table": "care_events", "source_id": "event-partial"}],
+            "retrieval_complete": False,
+            "partial_sources": [{"source": "care_events", "reason": "page_limit"}],
+        },
+        dependent_type="handoff_draft",
+        dependent_id="draft-6",
+        edge_prefix="test-handoff",
+    )
 
     assert unknown_edges == []
     assert unknown_incomplete is True
@@ -2629,6 +2639,8 @@ def test_handoff_snapshot_unknown_or_omitted_sources_fail_closed():
     assert missing_list_incomplete is True
     assert legacy_edges == []
     assert legacy_incomplete is True
+    assert len(partial_edges) == 1
+    assert partial_incomplete is True
 
 
 
