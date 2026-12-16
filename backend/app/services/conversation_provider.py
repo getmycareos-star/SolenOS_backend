@@ -145,17 +145,11 @@ class QwenConversationProvider:
     )
 
     def complete(self, request: ModelRequest) -> ModelResponse:
-        from app.services.qwen_gateway import get_ollama_config, qwen_chat
+        from app.services.qwen_gateway import qwen_chat
 
-        _, configured_model, _ = get_ollama_config()
-        if request.requested_model and request.requested_model != configured_model:
-            raise HTTPException(
-                status_code=503,
-                detail={
-                    "code": "conversation_model_configuration_changed",
-                    "message": "The selected AI model changed during this request. No response was generated.",
-                },
-            )
+        # Keep configuration validation and its durable failure receipt inside
+        # the existing gateway. A second preflight here would bypass that audit
+        # path when Ollama configuration is missing or invalid.
         raw = qwen_chat(
             [dict(message) for message in request.messages],
             timeout=request.timeout_seconds,
@@ -172,6 +166,7 @@ class QwenConversationProvider:
                     "message": "The AI service did not return a usable response.",
                 },
             )
+        configured_model = request.requested_model or os.getenv("OLLAMA_MODEL", "qwen3.5:4b").strip()
         return ModelResponse(content=raw, provider=self.provider_id, model=configured_model)
 
 
