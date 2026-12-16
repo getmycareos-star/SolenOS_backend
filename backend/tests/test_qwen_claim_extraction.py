@@ -42,7 +42,7 @@ def test_claim_extraction_runs_two_distinct_qwen_passes_and_keeps_review_boundar
         calls.append((messages, kwargs))
         return json.dumps(replies[len(calls) - 1])
 
-    monkeypatch.setattr(collaboration, "qwen_chat", fake_qwen)
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", fake_qwen)
     result = collaboration.qwen_claim_extraction(_request(), request=None, db=None)
 
     assert len(calls) == 2
@@ -64,7 +64,7 @@ def test_claim_extraction_rejects_unauthorized_request_before_model_call(monkeyp
         called = True
         return '{"claims":[]}'
 
-    monkeypatch.setattr(collaboration, "qwen_chat", fake_qwen)
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", fake_qwen)
     with pytest.raises(HTTPException) as error:
         collaboration.qwen_claim_extraction(_request(), request=None, db=None)
 
@@ -74,7 +74,7 @@ def test_claim_extraction_rejects_unauthorized_request_before_model_call(monkeyp
 
 def test_claim_extraction_fails_closed_on_malformed_model_output(monkeypatch):
     _allow_source(monkeypatch)
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *_args, **_kwargs: "not-json")
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *_args, **_kwargs: "not-json")
 
     with pytest.raises(HTTPException) as error:
         collaboration.qwen_claim_extraction(_request(), request=None, db=None)
@@ -117,7 +117,7 @@ def test_claim_extraction_drops_claims_without_exact_source_spans(monkeypatch):
             },
         ]
     }
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *_args, **_kwargs: json.dumps(model_output))
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *_args, **_kwargs: json.dumps(model_output))
 
     result = collaboration.qwen_claim_extraction(_request(), request=None, db=None)
 
@@ -164,7 +164,7 @@ def test_claim_extraction_uses_unicode_codepoint_offsets(monkeypatch):
             },
         }]
     }
-    monkeypatch.setattr(collaboration, "qwen_chat", lambda *_args, **_kwargs: json.dumps(model_output))
+    monkeypatch.setattr(collaboration, "qwen_workflow_chat", lambda *_args, **_kwargs: json.dumps(model_output))
 
     result = collaboration.qwen_claim_extraction(payload, request=None, db=None)
 
