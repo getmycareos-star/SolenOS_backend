@@ -503,7 +503,15 @@ def test_frontend_caregiver_decision_event_taxonomy_is_accepted():
     events = [{
         "idempotency_key": uuid.uuid4().hex,
         "event_name": name,
-        "workflow": "documents" if name == "document_review_corrected" else "daily_care",
+        "workflow": (
+            "documents" if name == "document_review_corrected"
+            else "companion" if name in {
+                "repeated_information_requested", "history_reexplained",
+                "unnecessary_clarification", "manual_reconciliation_required",
+                "context_reuse_succeeded", "context_reuse_failed",
+            }
+            else "daily_care"
+        ),
         "outcome": "partial" if name in {
             "ai_suggestion_corrected", "ai_suggestion_rejected", "document_review_corrected",
             "retrieval_empty", "duplicate_entry_detected", "duplicate_entry_candidate", "repeated_information_requested",
@@ -561,6 +569,19 @@ def test_frontend_caregiver_decision_event_taxonomy_is_accepted():
         "/api/v1/learning/usage-events", headers=headers, json={"events": [invalid_event_type]},
     )
     assert rejected_wrong_event.status_code == 422
+
+    wrong_workflow = {
+        **invalid_event_type,
+        "idempotency_key": uuid.uuid4().hex,
+        "event_name": "context_reuse_succeeded",
+        "workflow": "daily_care",
+        "outcome": "success",
+        "properties": {"response_latency_ms": 1200},
+    }
+    rejected_wrong_workflow = client.post(
+        "/api/v1/learning/usage-events", headers=headers, json={"events": [wrong_workflow]},
+    )
+    assert rejected_wrong_workflow.status_code == 422
 
     invalid_duration = {
         **invalid_event_type,
