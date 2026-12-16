@@ -2408,24 +2408,27 @@ def recover_pending_situation_captures(
 ) -> dict[str, Any]:
     """Retry persisted situation captures whose derived reconciliation never committed.
 
-    The source event/evidence and the pending marker are committed before the
-    first derived pass. A completed execution receipt is the idempotent proof
-    that recovery is no longer required. This function never edits/deletes
-    receipts and never commits; the caller owns the retry transaction.
+    The source event/evidence and pending marker are committed before the first
+    derived pass. Completed execution receipts are the durable replay proof.
+    This function never edits/deletes append-only receipts and never commits;
+    the caller owns the transaction and therefore the row-lock lifetime.
     """
     bounded_limit = max(1, min(int(limit or 100), 500))
-    pending_base_filters = (
+    pending_filters = (
         CareContinuityExecutionReceipt.person_id == person_id,
         CareContinuityExecutionReceipt.workflow == "situation_capture_pending",
         CareContinuityExecutionReceipt.status == "awaiting_reconciliation",
     )
-    # Count independently from the bounded claims. A large backlog must not
-    # materialize every append-only receipt into application memory.
     pending_count = db.query(CareContinuityExecutionReceipt).filter(
-        *pending_base_filters
+        *pending_filters
     ).count()
     if not pending_count:
-        return {"status": "no_pending_work", "pending_count": 0, "recovered_count": 0, "skipped_count": 0}
+        return {
+            "status": "no_pending_work",
+            "pending_count": 0,
+            "recovered_count": 0,
+            "skipped_count": 0,
+        }
 
     completed_receipts = (
         db.query(CareContinuityExecutionReceipt)
@@ -2444,19 +2447,20 @@ def recover_pending_situation_captures(
         if event_id
     }
 
-    recovered = []
+    recovered: list[dict[str, Any]] = []
     skipped = 0
-    visited: set[str] = set()
+    visited_marker_ids: set[str] = set()
     batch_size = min(bounded_limit, 100)
     while len(recovered) < bounded_limit:
-        # Exclude already inspected append-only markers so malformed or
-        # permanently missing sources cannot pin the first batch forever.
+        # Process bounded pages. Excluding already inspected append-only markers
+        # prevents one malformed or permanently missing source from pinning the
+        # oldest page and starving later recoverable captures.
         batch_query = db.query(CareContinuityExecutionReceipt).filter(
-            *pending_base_filters
+            *pending_filters
         )
-        if visited:
+        if visited_marker_ids:
             batch_query = batch_query.filter(
-                CareContinuityExecutionReceipt.id.notin_(visited)
+                CareContinuityExecutionReceipt.id.notin_(visited_marker_ids)
             )
         batch = (
             batch_query
@@ -2470,18 +2474,21 @@ def recover_pending_situation_captures(
         )
         if not batch:
             break
+
         for marker in batch:
-            marker_id = str(marker.id)
-            visited.add(marker_id)
+            marker_id = str(
+                getattr(marker, "id", f"recovery-marker-{len(visited_marker_ids)}")
+            )
+            visited_marker_ids.add(marker_id)
             if len(recovered) >= bounded_limit:
                 break
             refs = marker.source_refs if isinstance(marker.source_refs, dict) else {}
-        event_ids = [
-            str(value) for value in (refs.get("source_event_ids") or []) if value
-        ]
-        evidence_ids = [
-            str(value) for value in (refs.get("source_evidence_ids") or []) if value
-        ]
+            event_ids = [
+                str(value) for value in (refs.get("source_event_ids") or []) if value
+            ]
+            evidence_ids = [
+                str(value) for value in (refs.get("source_evidence_ids") or []) if value
+            ]
             if len(event_ids) != 1:
                 skipped += 1
                 continue
@@ -2490,17 +2497,15 @@ def recover_pending_situation_captures(
                 skipped += 1
                 continue
             event = db.query(CareEvent).filter(
-            CareEvent.id == event_id,
-            CareEvent.person_id == person_id,
-        ).first()
+                CareEvent.id == event_id,
+                CareEvent.person_id == person_id,
+            ).first()
             if event is None:
                 skipped += 1
                 continue
             # Evidence may have been physically removed by a privacy lifecycle
-        # operation after the capture was saved. Keep only still-addressable,
-        # same-person evidence references in the receipt; the event's original
-        # evidence_ids remain in its snapshot so the detector can retire claims
-        # whose source rows no longer exist.
+            # operation after capture. Preserve original event lineage while
+            # passing only still-addressable same-person evidence to detectors.
             existing_related_evidence_ids = [
                 str(row[0])
                 for row in db.query(Evidence.id).filter(
@@ -2514,9 +2519,6 @@ def recover_pending_situation_captures(
                 workflow="situation_capture",
                 source_caregiver_id=refs.get("source_caregiver_id"),
                 source_event_id=event_id,
-                # Preserve evidence lineage even if a source was later withdrawn.
-                # The detector will exclude retired evidence while still being able
-                # to retire assessments that depended on it.
                 source_related_evidence_ids=existing_related_evidence_ids,
                 reference_time=getattr(event, "occurred_at", None),
             )
@@ -2527,11 +2529,15 @@ def recover_pending_situation_captures(
                 "lifecycle_status": result.get("lifecycle_status"),
             })
 
+    status = (
+        "completed" if recovered
+        else "work_claimed_elsewhere" if len(visited_marker_ids) < pending_count
+        else "no_recoverable_work"
+    )
     return {
-        "status": "completed" if recovered else ("work_claimed_elsewhere" if len(visited) < pending_count else "no_recoverable_work"),
+        "status": status,
         "pending_count": pending_count,
         "recovered_count": len(recovered),
         "skipped_count": skipped,
         "items": recovered,
     }
-
