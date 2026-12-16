@@ -6,7 +6,7 @@ transport translation; they do not own dialogue policy, context, permissions, or
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any, Mapping, Protocol
 
 from fastapi import HTTPException
@@ -404,6 +404,21 @@ def get_conversation_provider() -> ConversationModelProvider:
     """Resolve only an explicitly registered provider; never silently fall back."""
     provider_id = os.getenv("SOLENOS_CONVERSATION_PROVIDER", "qwen").strip().casefold()
     return _REGISTRY.resolve(provider_id)
+
+
+def discover_conversation_provider_capabilities(
+    provider_id: str | None = None,
+) -> dict[str, Any]:
+    """Return the selected/explicit adapter's declared capability contract."""
+    provider = (
+        get_conversation_provider()
+        if provider_id is None
+        else _REGISTRY.resolve(provider_id)
+    )
+    return {
+        "provider": provider.provider_id,
+        "capabilities": asdict(provider.capabilities),
+    }
 
 
 def complete_conversation_request(request: ModelRequest) -> ModelResponse:
