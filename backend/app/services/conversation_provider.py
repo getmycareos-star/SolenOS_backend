@@ -5,6 +5,7 @@ transport translation; they do not own dialogue policy, context, permissions, or
 """
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal, Mapping, Protocol
@@ -37,6 +38,16 @@ class ModelRequest:
     def __post_init__(self) -> None:
         if not self.messages:
             raise ValueError("A model request requires at least one message")
+        for label, value in (
+            ("timeout_seconds", self.timeout_seconds),
+            ("queue_timeout_seconds", self.queue_timeout_seconds),
+        ):
+            if value is not None and (
+                not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+                or float(value) <= 0
+            ):
+                raise ValueError(f"{label} must be a positive finite number")
         for message in self.messages:
             if not isinstance(message, Mapping):
                 raise ValueError("Model messages must be mappings")
