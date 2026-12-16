@@ -23,6 +23,17 @@ def test_pairs_only_one_unambiguous_same_version_start_and_completion():
     events = [
         _event("complete", "workflow_completed", start + timedelta(seconds=90)),
         _event("start", "workflow_started", start),
+        SimpleNamespace(
+            id="malformed-timestamp",
+            event_name="workflow_started",
+            workflow="daily_care",
+            occurred_at=None,
+            properties={
+                "task_key": "record_daily_update",
+                "task_instance_id": "malformed",
+                "adaptation_version": 1,
+            },
+        ),
     ]
 
     durations, truncated = pair_workflow_duration_events(events)
