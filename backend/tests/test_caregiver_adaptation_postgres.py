@@ -953,6 +953,10 @@ def test_duration_baseline_uses_preference_version_not_total_profile_revision():
     assert comparison[0]["adaptation_version"] == 2
     assert comparison[0]["observed_median_seconds"] == 110
     assert comparison[0]["observed_sample_count"] == 3
+    assert changed.json()["duration_sample_truncated"] is False
+    assert changed.json()["time_saved_measurement"] == "not_established"
+    assert changed.json()["workflow_elapsed_measurement"] == "matched_task_start_to_completion_wall_clock"
+    assert "not active caregiver effort" in changed.json()["duration_interpretation_limit"]
 
 
 def test_duration_baseline_is_opt_in_and_persisted():
