@@ -441,6 +441,7 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     # effort; that metric requires caregiver-reported effort feedback.
     assert assessment["quality_metrics"]["caregiver_effort"]["status"] == "insufficient_evidence"
     assert assessment["quality_metrics"]["caregiver_effort"]["numerator"] is None
+    assert experience["caregiver_reported_effort_feedback_count"] == 0
     assert set(assessment["quality_metrics"]) == {
         "information_completeness", "provenance_coverage",
         "contradiction_resolution", "baseline_stability",
