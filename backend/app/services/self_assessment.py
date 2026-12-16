@@ -50,7 +50,7 @@ def _baseline_preference_version(db, person_id: str, caregiver_id: str, recorded
         latest = revisions[-1]
         if int(latest.preference_version or 0) > 0:
             return int(latest.preference_version)
-        version = 1
+        version = 1 if revisions[0].change_source in {"explicit_preference", "restore"} else 0
         for revision in revisions[1:]:
             if revision.change_source in {"explicit_preference", "restore"}:
                 version += 1
