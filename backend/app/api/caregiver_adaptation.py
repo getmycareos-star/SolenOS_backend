@@ -2486,11 +2486,17 @@ def get_caregiver_adaptation_outcomes(
                 for (workflow, task_key, version), samples in durations.items()
                 if (workflow, task_key) == key
             ]
-            baseline_version = baseline.adaptation_version
-            if baseline_version == 0:
+            try:
+                # Reconstruct the preference cohort from immutable revision
+                # history for every baseline. Older rows stored the aggregate
+                # profile version, which also advanced for care-profile edits.
                 baseline_version = _adaptation_preference_version_at(
                     db, person_id, caregiver_id, baseline.recorded_at,
                 )
+            except HTTPException:
+                # An ambiguous legacy baseline must not be used to claim a
+                # before/after result.
+                continue
             for adaptation_version, samples in versioned_samples:
                 # A baseline only measures later adaptation versions. Comparing
                 # events from the same/older version would be a pre/post claim
