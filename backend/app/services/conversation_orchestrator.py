@@ -180,12 +180,20 @@ def load_dialogue_state(raw: str | None) -> dict[str, Any]:
     active_id = value.get("active_topic_message_id")
     if not isinstance(active_id, str) or len(active_id) > 64:
         active_id = None
+    pending_ids = value.get("pending_question_ids")
+    if not isinstance(pending_ids, list):
+        pending_ids = []
+    pending_ids = [
+        item for item in pending_ids
+        if isinstance(item, str) and 0 < len(item) <= 64
+    ][:10]
     last_turn = value.get("last_turn")
     if not isinstance(last_turn, dict):
         last_turn = None
     return {
         "schema_version": 1,
         "active_topic_message_id": active_id,
+        "pending_question_ids": pending_ids,
         "last_turn": last_turn,
     }
 
@@ -198,15 +206,23 @@ def advance_dialogue_state(
     user_message_id: str,
     timestamp: str,
     track_topic: bool = True,
+    pending_question_ids: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Advance dialogue pointers without copying chat text into care data."""
     prior = load_dialogue_state(__import__("json").dumps(dict(current or {})))
     active_topic_id = prior.get("active_topic_message_id")
     if track_topic and intent.category != "follow_up":
         active_topic_id = user_message_id
+    next_pending_ids = prior.get("pending_question_ids", [])
+    if pending_question_ids is not None:
+        next_pending_ids = list(dict.fromkeys(
+            item for item in pending_question_ids
+            if isinstance(item, str) and 0 < len(item) <= 64
+        ))[:10]
     return {
         "schema_version": 1,
         "active_topic_message_id": active_topic_id,
+        "pending_question_ids": next_pending_ids,
         "last_turn": {
             "user_message_id": user_message_id,
             "intent": intent.category,
