@@ -181,3 +181,27 @@ def test_anthropic_and_openai_fail_closed_when_credentials_missing(monkeypatch):
             provider.complete(request)
         assert error.value.status_code == 503
         assert error.value.detail["code"] == "conversation_provider_not_configured"
+
+
+def test_selected_provider_model_label_does_not_probe_qwen_configuration(monkeypatch):
+    monkeypatch.setenv("SOLENOS_CONVERSATION_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_MODEL", "claude-configured")
+    monkeypatch.setattr(
+        "app.services.qwen_gateway.get_ollama_config",
+        lambda: (_ for _ in ()).throw(AssertionError("Qwen configuration must not be read")),
+    )
+    assert conversation_provider.get_conversation_model_label() == "claude-configured"
+
+
+def test_provider_adapters_reject_tool_turns_instead_of_silently_dropping_them(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-test")
+    request = conversation_provider.ModelRequest(
+        messages=[
+            {"role": "user", "content": "Question"},
+            {"role": "tool", "content": "untrusted tool result"},
+        ]
+    )
+    with pytest.raises(HTTPException) as error:
+        conversation_provider.OpenAIConversationProvider().complete(request)
+    assert error.value.detail["code"] == "conversation_capability_unavailable"
