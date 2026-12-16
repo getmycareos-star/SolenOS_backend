@@ -69,7 +69,7 @@ def compile_conversation_context(
     for line in normalized_lines:
         candidate_cost = len(line) + (1 if selected else 0)
         if used + candidate_cost > max_chars:
-            continue
+            break
         selected.append(line)
         used += candidate_cost
 
