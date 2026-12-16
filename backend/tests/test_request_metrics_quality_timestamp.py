@@ -6,11 +6,14 @@ from datetime import datetime
 
 from types import SimpleNamespace
 
-from app.request_metrics import RequestMetricsMiddleware
+from app.request_metrics import RequestMetricsMiddleware, current_request_id
 
 
 def test_request_middleware_emits_timezone_aware_timestamp_and_opaque_request_id(caplog):
+    observed_request_ids = []
+
     async def application(scope, receive, send):
+        observed_request_ids.append(current_request_id())
         await send({
             "type": "http.response.start",
             "status": 200,
@@ -45,6 +48,8 @@ def test_request_middleware_emits_timezone_aware_timestamp_and_opaque_request_id
     assert event["event"] == "http_request"
     assert event["route"] == "/api/v1/health"
     assert event["request_id"] == scope["state"]["request_id"]
+    assert observed_request_ids == [event["request_id"]]
+    assert current_request_id() is None
     assert any(
         key.lower() == b"x-request-id" and value == event["request_id"].encode("ascii")
         for key, value in sent[0]["headers"]
