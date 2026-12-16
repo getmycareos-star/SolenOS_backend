@@ -326,6 +326,8 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
             ("context_reuse_succeeded", "success"),
             ("context_reuse_failed", "partial"),
             ("unnecessary_clarification", "partial"),
+            ("manual_reconciliation_required", "partial"),
+            ("repeated_information_requested", "partial"),
         ):
             db.add(ProductUsageEvent(
                 id=str(uuid.uuid4()),
@@ -357,10 +359,11 @@ def test_postgres_assessment_reads_lcr_evidence_and_detects_later_revision():
     repeated_entry = burden["dimensions"]["repeated_entry"]
     assert repeated_entry["status"] == "partial"
     assert repeated_entry["counts"]["history_reexplained"] == 1
+    assert repeated_entry["counts"]["repeated_information_requested"] == 1
     assert any(item["source"] == "product_usage_events" for item in repeated_entry["evidence"])
     clarification = burden["dimensions"]["clarification_burden"]
     assert clarification["status"] == "partial"
-    assert len(clarification["evidence"]) == 1
+    assert len(clarification["evidence"]) == 2
     context_reuse = burden["dimensions"]["context_reuse"]
     assert context_reuse["status"] == "partial"
     assert context_reuse["success_count"] == 1
