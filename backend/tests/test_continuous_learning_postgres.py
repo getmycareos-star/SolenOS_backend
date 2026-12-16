@@ -518,6 +518,20 @@ def test_frontend_caregiver_decision_event_taxonomy_is_accepted():
             **({"detection_scope": "same_component_session"} if name in {"duplicate_entry_detected", "duplicate_entry_candidate"} else {}),
         },
     } for name in names]
+    events.extend({
+        "idempotency_key": uuid.uuid4().hex,
+        "event_name": "duplicate_entry_candidate",
+        "workflow": "daily_care",
+        "outcome": "partial",
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "properties": {"detection_scope": "same_component_session"},
+    } for _ in range(3))
     response = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": events})
     assert response.status_code == 200, response.text
-    assert response.json() == {"accepted": len(names), "duplicates": 0}
+    assert response.json() == {"accepted": len(events), "duplicates": 0}
+    with SessionLocal() as db:
+        assert db.query(LearningSignal).filter_by(
+            person_id=created["person"]["id"],
+            caregiver_id=created["caregiver"]["id"],
+            signal_type="duplicate_entry_candidate",
+        ).count() == 0
