@@ -33,6 +33,43 @@ CAPABILITY_REGISTRY = (
     ("strategic_capability_evolution", "Product learning and controlled experiment workflows", ("recurring_weaknesses", "verified_experiments")),
 )
 
+def _baseline_preference_version(db, person_id: str, caregiver_id: str, recorded_at: datetime) -> int | None:
+    """Resolve the preference cohort for a baseline without trusting legacy profile counters."""
+    from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationRevision
+
+    revisions = db.query(CaregiverAdaptationRevision).filter(
+        CaregiverAdaptationRevision.person_id == str(person_id),
+        CaregiverAdaptationRevision.caregiver_id == str(caregiver_id),
+        CaregiverAdaptationRevision.created_at <= recorded_at,
+    ).order_by(
+        CaregiverAdaptationRevision.version.asc(),
+        CaregiverAdaptationRevision.created_at.asc(),
+        CaregiverAdaptationRevision.id.asc(),
+    ).all()
+    if revisions:
+        latest = revisions[-1]
+        if int(latest.preference_version or 0) > 0:
+            return int(latest.preference_version)
+        version = 1
+        for revision in revisions[1:]:
+            if revision.change_source in {"explicit_preference", "restore"}:
+                version += 1
+        return version
+
+    profile = db.query(CaregiverAdaptationProfile).filter_by(
+        person_id=str(person_id), caregiver_id=str(caregiver_id),
+    ).first()
+    if profile is None:
+        return 0
+    created_at = profile.created_at
+    if created_at is not None:
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        if recorded_at < created_at:
+            return 0
+    return 1 if int(profile.version or 0) == 1 else None
+
+
 def _digest(value: Any) -> str:
     raw = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -584,7 +621,7 @@ def collect_lcr_capability_evidence(
     this function; care text and private caregiver perspectives are not copied.
     """
     from app.services.lcr_context import build_lcr_context
-    from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent
+    from app.models.caregiver_adaptation import CaregiverAdaptationProfile, CaregiverAdaptationEvent, CaregiverAdaptationRevision
     from app.models.caregiver_access import CaregiverAccessGrant
     from app.models.caregiver_workflow_baseline import CaregiverWorkflowBaseline
     from app.models.collaboration import ConsentRecord
@@ -913,7 +950,10 @@ def collect_lcr_capability_evidence(
             # be eligible for comparison against later versioned task samples.
             if baseline is None:
                 continue
-            if version <= baseline.adaptation_version or len(samples) < 3:
+            baseline_version = _baseline_preference_version(
+                db, str(person_id), str(caregiver_id), baseline.recorded_at,
+            )
+            if baseline_version is None or version <= baseline_version or len(samples) < 3:
                 continue
             if baseline.baseline_method == "timed_observation" and baseline.sample_count < 3:
                 continue
@@ -929,7 +969,7 @@ def collect_lcr_capability_evidence(
                 "baseline_seconds": int(baseline.baseline_seconds),
                 "baseline_method": baseline.baseline_method,
                 "baseline_sample_count": int(baseline.sample_count),
-                "baseline_adaptation_version": int(baseline.adaptation_version),
+                "baseline_adaptation_version": int(baseline_version),
                 "observed_median_seconds": median_seconds,
                 "observed_sample_count": len(samples),
                 "adaptation_version": version,
@@ -941,7 +981,7 @@ def collect_lcr_capability_evidence(
                 "source": "caregiver_workflow_baselines",
                 "ref": str(baseline.id),
                 "observed_at": baseline.recorded_at.isoformat(),
-                "revision": str(baseline.adaptation_version),
+                "revision": str(baseline_version),
             })
             for _, started_at, completed_at, start_id, complete_id in samples:
                 for event_id, occurred_at in ((start_id, started_at), (complete_id, completed_at)):
