@@ -272,3 +272,29 @@ def test_dialogue_state_preserves_open_question_pointers_until_backend_confirms_
         pending_question_ids=[],
     )
     assert confirmed_empty["pending_question_ids"] == []
+
+
+def test_retrieval_completeness_requires_complete_canonical_receipt_and_no_truncation():
+    from app.services.conversation_orchestrator import retrieval_is_complete
+
+    complete = {
+        "retrieval_completeness": "complete_for_retrieval_scope",
+        "context_truncated": False,
+        "missing_required_sources": [],
+        "failed_sources": [],
+        "more_available_sources": [],
+        "selection_truncated_sources": [],
+    }
+    assert retrieval_is_complete(complete) is True
+    for key, value in (
+        ("context_truncated", True),
+        ("missing_required_sources", ["appointments"]),
+        ("failed_sources", ["documents"]),
+        ("more_available_sources", ["care_events"]),
+        ("selection_truncated_sources", ["evidence"]),
+        ("retrieval_completeness", "partial_or_unknown"),
+    ):
+        candidate = {**complete, key: value}
+        assert retrieval_is_complete(candidate) is False
+    assert retrieval_is_complete(None) is False
+    assert retrieval_is_complete(None, bypass=True) is True
