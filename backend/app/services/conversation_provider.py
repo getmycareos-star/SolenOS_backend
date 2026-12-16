@@ -421,6 +421,7 @@ def discover_conversation_provider_capabilities(
     )
     return {
         "provider": provider.provider_id,
+        "solenos_policy_handling": provider.solenos_policy_handling,
         "capabilities": asdict(provider.capabilities),
     }
 
