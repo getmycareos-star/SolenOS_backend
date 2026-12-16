@@ -516,6 +516,7 @@ def test_frontend_caregiver_decision_event_taxonomy_is_accepted():
             **({"correction_kind": "caregiver_correction"} if name in {"ai_suggestion_corrected", "document_review_corrected"} else {}),
             **({"reuse_result": "matched"} if name == "context_reuse_succeeded" else {"reuse_result": "not_found"} if name == "context_reuse_failed" else {}),
             **({"detection_scope": "same_component_session"} if name in {"duplicate_entry_detected", "duplicate_entry_candidate"} else {}),
+            **({"response_latency_ms": 1250 if name == "context_reuse_succeeded" else 3000} if name in {"context_reuse_succeeded", "context_reuse_failed"} else {}),
         },
     } for name in names]
     events.extend({
@@ -530,8 +531,44 @@ def test_frontend_caregiver_decision_event_taxonomy_is_accepted():
     assert response.status_code == 200, response.text
     assert response.json() == {"accepted": len(events), "duplicates": 0}
     with SessionLocal() as db:
+        successful_reuse = db.query(ProductUsageEvent).filter_by(
+            person_id=created["person"]["id"],
+            caregiver_id=created["caregiver"]["id"],
+            event_name="context_reuse_succeeded",
+        ).one()
+        failed_reuse = db.query(ProductUsageEvent).filter_by(
+            person_id=created["person"]["id"],
+            caregiver_id=created["caregiver"]["id"],
+            event_name="context_reuse_failed",
+        ).one()
+        assert successful_reuse.properties["response_latency_ms"] == 1250
+        assert failed_reuse.properties["response_latency_ms"] == 3000
         assert db.query(LearningSignal).filter_by(
             person_id=created["person"]["id"],
             caregiver_id=created["caregiver"]["id"],
             signal_type="duplicate_entry_candidate",
         ).count() == 0
+
+    invalid_event_type = {
+        "idempotency_key": uuid.uuid4().hex,
+        "event_name": "duplicate_entry_candidate",
+        "workflow": "daily_care",
+        "outcome": "partial",
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "properties": {"response_latency_ms": 1200},
+    }
+    rejected_wrong_event = client.post(
+        "/api/v1/learning/usage-events", headers=headers, json={"events": [invalid_event_type]},
+    )
+    assert rejected_wrong_event.status_code == 422
+
+    invalid_duration = {
+        **invalid_event_type,
+        "idempotency_key": uuid.uuid4().hex,
+        "event_name": "context_reuse_succeeded",
+        "properties": {"response_latency_ms": 1800001},
+    }
+    rejected_duration = client.post(
+        "/api/v1/learning/usage-events", headers=headers, json={"events": [invalid_duration]},
+    )
+    assert rejected_duration.status_code == 422
