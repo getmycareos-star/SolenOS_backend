@@ -1503,9 +1503,11 @@ def collect_lcr_capability_evidence(
             "adaptation_event_sample_truncated": adaptation_events_truncated,
             "workflow_baseline_count": len(workflow_baselines),
             "workflow_baseline_sample_truncated": workflow_baselines_truncated,
-            "matched_task_event_count": usage_event_count,
+            "workflow_interaction_event_count": usage_event_count,
             "usage_event_sample_truncated": usage_events_truncated,
             "duration_comparison_count": len(duration_comparisons),
+            "workflow_friction_event_counts": burden_usage_counts if learning_consent_active and not usage_events_truncated else {},
+            "workflow_friction_evidence_count": len(burden_usage_refs),
             "duration_comparisons": duration_comparisons,
             "caregiver_reported_effort_feedback_count": len(effort_feedback_refs),
             "capacity_assessment": {
