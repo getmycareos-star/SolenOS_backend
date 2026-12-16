@@ -385,6 +385,18 @@ _REGISTRY.register(OpenAIConversationProvider())
 _REGISTRY.register(AnthropicConversationProvider())
 
 
+def get_conversation_model_label(provider: ConversationModelProvider | None = None) -> str:
+    """Return a safe diagnostic model label without probing another provider."""
+    selected = provider or get_conversation_provider()
+    env_name = {
+        "qwen": "OLLAMA_MODEL",
+        "openai": "OPENAI_MODEL",
+        "anthropic": "ANTHROPIC_MODEL",
+    }.get(selected.provider_id)
+    configured = os.getenv(env_name, "").strip() if env_name else ""
+    return configured or f"{selected.provider_id}:unconfigured"
+
+
 def get_conversation_provider() -> ConversationModelProvider:
     """Resolve only an explicitly registered provider; never silently fall back."""
     provider_id = os.getenv("SOLENOS_CONVERSATION_PROVIDER", "qwen").strip().casefold()
