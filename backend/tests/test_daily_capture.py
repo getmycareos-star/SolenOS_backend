@@ -14,7 +14,7 @@ from app.main import app
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.capture_analysis import CaptureAnalysis
-from app.models.care_continuity import CareAssertion, CareDeltaRun, EvidenceObservation
+from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareDeltaRun, EvidenceObservation
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Insight, Person
 from app.models.care_continuity import CareRecordRelationship
 from app.models.memory import ReasoningMemory
@@ -2945,6 +2945,7 @@ def test_daily_care_scenario_01_preserves_the_day_as_four_source_reports(monkeyp
             return {"observations": observations, "open_questions": []}
 
         receipts = []
+        request_ids = []
         for index, report in enumerate(reports, start=1):
             started_at = time.monotonic()
             response = client.post(
@@ -2962,6 +2963,9 @@ def test_daily_care_scenario_01_preserves_the_day_as_four_source_reports(monkeyp
             assert response.status_code == 200, response.text
             assert elapsed < 10, f"Daily Care save waited {elapsed:.1f}s for background extraction"
             assert response.json()["success"] is True
+            request_id = response.headers.get("x-request-id")
+            assert request_id and len(request_id) == 32
+            request_ids.append(request_id)
             receipts.append(response.json())
 
         assert len({receipt["id"] for receipt in receipts}) == 4
@@ -2985,6 +2989,8 @@ def test_daily_care_scenario_01_preserves_the_day_as_four_source_reports(monkeyp
         assert replay.json()["id"] == receipts[0]["id"]
         assert replay.json()["evidence_ids"] == receipts[0]["evidence_ids"]
         assert replay.json()["qwen_job_id"] == receipts[0]["qwen_job_id"]
+        replay_request_id = replay.headers.get("x-request-id")
+        assert replay_request_id and replay_request_id != request_ids[0]
 
         for receipt in receipts:
             assert receipt["qwen_extraction_status"] == "queued"
@@ -3015,6 +3021,16 @@ def test_daily_care_scenario_01_preserves_the_day_as_four_source_reports(monkeyp
                 db.query(CareEvent).filter_by(id=receipt["id"]).one()
                 for receipt in receipts
             ]
+            for index, receipt in enumerate(receipts):
+                job = db.query(QwenBackgroundJob).filter_by(id=receipt["qwen_job_id"]).one()
+                job_context = json.loads(job.context_text)
+                assert job_context["originating_request_id"] == request_ids[index]
+                execution_receipt = db.query(CareContinuityExecutionReceipt).filter_by(
+                    person_id="person-daily-test",
+                    workflow="daily_care_entry",
+                    source_event_id=receipt["id"],
+                ).one()
+                assert execution_receipt.source_refs["trace"]["request_id"] == request_ids[index]
             assert [json.loads(event.description)["notes"] for event in events] == reports
             assert all(event.created_by_caregiver_id == "caregiver-daily-test" for event in events)
             assert [event.recorded_at for event in events] == sorted(event.recorded_at for event in events)
