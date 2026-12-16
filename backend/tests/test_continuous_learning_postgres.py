@@ -495,7 +495,7 @@ def test_frontend_caregiver_decision_event_taxonomy_is_accepted():
     names = [
         "ai_suggestion_accepted", "ai_suggestion_corrected", "ai_suggestion_rejected",
         "document_review_corrected", "retrieval_empty", "workflow_started",
-        "duplicate_entry_detected", "repeated_information_requested",
+        "duplicate_entry_detected", "duplicate_entry_candidate", "repeated_information_requested",
         "history_reexplained", "unnecessary_clarification",
         "manual_reconciliation_required", "context_reuse_succeeded",
         "context_reuse_failed",
@@ -506,7 +506,7 @@ def test_frontend_caregiver_decision_event_taxonomy_is_accepted():
         "workflow": "documents" if name == "document_review_corrected" else "daily_care",
         "outcome": "partial" if name in {
             "ai_suggestion_corrected", "ai_suggestion_rejected", "document_review_corrected",
-            "retrieval_empty", "duplicate_entry_detected", "repeated_information_requested",
+            "retrieval_empty", "duplicate_entry_detected", "duplicate_entry_candidate", "repeated_information_requested",
             "history_reexplained", "unnecessary_clarification", "manual_reconciliation_required",
             "context_reuse_failed",
         } else "success" if name in {"ai_suggestion_accepted", "context_reuse_succeeded"} else "neutral",
@@ -515,7 +515,7 @@ def test_frontend_caregiver_decision_event_taxonomy_is_accepted():
             "stage": "caregiver_review",
             **({"correction_kind": "caregiver_correction"} if name in {"ai_suggestion_corrected", "document_review_corrected"} else {}),
             **({"reuse_result": "matched"} if name == "context_reuse_succeeded" else {"reuse_result": "not_found"} if name == "context_reuse_failed" else {}),
-            **({"detection_scope": "same_component_session"} if name == "duplicate_entry_detected" else {}),
+            **({"detection_scope": "same_component_session"} if name in {"duplicate_entry_detected", "duplicate_entry_candidate"} else {}),
         },
     } for name in names]
     response = client.post("/api/v1/learning/usage-events", headers=headers, json={"events": events})
