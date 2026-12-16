@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import pytest
+
+from app.services.conversation_context_compiler import compile_conversation_context
+
+
+def test_context_compiler_preserves_whole_lines_and_hard_budget():
+    lines = [
+        "Care event source: caregiver report; event date unknown; reported by caregiver A.",
+        "Evidence source: document extraction; page 2; not independently verified.",
+        "Historical record: superseded; do not treat as current.",
+    ]
+    result = compile_conversation_context(
+        caregiver_message="What is known?",
+        retrieval_coverage={
+            "retrieval_completeness": "partial",
+            "answer_restriction": "authorized_history_only",
+            "context_truncated": False,
+            "missing_required_sources": ["appointments"],
+            "failed_sources": ["documents"],
+        },
+        evidence_lines=lines,
+        max_chars=1100,
+    )
+    assert len(result.rendered_text) <= 1100
+    assert "retrieval_completeness" in result.rendered_text
+    assert "failed_sources" in result.rendered_text
+    assert result.manifest["selected_line_count"] >= 1
+    assert result.manifest["context_truncated"] is True
+    assert all(len(value) == 64 for value in result.manifest["selected_line_sha256"])
+
+
+def test_context_compiler_never_splits_an_evidence_line():
+    line = "SOURCE-LINE-" + ("x" * 1800)
+    result = compile_conversation_context(
+        caregiver_message="Question",
+        retrieval_coverage={"retrieval_completeness": "complete"},
+        evidence_lines=[line],
+        max_chars=700,
+    )
+    assert line not in result.rendered_text
+    assert result.manifest["selected_line_count"] == 0
+    assert result.manifest["omitted_line_count"] == 1
+    assert result.manifest["context_truncated"] is True
+
+
+def test_context_compiler_rejects_too_small_budget():
+    with pytest.raises(ValueError):
+        compile_conversation_context(
+            caregiver_message="Question",
+            retrieval_coverage={},
+            evidence_lines=[],
+            max_chars=100,
+        )
+
+
+def test_context_compiler_preserves_missing_not_negative_semantics():
+    result = compile_conversation_context(
+        caregiver_message="Was there an appointment?",
+        retrieval_coverage={
+            "retrieval_completeness": "partial",
+            "missing_required_sources": ["appointments"],
+        },
+        evidence_lines=[],
+        max_chars=1200,
+    )
+    assert "appointments" in result.rendered_text
+    assert "No matching authorized care-record context was retrieved." in result.rendered_text
+    assert result.manifest["retrieval_completeness"] == "partial"
