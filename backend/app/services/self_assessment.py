@@ -999,6 +999,24 @@ def collect_lcr_capability_evidence(
     context_reuse_refs = _burden_refs_for({"context_reuse_succeeded", "context_reuse_failed"})
     context_reuse_success_count = burden_usage_counts.get("context_reuse_succeeded", 0)
     context_reuse_failure_count = burden_usage_counts.get("context_reuse_failed", 0)
+    context_reuse_latency_samples = sorted(
+        int(row.properties["response_latency_ms"])
+        for row in burden_usage_events
+        if row.event_name in {"context_reuse_succeeded", "context_reuse_failed"}
+        and isinstance(row.properties, dict)
+        and isinstance(row.properties.get("response_latency_ms"), int)
+        and not isinstance(row.properties.get("response_latency_ms"), bool)
+        and 0 <= row.properties["response_latency_ms"] <= 1_800_000
+    )
+    context_reuse_latency_median_ms = (
+        context_reuse_latency_samples[len(context_reuse_latency_samples) // 2]
+        if len(context_reuse_latency_samples) % 2
+        else int((
+            context_reuse_latency_samples[len(context_reuse_latency_samples) // 2 - 1]
+            + context_reuse_latency_samples[len(context_reuse_latency_samples) // 2]
+        ) / 2)
+        if context_reuse_latency_samples else None
+    )
     workflow_friction_event_names = burden_event_names - {"context_reuse_succeeded"}
     workflow_friction_refs = _burden_refs_for(workflow_friction_event_names)
     workflow_friction_counts = {
@@ -1129,6 +1147,15 @@ def collect_lcr_capability_evidence(
                     if context_reuse_success_count + context_reuse_failure_count > 0
                     and learning_consent_active and not usage_events_truncated else None
                 ),
+                "response_latency_sample_count": (
+                    len(context_reuse_latency_samples)
+                    if learning_consent_active and not usage_events_truncated else None
+                ),
+                "response_latency_median_ms": (
+                    context_reuse_latency_median_ms
+                    if learning_consent_active and not usage_events_truncated else None
+                ),
+                "response_latency_interpretation": "browser_request_to_response_elapsed_time_not_total_caregiver_retrieval_effort",
                 "evidence": context_reuse_refs,
                 "reasons": ["reuse success rate is descriptive and depends on complete event instrumentation"] if context_reuse_refs else ["no_context_reuse_events_recorded_or_eligible"],
             },
