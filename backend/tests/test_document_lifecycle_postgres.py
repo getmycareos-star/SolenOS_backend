@@ -2049,3 +2049,67 @@ def test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction(monke
             assert saved.extraction_status == "available"
     finally:
         engine.dispose()
+
+def test_postgres_upload_idempotent_replay_reports_persisted_extraction_state():
+    """A retry receipt must reflect the committed extraction, not hard-code pending."""
+    suffix = uuid.uuid4().hex
+    payload = b"PostgreSQL durable extraction replay fixture. Follow-up appointment requested."
+    ingestion_key = f"pg-document-replay-{suffix}"
+    with TestClient(app) as client:
+        session = client.post(
+            "/api/v1/sessions/anonymous",
+            json={"caregiver_name": "Document replay caregiver"},
+        )
+        assert session.status_code == 201, session.text
+        body = session.json()
+        headers = {"Authorization": f"Bearer {body['access_token']}"}
+        form = {
+            "person_id": body["person"]["id"],
+            "caregiver_id": body["caregiver"]["id"],
+            "evidence_type": "document",
+            "ingestion_key": ingestion_key,
+        }
+        first = client.post(
+            "/api/v1/upload",
+            headers=headers,
+            data=form,
+            files={"file": ("replay-note.txt", payload, "text/plain")},
+        )
+        assert first.status_code == 201, first.text
+        evidence_id = first.json()["evidence_id"]
+        assert first.json()["persisted"] is True
+        assert first.json()["source_integrity"]["text_extraction_status"] == "server_extraction_pending"
+
+        extracted = client.post(
+            f"/api/v1/documents/{evidence_id}/extract",
+            headers=headers,
+            json={},
+        )
+        assert extracted.status_code == 201, extracted.text
+        assert extracted.json()["extraction_status"] == "available"
+
+        replay = client.post(
+            "/api/v1/upload",
+            headers=headers,
+            data=form,
+            files={"file": ("replay-note.txt", payload, "text/plain")},
+        )
+        assert replay.status_code == 201, replay.text
+        receipt = replay.json()
+        assert receipt["evidence_id"] == evidence_id
+        assert receipt["persisted"] is True
+        assert receipt["idempotent_replay"] is True
+        assert receipt["source_integrity"]["text_extraction_available"] is True
+        assert receipt["source_integrity"]["text_extraction_status"] == "available"
+
+        with create_engine(DATABASE_URL, pool_pre_ping=True).connect() as connection:
+            evidence_count = connection.execute(
+                text("SELECT count(*) FROM evidence WHERE id = :evidence_id"),
+                {"evidence_id": evidence_id},
+            ).scalar_one()
+            analysis_count = connection.execute(
+                text("SELECT count(*) FROM capture_analyses WHERE source_evidence_id = :evidence_id"),
+                {"evidence_id": evidence_id},
+            ).scalar_one()
+            assert evidence_count == 1
+            assert analysis_count >= 1
