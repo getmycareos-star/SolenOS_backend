@@ -102,7 +102,7 @@ from app.services.qwen_gateway import (
 from app.services.conversation_provider import get_conversation_provider, get_conversation_model_label
 from app.services.conversation_orchestrator import execute_conversation_turn
 from app.services.conversation_orchestrator import (
-    classify_turn_intent, decide_dialogue, has_active_retrieved_conflict,
+    classify_turn_intent, decide_dialogue, has_active_retrieved_conflict, retrieval_is_complete,
 )
 from app.services.conversation_orchestrator import load_dialogue_state, advance_dialogue_state
 from app.services.conversation_context_compiler import compile_conversation_context
@@ -12506,17 +12506,9 @@ async def companion_message(
                 + list(source_appointment_ids) + list(source_assertion_ids)
                 + list(source_document_analysis_ids)
             )),
-            retrieval_complete=bool(
-                identity_question
-                or social_only
-                or (
-                    model_retrieval_coverage.get("retrieval_completeness") == "complete_for_retrieval_scope"
-                    and not model_retrieval_coverage.get("context_truncated")
-                    and not model_retrieval_coverage.get("missing_required_sources")
-                    and not model_retrieval_coverage.get("failed_sources")
-                    and not model_retrieval_coverage.get("more_available_sources")
-                    and not model_retrieval_coverage.get("selection_truncated_sources")
-                )
+            retrieval_complete=retrieval_is_complete(
+                model_retrieval_coverage,
+                bypass=identity_question or social_only,
             ),
             required_question_pending=bool(caregiver_question_queue_lines),
             has_conflicts=has_active_retrieved_conflict(shared_lcr_context),
