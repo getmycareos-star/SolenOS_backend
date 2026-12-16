@@ -2673,4 +2673,6 @@ def test_persisted_dialogue_topic_survives_recent_history_window(monkeypatch):
         ).order_by(ConversationMessage.created_at.desc()).first()
         persisted_metadata = json.loads(assistant_row.response_metadata_json)
         assert persisted_metadata["conversation_control"]["intent"] == "follow_up"
+        assert persisted_metadata["model_provider"] == "qwen"
+        assert persisted_metadata["model"] == "qwen-test"
         assert persisted_metadata["context_compiler"]["status"] == "not_applicable" or persisted_metadata["context_compiler"]["selected_line_count"] >= 0
