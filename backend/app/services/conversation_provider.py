@@ -256,6 +256,11 @@ class OpenAIConversationProvider(_HTTPModelProvider):
                 status_code=503,
                 detail={"code": "conversation_provider_not_configured", "message": "The selected AI service is not configured."},
             )
+        if any(message.get("role") == "tool" for message in request.messages):
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "conversation_capability_unavailable", "message": "This provider adapter does not support tool-result turns.", "missing_capabilities": ["tool_calling"], "provider": self.provider_id},
+            )
         payload: dict[str, Any] = {
             "model": model,
             "messages": [dict(message) for message in request.messages],
@@ -263,7 +268,7 @@ class OpenAIConversationProvider(_HTTPModelProvider):
             "max_tokens": request.options.get("num_predict", 700),
         }
         if request.response_format is not None:
-            if request.response_format not in {"json", "json_object"}:
+            if not isinstance(request.response_format, str) or request.response_format not in {"json", "json_object"}:
                 raise HTTPException(
                     status_code=503,
                     detail={"code": "conversation_capability_unavailable", "message": "This OpenAI adapter currently supports JSON-object mode, not arbitrary JSON Schema output.", "missing_capabilities": ["json_schema"], "provider": self.provider_id},
@@ -312,6 +317,11 @@ class AnthropicConversationProvider(_HTTPModelProvider):
                 status_code=503,
                 detail={"code": "conversation_provider_not_configured", "message": "The selected AI service is not configured."},
             )
+        if any(message.get("role") == "tool" for message in request.messages):
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "conversation_capability_unavailable", "message": "This provider adapter does not support tool-result turns.", "missing_capabilities": ["tool_calling"], "provider": self.provider_id},
+            )
         system_parts = [
             str(message["content"])
             for message in request.messages
@@ -334,7 +344,7 @@ class AnthropicConversationProvider(_HTTPModelProvider):
         if "temperature" in request.options:
             payload["temperature"] = request.options["temperature"]
         if request.response_format is not None:
-            if request.response_format not in {"json", "json_object"}:
+            if not isinstance(request.response_format, str) or request.response_format not in {"json", "json_object"}:
                 raise HTTPException(
                     status_code=503,
                     detail={"code": "conversation_capability_unavailable", "message": "This Anthropic adapter currently supports JSON-object mode, not arbitrary JSON Schema output.", "missing_capabilities": ["json_schema"], "provider": self.provider_id},
