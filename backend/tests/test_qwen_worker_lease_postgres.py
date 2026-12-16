@@ -810,7 +810,7 @@ def test_document_worker_failure_marks_only_incomplete_extractions_failed():
             )
             db.commit()
 
-            assert updated == 1
+            assert updated == 2
             db.expire_all()
             pending = db.query(CaptureAnalysis).filter_by(id=analysis_ids[0]).one()
             completed = db.query(CaptureAnalysis).filter_by(id=analysis_ids[1]).one()
@@ -820,6 +820,8 @@ def test_document_worker_failure_marks_only_incomplete_extractions_failed():
             assert pending.execution_status["document_intake_error_code"] == "worker_crash_retry_exhausted"
             assert completed.extraction_status == "available"
             assert completed.execution_status["extraction"] == "available"
+            assert completed.execution_status["document_intake"] == "failed"
+            assert completed.execution_status["document_intake_error_code"] == "worker_crash_retry_exhausted"
     finally:
         with SessionLocal() as db:
             db.query(CaptureAnalysis).filter(CaptureAnalysis.id.in_(analysis_ids or ["__none__"])).delete(synchronize_session=False)
