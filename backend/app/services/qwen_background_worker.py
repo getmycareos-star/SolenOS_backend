@@ -1444,6 +1444,71 @@ async def process_one_qwen_job(job_id: str | None = None) -> bool:
         if job is None:
             return False
         previous_status = job.status
+        # A process can die after acquiring a lease but before its exception
+        # handler records a retry. Reclaiming that stale lease consumes the
+        # same bounded retry budget as an ordinary processing failure; without
+        # this guard, repeated worker crashes can recycle one job forever.
+        if previous_status == "processing" and int(job.attempt_count or 0) >= 3:
+            job.status = "failed"
+            job.locked_at = None
+            job.error_code = "worker_crash_retry_exhausted"
+            db.add(QwenJobEvent(
+                job_id=job.id,
+                person_id=job.person_id,
+                caregiver_id=job.caregiver_id,
+                event_type="job_failed_or_requeued",
+                from_status="processing",
+                to_status="failed",
+                error_code=job.error_code,
+                metadata_json={
+                    "attempt": int(job.attempt_count or 0),
+                    "reason": "worker_crash_retry_exhausted",
+                    "written_to_lcr": False,
+                    "originating_request_id": _job_originating_request_id(job),
+                },
+            ))
+            if job.workflow in {"daily_capture_extraction", "daily_capture_delta_reconciliation"}:
+                from app.models.capture_analysis import CaptureAnalysis
+                try:
+                    source_event_ids = json.loads(job.source_event_ids_json or "[]")
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    source_event_ids = []
+                if isinstance(source_event_ids, list) and source_event_ids:
+                    analysis = db.query(CaptureAnalysis).filter(
+                        CaptureAnalysis.person_id == job.person_id,
+                        CaptureAnalysis.caregiver_id == job.caregiver_id,
+                        CaptureAnalysis.source_event_id.in_([
+                            value for value in source_event_ids if isinstance(value, str)
+                        ] or ["__none__"]),
+                    ).order_by(CaptureAnalysis.created_at.desc(), CaptureAnalysis.id.desc()).with_for_update().first()
+                    if analysis is not None:
+                        prior = dict(analysis.execution_status or {})
+                        if job.workflow == "daily_capture_extraction":
+                            extraction_state = prior.get("extraction", "processing")
+                            assessment_state = prior.get("assessment", "pending")
+                            extraction_complete = extraction_state in {"available", "not_applicable"}
+                            assessment_complete = assessment_state in {"available", "not_applicable"}
+                            analysis.extraction_status = (
+                                analysis.extraction_status if extraction_complete else "failed"
+                            )
+                            analysis.execution_status = {
+                                **prior,
+                                "extraction": extraction_state if extraction_complete else "failed",
+                                "assessment": assessment_state if assessment_complete else "failed",
+                                "reconciliation": "not_completed",
+                                "longitudinal_retrieval": "not_verified",
+                                "projection": "not_verified",
+                            }
+                        else:
+                            analysis.execution_status = {
+                                **prior,
+                                "delta_reconciliation": "failed",
+                                "delta_reconciliation_error_code": job.error_code,
+                                "longitudinal_processing": "failed",
+                                "longitudinal_processing_error": job.error_code,
+                            }
+            db.commit()
+            return True
         job.status = "processing"
         job.locked_at = now
         job.attempt_count = int(job.attempt_count or 0) + 1
