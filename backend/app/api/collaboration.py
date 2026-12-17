@@ -3733,6 +3733,16 @@ def _lcr_context_chronological_key(line: str) -> tuple[float, str]:
     return (float("inf"), str(payload.get("source_id") or ""))
 
 
+
+def _should_include_recent_conversation_context(question: str | None) -> bool:
+    """Carry same-caregiver dialogue for new updates and broad care-journey recall."""
+    text = str(question or "")
+    return (
+        is_care_update_message(text)
+        or classify_companion_question_intent(text) == "care_journey"
+    )
+
+
 def _is_broad_temporal_history_request(text: str | None) -> bool:
     """Identify broad history questions whose explicit time window needs paging.
 
@@ -11209,7 +11219,7 @@ async def companion_message(
                 temporal_query=user_text,
                 include_all_history=care_journey_request,
                 conversation_limit=0 if social_only else MAX_CONVERSATION_CONTEXT_ITEMS,
-                include_recent_conversation_context=care_update_intent,
+                include_recent_conversation_context=_should_include_recent_conversation_context(user_text),
                 only_sources=set() if social_only else None,
                 can_view_documents=can_view_documents,
             )
