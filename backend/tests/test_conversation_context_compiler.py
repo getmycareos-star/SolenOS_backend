@@ -86,3 +86,30 @@ def test_context_compiler_reserves_both_notices_when_prior_context_was_truncated
     assert "No matching authorized care-record context was retrieved." in result.rendered_text
     assert "Some candidate context was omitted" in result.rendered_text
     assert result.manifest["context_truncated"] is True
+
+def test_context_compiler_preserves_cross_session_dialogue_coverage():
+    dialogue_coverage = {
+        "status": "available",
+        "candidate_count": 120,
+        "retrieved_count": 24,
+        "candidate_scan_complete": True,
+        "has_more": True,
+        "selected_for_answer": 9,
+        "selection_truncated": True,
+        "context_budget_excluded": True,
+        "limit": 24,
+        "interpretation_limit": "Caregiver dialogue is contextual memory only, not care evidence.",
+    }
+    result = compile_conversation_context(
+        caregiver_message="What have I told you about her sleep?",
+        retrieval_coverage={
+            "retrieval_completeness": "complete_for_retrieval_scope",
+            "conversation_history": dialogue_coverage,
+        },
+        evidence_lines=["Historical caregiver message (conversation context only): sleep changed."],
+        max_chars=1800,
+    )
+
+    assert "conversation_history" in result.rendered_text
+    assert "selected_for_answer" in result.rendered_text
+    assert result.manifest["conversation_history"] == dialogue_coverage
