@@ -542,3 +542,44 @@ def test_selected_model_is_carried_into_provider_request(monkeypatch):
     )
     assert observed["requested_model"] == "gpt-requested"
     assert result.model == "gpt-configured"
+
+
+
+def test_answered_clarification_is_cleared_after_assistant_handles_the_answer():
+    from types import SimpleNamespace
+    from app.services.conversation_dialogue_manager import advance_dialogue_state
+
+    prior = {
+        "schema_version": 2,
+        "active_topic_message_id": "topic-1",
+        "active_topic_status": "active",
+        "pending_clarification": {
+            "message_id": "assistant-question",
+            "topic_message_id": "topic-1",
+            "asked_at": "2026-12-17T08:00:00Z",
+            "status": "awaiting_response",
+        },
+    }
+    answer_intent = classify_turn_intent("The Monday appointment.")
+    answer_state = advance_dialogue_state(
+        prior,
+        intent=answer_intent,
+        decision=decide_dialogue(answer_intent, evidence_count=0, retrieval_complete=False),
+        user_message_id="caregiver-answer",
+        assistant_message_id="assistant-answer",
+        timestamp="2026-12-17T08:01:00Z",
+        assistant_asked_clarification=False,
+    )
+    assert answer_state["pending_clarification"] is None
+
+    replacement_state = advance_dialogue_state(
+        prior,
+        intent=answer_intent,
+        decision=decide_dialogue(answer_intent, evidence_count=0, retrieval_complete=False),
+        user_message_id="caregiver-answer-2",
+        assistant_message_id="assistant-follow-up-question",
+        timestamp="2026-12-17T08:02:00Z",
+        assistant_asked_clarification=True,
+    )
+    assert replacement_state["pending_clarification"]["message_id"] == "assistant-follow-up-question"
+    assert replacement_state["pending_clarification"]["status"] == "awaiting_response"
