@@ -831,3 +831,38 @@ def test_pending_clarification_with_missing_timestamp_expires_safely():
 )
 def test_natural_topic_switch_phrases_close_the_previous_topic(message):
     assert classify_turn_intent(message).category == "topic_switch"
+
+
+
+def test_session_dialogue_loader_persists_expiry_before_returning_pending_question():
+    import json
+    from types import SimpleNamespace
+
+    from app.services.conversation_dialogue_manager import load_session_dialogue_state
+
+    session = SimpleNamespace(
+        id="session-1",
+        dialogue_state_json=json.dumps({
+            "schema_version": 2,
+            "active_topic_message_id": "topic-1",
+            "active_topic_status": "active",
+            "active_topic_started_at": "2026-10-01T09:00:00+00:00",
+            "active_topic_last_seen_at": "2026-10-01T09:00:00+00:00",
+            "pending_clarification": {
+                "message_id": "assistant-question-1",
+                "topic_message_id": "topic-1",
+                "asked_at": "2026-10-01T09:00:00+00:00",
+                "status": "awaiting_response",
+            },
+        }),
+    )
+    state, pending_text = load_session_dialogue_state(
+        object(),
+        session,
+        person_id="person-1",
+        caregiver_id="caregiver-1",
+    )
+    assert pending_text is None
+    assert state["active_topic_status"] == "expired"
+    assert state["pending_clarification"]["status"] == "expired"
+    assert json.loads(session.dialogue_state_json)["pending_clarification"]["status"] == "expired"
