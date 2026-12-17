@@ -4081,8 +4081,7 @@ def _humanize_model_context_line(line: str) -> str:
         )
     elif source_type == "longitudinal_care_understanding":
         label = (
-            "Longitudinal care understanding (dated LCR evidence; relationships and direction "
-            "remain qualified)"
+            "How the recorded care notes fit together over time (keep dates and uncertainty)"
         )
         fields = (
             ("projection_status", "history retrieval status"),
@@ -4142,7 +4141,7 @@ def _humanize_model_context_line(line: str) -> str:
             compact_candidates.append(compact)
         record["review_candidates"] = compact_candidates
     elif source_type == "person_understanding_context":
-        label = "Person Understanding (derived summary; source records remain authoritative)"
+        label = "A summary of the person's care and day-to-day abilities (not a diagnosis)"
         fields = (
             ("projection_status", "overall person-understanding status"),
             ("dependency_manifest_status", "dependency coverage status"),
