@@ -464,7 +464,8 @@
         "care_update_does_not_retrieve_recent_cross_session_dialogue",
         "care_update_detection_precedes_secondary_question_intent",
         "longitudinal_context_is_person_scoped_and_provenance_preserving",
-        "companion_context_manifest_includes_trajectory_source_ids"
+        "companion_context_manifest_includes_trajectory_source_ids",
+        "longitudinal_understanding_survives_prompt_budget_reduction"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -494,7 +495,8 @@
         "backend/tests/test_unified_lcr_temporal_intent.py::test_care_update_retrieves_recent_cross_session_dialogue_without_lexical_filter",
         "backend/tests/test_companion_phase4_context.py::test_care_update_detection_wins_when_the_same_message_also_asks_about_a_doctor",
         "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits",
-        "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records"
+        "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records",
+        "backend/tests/test_companion_response_contract.py::test_longitudinal_understanding_has_prompt_priority_over_optional_derived_context"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -551,6 +553,9 @@
         ],
         "companion_context_manifest_includes_trajectory_source_ids": [
           "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records"
+        ],
+        "longitudinal_understanding_survives_prompt_budget_reduction": [
+          "backend/tests/test_companion_response_contract.py::test_longitudinal_understanding_has_prompt_priority_over_optional_derived_context"
         ]
       },
       "uncovered_failure_modes": []
