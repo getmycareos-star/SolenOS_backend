@@ -1697,6 +1697,7 @@ def test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time()
             "occurred_at": "2026-12-01T08:00:00+00:00",
             "occurred_at_precision": "exact", "occurred_at_timezone": "UTC",
             "recorded_at": "2026-12-01T15:00:00+00:00",
+            "confidence": 0.82,
         },
         {
             "id": "same-day-early-report", "event_type": "mobility", "status": "recorded",
@@ -1731,6 +1732,8 @@ def test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time()
     ]
     assert same_day[0]["event_time"] < same_day[1]["event_time"]
     assert same_day[0]["recorded_at"] > same_day[1]["recorded_at"]
+    assert same_day[0]["confidence"] == 0.82
+    assert same_day[0]["source_status"] == "recorded"
 
 
 def test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_span():
