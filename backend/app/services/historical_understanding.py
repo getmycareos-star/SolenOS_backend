@@ -1030,7 +1030,10 @@ def _build_trajectory_candidates(
                 direction for directions in direction_by_day.values() for direction in directions
             }
             directional_days = sum(bool(directions) for directions in direction_by_day.values())
-            if "mixed" in observed_directions or {"improvement", "worsening"}.issubset(observed_directions):
+            if (
+                "mixed" in observed_directions
+                or {"improvement", "worsening"}.issubset(observed_directions)
+            ):
                 direction_label = "mixed_or_uncertain"
                 direction_basis = "conflicting_explicit_direction_wording"
             elif directional_days >= 2 and observed_directions == {"improvement"}:
