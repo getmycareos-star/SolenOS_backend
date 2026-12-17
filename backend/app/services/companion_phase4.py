@@ -129,6 +129,23 @@ def is_care_update_message(question: str) -> bool:
     )
 
 
+_VAGUE_LONGITUDINAL_RECALL_PATTERN = re.compile(
+    r"\b(?:another|one more|a) (?:difficult|hard|rough|tough) (?:day|week|period)|"
+    r"(?:difficult|hard|rough|tough) (?:day|week|period) again|"
+    r"(?:the )?(?:same|similar) (?:problem|issue|situation|difficulty)"
+    r"(?: is happening| has returned| happened)? again|"
+    r"back to (?:the )?(?:same|usual|previous) (?:problem|issue|situation)|"
+    r"(?:has|have) (?:it|this|that) happened again|"
+    r"similar to (?:last|the previous) time)\b",
+    re.I,
+)
+
+
+def is_vague_longitudinal_recall_request(question: str) -> bool:
+    """Detect recurrence language that cannot reliably retrieve its topic lexically."""
+    return bool(_VAGUE_LONGITUDINAL_RECALL_PATTERN.search(str(question or "")))
+
+
 def classify_companion_question_intent(question: str) -> str:
     """Classify question intent; this never controls person scope or permissions."""
     text = str(question or "").strip()
