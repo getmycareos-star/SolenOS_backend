@@ -1516,21 +1516,23 @@ def test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_reco
 
 
 def test_trajectory_candidates_are_bounded_and_report_presentation_truncation():
-    rows = [
-        {
-            "id": f"event-{i}", "event_type": f"domain-{i % 2}", "status": "recorded",
-            "title": f"Observation {i}", "subject_type": "person", "subject_id": "person-a",
-            "occurred_at": f"2026-12-{i + 1:02d}T08:00:00+00:00", "occurred_at_precision": "exact",
-            "recorded_at": f"2026-12-{i + 1:02d}T09:00:00+00:00",
-        }
-        for i in range(15)
-    ]
+    rows = []
+    for i in range(15):
+        for day, domain in ((1, "sleep"), (2, "appetite")):
+            rows.append({
+                "id": f"person-{i}-{domain}", "event_type": domain, "status": "recorded",
+                "title": f"{domain} observation", "subject_type": "person",
+                "subject_id": f"person-{i}",
+                "occurred_at": f"2026-12-{day:02d}T08:00:00+00:00",
+                "occurred_at_precision": "exact",
+                "recorded_at": f"2026-12-{day:02d}T09:00:00+00:00",
+            })
     result = build_historical_understanding({
         "retrieval_scan_complete": True,
         "retrieval_projection_complete": True,
         "history_coverage": "complete",
         "sources": {"events": {"status": "available", "items": rows}},
     })
-    assert len(result["trajectory_candidates"]) <= 12
-    assert "trajectory_candidates" in result["coverage"]["projection_counts"]
-    assert result["coverage"]["projection_counts"]["trajectory_candidates"] >= len(result["trajectory_candidates"])
+    assert len(result["trajectory_candidates"]) == 12
+    assert result["coverage"]["projection_counts"]["trajectory_candidates"] == 15
+    assert "trajectory_candidates" in result["coverage"]["truncated_sections"]
