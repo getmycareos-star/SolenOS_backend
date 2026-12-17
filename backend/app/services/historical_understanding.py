@@ -931,6 +931,7 @@ def _build_trajectory_candidates(
     evidence: list[dict[str, Any]],
     *,
     max_gap_days: int = 14,
+    max_window_days: int = 90,
     max_candidates: int = 12,
 ) -> list[dict[str, Any]]:
     """Build dated, same-subject multi-domain care-journey windows.
@@ -941,7 +942,7 @@ def _build_trajectory_candidates(
     displayed together only because they were documented in the same bounded
     time window; their relationship and direction remain unestablished.
     """
-    if max_gap_days < 0 or max_candidates < 1:
+    if max_gap_days < 0 or max_window_days < 1 or max_candidates < 1:
         raise ValueError("trajectory bounds must be non-negative and positive")
 
     grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
@@ -988,23 +989,33 @@ def _build_trajectory_candidates(
         rows.sort(key=lambda item: (
             item["parsed_day"], str(item.get("recorded_at") or ""), item["record_id"]
         ))
-        # Split into non-overlapping, explicitly bounded event-time windows.
-        # This avoids quadratic all-pairs growth when a person has dense history.
+        # A trajectory remains continuous when adjacent documented event days
+        # are no more than max_gap_days apart. The total window is independently
+        # bounded so a dense multi-year record cannot collapse into one episode.
+        # Comparing against the previous event (rather than the first event)
+        # preserves a three-week progression with daily/weekly updates.
         windows: list[list[dict[str, Any]]] = []
         current: list[dict[str, Any]] = []
         window_start: date | None = None
+        previous_day: date | None = None
         for item in rows:
-            if (
-                current
-                and window_start is not None
-                and (item["parsed_day"] - window_start).days > max_gap_days
-            ):
+            gap_exceeded = (
+                previous_day is not None
+                and (item["parsed_day"] - previous_day).days > max_gap_days
+            )
+            total_window_exceeded = (
+                window_start is not None
+                and (item["parsed_day"] - window_start).days > max_window_days
+            )
+            if current and (gap_exceeded or total_window_exceeded):
                 windows.append(current)
                 current = []
                 window_start = None
+                previous_day = None
             if not current:
                 window_start = item["parsed_day"]
             current.append(item)
+            previous_day = item["parsed_day"]
         if current:
             windows.append(current)
 
@@ -1053,6 +1064,8 @@ def _build_trajectory_candidates(
                 "event_day_span": (
                     date.fromisoformat(days[-1]) - date.fromisoformat(days[0])
                 ).days,
+                "maximum_adjacent_gap_days": max_gap_days,
+                "maximum_window_span_days": max_window_days,
                 "distinct_event_days": len(days),
                 "distinct_attributes": attributes,
                 "supporting_record_ids": sorted(unique),
@@ -1075,10 +1088,10 @@ def _build_trajectory_candidates(
                 "relationship_established": False,
                 "causation_established": False,
                 "interpretation_limit": (
-                    "These notes are about the same person and were recorded on different "
-                    "days within two weeks. They are grouped to make the timeline easier "
-                    "to review. This does not show that the notes are connected or explain "
-                    "why anything happened."
+                    "These notes are about the same person. Each adjacent event day is "
+                    "within the configured gap and the complete window is bounded to "
+                    "90 days. They are grouped to make the timeline easier to review. "
+                    "This does not show that the notes are connected or explain why anything happened."
                 ),
             })
 
