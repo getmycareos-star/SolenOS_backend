@@ -4255,6 +4255,22 @@ def test_correction_invalidated_appointment_requires_explicit_dependency_review(
         )
         db.add_all([appointment, correction])
         db.flush()
+        db.add_all([
+            CareStateRevision(
+                person_id=person_id,
+                target_type="care_events",
+                target_id="event-appointment-review",
+                revision_number=1,
+                change_kind="created",
+            ),
+            CareStateRevision(
+                person_id=person_id,
+                target_type="care_events",
+                target_id="event-appointment-review",
+                revision_number=2,
+                change_kind="corrected",
+            ),
+        ])
         db.add(CareDependencyReassessment(
             id="reassessment-appointment-review",
             person_id=person_id,
@@ -4268,7 +4284,13 @@ def test_correction_invalidated_appointment_requires_explicit_dependency_review(
                 {"record_type": "care_event", "record_id": "event-appointment-review"},
                 {"record_type": "appointment", "record_id": appointment.id},
             ],
-            prerequisite_revision_vector=[],
+            prerequisite_revision_vector=[{
+                "record_type": "care_event",
+                "record_id": "event-appointment-review",
+                "revision_table": "care_events",
+                "revision_number": 1,
+                "revision_status": "known",
+            }],
             outcome_status="review_required",
             reason_code="prerequisite_corrected",
         ))
@@ -4309,6 +4331,13 @@ def test_correction_invalidated_appointment_requires_explicit_dependency_review(
         ).one()
         assert review.supersedes_id == "reassessment-appointment-review"
         assert "remains valid" in review.review_rationale
+        assert review.prerequisite_revision_vector == [{
+            "record_type": "care_event",
+            "record_id": "event-appointment-review",
+            "revision_table": "care_events",
+            "revision_number": 2,
+            "revision_status": "known",
+        }]
     finally:
         db.close()
 
