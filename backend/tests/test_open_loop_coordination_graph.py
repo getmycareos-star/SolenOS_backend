@@ -12,7 +12,7 @@ from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
 from app.models.care import Evidence, Correction
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
-from app.models.care_continuity import CareDependencyReassessment
+from app.models.care_continuity import CareDependencyReassessment, CareStateRevision
 
 pytestmark = pytest.mark.session_security
 
@@ -879,6 +879,22 @@ def test_open_loop_dependency_review_supersedes_correction_invalidation_ledger()
         )
         db.add(correction)
         db.flush()
+        db.add_all([
+            CareStateRevision(
+                person_id=loop.person_id,
+                target_type="care_events",
+                target_id="event-open-loop-ledger",
+                revision_number=1,
+                change_kind="created",
+            ),
+            CareStateRevision(
+                person_id=loop.person_id,
+                target_type="care_events",
+                target_id="event-open-loop-ledger",
+                revision_number=2,
+                change_kind="corrected",
+            ),
+        ])
         db.add(CareDependencyReassessment(
             id="reassessment-open-loop-ledger",
             person_id=loop.person_id,
@@ -892,7 +908,13 @@ def test_open_loop_dependency_review_supersedes_correction_invalidation_ledger()
                 {"record_type": "care_event", "record_id": "event-open-loop-ledger"},
                 {"record_type": "open_loop_record", "record_id": loop.id},
             ],
-            prerequisite_revision_vector=[],
+            prerequisite_revision_vector=[{
+                "record_type": "care_event",
+                "record_id": "event-open-loop-ledger",
+                "revision_table": "care_events",
+                "revision_number": 1,
+                "revision_status": "known",
+            }],
             outcome_status="review_required",
             reason_code="prerequisite_corrected",
         ))
@@ -931,5 +953,12 @@ def test_open_loop_dependency_review_supersedes_correction_invalidation_ledger()
         ).one()
         assert review.outcome_status == "reviewed_current"
         assert "corrected clinic instruction" in review.review_rationale.lower()
+        assert review.prerequisite_revision_vector == [{
+            "record_type": "care_event",
+            "record_id": "event-open-loop-ledger",
+            "revision_table": "care_events",
+            "revision_number": 2,
+            "revision_status": "known",
+        }]
     finally:
         db.close()
