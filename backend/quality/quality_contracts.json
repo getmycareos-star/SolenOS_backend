@@ -927,6 +927,7 @@
         "daily_care_multi_day_trajectory_flows_from_postgres_lcr_into_companion_context",
         "trajectory_candidate_presentation_limit_is_reported_as_incomplete_history",
         "four_day_care_progression_reconstructs_same_person_timeline_without_causal_claim",
+        "same_person_unrelated_events_remain_cooccurrence_only",
         "person_understanding_does_not_promote_truncated_trajectory_projection_to_complete"
       ],
       "test_files": [
@@ -961,6 +962,7 @@
         "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_case_preserves_separate_falls_near_falls_reporters_and_event_time",
         "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_groups_same_subject_records_and_keeps_direction_unknown",
         "backend/tests/test_historical_understanding.py::test_four_day_caregiver_scenario_reconstructs_one_uncertain_care_journey",
+        "backend/tests/test_historical_understanding.py::test_same_person_unrelated_events_remain_cooccurrence_only_not_a_relationship",
         "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_records",
         "backend/tests/test_historical_understanding.py::test_trajectory_candidates_are_bounded_and_report_presentation_truncation",
         "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits",
@@ -1041,6 +1043,9 @@
         ],
         "four_day_care_progression_reconstructs_same_person_timeline_without_causal_claim": [
           "backend/tests/test_historical_understanding.py::test_four_day_caregiver_scenario_reconstructs_one_uncertain_care_journey"
+        ],
+        "same_person_unrelated_events_remain_cooccurrence_only": [
+          "backend/tests/test_historical_understanding.py::test_same_person_unrelated_events_remain_cooccurrence_only_not_a_relationship"
         ],
         "person_understanding_does_not_promote_truncated_trajectory_projection_to_complete": [
           "backend/tests/test_person_understanding.py::test_person_understanding_marks_trajectory_projection_partial_when_history_is_incomplete"
