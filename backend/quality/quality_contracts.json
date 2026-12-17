@@ -960,7 +960,8 @@
         "person_understanding_does_not_promote_truncated_trajectory_projection_to_complete",
         "trajectory_support_preserves_event_and_recorded_timestamps_separately",
         "same_day_trajectory_support_orders_exact_event_time_not_report_time",
-        "lcr_prompt_metadata_preserves_trajectory_candidate_count_and_completeness"
+        "lcr_prompt_metadata_preserves_trajectory_candidate_count_and_completeness",
+        "authenticated_trajectory_projection_excludes_other_people_before_presentation_limits"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -1008,7 +1009,8 @@
         "backend/tests/test_person_understanding.py::test_person_understanding_integrates_same_person_longitudinal_trajectory_candidates",
         "backend/tests/test_historical_understanding.py::test_trajectory_candidate_limit_is_reported_as_incomplete_projection_coverage",
         "backend/tests/test_person_understanding.py::test_person_understanding_marks_trajectory_projection_partial_when_history_is_incomplete",
-        "backend/tests/test_historical_understanding.py::test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time"
+        "backend/tests/test_historical_understanding.py::test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time",
+        "backend/tests/test_historical_understanding.py::test_authenticated_trajectory_projection_excludes_other_people_before_candidate_limits"
       ],
       "known_gaps": [
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
@@ -1091,6 +1093,9 @@
         ],
         "lcr_prompt_metadata_preserves_trajectory_candidate_count_and_completeness": [
           "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates"
+        ],
+        "authenticated_trajectory_projection_excludes_other_people_before_presentation_limits": [
+          "backend/tests/test_historical_understanding.py::test_authenticated_trajectory_projection_excludes_other_people_before_candidate_limits"
         ]
       },
       "uncovered_failure_modes": []
