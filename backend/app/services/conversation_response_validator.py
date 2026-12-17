@@ -121,7 +121,11 @@ def _requested_schema(response_format: dict | str | None) -> Mapping[str, Any] |
     if isinstance(nested, Mapping) and isinstance(nested.get("schema"), Mapping):
         return nested["schema"]
     schema = response_format.get("schema")
-    return schema if isinstance(schema, Mapping) else None
+    if isinstance(schema, Mapping):
+        return schema
+    if any(key in response_format for key in ("type", "properties", "required", "items", "enum")):
+        return response_format
+    return None
 
 
 def validate_provider_output(content: Any, *, response_format: dict | str | None = None) -> str:
