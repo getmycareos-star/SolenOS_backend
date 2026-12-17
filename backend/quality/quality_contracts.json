@@ -470,6 +470,7 @@
         "broad_care_journey_questions_trigger_longitudinal_retrieval",
         "vague_recurrence_retrieves_unfiltered_person_history",
         "cross_session_recall_uses_expanded_bounded_message_window",
+        "recent_and_relevant_dialogue_are_merged_for_care_journey_recall",
         "broad_care_journey_recall_includes_same_caregiver_cross_session_dialogue",
         "person_understanding_context_rejects_cross_recipient_projection",
         "longitudinal_projection_and_person_understanding_are_humanized_before_inference",
@@ -520,6 +521,7 @@
         "backend/tests/test_companion_phase4_context.py::test_broad_care_journey_questions_trigger_historical_projection",
         "backend/tests/test_companion_phase4_context.py::test_question_intents_cover_phase_four_questions",
         "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_keeps_a_bounded_24_message_window",
+        "backend/tests/test_unified_lcr_temporal_intent.py::test_broad_lcr_history_scan_keeps_question_for_cross_session_dialogue_search",
         "backend/tests/test_companion_response_contract.py::test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue",
         "backend/tests/test_companion_phase4_context.py::test_person_understanding_context_rejects_mismatched_recipient_scope",
         "backend/tests/test_companion_response_contract.py::test_longitudinal_and_person_understanding_context_are_humanized_for_model_input",
@@ -603,6 +605,9 @@
         ],
         "cross_session_recall_uses_expanded_bounded_message_window": [
           "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_keeps_a_bounded_24_message_window"
+        ],
+        "recent_and_relevant_dialogue_are_merged_for_care_journey_recall": [
+          "backend/tests/test_unified_lcr_temporal_intent.py::test_broad_lcr_history_scan_keeps_question_for_cross_session_dialogue_search"
         ],
         "broad_care_journey_recall_includes_same_caregiver_cross_session_dialogue": [
           "backend/tests/test_companion_response_contract.py::test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue"
