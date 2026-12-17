@@ -2715,6 +2715,10 @@ def test_appointment_workspace_revision_tracks_parent_appointment_and_evidence()
         payload={
             "appointmentId": "appointment-1",
             "attachedEvidenceIds": ["evidence-1", "evidence-2"],
+            "healthcareInteraction": {
+                "source_document_id": "evidence-3",
+                "investigations": [{"id": "lab-1", "evidence_ids": ["evidence-4"]}],
+            },
         },
     )
 
@@ -2729,6 +2733,8 @@ def test_appointment_workspace_revision_tracks_parent_appointment_and_evidence()
         ("appointment_workspace_revision", "workspace-revision-1", "depends_on", "appointment", "appointment-1"),
         ("appointment_workspace_revision", "workspace-revision-1", "uses_as_evidence", "evidence", "evidence-1"),
         ("appointment_workspace_revision", "workspace-revision-1", "uses_as_evidence", "evidence", "evidence-2"),
+        ("appointment_workspace_revision", "workspace-revision-1", "uses_as_evidence", "evidence", "evidence-3"),
+        ("appointment_workspace_revision", "workspace-revision-1", "uses_as_evidence", "evidence", "evidence-4"),
     }
 
 
