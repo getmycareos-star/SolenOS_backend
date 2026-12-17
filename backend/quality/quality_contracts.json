@@ -485,7 +485,8 @@
         "person_understanding_trajectory_survives_prompt_budget_compaction",
         "semantic_relationship_candidates_reach_ordinary_care_update_companion_context",
         "companion_manifest_preserves_trajectory_candidate_counts_and_truncation",
-        "vague_recurrence_retrieves_prior_episode_without_assuming_same_problem_returned"
+        "vague_recurrence_retrieves_prior_episode_without_assuming_same_problem_returned",
+        "voice_and_text_turns_share_identical_person_scoped_longitudinal_lcr_evidence"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -495,7 +496,8 @@
         "backend/tests/test_unified_lcr_retrieval.py",
         "backend/tests/test_companion_phase4_context.py",
         "backend/tests/test_unified_lcr_temporal_intent.py",
-        "backend/tests/test_person_understanding.py"
+        "backend/tests/test_person_understanding.py",
+        "backend/tests/test_companion_conversation_postgres.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -532,7 +534,8 @@
         "backend/tests/test_companion_response_contract.py::test_semantic_relationship_context_is_humanized_without_internal_identifiers",
         "backend/tests/test_companion_phase4_context.py::test_person_understanding_companion_context_carries_trajectory_provenance",
         "backend/tests/test_person_understanding.py::test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_status",
-        "backend/tests/test_companion_phase4_context.py::test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_returned"
+        "backend/tests/test_companion_phase4_context.py::test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_returned",
+        "backend/tests/test_companion_conversation_postgres.py::test_voice_and_text_companion_turns_share_the_same_longitudinal_lcr_context"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -654,6 +657,9 @@
         ],
         "vague_recurrence_retrieves_prior_episode_without_assuming_same_problem_returned": [
           "backend/tests/test_companion_phase4_context.py::test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_returned"
+        ],
+        "voice_and_text_turns_share_identical_person_scoped_longitudinal_lcr_evidence": [
+          "backend/tests/test_companion_conversation_postgres.py::test_voice_and_text_companion_turns_share_the_same_longitudinal_lcr_context"
         ]
       },
       "uncovered_failure_modes": []
