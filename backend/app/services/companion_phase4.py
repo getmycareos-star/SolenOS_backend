@@ -2770,6 +2770,7 @@ def build_companion_phase4_context_manifest(
     coverage: dict[str, Any] | None = None
     longitudinal_coverage: dict[str, Any] | None = None
     longitudinal_source_ids: list[str] = []
+    care_intelligence_decision_coverage: dict[str, Any] | None = None
     semantic_relationship_status: str = "not_included"
     semantic_relationship_scan_complete: bool | None = None
     semantic_relationship_candidate_count = 0
@@ -2806,6 +2807,17 @@ def build_companion_phase4_context_manifest(
                 value = str(source_id)
                 if value and value not in person_understanding_source_ids:
                     person_understanding_source_ids.append(value)
+        elif source_type == "care_intelligence_decisions":
+            care_intelligence_decision_coverage = {
+                key: record.get(key)
+                for key in (
+                    "status", "review_required_decision_count",
+                    "source_scan_truncated", "interpretation_limit",
+                ) if key in record
+            }
+            care_intelligence_decision_coverage["decision_count"] = len(
+                record.get("decisions", []) if isinstance(record.get("decisions"), list) else []
+            )
         elif source_type == "longitudinal_care_understanding":
             longitudinal_coverage = {
                 "projection_status": record.get("projection_status"),
@@ -2920,6 +2932,13 @@ def build_companion_phase4_context_manifest(
             "interpretation_limit": (
                 "This is a derived summary. Its supporting IDs identify source material considered by the projection; "
                 "they do not make the projection an authoritative care fact."
+            ),
+        },
+        "care_intelligence_decisions": {
+            "retrieval_coverage": care_intelligence_decision_coverage,
+            "interpretation_limit": (
+                "CIDE decisions are advisory and source-linked. They are not accepted LCR facts or diagnoses. "
+                "No current decision does not establish that no concern exists."
             ),
         },
         "longitudinal_care_understanding": {
