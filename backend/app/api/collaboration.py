@@ -139,6 +139,7 @@ from app.services.companion_care_updates import proposal_payload
 from app.services.claim_provenance import build_claim_provenance, build_distinct_event_aggregate, context_lines_to_source_records, unmatched_material_claims
 from app.services.companion_phase4 import (
     classify_companion_question_intent,
+    is_care_update_message,
     build_companion_phase4_context_lines,
     phase4_intent_requires_historical_scan,
     build_companion_phase4_response_metadata,
@@ -11208,7 +11209,7 @@ async def companion_message(
             lcr_context_coverage = {"status": "not_retrieved_for_greeting"}
         else:
             trend_request = bool(_TREND_INTENT_RE.search(user_text))
-            care_update_intent = classify_companion_question_intent(user_text) == "care_update"
+            care_update_intent = is_care_update_message(user_text)
             care_journey_request = (
                 trend_request
                 or phase4_intent_requires_historical_scan(user_text)
