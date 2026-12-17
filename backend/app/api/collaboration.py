@@ -3984,7 +3984,7 @@ def _humanize_model_context_line(line: str) -> str:
                 "source_type", "field", "attribute", "content", "event_time",
                 "event_day", "event_time_precision", "event_timezone",
                 "epistemic_status", "information_status", "chronology_order",
-                "interpretation_limit",
+                "reporter_attributed", "interpretation_limit",
             ),
             6,
         )
@@ -4033,12 +4033,27 @@ def _humanize_model_context_line(line: str) -> str:
         ]
         record["recorded_conflicts"] = _clean_rows(
             record.get("recorded_conflicts"),
-            ("source_type", "subject", "attribute", "status", "attention_status", "interpretation_limit"),
+            (
+                "source_type", "subject", "attribute", "field", "event_date",
+                "status", "attention_status", "description", "reports",
+                "resolution_notes", "resolution_scope", "unresolved_remainder",
+                "resolved_at", "interpretation_limit",
+            ),
             3,
         )
+        for conflict in record["recorded_conflicts"]:
+            conflict["reports"] = _clean_rows(
+                conflict.get("reports"),
+                ("value", "event_time_precision", "recorded_at", "reporter_attributed"),
+                4,
+            )
         record["correction_history"] = _clean_rows(
             record.get("correction_history"),
-            ("source_type", "target_type", "status", "recorded_at", "processed_at", "interpretation_limit"),
+            (
+                "source_type", "target_type", "status", "original_text",
+                "corrected_text", "reason", "recorded_at", "processed_at",
+                "interpretation_limit",
+            ),
             3,
         )
         record["information_gaps"] = _clean_rows(
