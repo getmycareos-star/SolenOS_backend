@@ -494,6 +494,9 @@ def test_anthropic_and_openai_receive_the_same_solenos_owned_system_contract(mon
             solenos_policy_handling = "orchestrator"
             capabilities = orchestrator.get_conversation_provider().capabilities
 
+            def __init__(self, selected_provider_id):
+                self.provider_id = selected_provider_id
+
             def complete(self, request):
                 observed["system"] = next(
                     message["content"] for message in request.messages if message["role"] == "system"
@@ -504,7 +507,7 @@ def test_anthropic_and_openai_receive_the_same_solenos_owned_system_contract(mon
                     model=f"{provider_id}-test-model",
                 )
 
-        monkeypatch.setattr(orchestrator, "get_conversation_provider", lambda provider=HostedProvider(): provider)
+        monkeypatch.setattr(orchestrator, "get_conversation_provider", lambda: HostedProvider(provider_id))
         result = execute_conversation_turn(messages=[{"role": "user", "content": "What do we know?"}])
         assert result.provider == provider_id
         assert "HOW SOLENOS SPEAKS" in observed["system"]
