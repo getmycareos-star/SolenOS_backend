@@ -519,7 +519,16 @@ def _merge_recent_and_relevant_conversation_context(
     selected: dict[str, dict[str, Any]] = {}
     # Reserve up to half of the bounded context for older lexical matches.
     # Prefer the retrieval's relevance-ranked winners, then restore chronology.
-    for item in relevant_items[-relevant_quota:]:
+    ordered_relevant = sorted(
+        relevant_items,
+        key=lambda item: (
+            str(item.get("role") or "").casefold() == "user",
+            str(item.get("recorded_at") or ""),
+            str(item.get("id") or ""),
+        ),
+        reverse=True,
+    )
+    for item in ordered_relevant[:relevant_quota]:
         item_id = str(item.get("id"))
         item["retrieval_reasons"] = ["cross_session_lexical_match"]
         selected[item_id] = item
