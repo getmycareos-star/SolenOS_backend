@@ -434,6 +434,94 @@ def _conversation_context(
     }
 
 
+def _merge_recent_and_relevant_conversation_context(
+    recent: dict[str, Any],
+    relevant: dict[str, Any],
+    *,
+    limit: int,
+) -> dict[str, Any]:
+    """Keep recent dialogue and older lexical matches without treating either as care evidence.
+
+    Recent context protects against paraphrase mismatch. A separate lexical scan
+    recovers older cross-session caregiver messages that would otherwise be
+    crowded out by the latest bounded window. The merged result stays bounded
+    and person/caregiver scoped by the two underlying retrievals.
+    """
+    bounded_limit = max(1, min(int(limit), MAX_CONVERSATION_CONTEXT_ITEMS))
+    relevant_quota = min(12, max(1, bounded_limit // 2))
+    recent_items = [
+        dict(item) for item in (recent.get("items") or [])
+        if isinstance(item, dict) and item.get("id")
+    ]
+    relevant_items = [
+        dict(item) for item in (relevant.get("items") or [])
+        if isinstance(item, dict) and item.get("id")
+    ]
+
+    selected: dict[str, dict[str, Any]] = {}
+    # Reserve up to half of the bounded context for older lexical matches.
+    # Prefer the retrieval's relevance-ranked winners, then restore chronology.
+    for item in relevant_items[-relevant_quota:]:
+        item_id = str(item.get("id"))
+        item["retrieval_reasons"] = ["cross_session_lexical_match"]
+        selected[item_id] = item
+
+    # Fill the remaining budget with the newest dialogue. User messages are
+    # preferred because this lane exists to preserve caregiver-provided history;
+    # assistant turns remain available only when capacity permits.
+    ordered_recent = sorted(
+        recent_items,
+        key=lambda item: (
+            str(item.get("role") or "").casefold() != "user",
+            str(item.get("recorded_at") or ""),
+            str(item.get("id") or ""),
+        ),
+        reverse=True,
+    )
+    for item in ordered_recent:
+        if len(selected) >= bounded_limit:
+            break
+        item_id = str(item.get("id"))
+        if item_id in selected:
+            selected[item_id]["retrieval_reasons"] = [
+                "cross_session_lexical_match", "recent_same_caregiver_context",
+            ]
+            continue
+        item["retrieval_reasons"] = ["recent_same_caregiver_context"]
+        selected[item_id] = item
+
+    items = sorted(
+        selected.values(),
+        key=lambda item: (str(item.get("recorded_at") or ""), str(item.get("id") or "")),
+    )
+    recent_count = len(recent_items)
+    relevant_count = len(relevant_items)
+    relevant_scan_complete = relevant.get("candidate_scan_complete") is True
+    return {
+        "status": "available" if items else "empty",
+        "table": "conversation_messages",
+        "is_evidence": False,
+        "is_lcr_assertion": False,
+        "is_care_evidence": False,
+        "items": items,
+        "returned_count": len(items),
+        "candidate_count": relevant.get("candidate_count", recent.get("candidate_count", 0)),
+        "candidate_scan_complete": relevant_scan_complete,
+        "has_more": bool(recent.get("has_more") or relevant.get("has_more")),
+        "limit": bounded_limit,
+        "retrieval_strategy": "recent_plus_relevant_cross_session_dialogue",
+        "recent_window_returned_count": recent_count,
+        "relevant_history_returned_count": relevant_count,
+        "relevant_history_candidate_scan_complete": relevant_scan_complete,
+        "recent_window_has_more": bool(recent.get("has_more")),
+        "relevant_history_has_more": bool(relevant.get("has_more")),
+        "interpretation_limit": (
+            "Prior Companion dialogue is conversational context only, not care evidence or an accepted LCR assertion. "
+            "The bounded selection combines recent same-caregiver messages with older lexical matches; it is not a complete conversation archive."
+        ),
+    }
+
+
 _ENTITY_DOMAIN_PATTERNS = {
     "medication": re.compile(r"\b(?:medication|medicine|medicines|drug|drugs|dose|dosage|prescription|tablet|pill)\b", re.I),
     "clinical_instruction": re.compile(r"\b(?:discharge instructions?|follow[- ]up instructions?|clinical recommendations?|recommendations?)\b", re.I),
@@ -1096,25 +1184,35 @@ def build_unified_lcr_context(
     }
     from app.services.historical_understanding import build_historical_understanding
     context["historical_understanding"] = build_historical_understanding(context, query=query)
-    conversation = _conversation_context(
-        db,
-        person_id=str(person_id),
-        caregiver_id=str(caregiver_id),
-        # For a newly reported care change, retrieve the recent same-caregiver
-        # dialogue even when the wording differs from earlier updates. These
-        # messages remain conversational context only, never care evidence.
-        # Keep the dialogue search query independent from the LCR scan query.
-        # Broad longitudinal recall intentionally removes lexical filters from
-        # the LCR scan; reusing that None here would silently fall back to the
-        # newest dialogue window and hide older matching caregiver statements.
-        query=(
-            None
-            if include_recent_conversation_context
-            else conversation_query if conversation_query is not None else query
-        ),
-        limit=conversation_limit,
-        temporal_window=temporal_window if not include_recent_conversation_context else None,
-    )
+    if include_recent_conversation_context and conversation_query:
+        recent_dialogue = _conversation_context(
+            db,
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            query=None,
+            limit=conversation_limit,
+            temporal_window=None,
+        )
+        relevant_dialogue = _conversation_context(
+            db,
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            query=conversation_query,
+            limit=min(12, max(1, int(conversation_limit or 1) // 2)),
+            temporal_window=None,
+        )
+        conversation = _merge_recent_and_relevant_conversation_context(
+            recent_dialogue, relevant_dialogue, limit=conversation_limit,
+        )
+    else:
+        conversation = _conversation_context(
+            db,
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            query=conversation_query if conversation_query is not None else query,
+            limit=conversation_limit,
+            temporal_window=temporal_window,
+        )
     context.setdefault("sources", {})["companion_conversation"] = conversation
     context["source_status"] = {
         name: source.get("status", "unknown")
