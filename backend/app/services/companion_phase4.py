@@ -1799,6 +1799,8 @@ def build_longitudinal_care_context_line(
         ),
     )
     for item in evidence:
+        item["reporter_attributed"] = bool(item.get("reported_by"))
+        item.pop("reported_by", None)
         if isinstance(item.get("content"), str):
             item["content"] = item["content"][:220]
         if isinstance(item.get("interpretation_limit"), str):
