@@ -118,6 +118,7 @@ def test_schema_validator_rejects_malformed_or_contradictory_schema_definitions(
         {"type": "array", "properties": {}},
         {"type": "number", "minItems": 1},
         {"minLength": 1},
+        {"type": "integer", "minimum": 10**1000},
     )
     for schema in invalid_schemas:
         with pytest.raises(HTTPException):
