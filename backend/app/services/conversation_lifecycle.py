@@ -121,3 +121,35 @@ async def resolve_or_create_conversation_session(
             detail="Companion conversation could not be confirmed as persisted. No saved response is confirmed; please retry.",
         ) from exc
     return session
+
+
+def reload_active_conversation_with_dialogue(
+    db: Any,
+    *,
+    session_id: str,
+    person_id: str,
+    caregiver_id: str,
+) -> tuple[Any, dict[str, Any], str | None]:
+    """Re-check session ownership after queueing and load its scoped dialogue state."""
+    from fastapi import HTTPException
+    from app.models.collaboration import ConversationSession
+    from app.services.conversation_dialogue_manager import load_session_dialogue_state
+
+    session = db.query(ConversationSession).filter(
+        ConversationSession.id == str(session_id),
+        ConversationSession.person_id == str(person_id),
+        ConversationSession.caregiver_id == str(caregiver_id),
+        ConversationSession.status == "active",
+    ).first()
+    if session is None:
+        raise HTTPException(
+            status_code=409,
+            detail="This conversation is no longer active. Start a new conversation to continue",
+        )
+    state, pending_question = load_session_dialogue_state(
+        db,
+        session,
+        person_id=str(person_id),
+        caregiver_id=str(caregiver_id),
+    )
+    return session, state, pending_question
