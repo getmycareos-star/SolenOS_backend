@@ -131,3 +131,64 @@ def test_lease_acquisition_fails_closed_without_postgresql():
             wait_timeout_seconds=1.0,
         ))
     assert error.value.status_code == 503
+
+
+
+def test_lease_fence_rejects_a_late_turn_whose_lease_was_lost():
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.services.conversation_lifecycle import ensure_companion_turn_leases_owned
+
+    class Query:
+        def filter(self, *args, **kwargs):
+            return self
+
+        def with_for_update(self):
+            return self
+
+        def first(self):
+            return None
+
+    class Database(FakeDatabase):
+        def query(self, *args, **kwargs):
+            return Query()
+
+    db = Database()
+    request = SimpleNamespace(state=SimpleNamespace(
+        companion_turn_leases=["lease-key"],
+        companion_turn_lease_owner="owner-token",
+    ))
+    with pytest.raises(HTTPException) as error:
+        ensure_companion_turn_leases_owned(db, request)
+    assert error.value.status_code == 409
+    assert db.rollbacks == 1
+
+
+def test_lease_fence_allows_a_turn_that_still_owns_its_lease():
+    from types import SimpleNamespace
+
+    from app.services.conversation_lifecycle import ensure_companion_turn_leases_owned
+
+    class Query:
+        def filter(self, *args, **kwargs):
+            return self
+
+        def with_for_update(self):
+            return self
+
+        def first(self):
+            return ("lease-key",)
+
+    class Database(FakeDatabase):
+        def query(self, *args, **kwargs):
+            return Query()
+
+    db = Database()
+    request = SimpleNamespace(state=SimpleNamespace(
+        companion_turn_leases=["lease-key"],
+        companion_turn_lease_owner="owner-token",
+    ))
+    ensure_companion_turn_leases_owned(db, request)
+    assert db.rollbacks == 0
