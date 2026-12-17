@@ -9682,7 +9682,7 @@ def _companion_identity_direct_answer(user_text: str) -> str | None:
     if re.search(r"\bdo you train yourself on my information$", normalized):
         return "I don't know all the ways the AI service may use or keep information from this conversation. Please check SolenOS's current privacy information and the AI service's privacy notice."
     if re.search(r"\bdo you sell or use my care information for advertising$", normalized):
-        return "SolenOS does not use sensitive care information for advertising or sell it. I can't make broader claims about every outside service."
+        return "SolenOS's policy is not to sell sensitive care information or use it for advertising. I can't make broader claims about every outside service."
     if re.search(r"\bis my information (?:encrypted(?: or completely secure)?|completely secure|secure)$", normalized):
         return "I can't promise that any system is completely secure. Please check SolenOS's current privacy and security information for details."
     if re.search(r"\bhow long is my information kept$", normalized):
