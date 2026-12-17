@@ -1920,9 +1920,9 @@ def build_longitudinal_care_context_line(
             "A recurrence candidate means similar details were documented on distinct event days; it does not establish cause, diagnosis, severity, or a clinical pattern.",
             "A value-change candidate is a difference between dated records, not proof of a continuous worsening or recovery trajectory.",
             (
-                "A multi-day trajectory candidate groups different recorded attributes for the same "
-                "explicitly identified person within a bounded event-time window; direction and "
-                "relationships remain unestablished unless separately supported."
+                "A multi-day trajectory candidate groups different recorded attributes for the "
+                "same explicitly identified person within a bounded event-time window; direction "
+                "and relationships remain unestablished unless separately supported."
             ),
             "Keep contradictory reports and corrections visible. A retired or corrected version is history, not current accepted truth.",
             "If coverage is partial, truncated, or event timing is unknown, state that limitation. Missing documentation is not evidence that nothing happened.",
