@@ -2352,6 +2352,69 @@ def test_person_understanding_context_rejects_mismatched_recipient_scope():
 
 
 
+def test_person_understanding_companion_context_carries_trajectory_provenance():
+    import json
+    from app.services.companion_phase4 import build_person_understanding_context_line
+
+    projection = {
+        "person_id": "person-1",
+        "status": "partial",
+        "engine_version": "person-understanding.v7-longitudinal-trajectories",
+        "dimensions": {},
+        "wellbeing_intelligence": {},
+        "functional_ability_intelligence": {},
+        "relationships": {"causation_established": False},
+        "quality": {"retrieval_complete": False},
+        "dependency_manifest": {"status": "partial"},
+        "longitudinal_trajectory_understanding": {
+            "status": "partial",
+            "history_complete": False,
+            "candidate_count": 1,
+            "returned_candidate_count": 1,
+            "truncated": False,
+            "candidates": [{
+                "status": "multi_domain_change_window_candidate",
+                "direction": "not_established",
+                "start_event_day": "2026-12-01",
+                "end_event_day": "2026-12-21",
+                "event_day_span": 20,
+                "maximum_adjacent_gap_days": 14,
+                "maximum_window_span_days": 90,
+                "distinct_attributes": ["appetite", "mobility", "sleep"],
+                "supporting_record_ids": ["sleep-1", "appetite-2", "mobility-3"],
+                "supporting_records": [{
+                    "record_id": "sleep-1",
+                    "source_type": "events",
+                    "attribute": "sleep",
+                    "content": "Sleeping much more than usual.",
+                    "event_day": "2026-12-01",
+                    "epistemic_status": "reported",
+                    "reporter_attributed": True,
+                }],
+                "relationship_established": False,
+                "causation_established": False,
+            }],
+            "interpretation_limit": "Temporal grouping does not establish cause.",
+        },
+    }
+    line = build_person_understanding_context_line(
+        person_id="person-1",
+        shared_lcr_context={
+            "retrieval_contract": {"person_scope": "person-1"},
+            "person_understanding": projection,
+        },
+    )
+    payload = json.loads(line[line.index("{"):])
+    record = payload["record"]
+    trajectory = record["longitudinal_trajectory_understanding"]
+    assert trajectory["status"] == "partial"
+    assert trajectory["candidates"][0]["direction"] == "not_established"
+    assert trajectory["candidates"][0]["relationship_established"] is False
+    assert {"sleep-1", "appetite-2", "mobility-3"}.issubset(
+        set(record["supporting_source_ids"])
+    )
+
+
 def test_longitudinal_conflicts_preserve_distinct_reporters_without_account_ids():
     import json
     from app.services.companion_phase4 import build_longitudinal_care_context_line
