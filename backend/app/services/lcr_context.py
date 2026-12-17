@@ -5029,6 +5029,19 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                     "interpretation_limit": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("interpretation_limit"),
                 },
                 "changes": (context.get("historical_understanding") or {}).get("changes", [])[:3],
+                "trajectory_candidate_count": (
+                    ((context.get("historical_understanding") or {}).get("coverage") or {})
+                    .get("projection_counts", {}).get(
+                        "trajectory_candidates",
+                        len((context.get("historical_understanding") or {}).get("trajectory_candidates", []) or []),
+                    )
+                ),
+                "trajectory_candidates_truncated": (
+                    "trajectory_candidates" in (
+                        ((context.get("historical_understanding") or {}).get("coverage") or {})
+                        .get("truncated_sections", []) or []
+                    )
+                ),
                 "trajectory_candidates": (context.get("historical_understanding") or {}).get("trajectory_candidates", [])[:2],
                 "conflicts": (context.get("historical_understanding") or {}).get("conflicts", [])[:3],
                 "corrections": (context.get("historical_understanding") or {}).get("corrections", [])[:3],
