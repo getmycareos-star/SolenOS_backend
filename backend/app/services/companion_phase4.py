@@ -80,7 +80,7 @@ _INTENT_PATTERNS = (
         r"(?:didn't|doesn't|won't|wouldn't) (?:want to )?get out of bed|"
         r"still (?:very )?weak|(?:seems?|looks?) (?:a little )?(?:better|worse)|"
         r"getting (?:up|out of bed|around) (?:is|has become|seems) harder|"
-        r"getting (?:her|him|them|the person) to (?:walk|move|get up|bathe).{0,50}\\b(?:difficult|hard|harder|a struggle)\\b|"
+        r"getting (?:her|him|them|the person) to (?:walk|move|get up|bathe).{0,50}\b(?:difficult|hard|harder|a struggle)\b|"
         r"struggling to (?:walk|eat|drink|get up|bathe)|"
         r"(?:refus(?:ed|ing)|fell|falling|near[- ]fall)|"
         r"(?:appetite|sleep|mobility|balance|energy|strength|confusion) (?:has |have |is |are |was |were )?(?:changed|worse|better|declining|reduced|increased))\b",
