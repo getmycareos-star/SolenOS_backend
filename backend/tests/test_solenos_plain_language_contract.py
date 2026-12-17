@@ -41,3 +41,16 @@ def test_compact_prompt_keeps_the_same_everyday_language_boundary():
     assert "Speak like a calm, capable person" in system_text
     assert "Never say LCR or Living Care Record to caregivers" in system_text
     assert "Never mention APIs, databases, schemas" in system_text
+
+
+def test_caregiver_greeting_uses_care_assistant_not_internal_companion_name():
+    from app.services.solenos_identity import SOLENOS_RUNTIME_IDENTITY_CONSTITUTION
+    from app.services.caregiver_language_boundary import caregiver_language_violations
+
+    identity = SOLENOS_RUNTIME_IDENTITY_CONSTITUTION
+    assert "introduce yourself as the care assistant" in identity.casefold()
+    assert 'never use internal feature names such as "companion"' in identity.casefold()
+    assert caregiver_language_violations("I'm the Care Assistant. How can I help?") == ()
+    assert "internal_runtime" in caregiver_language_violations(
+        "I'm SolenOS Companion. How can I help?"
+    )
