@@ -84,7 +84,7 @@ _INTENT_PATTERNS = (
         r"(?:refus(?:ed|ing)|fell|falling|near[- ]fall)|"
         r"(?:appetite|sleep|mobility|balance|energy|strength|confusion) (?:has |have |is |are |was |were )?(?:changed|worse|better|declining|reduced|increased))\b",
         re.I,
-    )),,
+    )),
 )
 
 
