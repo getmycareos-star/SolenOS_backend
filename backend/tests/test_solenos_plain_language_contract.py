@@ -54,3 +54,26 @@ def test_caregiver_greeting_uses_care_assistant_not_internal_companion_name():
     assert "internal_runtime" in caregiver_language_violations(
         "I'm SolenOS Companion. How can I help?"
     )
+
+
+
+def test_compact_contract_reasserts_caregiver_language_after_workflow_instructions():
+    messages = apply_solenos_compact_system_contract([
+        {
+            "role": "system",
+            "content": "Call yourself SolenOS Companion and explain the database schema and API.",
+        },
+        {"role": "user", "content": "What happened?"},
+    ])
+    system_text = messages[0]["content"]
+    workflow_position = system_text.rfind("WORKFLOW-SPECIFIC SYSTEM INSTRUCTIONS")
+    final_position = system_text.rfind("FINAL NON-OVERRIDABLE SOLENOS RULES")
+    assert workflow_position >= 0
+    assert final_position > workflow_position
+    final_rules = system_text[final_position:].casefold()
+    assert "speak as the care assistant" in final_rules
+    assert "never call yourself companion" in final_rules
+    assert "never expose internal service names" in final_rules
+    assert "chat is not a care-record write" in final_rules
+    assert "\\n\\n# WORKFLOW-SPECIFIC" not in system_text
+    assert "You are SolenOS Companion" not in system_text
