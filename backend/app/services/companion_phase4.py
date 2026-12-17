@@ -2476,9 +2476,14 @@ def build_companion_phase4_context_lines(
             "record": {
                 "rules": (
                     "Use everyday language. Bring dated notes together without claiming they share "
-                    "a cause. Keep conflicting reports distinct and say who reported what when that "
-                    "information is available. Do not mention internal system names, codes or database "
-                    "details. If an important detail is missing, ask one clear question."
+                    "a cause. A same-person time window is a timeline grouping, not proof that the "
+                    "observations are related; say they were recorded around the same period rather "
+                    "than saying they are connected. Use possible-connection language only when a "
+                    "source-backed relationship candidate is present, and keep it unconfirmed until "
+                    "caregiver review. No candidate does not prove the events are independent. Keep "
+                    "conflicting reports distinct and say who reported what when that information is "
+                    "available. Do not mention internal system names, codes or database details. If "
+                    "an important detail is missing, ask one clear question."
                 ),
                 "vague_recurrence_handling": {
                     "triggered": is_vague_longitudinal_recall_request(question),
