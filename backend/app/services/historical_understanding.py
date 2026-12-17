@@ -1111,7 +1111,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 "is_promoted_to_shared": row.get("is_promoted_to_shared"),
                 "promoted_at": _iso(row.get("promoted_at")),
                 "promoted_by_caregiver_id": row.get("promoted_by_caregiver_id"),
-                "field": row.get("field") or row.get("attribute") or row.get("observation_type"),
+                "field": row.get("field") or row.get("attribute") or row.get("observation_type") or row.get("event_type") or row.get("claim_type"),
                 "attribute": row.get("attribute"),
                 "subject_type": row.get("subject_type"),
                 "subject_id": row.get("subject_id"),
