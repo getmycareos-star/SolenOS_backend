@@ -3583,11 +3583,7 @@ def _lcr_context_chronological_key(line: str) -> tuple[float, str]:
 
 def _should_include_recent_conversation_context(question: str | None) -> bool:
     """Carry same-caregiver dialogue for new updates and broad care-journey recall."""
-    text = str(question or "")
-    return (
-        is_care_update_message(text)
-        or classify_companion_question_intent(text) == "care_journey"
-    )
+    return phase4_intent_requires_historical_scan(str(question or ""))
 
 
 def _is_broad_temporal_history_request(text: str | None) -> bool:
