@@ -674,10 +674,37 @@ def test_ordinary_care_update_receives_current_lineage_checked_significance_cont
         recorded_at=None,
         temporal_precision="unknown",
     )
-    shared_context = {"sources": {"assertions": {"items": [{
-        "id": "assertion-care-update",
-        "record_status": "accepted",
-    }]}}}
+    shared_context = {
+        "retrieval_contract": {"person_scope": "person-1"},
+        "historical_understanding": {
+            "retrieval_status": "available",
+            "event_range": {"from": "2026-12-01", "to": "2026-12-02", "precision": "date_bounds_only_or_mixed"},
+            "coverage": {
+                "history_coverage": "complete",
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+                "truncated_sections": [],
+            },
+            "evidence": [{
+                "record_id": "assertion-prior-sleep",
+                "source_type": "assertions",
+                "field": "sleep",
+                "content": "Sleeping more than usual.",
+                "event_time": "2026-12-01",
+                "event_time_precision": "date",
+                "recorded_at": "2026-12-01T18:00:00+00:00",
+                "epistemic_status": "reported",
+                "information_status": "reported",
+            }],
+            "patterns": [], "changes": [], "conflicts": [],
+            "corrections": [], "missing_information": [],
+        },
+        "sources": {"assertions": {"items": [{
+            "id": "assertion-care-update",
+            "record_status": "accepted",
+        }]}}
+    }
 
     class _CareUpdateDB(_SignificanceDB):
         def query(self, model):
@@ -695,6 +722,8 @@ def test_ordinary_care_update_receives_current_lineage_checked_significance_cont
     assert "assessment-care-update" in joined
     assert "Persisted Care Significance assessment" in joined
     assert "Care Significance assessment retrieval coverage" in joined
+    assert "Longitudinal care understanding from retrieved Living Care Record history" in joined
+    assert "assertion-prior-sleep" in joined
     assert "Person's Voice retrieval boundary" not in joined
 
 
