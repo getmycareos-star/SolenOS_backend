@@ -793,7 +793,8 @@ def _build_temporal_cooccurrence_candidates(
         record_id = str(row.get("record_id") or "").strip()
         event_day = str(row.get("event_day") or "").strip()
         attribute = str(
-            row.get("field") or row.get("attribute") or row.get("claim_type") or ""
+            row.get("field") or row.get("attribute") or row.get("claim_type")
+            or row.get("event_type") or row.get("observation_type") or ""
         ).strip().casefold()
         if not all((subject_type, subject_id, record_id, event_day, attribute)):
             continue
