@@ -4989,6 +4989,7 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                     "interpretation_limit": ((context.get("historical_understanding") or {}).get("decision_support") or {}).get("interpretation_limit"),
                 },
                 "changes": (context.get("historical_understanding") or {}).get("changes", [])[:3],
+                "trajectory_candidates": (context.get("historical_understanding") or {}).get("trajectory_candidates", [])[:2],
                 "conflicts": (context.get("historical_understanding") or {}).get("conflicts", [])[:3],
                 "corrections": (context.get("historical_understanding") or {}).get("corrections", [])[:3],
                 "missing_information": (context.get("historical_understanding") or {}).get("missing_information", [])[:4],
@@ -5019,7 +5020,7 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
             for item in historical_payload.get("document_sources", [])[:1]
             if isinstance(item, dict)
         ]
-        for key in ("patterns", "preferences", "changes", "conflicts", "corrections"):
+        for key in ("patterns", "preferences", "changes", "trajectory_candidates", "conflicts", "corrections"):
             historical_payload[key] = historical_payload.get(key, [])[:1]
         baseline_payload = historical_payload.get("personal_baseline_understanding")
         if isinstance(baseline_payload, dict):
@@ -5065,6 +5066,7 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
             historical_payload["evidence"] = historical_payload.get("evidence", [])[:1]
             for key in ("patterns", "preferences", "changes", "conflicts", "corrections"):
                 historical_payload[key] = []
+            historical_payload["trajectory_candidates"] = historical_payload.get("trajectory_candidates", [])[:1]
             historical_payload["limitations"] = historical_payload.get("limitations", [])[:1]
         header_payload["source_caveats"] = header_payload.get("source_caveats", [])[:4]
         if isinstance(lineage_payload, dict):
