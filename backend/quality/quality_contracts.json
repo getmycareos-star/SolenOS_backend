@@ -468,7 +468,8 @@
         "longitudinal_understanding_survives_prompt_budget_reduction",
         "person_understanding_projection_is_included_with_status_and_source_provenance",
         "broad_care_journey_questions_trigger_longitudinal_retrieval",
-        "broad_care_journey_recall_includes_same_caregiver_cross_session_dialogue"
+        "broad_care_journey_recall_includes_same_caregiver_cross_session_dialogue",
+        "person_understanding_context_rejects_cross_recipient_projection"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -501,7 +502,8 @@
         "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records",
         "backend/tests/test_companion_response_contract.py::test_longitudinal_understanding_has_prompt_priority_over_optional_derived_context",
         "backend/tests/test_companion_phase4_context.py::test_broad_care_journey_questions_trigger_historical_projection",
-        "backend/tests/test_companion_response_contract.py::test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue"
+        "backend/tests/test_companion_response_contract.py::test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue",
+        "backend/tests/test_companion_phase4_context.py::test_person_understanding_context_rejects_mismatched_recipient_scope"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -570,6 +572,9 @@
         ],
         "broad_care_journey_recall_includes_same_caregiver_cross_session_dialogue": [
           "backend/tests/test_companion_response_contract.py::test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue"
+        ],
+        "person_understanding_context_rejects_cross_recipient_projection": [
+          "backend/tests/test_companion_phase4_context.py::test_person_understanding_context_rejects_mismatched_recipient_scope"
         ]
       },
       "uncovered_failure_modes": []
