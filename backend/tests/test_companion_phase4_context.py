@@ -647,6 +647,12 @@ def test_longitudinal_context_manifest_tracks_only_included_source_records():
             "patterns": [{
                 "supporting_record_ids": ["source-1", "source-2"],
             }],
+            "trajectory_candidates": [{
+                "supporting_record_ids": ["source-3", "source-4"],
+                "direction": "not_established",
+                "relationship_established": False,
+                "causation_established": False,
+            }],
             "changes": [],
             "conflicts": [],
             "corrections": [],
@@ -657,7 +663,7 @@ def test_longitudinal_context_manifest_tracks_only_included_source_records():
     manifest = build_companion_phase4_context_manifest(
         "Mum is not well today.", [line] if line else []
     )
-    assert manifest["longitudinal_care_understanding"]["source_ids"] == ["source-1", "source-2"]
+    assert manifest["longitudinal_care_understanding"]["source_ids"] == ["source-1", "source-2", "source-3", "source-4"]
     assert manifest["longitudinal_care_understanding"]["retrieval_coverage"]["projection_status"] == "insufficient"
     assert manifest["longitudinal_care_understanding"]["retrieval_coverage"]["coverage"]["retrieval_scan_complete"] is False
 
