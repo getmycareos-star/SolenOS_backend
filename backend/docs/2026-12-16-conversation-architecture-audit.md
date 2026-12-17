@@ -137,3 +137,55 @@ SolenOS now has registered Qwen, OpenAI, and Anthropic text adapters, a provider
 - Caregiver-facing identity was aligned across the greeting path and SolenOS identity constitution: introduce the feature as “the Care Assistant,” not “SolenOS Companion.” A regression test checks the intended greeting and internal-name rejection boundary.
 - The dormant frontend voice controller now calls the same authenticated Companion message endpoint as typed chat, preserves the returned conversation session ID, and speaks the exact returned answer instead of using a separate `/api/situation` reasoning pipeline. This is shared backend dialogue/response parity by construction, not a live voice feature or verified browser end-to-end result.
 - Backend and frontend GitHub Actions runs were observed queued during this work. No local test suite, browser test, PostgreSQL migration execution, or live Qwen/Claude/GPT call is claimed.
+
+## 11. Follow-up implementation — 2026-12-17 (supersedes earlier gap descriptions where stated)
+
+### Lifecycle extraction now in code
+
+POST /api/v1/conversation/message now delegates these lifecycle responsibilities to conversation_lifecycle.py:
+
+- Bearer-session revalidation.
+- Authenticated scope authorization and session resolution.
+- Turn idempotency lock-key creation.
+- PostgreSQL turn-lease acquisition and release.
+- Lease ownership fencing before persistence.
+- Scoped dialogue-state loading.
+- User/assistant pair and dialogue-state staging.
+- Disconnect check, commit, and row refresh.
+
+conversation_dialogue_manager.py owns topic transitions, pending clarification state, topic history, and idle expiry. conversation_inference.py and conversation_orchestrator.py own bounded provider-neutral inference, provider selection, policy application, and response-envelope validation.
+
+This is a material extraction, but it is not the full requested extraction. The large companion_message handler still owns substantial retrieval/context composition, safety routing, claim grounding, response repair/fallback, final authorization rechecks, idempotent replay response construction, and some error handling. Do not describe the route as thin or the extraction as complete.
+
+### Dialogue lifecycle changes
+
+- Persistent dialogue state now has a 30-day idle policy for active topics and pending clarifications. An abandoned topic is marked expired in bounded topic history; the current topic pointer is cleared. A pending clarification is marked expired, not deleted from conversation history.
+- A pending clarification with a missing or malformed asked_at timestamp expires safely instead of remaining active indefinitely.
+- A caregiver answer to a pending clarification refreshes the active topic's last-seen timestamp.
+- Explicit topic-switch recognition includes common phrases such as “by the way,” “on a separate note,” and “let's move on.” A topic switch supersedes the previous active topic and pending question.
+- Clarification persistence is gated by the backend dialogue decision and a conservative question recognizer. The recognizer handles a short preamble before the question and excludes common conversational closers. It is still a heuristic; a typed backend-owned clarification action remains an acceptance gap.
+- Regression tests have been added for stale state, malformed timestamps, topic expiry, clarification replies, natural topic switching, and essential-question recognition. They are committed but not confirmed passing.
+
+### Provider-independent response validation
+
+- Unsupported JSON Schema constraints such as pattern, format, oneOf, and other unenforced keywords are rejected rather than ignored.
+- Constraints are also rejected when incompatible with the declared JSON type (for example, minimum on a string or minLength on an object).
+- Regression tests cover unsupported constraints, malformed required fields, contradictory limits, incompatible type/constraint pairs, and valid supported schemas.
+- A mocked provider-contract test now exercises the shared SolenOS identity/response-validation path for Qwen, OpenAI, and Anthropic adapters. This proves shared orchestration structure under mocks; it does not prove that the three live models produce equivalent behaviour.
+
+### Caregiver-facing language and voice path
+
+- Runtime identity answers, first-time greeting instructions, and the identity constitution now use “the Care Assistant from SolenOS.”
+- The compact communication contract now reasserts plain-language, privacy, uncertainty, and no-silent-write rules after workflow-specific instructions.
+- The identity/access answer guidance has been rewritten in everyday language. Caregiver-facing replies must not expose LCR, API, database, schema, provider, retrieval, or persistence terminology.
+- Text and voice input now share the same backend message endpoint and lifecycle. build_input_channel_note applies only speech-recognition uncertainty guidance to voice input; it does not create a separate reasoning path.
+- The frontend voice controller remains deliberately unmounted under ADR-018. Browser voice UX, visible transcript review/correction, interruption/cancel handling, accessibility, and end-to-end parity remain unverified. Backend channel parity must not be described as a launched voice product.
+
+### Verification and remaining acceptance gates
+
+- New tests cover lifecycle lease ownership, bearer-session revalidation, commit/disconnect behaviour, text/voice input policy, provider contract parity under mocks, response schema hardening, natural identity language, and dialogue expiry/topic switching.
+- GitHub Actions backend validation, backend tests, and PostgreSQL migration validation were observed queued. No passing result is available yet.
+- Migration 20261216_03_conversation_dialogue_state remains unvalidated against a running PostgreSQL database in this work.
+- No live Qwen, Claude, or GPT provider calls were made. Live parity, timeout/outage behaviour, malformed provider envelopes, refusals, and model-specific drift remain unverified.
+- No local pytest/Ruff run, browser end-to-end run, production deployment, or clinical validation is claimed.
+
