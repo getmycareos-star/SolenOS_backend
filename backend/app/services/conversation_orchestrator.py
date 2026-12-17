@@ -67,6 +67,7 @@ def classify_turn_intent(text: str) -> TurnIntent:
     if not value:
         return TurnIntent("unknown", "none", "empty_message")
     rules: tuple[tuple[str, str, str, bool, bool], ...] = (
+        ("courtesy", r"^(?:thanks|thank you|thanks so much|got it|okay|ok|alright|understood|that helps)[.! ]*$", "standalone_courtesy", False, False),
         ("topic_switch", r"\b(?:new topic|different question|separate question|unrelated question|on another topic|switching topics|changing the subject|something else)\b", "explicit_topic_switch", False, False),
         ("topic_resolution", r"\b(?:that answers my question|that's resolved|that is resolved|we've settled that|no need to discuss this further|let's leave that|we can close this)\b", "explicit_topic_resolution", False, False),
         ("correction", r"\b(?:i need to correct|correction:|that's not right|that is not right|that\s+is\s+wrong|i meant|i said .* not|please change what i said|you got that wrong)\b", "explicit_correction", True, True),
@@ -143,6 +144,13 @@ def decide_dialogue(
     required_question_pending: bool = False,
 ) -> DialogueDecision:
     """Choose a bounded dialogue posture from backend-observed evidence state."""
+    if intent.category == "courtesy":
+        return DialogueDecision(
+            "conversational_acknowledgement",
+            "A brief acknowledgement is not an answer to an outstanding clarification and does not start a new care topic.",
+            ask_saved_question=False,
+            preserve_uncertainty=True,
+        )
     if intent.category == "topic_resolution":
         return DialogueDecision(
             "acknowledge_topic_closure",
