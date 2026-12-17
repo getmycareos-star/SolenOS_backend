@@ -1840,7 +1840,6 @@ def test_recovery_retries_pending_situation_capture_from_persisted_sources(monke
     db = Mock()
     queries = iter([
         _Query([pending]),  # pending count
-        _Query([]),         # completed execution receipts
         _Query([pending]),  # first locked batch
         _Query(event),
         _Query([("evidence-recovery",)]),
@@ -1872,31 +1871,41 @@ def test_recovery_retries_pending_situation_capture_from_persisted_sources(monke
     db.commit.assert_not_called()
 
 
-def test_recovery_skips_situation_capture_with_completed_execution_receipt(monkeypatch):
-    pending = SimpleNamespace(source_refs={
-        "source_event_ids": ["event-already-reconciled"],
-        "source_evidence_ids": ["evidence-already-reconciled"],
-    })
-    completed = SimpleNamespace(source_refs={
-        "source_event_ids": ["event-already-reconciled"],
-    })
+def test_recovery_replays_completed_situation_capture_without_duplicate_reconciliation(monkeypatch):
+    pending = SimpleNamespace(
+        id="pending-marker-replay",
+        source_refs={
+            "source_event_ids": ["event-already-reconciled"],
+            "source_evidence_ids": ["evidence-already-reconciled"],
+        },
+    )
+    event = SimpleNamespace(
+        id="event-already-reconciled",
+        person_id="person-recovery",
+        occurred_at=datetime(2026, 12, 4, 9, 30, tzinfo=timezone.utc),
+    )
     db = Mock()
     queries = iter([
         _Query([pending]),  # pending count
-        _Query([completed]),
         _Query([pending]),  # first locked batch
+        _Query(event),
+        _Query([("evidence-already-reconciled",)]),
         _Query([]),         # no further unvisited markers
     ])
     db.query.side_effect = lambda model: next(queries)
-    execution_call = Mock()
+    execution_call = Mock(return_value={
+        "execution_receipt_id": "existing-completed-receipt",
+        "idempotent_replay": True,
+        "lifecycle_status": "completed_in_caller_transaction",
+    })
     monkeypatch.setattr(execution, "execute_care_continuity_reconciliation", execution_call)
 
     result = execution.recover_pending_situation_captures(db, "person-recovery")
 
-    assert result["status"] == "no_recoverable_work"
-    assert result["recovered_count"] == 0
-    assert result["skipped_count"] == 1
-    execution_call.assert_not_called()
+    assert result["status"] == "completed"
+    assert result["recovered_count"] == 1
+    assert result["items"][0]["idempotent_replay"] is True
+    execution_call.assert_called_once()
 
 
 
@@ -2704,7 +2713,6 @@ def test_recovery_claims_only_a_bounded_skip_locked_batch():
     empty_batch = _Query([])
     queries = iter([
         pending_count_query,
-        completed_query,
         first_batch,
         second_batch,
         third_batch,
