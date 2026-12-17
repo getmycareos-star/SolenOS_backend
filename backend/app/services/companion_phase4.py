@@ -1925,7 +1925,7 @@ def build_longitudinal_care_context_line(
                     for key, value in row.items()
                     if key in {
                         "record_id", "source_type", "attribute", "content",
-                        "event_day", "event_time", "event_time_precision", "recorded_at", "epistemic_status",
+                        "event_day", "event_time", "event_time_precision", "event_timezone", "recorded_at", "chronology_order", "epistemic_status",
                         "information_status", "reporter_attributed", "reporter_label",
                     }
                 }
