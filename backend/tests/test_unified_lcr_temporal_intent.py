@@ -248,3 +248,50 @@ def test_broad_lcr_history_scan_keeps_question_for_cross_session_dialogue_search
     assert all(item["is_lcr_assertion"] is False for item in dialogue["items"])
     assert all(item["is_care_evidence"] is False for item in dialogue["items"])
     assert result["retrieval_contract"]["full_source_scan_requested"] is True
+
+def test_zero_conversation_limit_disables_recent_and_relevant_dialogue_retrieval(monkeypatch):
+    from app.services import unified_lcr_retrieval as retrieval
+
+    class FakeQuery:
+        def filter(self, *args, **kwargs):
+            return self
+
+        def first(self):
+            return ("UTC", False)
+
+    class FakeDB:
+        def query(self, *args, **kwargs):
+            return FakeQuery()
+
+    calls = []
+
+    def fake_build_lcr_context(db, person_id, **kwargs):
+        return {"sources": {}, "history_coverage": "empty"}
+
+    def fake_conversation_context(db, **kwargs):
+        calls.append(dict(kwargs))
+        return {
+            "status": "not_requested",
+            "items": [],
+            "returned_count": 0,
+            "has_more": False,
+            "limit": 0,
+        }
+
+    monkeypatch.setattr(retrieval, "build_lcr_context", fake_build_lcr_context)
+    monkeypatch.setattr(retrieval, "_conversation_context", fake_conversation_context)
+
+    result = retrieval.build_unified_lcr_context(
+        FakeDB(),
+        "person-1",
+        "caregiver-1",
+        query=None,
+        conversation_query="Mum has been sleeping more.",
+        conversation_limit=0,
+        include_recent_conversation_context=True,
+    )
+
+    assert len(calls) == 1
+    assert calls[0]["limit"] == 0
+    assert result["sources"]["companion_conversation"]["status"] == "not_requested"
+
