@@ -2480,7 +2480,10 @@ def test_semantic_relationship_context_connects_reports_without_promoting_them_t
     payload = json.loads(line[line.index("{"):])
     candidate = payload["record"]["review_candidates"][0]
     assert candidate["candidate_relation"] == "These two reports may disagree."
-    assert candidate["reporter_comparison"] == "The reports have different reporter or source attribution."
+    assert (
+        candidate["reporter_comparison"]
+        == "The reports have different reporter or source attribution."
+    )
     assert candidate["left_report"]["reporter_label"] == "Caregiver 1"
     assert candidate["right_report"]["reporter_label"] == "Caregiver 2"
     assert candidate["left_report"]["observed_at"] != candidate["left_report"]["recorded_at"]
@@ -2495,7 +2498,10 @@ def test_semantic_relationship_context_connects_reports_without_promoting_them_t
     manifest = build_companion_phase4_context_manifest(
         "What's been happening with Mum?", [line],
     )
-    assert manifest["semantic_relationships"]["evaluation_status"] == "candidate_evaluation_complete"
+    assert (
+        manifest["semantic_relationships"]["evaluation_status"]
+        == "candidate_evaluation_complete"
+    )
     assert manifest["semantic_relationships"]["scan_complete"] is True
     assert set(manifest["semantic_relationships"]["source_ids"]) == {
         "assertion-left", "assertion-right",
