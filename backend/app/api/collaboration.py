@@ -4110,6 +4110,7 @@ def _humanize_model_context_line(line: str) -> str:
             ("candidate_count", "possible connections found"),
             ("available_candidate_count", "connections with both source reports available"),
             ("omitted_missing_or_retired_source_count", "connections omitted because a source was unavailable or no longer current"),
+            ("excluded_reviewed_candidate_count", "connections already reviewed and not carried forward"),
             ("scan_complete", "whether the relationship review scan completed"),
             ("review_candidates", "possible connections and their original reports"),
             ("interpretation_limit", "important limitation"),
