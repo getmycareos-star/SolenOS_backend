@@ -4362,19 +4362,6 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
     for candidate in raw_trajectory.get("candidates", [])[:4] if isinstance(raw_trajectory.get("candidates"), list) else []:
         if not isinstance(candidate, dict):
             continue
-        support = []
-        for source in candidate.get("supporting_records", [])[:3] if isinstance(candidate.get("supporting_records"), list) else []:
-            if not isinstance(source, dict):
-                continue
-            support.append({
-                key: (str(source.get(key) or "")[:180] if key == "content" else source.get(key))
-                for key in (
-                    "record_id", "source_type", "attribute", "content",
-                    "event_day", "event_time", "event_time_precision", "event_timezone", "recorded_at", "chronology_order", "epistemic_status",
-                    "information_status", "reporter_attributed", "reporter_label",
-                )
-                if key in source
-            })
         trajectory_candidates.append({
             key: candidate.get(key)
             for key in (
@@ -4388,7 +4375,6 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
             if key in candidate
         } | {
             "supporting_record_ids": list(candidate.get("supporting_record_ids") or [])[:8],
-            "supporting_records": support,
             "relationship_established": False,
             "causation_established": False,
         })
@@ -5206,21 +5192,6 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 for candidate in trajectory_payload.get("candidates", [])[:2]:
                     if not isinstance(candidate, dict):
                         continue
-                    compact_support = []
-                    for source in candidate.get("supporting_records", [])[:1]:
-                        if not isinstance(source, dict):
-                            continue
-                        compact_support.append({
-                            key: (
-                                str(source.get(key) or "")[:80]
-                                if key == "content" else source.get(key)
-                            )
-                            for key in (
-                                "record_id", "source_type", "attribute", "content",
-                                "event_day", "event_time", "event_timezone", "recorded_at", "chronology_order", "epistemic_status", "reporter_attributed",
-                            )
-                            if key in source
-                        })
                     compact_trajectories.append({
                         key: candidate.get(key)
                         for key in (
@@ -5232,7 +5203,6 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                         if key in candidate
                     } | {
                         "supporting_record_ids": list(candidate.get("supporting_record_ids") or [])[:5],
-                        "supporting_records": compact_support,
                         "relationship_established": False,
                         "causation_established": False,
                     })
