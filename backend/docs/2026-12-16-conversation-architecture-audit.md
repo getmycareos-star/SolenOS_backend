@@ -14,7 +14,7 @@ This audit is based on source inspection of the backend tree and the repository'
 - The route performs bearer-session scope resolution, checks `view_conversations` and `view_lcr`, determines document visibility, validates the selected person against the authenticated scope, and revalidates membership/session before persistence and replay.
 - Context retrieval is composed in the Companion route through `build_unified_lcr_context`, which in turn composes the canonical `build_lcr_context` projection. The route also assembles caregiver adaptation, responsibilities, open loops, handoffs, appointments, evidence, document extraction, and recent conversational context.
 - Prior dialogue is retrieved from `ConversationMessage` rows scoped to the same person and authenticated caregiver. The current query window is bounded to the most recent eight user messages in the inspected path.
-- Durable conversation storage is `ConversationSession` and `ConversationMessage` in `backend/app/models/collaboration.py`. `CompanionTurnLease` coordinates concurrent turns. The inspected session model does not provide a first-class durable representation for pending clarifications, unresolved conversational topics, dialogue summaries, or per-topic resolution state.
+- Durable conversation storage is `ConversationSession` and `ConversationMessage` in `backend/app/models/collaboration.py`. `CompanionTurnLease` coordinates concurrent turns. `ConversationSession.dialogue_state_json` stores bounded, versioned dialogue state separate from the LCR: active topic pointer/status/timestamps, bounded topic history, pending clarification pointer/status, pending question IDs, and last-turn intent/decision metadata. It does not duplicate caregiver text or become care evidence.
 - Ordinary Companion messages remain conversation history. They do not directly become LCR facts. Separately governed proposals and caregiver review routes own any promotion path.
 
 ## 2. Current model dependency inventory
@@ -24,8 +24,8 @@ This audit is based on source inspection of the backend tree and the repository'
 - `backend/app/services/qwen_gateway.py` owns Ollama configuration, Qwen model validation, native Ollama request/response translation, queueing, timeout/resource bounds, inference audit receipts, and Qwen-specific response handling.
 - Shared identity, personality, information-stewardship, and specialist instructions now live in `solenos_communication_contract.py` and `solenos_workflow_instructions.py`. The old Qwen-named modules are compatibility re-exports only.
 - The Qwen gateway applies these SolenOS-owned contracts for Qwen requests; the central orchestrator applies the same contracts to OpenAI and Anthropic requests.
-- `backend/app/api/collaboration.py` imports Qwen gateway functions and previously called `qwen_chat` directly from its Companion inference helper.
-- The Companion route still owns identity/access checks, retrieval composition, safety routing, claim provenance, and the final persistence transaction. Dialogue state loading, policy-envelope construction, and state persistence have moved into `conversation_dialogue_manager.py`; the entire end-to-end lifecycle has not yet been extracted.
+- `backend/app/api/collaboration.py` no longer calls a Qwen-named chat function for Companion inference. It resolves the selected provider and delegates bounded inference to `conversation_inference.py` and `conversation_orchestrator.py`.
+- `conversation_lifecycle.py` now owns authenticated scope authorization, active-session resolution/creation, post-queue scope revalidation, session-scoped dialogue loading, and transactional staging of the user/assistant pair plus dialogue state. The API route still owns the large use-case composition: retrieval, safety routing, claim provenance, final authorization rechecks, idempotent replay handling, and the final transaction commit boundary. Full lifecycle extraction is incomplete.
 - Other AI workflows also call `qwen_chat` directly, including Delta Engine and handoff draft generation. This is an inference dependency inventory, not proof that every such workflow belongs in the Companion provider selector.
 
 ### Identity and policy assets already owned by SolenOS
@@ -37,10 +37,10 @@ This audit is based on source inspection of the backend tree and the repository'
 
 - Before this increment, the inspected Companion inference helper called the Qwen gateway directly.
 - `backend/app/services/conversation_provider.py` now provides provider-neutral request/response contracts, explicit capability manifests, a registry, and fail-closed selection.
-- Qwen, OpenAI, and Anthropic adapters are registered. OpenAI supports JSON-object mode but not JSON Schema in this adapter. Anthropic currently advertises no guaranteed structured-output, tool, streaming, vision, or audio capabilities. All three adapters reject unsupported tool-result turns; no silent fallback occurs.
-- Provider selection is controlled by `SOLENOS_CONVERSATION_PROVIDER`; credentials/model names are provider-specific environment settings.
-- Text Companion turns now pass through `conversation_orchestrator.py`. The API route retains significant retrieval, safety, response-validation, and persistence responsibilities; this is not yet a fully extracted end-to-end orchestrator.
-- The backend still does not establish speech-to-text, text-to-speech, streaming audio, interruption handling, transcription confidence, or a shared voice conversation channel. `person_voice.py` is a care-recipient identity/voice-of-the-person domain workflow, not evidence of audio I/O support. No fake voice adapter has been added.
+- Qwen, OpenAI, and Anthropic synchronous text adapters are registered. OpenAI supports JSON-object mode but not JSON Schema in this adapter. Anthropic currently advertises no guaranteed structured-output, tool, streaming, vision, or audio capabilities. All adapters fail closed when required capabilities are absent; no silent fallback occurs.
+- Provider selection is controlled by `SOLENOS_CONVERSATION_PROVIDER`; credentials/model names are provider-specific environment settings. The selected provider is carried into persisted response metadata.
+- Text Companion turns pass through `conversation_inference.py` and `conversation_orchestrator.py`; the route retains retrieval, safety, grounding/provenance, and commit ownership.
+- The frontend has browser Web Speech input/output modules, but the voice conversation UI remains deliberately unmounted under ADR-018. The voice controller now submits recognized speech to the same authenticated `/api/v1/conversation/message` endpoint and speaks the exact returned `reply`, retaining the returned conversation session ID across turns. This creates a shared reasoning/dialogue path when voice is enabled; it does not prove live voice parity or make voice an enabled product surface. There is no server-side STT, hosted TTS, audio streaming, interruption-safe streaming, or transcription-confidence contract.
 
 ## 3. SolenOS-owned responsibility map — current versus outstanding
 
@@ -50,13 +50,13 @@ This audit is based on source inspection of the backend tree and the repository'
 | LCR authority | Canonical LCR projection and separately governed proposal/review paths | Existing boundary; ordinary chat is not an LCR writer |
 | Product identity and behavioural rules | SolenOS identity/personality/stewardship assets assembled by Qwen-named prompt services | SolenOS-owned content, provider-coupled execution |
 | Provider selection | Provider registry, explicit capability manifests, Qwen/OpenAI/Anthropic adapters | Implemented for synchronous text completion; no streaming/tool/audio adapters |
-| Dialogue lifecycle | `conversation_orchestrator.py` plus `conversation_dialogue_manager.py` own intent classification, dialogue posture, persistent topics/clarifications, provider invocation, and state transitions | Improved but partial; API route still owns access, retrieval, safety, provenance, response flow, and transaction boundaries |
+| Dialogue lifecycle | `conversation_orchestrator.py`, `conversation_dialogue_manager.py`, `conversation_lifecycle.py`, and `conversation_inference.py` divide intent/policy, durable state, authenticated session/persistence, and provider invocation | Core sub-responsibilities extracted; full Companion use-case composition remains in the large API route |
 | Intent and next-action policy | Route heuristics, retrieval logic, prompt instructions, and deterministic answer paths | Distributed; no complete central dialogue manager demonstrated |
 | Context compilation | `conversation_context_compiler.py` packs whole evidence lines and emits a hash-only selection manifest | Implemented at final model-context assembly; upstream source selection remains in route/retrieval services |
-| Persistent dialogue state | ConversationSession dialogue-state JSON plus message IDs and turn lease | Active-topic pointer and last deterministic turn state persist; unresolved-topic lifecycle and pending-question resolution remain incomplete |
+| Persistent dialogue state | ConversationSession dialogue-state JSON plus message IDs and turn lease | Versioned topic history, explicit switch/closure, pending clarification pointer, response-received/superseded/resolved transitions, and scoped question retrieval are implemented; question detection is deterministic heuristic and expiry/long-gap policy remains incomplete |
 | Response validation | `conversation_response_validator.py` validates provider envelope, bounded content, and requested JSON structure; existing route checks still own claim grounding/provenance/safety | Provider-neutral format validation added; factual grounding and clinical safety remain separate route/service gates |
-| Voice/channel independence | No verified audio channel in inspected backend tree | Not implemented; requires real STT/TTS adapters and channel tests |
-| Provider substitution | Capability contract and no-fallback registry | Not yet possible; only Qwen is registered |
+| Voice/channel independence | Browser Web Speech controller in frontend; same Companion HTTP endpoint after transcription | Shared dialogue/response path is wired in the dormant voice controller; browser execution, UX, error/interruption behavior, and end-to-end parity are not yet verified; hosted audio adapters are absent |
+| Provider substitution | Qwen, OpenAI, and Anthropic adapters behind a no-fallback registry | Adapter-level substitution and mocked route tests exist; live provider parity, credentialed failure modes, and actual provider behaviour remain unverified |
 
 ## 4. First implementation increment
 
@@ -101,13 +101,13 @@ The provider boundary deliberately delegates Qwen transport to the existing audi
 5. Further harden pending clarification lifecycle: current detection of an assistant clarification uses a conservative trailing-question-mark signal, not semantic proof. Replace this heuristic with an explicit backend-controlled clarification action before production reliance. Add expiry/long-gap policies and adversarial topic-switch coverage.
 6. Extend context compiler tests for contradictory records, corrections, permission changes, and long-gap topic retrieval.
 7. Extend provider-neutral output validation to the complete response lifecycle, and implement durable provider-neutral inference receipts; current telemetry remains structured logging plus response metadata, not a dedicated append-only inference ledger.
-8. Add actual provider substitution tests against configured Qwen/OpenAI/Anthropic endpoints, including outage and malformed-response cases; mocked transport tests are not live provider validation.
-9. Implement real voice/STT/TTS channels with the same SolenOS dialogue manager, interruption handling, transcription uncertainty, and response delivery receipts. This remains unimplemented; do not claim text/voice parity.
+8. Run actual provider substitution against configured Qwen/OpenAI/Anthropic endpoints, including outage, timeout, malformed envelope, refusal, and content-boundary cases; mocked transport tests are not live provider validation.
+9. Finish voice enablement only after explicit product-surface review: the dormant browser voice controller now sends transcripts to the same Companion endpoint and speaks the exact returned answer. Still required are browser-level end-to-end tests, transcription-error/low-confidence handling, interruption and cancel semantics, accessible visible transcript review/correction, speech-delivery receipts, and a decision on enabling the currently disabled UI. Do not claim production text/voice parity yet.
 10. Complete the adversarial evaluation matrix and verify it on the exact final main commit. No synthetic test result should be represented as clinical validation.
 
 ## 8. Acceptance statement
 
-SolenOS now has registered Qwen, OpenAI, and Anthropic text adapters and a SolenOS-owned orchestration boundary. **SolenOS is not yet proven genuinely model-independent.** Live provider substitution and CI tests have not completed; dialogue lifecycle and policy assets remain partly distributed; pending-question resolution and voice parity are incomplete.
+SolenOS now has registered Qwen, OpenAI, and Anthropic text adapters, a provider-neutral inference runner, a normalized response validator, durable dialogue state, and extracted session/persistence helpers. **SolenOS is not yet proven behaviourally model-independent.** Live provider substitution and completed CI results are outstanding; the large route still owns substantial use-case composition; voice uses the same backend path in a dormant browser controller but is not an enabled or end-to-end verified product channel.
 
 
 ## 9. Follow-up implementation increment — 2026-12-17
@@ -128,3 +128,12 @@ SolenOS now has registered Qwen, OpenAI, and Anthropic text adapters and a Solen
 - The bounded Companion model-call deadline, queue budget, provider invocation, and inference-stage telemetry have moved from collaboration.py into conversation_inference.py.
 - The route now delegates inference to the shared runner and supplies only its narrow test injection seam. The runner calls execute_conversation_turn; it no longer depends on a Qwen-named adapter.
 - The route still selects the configured provider/model and still owns the surrounding retrieval, safety, grounding, and persistence work. This is another extraction increment, not completion of the full route refactor.
+
+
+## 10. Further work — 2026-12-17
+
+- The actual lifecycle boundary is `conversation_lifecycle.py`. It stages the user message, assistant response, and dialogue-state JSON in the same database transaction; the route retains commit/rollback after disconnect, access-recheck, and idempotency gates.
+- Clarification persistence no longer treats every assistant response ending in `?` as a pending clarification. `is_essential_clarification_question` recognizes direct information-seeking openers and excludes common conversational closers such as “Does that help?” This remains a heuristic, not a model-provided typed action; ambiguous phrasings may be missed or misclassified.
+- Caregiver-facing identity was aligned across the greeting path and SolenOS identity constitution: introduce the feature as “the Care Assistant,” not “SolenOS Companion.” A regression test checks the intended greeting and internal-name rejection boundary.
+- The dormant frontend voice controller now calls the same authenticated Companion message endpoint as typed chat, preserves the returned conversation session ID, and speaks the exact returned answer instead of using a separate `/api/situation` reasoning pipeline. This is shared backend dialogue/response parity by construction, not a live voice feature or verified browser end-to-end result.
+- Backend and frontend GitHub Actions runs were observed queued during this work. No local test suite, browser test, PostgreSQL migration execution, or live Qwen/Claude/GPT call is claimed.
