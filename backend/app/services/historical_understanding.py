@@ -791,6 +791,8 @@ def _build_temporal_cooccurrence_candidates(
             continue
         subject_type = str(row.get("subject_type") or "").strip().casefold()
         subject_id = str(row.get("subject_id") or "").strip()
+        if subject_scope is not None and (subject_type, subject_id) != subject_scope:
+            continue
         record_id = str(row.get("record_id") or "").strip()
         event_day = str(row.get("event_day") or "").strip()
         attribute = str(
@@ -932,6 +934,7 @@ def _explicit_direction_for_report(content: str) -> str | None:
 def _build_trajectory_candidates(
     evidence: list[dict[str, Any]],
     *,
+    subject_scope: tuple[str, str] | None = None,
     max_gap_days: int = 14,
     max_window_days: int = 90,
     max_candidates: int | None = 12,
@@ -1672,7 +1675,11 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     temporal_cooccurrence_candidates = _build_temporal_cooccurrence_candidates(evidence)
     # Retain the full candidate count until the shared projection limiter runs.
     # Otherwise the helper's own top-N slice makes a capped result look complete.
-    trajectory_candidates = _build_trajectory_candidates(evidence, max_candidates=None)
+    trajectory_candidates = _build_trajectory_candidates(
+        evidence,
+        subject_scope=("person", person_scope) if person_scope else None,
+        max_candidates=None,
+    )
     projection_limits = {
         "evidence": 40,
         "document_sources": 20,
