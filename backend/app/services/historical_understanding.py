@@ -969,6 +969,7 @@ def _build_trajectory_candidates(
             "attribute": attribute,
             "content": str(row.get("content") or "")[:240],
             "event_day": parsed_day.isoformat(),
+            "event_time": row.get("event_time"),
             "event_time_precision": row.get("event_time_precision") or "unknown",
             "recorded_at": row.get("recorded_at"),
             "epistemic_status": row.get("epistemic_status") or "unspecified",
@@ -1073,7 +1074,7 @@ def _build_trajectory_candidates(
                     field: item.get(field)
                     for field in (
                         "record_id", "source_type", "attribute", "content",
-                        "event_day", "event_time_precision", "recorded_at",
+                        "event_day", "event_time", "event_time_precision", "recorded_at",
                         "epistemic_status", "information_status",
                         "reporter_attributed", "reporter_label",
                     )
