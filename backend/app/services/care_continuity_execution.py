@@ -535,7 +535,21 @@ def _load_correction_dependency_edges(
         # complete. The correction remains review-required rather than guessing.
         truncated = True
 
-    edges: list[Any] = list(relationship_rows[:bounded_limit]) + legacy_decision_edges
+    # Appointment-workspace relationship rows are append-only lineage
+    # history. Their old evidence links must not be treated as dependencies
+    # of the mutable current workspace after a caregiver removes a source.
+    # Rebuild only its current appointment/evidence edges from the current
+    # payload below; immutable revision edges retain historical lineage.
+    edges: list[Any] = [
+        edge for edge in relationship_rows[:bounded_limit]
+        if not (
+            str(edge.source_type) == "appointment_workspace_record"
+            and (
+                (str(edge.relationship_type) == "uses_as_evidence" and str(edge.target_type) == "evidence")
+                or (str(edge.relationship_type) == "depends_on" and str(edge.target_type) == "appointment")
+            )
+        )
+    ] + legacy_decision_edges
     existing_edge_keys = {
         (
             str(edge.source_type), str(edge.source_id), str(edge.relationship_type),
