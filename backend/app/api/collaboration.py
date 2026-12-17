@@ -11119,10 +11119,14 @@ async def companion_message(
                 db, person_id, caregiver_id,
                 limit_per_source=200 if care_journey_request else 50,
                 query=trend_retrieval_query,
-                # Keep the caregiver's actual question for cross-session
-                # dialogue retrieval even when broad LCR recall disables
-                # lexical filtering to scan every care source.
-                conversation_query=user_text,
+                # Vague recurrence wording has no reliable topic terms.
+                # Retrieve the bounded recent caregiver dialogue without
+                # applying "difficult week" as a lexical filter that would
+                # discard the earlier symptom-specific discussion.
+                conversation_query=(
+                    None if is_vague_longitudinal_recall_request(user_text)
+                    else user_text
+                ),
                 temporal_query=user_text,
                 include_all_history=care_journey_request,
                 conversation_limit=0 if social_only else MAX_CONVERSATION_CONTEXT_ITEMS,
