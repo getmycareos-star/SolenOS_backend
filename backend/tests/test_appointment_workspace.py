@@ -4048,7 +4048,9 @@ def test_structured_healthcare_item_evidence_must_belong_to_authenticated_person
     own = test_client.post("/api/v1/appointment-workspaces", headers=headers, json={
         "status": "outcome_pending",
         "change_reason": "Save person-scoped healthcare evidence",
-        "payload": {"healthcareInteraction": {
+        "payload": {
+            "unrelatedMetadata": {"evidence_ids": [foreign_id]},
+            "healthcareInteraction": {
             "type": "consultation",
             "source_document_id": own_id,
             "investigations": [{
@@ -4064,6 +4066,7 @@ def test_structured_healthcare_item_evidence_must_belong_to_authenticated_person
                 "evidence_ids": [own_id],
             }],
         }},
+        },
     })
     assert own.status_code == 201, own.text
     workspace_id = own.json()["id"]
@@ -4079,6 +4082,17 @@ def test_structured_healthcare_item_evidence_must_belong_to_authenticated_person
         assert len(nested_evidence_links) == 1, (
             "nested healthcareInteraction evidence must be linked to the workspace record "
             "so a source correction can invalidate the visible workspace, not only its revision"
+        )
+        unrelated_metadata_link = db.query(CareRecordRelationship).filter(
+            CareRecordRelationship.person_id == owner["person"]["id"],
+            CareRecordRelationship.source_type == "appointment_workspace_record",
+            CareRecordRelationship.source_id == workspace_id,
+            CareRecordRelationship.target_type == "evidence",
+            CareRecordRelationship.target_id == foreign_id,
+        ).first()
+        assert unrelated_metadata_link is None, (
+            "arbitrary metadata must not create evidence lineage or bypass the "
+            "healthcare-interaction evidence ownership validator"
         )
 
 
