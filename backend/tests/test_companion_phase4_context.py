@@ -594,6 +594,19 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
                 "event_dates": ["2026-12-01", "2026-12-03"],
                 "status": "documented_value_change_candidate",
             }],
+            "trajectory_candidates": [{
+                "subject_type": "person",
+                "subject_id": "person-1",
+                "start_event_day": "2026-12-01",
+                "end_event_day": "2026-12-03",
+                "distinct_attributes": ["appetite", "sleep"],
+                "supporting_record_ids": ["assertion-sleep-1", "assertion-appetite-1"],
+                "status": "multi_domain_change_window_candidate",
+                "direction": "not_established",
+                "relationship_established": False,
+                "causation_established": False,
+                "interpretation_limit": "Temporal co-occurrence does not establish causation.",
+            }],
             "conflicts": [],
             "corrections": [],
             "missing_information": [],
@@ -612,6 +625,8 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
         "assertion-sleep-1", "assertion-sleep-2", "assertion-sleep-3"
     ]
     assert record["documented_value_change_candidates"][0]["earlier_record_ids"] == ["assertion-appetite-1"]
+    assert record["multi_day_trajectory_candidates"][0]["direction"] == "not_established"
+    assert record["multi_day_trajectory_candidates"][0]["causation_established"] is False
     assert record["coverage"]["retrieval_scan_complete"] is True
     assert "does not establish cause" in record["interpretation_rules"][2]
     assert build_longitudinal_care_context_line(
