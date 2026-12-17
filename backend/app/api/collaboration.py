@@ -4030,6 +4030,29 @@ def _humanize_model_context_line(line: str) -> str:
                 ),
                 2,
             )
+            for profile in functional["profiles"]:
+                for key, allowed in (
+                    (
+                        "baseline",
+                        (
+                            "label", "provisional", "qualification", "baseline_source",
+                            "documentation_bias_assessed", "status", "interpretation_limit",
+                        ),
+                    ),
+                    (
+                        "current",
+                        (
+                            "assistance_required_label", "demonstrated_ability_label",
+                            "assistance_received_label", "observed_at", "recorded_at",
+                            "status", "interpretation_limit",
+                        ),
+                    ),
+                ):
+                    nested = profile.get(key)
+                    if isinstance(nested, dict):
+                        profile[key] = {
+                            field: nested.get(field) for field in allowed if field in nested
+                        }
             record["functional_ability_intelligence"] = functional
 
     label = source_type.replace("_", " ").strip()
