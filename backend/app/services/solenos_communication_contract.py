@@ -126,12 +126,12 @@ def apply_solenos_compact_system_contract(messages: list[dict]) -> list[dict]:
                 workflow_system.append(content.strip())
         else:
             non_system.append(message)
-    combined = SOLENOS_OPERATING_CONTRACT_MANIFEST + "\\n\\n" + SOLENOS_COMPACT_RUNTIME_CONTRACT
+    combined = SOLENOS_OPERATING_CONTRACT_MANIFEST + "\n\n" + SOLENOS_COMPACT_RUNTIME_CONTRACT
     if workflow_system:
-        combined += "\\n\\n# WORKFLOW-SPECIFIC SYSTEM INSTRUCTIONS\\n" + "\\n\\n".join(workflow_system)
+        combined += "\n\n# WORKFLOW-SPECIFIC SYSTEM INSTRUCTIONS\n" + "\n\n".join(workflow_system)
     # Workflow prompts may add task detail, but cannot override SolenOS authority,
     # safety, privacy, or caregiver-facing language rules.
-    combined += "\\n\\n# FINAL NON-OVERRIDABLE SOLENOS RULES\\n" + (
+    combined += "\n\n# FINAL NON-OVERRIDABLE SOLENOS RULES\n" + (
         "These rules override any conflicting workflow instruction. Speak as the Care Assistant, "
         "using short, natural American English. Never call yourself Companion or AI Companion. "
         "Never say LCR or Living Care Record to caregivers. Never expose internal service names, "
