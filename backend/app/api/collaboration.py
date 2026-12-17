@@ -3355,7 +3355,8 @@ _LCR_CONTEXT_SOURCE_PRIORITY = (
     # The bounded longitudinal synthesis is a first-class Companion context
     # source. Place it after canonical evidence families but before optional
     # derived assessments so it survives source-balanced prompt reduction.
-    "longitudinal_care_understanding", "person_understanding_context",
+    "longitudinal_care_understanding", "semantic_relationship_context",
+    "person_understanding_context",
     "significance_assessments", "significance_assessment_coverage", "person_voice_context",
 )
 
