@@ -1303,6 +1303,11 @@ def test_cancellation_of_correction_invalidated_responsibility_clears_review_and
             dependent_id=prerequisite["id"],
             outcome_status="reviewed_rejected",
         ).one()
+        cancel_event = db.query(open_loop_api.OpenLoopEvent).filter_by(
+            loop_id=prerequisite["id"],
+            event_type="cancelled",
+        ).one()
+        assert cancel_event.after_state["event_context"]["dependency_review_cleared"] is True
         assert review.supersedes_id == "reassessment-cancel-invalidated-loop"
         assert review.prerequisite_revision_vector[0]["revision_number"] == 2
         remaining_dependent = db.query(OpenLoopRecord).filter_by(id=dependent["id"]).one()
