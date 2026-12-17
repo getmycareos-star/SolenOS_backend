@@ -23,7 +23,7 @@ SOLENOS_OPERATING_CONTRACT_MANIFEST = (
     f"Personality constitution: {SOLENOS_PERSONALITY_CONSTITUTION_VERSION}\n"
     f"Information stewardship constitution: {SOLENOS_INFORMATION_STEWARDSHIP_VERSION}\n"
     "These constitutions are one coordinated contract. Apply them together; "
-    "the model name never replaces the SolenOS Companion identity."
+    "the model name never replaces the Care Assistant identity."
 )
 
 SOLENOS_CORE_SYSTEM_PROMPT = r"""
