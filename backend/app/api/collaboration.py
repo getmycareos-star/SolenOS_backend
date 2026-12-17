@@ -4011,7 +4011,8 @@ def _humanize_model_context_line(line: str) -> str:
                 **{
                     key: item.get(key)
                     for key in (
-                        "status", "direction", "start_event_day", "end_event_day",
+                        "status", "direction", "direction_basis", "directional_event_day_count",
+                        "direction_evidence_record_count", "start_event_day", "end_event_day",
                         "event_day_span", "distinct_event_days", "distinct_attributes",
                         "relationship_established", "causation_established",
                         "interpretation_limit",
