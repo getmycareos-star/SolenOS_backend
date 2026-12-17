@@ -8511,7 +8511,8 @@ def _is_direct_care_history_prompt(
     return bool(
         context.get("event_lines")
         and not context.get("has_more")
-        and classify_companion_question_intent(question) != "conversation_history"
+        and classify_companion_question_intent(question)
+        not in {"conversation_history", "care_journey"}
     )
 
 
