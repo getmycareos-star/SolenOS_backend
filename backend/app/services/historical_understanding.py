@@ -17,7 +17,7 @@ RETIRED = {"historical_event", "historical_observation", "historical_evidence", 
 WITHDRAWN = {"withdrawn", "retracted", "superseded", "deleted", "deleted_by_caregiver", "rejected"}
 UNACCEPTED_REVIEW_STATES = {"pending", "pending_review", "proposed", "draft", "unreviewed", "awaiting_review", "declined"}
 DECISION_CLOSED_STATES = {"completed", "closed", "resolved", "cancelled", "canceled"}
-HISTORICAL_UNDERSTANDING_ALGORITHM_VERSION = "historical-understanding.v5-multi-week-trajectories"
+HISTORICAL_UNDERSTANDING_ALGORITHM_VERSION = "historical-understanding.v6-trajectory-coverage"
 
 
 def _canonical_json(value: Any) -> str:
@@ -932,7 +932,7 @@ def _build_trajectory_candidates(
     *,
     max_gap_days: int = 14,
     max_window_days: int = 90,
-    max_candidates: int = 12,
+    max_candidates: int | None = 12,
 ) -> list[dict[str, Any]]:
     """Build dated, same-subject multi-domain care-journey windows.
 
@@ -942,7 +942,7 @@ def _build_trajectory_candidates(
     displayed together only because they were documented in the same bounded
     time window; their relationship and direction remain unestablished.
     """
-    if max_gap_days < 0 or max_window_days < 1 or max_candidates < 1:
+    if max_gap_days < 0 or max_window_days < 1 or (max_candidates is not None and max_candidates < 1):
         raise ValueError("trajectory bounds must be non-negative and positive")
 
     grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
@@ -1102,7 +1102,7 @@ def _build_trajectory_candidates(
         item["subject_type"], item["subject_id"],
         tuple(item["supporting_record_ids"]),
     ), reverse=True)
-    return candidates[:max_candidates]
+    return candidates if max_candidates is None else candidates[:max_candidates]
 
 def build_historical_understanding(context: dict[str, Any], query: str | None = None) -> dict[str, Any]:
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
@@ -1625,7 +1625,9 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     if len(set(event_days)) < 2: limits.append("There is insufficient dated history across multiple event days to establish a change over time.")
     if any(x.get("event_time_precision") in {"unknown", "legacy_unverified"} for x in evidence): limits.append("Some records have unknown or unverified event timing and cannot be placed precisely in event chronology.")
     temporal_cooccurrence_candidates = _build_temporal_cooccurrence_candidates(evidence)
-    trajectory_candidates = _build_trajectory_candidates(evidence)
+    # Retain the full candidate count until the shared projection limiter runs.
+    # Otherwise the helper's own top-N slice makes a capped result look complete.
+    trajectory_candidates = _build_trajectory_candidates(evidence, max_candidates=None)
     projection_limits = {
         "evidence": 40,
         "document_sources": 20,
