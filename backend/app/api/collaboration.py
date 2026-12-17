@@ -164,6 +164,7 @@ router = APIRouter(tags=["community and companion"])
 # Provider-neutral Companion inference limits and execution live in a service module.
 from app.services.conversation_lifecycle import (
     authorize_companion_scope,
+    reload_active_conversation_with_dialogue,
     resolve_or_create_conversation_session,
 )
 from app.services.conversation_inference import (
@@ -10627,16 +10628,11 @@ async def companion_message(
     )
     # Re-read the row after waiting for the prior turn. This prevents stale
     # ORM state from carrying a conversation that was closed while queued.
-    session = db.query(ConversationSession).filter(
-        ConversationSession.id == str(session.id),
-        ConversationSession.person_id == person_id,
-        ConversationSession.caregiver_id == caregiver_id,
-        ConversationSession.status == "active",
-    ).first()
-    if session is None:
-        raise HTTPException(status_code=409, detail="This conversation is no longer active. Start a new conversation to continue")
-    dialogue_state, pending_clarification_text = load_session_dialogue_state(
-        db, session, person_id=person_id, caregiver_id=caregiver_id,
+    session, dialogue_state, pending_clarification_text = reload_active_conversation_with_dialogue(
+        db,
+        session_id=str(session.id),
+        person_id=person_id,
+        caregiver_id=caregiver_id,
     )
 
     lowered = user_text.casefold()
