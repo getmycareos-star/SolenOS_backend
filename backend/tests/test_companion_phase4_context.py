@@ -646,6 +646,8 @@ def test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_return
         line for line in lines if line.startswith("Care journey communication rules:")
     )
     payload = json.loads(communication_line[communication_line.index("{"):])
+    assert "same-person time window is a timeline grouping, not proof" in payload["record"]["rules"]
+    assert "No candidate does not prove the events are independent." in payload["record"]["rules"]
     recurrence = payload["record"]["vague_recurrence_handling"]
     assert recurrence["triggered"] is True
     assert "Never assume that the same problem has returned." in recurrence["when_triggered"]
