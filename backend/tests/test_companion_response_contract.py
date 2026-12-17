@@ -5929,7 +5929,15 @@ def test_longitudinal_and_person_understanding_context_are_humanized_for_model_i
             "projection_status": "partial",
             "dimensions": {"physical_condition": {"status": "partial", "baseline_status": "unknown"}},
             "wellbeing_intelligence": {"observations": [{"attribute": "sleep", "value": "increased"}]},
-            "functional_ability_intelligence": {"profiles": [{"activity": "walking", "change": "unknown"}]},
+            "functional_ability_intelligence": {
+                "profiles": [{
+                    "activity": "walking",
+                    "change": "unknown",
+                    "evidence_ids": ["functional-private-id"],
+                    "baseline": {"label": "usually walks independently", "evidence_ids": ["baseline-private-id"]},
+                    "current": {"assistance_required_label": "needs help", "evidence_ids": ["current-private-id"]},
+                }],
+            },
             "interpretation_limit": "Partial derived context only.",
         },
     })
@@ -5949,3 +5957,6 @@ def test_longitudinal_and_person_understanding_context_are_humanized_for_model_i
     assert "Partial derived context only" in person_rendered
     assert "evidence-sleep" not in person_rendered
     assert "evidence-walking" not in person_rendered
+    assert "functional-private-id" not in person_rendered
+    assert "baseline-private-id" not in person_rendered
+    assert "current-private-id" not in person_rendered
