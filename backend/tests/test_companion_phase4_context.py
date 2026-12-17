@@ -692,8 +692,24 @@ def test_longitudinal_context_manifest_tracks_only_included_source_records():
                 "causation_established": False,
             }],
             "changes": [],
-            "conflicts": [],
-            "corrections": [],
+            "conflicts": [{
+                "record_id": "conflict-source",
+                "source_type": "same_day_caregiver_report_disagreement",
+                "attribute": "appetite",
+                "reports": [{
+                    "record_id": "conflict-report-source",
+                    "value": "ate half the meal",
+                    "reported_by": "caregiver-account-one",
+                }],
+            }],
+            "corrections": [{
+                "record_id": "correction-source",
+                "source_type": "corrections",
+                "target_type": "assertion",
+                "status": "processed",
+                "original_text": "ate most of lunch",
+                "corrected_text": "ate only a few bites",
+            }],
             "missing_information": [],
         },
     }
@@ -701,7 +717,10 @@ def test_longitudinal_context_manifest_tracks_only_included_source_records():
     manifest = build_companion_phase4_context_manifest(
         "Mum is not well today.", [line] if line else []
     )
-    assert manifest["longitudinal_care_understanding"]["source_ids"] == ["source-1", "source-2", "source-3", "source-4"]
+    assert manifest["longitudinal_care_understanding"]["source_ids"] == [
+        "source-1", "source-2", "source-3", "source-4",
+        "correction-source", "conflict-source", "conflict-report-source",
+    ]
     assert manifest["longitudinal_care_understanding"]["retrieval_coverage"]["projection_status"] == "insufficient"
     assert manifest["longitudinal_care_understanding"]["retrieval_coverage"]["coverage"]["retrieval_scan_complete"] is False
 
