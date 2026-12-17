@@ -475,7 +475,8 @@
         "conversation_history_and_care_journey_use_synthesis_not_source_quote_only_mode",
         "longitudinal_conflicts_preserve_reporter_distinction_without_account_identifiers",
         "semantic_relationship_candidates_are_source_backed_review_prompts_not_established_facts",
-        "semantic_relationship_context_excludes_dependency_blocked_or_retired_sources"
+        "semantic_relationship_context_excludes_dependency_blocked_or_retired_sources",
+        "semantic_relationship_context_requires_authenticated_person_scope"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -605,6 +606,9 @@
           "backend/tests/test_companion_response_contract.py::test_semantic_relationship_context_is_humanized_without_internal_identifiers"
         ],
         "semantic_relationship_context_excludes_dependency_blocked_or_retired_sources": [
+          "backend/tests/test_companion_phase4_context.py::test_semantic_relationship_context_connects_reports_without_promoting_them_to_facts"
+        ],
+        "semantic_relationship_context_requires_authenticated_person_scope": [
           "backend/tests/test_companion_phase4_context.py::test_semantic_relationship_context_connects_reports_without_promoting_them_to_facts"
         ]
       },
