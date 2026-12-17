@@ -488,7 +488,9 @@
         "companion_manifest_preserves_trajectory_candidate_counts_and_truncation",
         "vague_recurrence_retrieves_prior_episode_without_assuming_same_problem_returned",
         "voice_and_text_turns_share_identical_person_scoped_longitudinal_lcr_evidence",
-        "longitudinal_context_is_provider_neutral_across_openai_and_anthropic"
+        "longitudinal_context_is_provider_neutral_across_openai_and_anthropic",
+        "cross_session_caregiver_memory_is_not_displaced_by_assistant_turns",
+        "conversation_history_coverage_receipt_preserved"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -499,7 +501,8 @@
         "backend/tests/test_companion_phase4_context.py",
         "backend/tests/test_unified_lcr_temporal_intent.py",
         "backend/tests/test_person_understanding.py",
-        "backend/tests/test_companion_conversation_postgres.py"
+        "backend/tests/test_companion_conversation_postgres.py",
+        "backend/tests/test_conversation_context_compiler.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -540,7 +543,9 @@
         "backend/tests/test_companion_phase4_context.py::test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_returned",
         "backend/tests/test_companion_conversation_postgres.py::test_voice_and_text_companion_turns_share_the_same_longitudinal_lcr_context",
         "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write",
-        "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_write"
+        "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_write",
+        "backend/tests/test_unified_lcr_retrieval.py::test_companion_history_is_bounded_across_prior_sessions",
+        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_preserves_cross_session-dialogue-coverage"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -672,6 +677,12 @@
         "longitudinal_context_is_provider_neutral_across_openai_and_anthropic": [
           "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write",
           "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_write"
+        ],
+        "cross_session_caregiver_memory_is_not_displaced_by_assistant_turns": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_companion_history_is_bounded_across_prior_sessions"
+        ],
+        "conversation_history_coverage_receipt_preserved": [
+          "backend/tests/test_conversation_context_compiler.py::test_context_compiler_preserves_cross_session_dialogue_coverage"
         ]
       },
       "uncovered_failure_modes": []
