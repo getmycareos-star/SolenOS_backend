@@ -2925,7 +2925,12 @@ def test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_wr
         assert f"provider-anthropic-sleep-{suffix}" in system_prompt
         assert f"provider-anthropic-appetite-{suffix}" in system_prompt
         return ModelResponse(
-            content="I can only confirm what is present in the authorized care record.",
+            content=(
+                "Recorded evidence\n- The care record contains earlier dated observations.\n\n"
+                "Interpretation\n- These notes occurred over several days.\n\n"
+                "Uncertainty\n- They do not establish that the observations share a cause.\n\n"
+                "Suggested follow-up\n- Is the current situation similar or different?"
+            ),
             provider="anthropic",
             model="claude-test-model",
             usage={"input_tokens": 120, "output_tokens": 18},
