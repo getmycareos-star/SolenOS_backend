@@ -1746,6 +1746,136 @@ def summarize_person_voice_expressions(records: list[dict[str, Any]]) -> list[di
     return summaries
 
 
+def build_longitudinal_care_context_line(
+    *,
+    person_id: str,
+    shared_lcr_context: dict[str, Any] | None,
+) -> str | None:
+    """Serialize the final person-scoped historical projection for Companion.
+
+    This is a read-only synthesis envelope. It never promotes conversation
+    messages, inferred links, or derived candidates into LCR facts.
+    """
+    context = shared_lcr_context if isinstance(shared_lcr_context, dict) else {}
+    contract = context.get("retrieval_contract") if isinstance(context.get("retrieval_contract"), dict) else {}
+    if str(contract.get("person_scope") or "") != str(person_id):
+        return None
+    historical = context.get("historical_understanding")
+    if not isinstance(historical, dict):
+        return None
+
+    def compact_rows(rows: Any, limit: int, allowed: tuple[str, ...]) -> list[dict[str, Any]]:
+        if not isinstance(rows, list):
+            return []
+        result: list[dict[str, Any]] = []
+        for row in rows[:limit]:
+            if not isinstance(row, dict):
+                continue
+            item = {
+                key: row.get(key)
+                for key in allowed
+                if key in row
+            }
+            if item:
+                result.append(item)
+        return result
+
+    coverage = historical.get("coverage") if isinstance(historical.get("coverage"), dict) else {}
+    evidence = compact_rows(
+        historical.get("evidence"), 12,
+        (
+            "record_id", "source_type", "field", "attribute", "content",
+            "event_time", "event_day", "event_time_precision", "event_timezone",
+            "recorded_at", "reported_by", "epistemic_status", "information_status",
+            "chronology_order", "interpretation_limit",
+        ),
+    )
+    for item in evidence:
+        if isinstance(item.get("content"), str):
+            item["content"] = item["content"][:360]
+        if isinstance(item.get("interpretation_limit"), str):
+            item["interpretation_limit"] = item["interpretation_limit"][:260]
+
+    patterns = compact_rows(
+        historical.get("patterns"), 8,
+        (
+            "subject", "attribute", "value", "occurrence_count", "event_dates",
+            "supporting_record_ids", "supporting_record_count",
+            "supporting_records_truncated", "epistemic_statuses",
+            "event_time_precisions", "status", "interpretation_limit",
+        ),
+    )
+    changes = compact_rows(
+        historical.get("changes"), 8,
+        (
+            "source_type", "subject", "attribute", "earlier_record_ids",
+            "later_record_ids", "ordering_basis", "event_dates", "status",
+            "interpretation_limit",
+        ),
+    )
+    conflicts = compact_rows(
+        historical.get("conflicts"), 6,
+        (
+            "record_id", "source_type", "subject", "attribute", "status",
+            "attention_status", "interpretation_limit",
+        ),
+    )
+    corrections = compact_rows(
+        historical.get("corrections"), 6,
+        (
+            "record_id", "source_type", "target_type", "target_id", "status",
+            "correction_refs", "recorded_at", "processed_at",
+            "interpretation_limit",
+        ),
+    )
+    missing = compact_rows(
+        historical.get("missing_information"), 6,
+        ("record_id", "source_type", "status", "description"),
+    )
+    event_range = historical.get("event_range") if isinstance(historical.get("event_range"), dict) else {}
+    record = {
+        "person_scope": str(person_id),
+        "projection_status": historical.get("retrieval_status", "unknown"),
+        "event_range": {
+            "from": event_range.get("from"),
+            "to": event_range.get("to"),
+            "precision": event_range.get("precision", "unknown"),
+        },
+        "coverage": {
+            "history_coverage": coverage.get("history_coverage"),
+            "retrieval_scan_complete": coverage.get("retrieval_scan_complete") is True,
+            "retrieval_projection_complete": coverage.get("retrieval_projection_complete") is True,
+            "historical_projection_complete": coverage.get("historical_projection_complete") is True,
+            "truncated_sections": list(coverage.get("truncated_sections") or [])[:8],
+        },
+        "retrieved_historical_evidence": evidence,
+        "documented_recurrence_candidates": patterns,
+        "documented_value_change_candidates": changes,
+        "recorded_conflicts": conflicts,
+        "correction_history": corrections,
+        "information_gaps": missing,
+        "interpretation_rules": [
+            "Use event time for chronology; recorded time is when the information entered the record and is not a substitute for event time.",
+            "These records concern the same authenticated care recipient, but that alone does not prove that separate observations are related.",
+            "A recurrence candidate means similar details were documented on distinct event days; it does not establish cause, diagnosis, severity, or a clinical pattern.",
+            "A value-change candidate is a difference between dated records, not proof of a continuous worsening or recovery trajectory.",
+            "Keep contradictory reports and corrections visible. A retired or corrected version is history, not current accepted truth.",
+            "If coverage is partial, truncated, or event timing is unknown, state that limitation. Missing documentation is not evidence that nothing happened.",
+            "Prior Companion dialogue is conversational context only and is not included here as care evidence.",
+        ],
+        "current_message_is_lcr_evidence": False,
+        "interpretation_boundary": str(
+            historical.get("interpretation_boundary")
+            or "This is a derived, read-only projection of retrieved LCR sources."
+        )[:500],
+    }
+    return (
+        "Longitudinal care understanding from retrieved Living Care Record history "
+        "(derived context; not a diagnosis or new care fact): "
+        + json.dumps(record, ensure_ascii=False, separators=(",", ":"), default=str)
+    )
+
+
 def build_companion_phase4_context_lines(
     *,
     db: Any,
@@ -1789,6 +1919,10 @@ def build_companion_phase4_context_lines(
         db, str(person_id), shared_lcr_context, question,
         limit=2 if care_update else 5,
     )
+    longitudinal_context_line = build_longitudinal_care_context_line(
+        person_id=str(person_id),
+        shared_lcr_context=shared_lcr_context,
+    )
     voice_status = (
         "explicit_person_attributed_records_found" if voice_records
         else "no_explicit_person_attributed_preference_or_wish_found_in_retrieved_context"
@@ -1805,6 +1939,7 @@ def build_companion_phase4_context_lines(
         "Never infer consent, agreement, assent or decision-making capacity from silence, no response, gesture, caregiver interpretation or a reported outcome. A recorded relationship-to-wishes label remains an attributed report, not proof."
     )
     lines = [
+        *([longitudinal_context_line] if longitudinal_context_line else []),
         "Companion question intent and Person's Voice retrieval boundary: " + json.dumps({
             "source_type": "person_voice_context",
             "record": {
