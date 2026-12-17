@@ -190,6 +190,34 @@ def build_dialogue_policy_envelope(intent: Any, decision: Any, state: Mapping[st
     }
 
 
+_CLARIFICATION_OPENERS = (
+    "which ", "what ", "when ", "where ", "who ", "whose ",
+    "do you mean ", "did you mean ", "are you referring to ",
+    "could you clarify ", "can you clarify ", "could you tell me ",
+    "can you tell me ", "to make sure i understand", "just to clarify",
+    "before i answer", "one detail would help",
+)
+_NON_CLARIFICATION_QUESTION_ENDINGS = (
+    "does that help?", "would you like me to explain?", "anything else?",
+    "is there anything else?", "would that be helpful?",
+)
+
+
+def is_essential_clarification_question(response_text: str) -> bool:
+    """Recognize a direct information-seeking clarification, not every question.
+
+    This intentionally errs on the side of not creating a pending question.
+    A rhetorical invitation or closing question must not block later topics.
+    """
+    text = " ".join((response_text or "").strip().casefold().split())
+    if not text or "?" not in text:
+        return False
+    if any(text.endswith(ending) for ending in _NON_CLARIFICATION_QUESTION_ENDINGS):
+        return False
+    first_sentence = text.split("?", 1)[0].strip()
+    return any(first_sentence.startswith(opener) for opener in _CLARIFICATION_OPENERS)
+
+
 def persist_dialogue_state(
     session: Any, *, intent: Any, decision: Any, user_message_id: str,
     assistant_message_id: str, timestamp: str, track_topic: bool,
