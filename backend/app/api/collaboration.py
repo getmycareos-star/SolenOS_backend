@@ -166,6 +166,7 @@ from app.services.conversation_lifecycle import (
     authorize_companion_scope,
     reload_active_conversation_with_dialogue,
     resolve_or_create_conversation_session,
+    stage_validated_conversation_turn,
 )
 from app.services.conversation_inference import (
     COMPANION_MAX_TURN_QUEUE_SECONDS,
@@ -13981,44 +13982,25 @@ async def companion_message(
         raise HTTPException(status_code=409, detail="This conversation is no longer active. Start a new conversation to continue")
 
     turn_timestamp = datetime.now(timezone.utc)
-    user_row = ConversationMessage(
-        session_id=conversation_session_id, role="user", content=user_text,
-        guard_verdict=None, safety_note=None, evidence_ids_json="[]",
-        source_record_refs_json="[]", created_at=turn_timestamp,
-    )
     try:
-        # Persist the caregiver's original message before care-update extraction.
-        # Candidate inference is a later, failure-isolated operation.
-        db.add(user_row)
-        db.flush()
-        response_metadata["source_message_id"] = str(user_row.id)
-        assistant_row = ConversationMessage(
-            session_id=conversation_session_id, role="assistant", content=reply,
-            guard_verdict=verdict, safety_note=safety_note,
-            evidence_ids_json=json.dumps(evidence_ids),
-            source_record_refs_json=json.dumps(source_record_refs, ensure_ascii=False),
-            client_turn_id=client_turn_id,
-            response_metadata_json=json.dumps(response_metadata, ensure_ascii=False, default=str),
-            created_at=turn_timestamp + timedelta(microseconds=1),
-        )
-        db.add(assistant_row)
-        db.flush()
-        # Persist dialogue pointers atomically with the validated assistant turn.
-        # The state stores message IDs and deterministic policy metadata only;
-        # it does not duplicate message text or promote it into the LCR.
-        persist_dialogue_state(
+        # Stage the validated turn pair and dialogue state together. The route
+        # retains the final disconnect, replay, and commit boundary.
+        user_row, assistant_row = stage_validated_conversation_turn(
+            db,
             current_conversation,
+            user_text=user_text,
+            assistant_text=reply,
+            guard_verdict=verdict,
+            safety_note=safety_note,
+            evidence_ids=evidence_ids,
+            source_record_refs=source_record_refs,
+            response_metadata=response_metadata,
+            client_turn_id=client_turn_id,
+            timestamp=turn_timestamp,
             intent=turn_intent,
             decision=dialogue_decision,
-            user_message_id=str(user_row.id),
-            assistant_message_id=str(assistant_row.id),
-            timestamp=turn_timestamp.isoformat(),
             track_topic=not social_only,
             pending_question_ids=pending_question_ids_for_state,
-            assistant_asked_clarification=bool(
-                reply and reply.rstrip().endswith("?")
-                and dialogue_decision.action not in {"explain_conflict"}
-            ),
         )
         if await request.is_disconnected():
             db.rollback()
