@@ -68,6 +68,19 @@ _INTENT_PATTERNS = (
         r"discuss with.*(?:professional|doctor|clinician|nurse)|appointment discussion|"
         r"what should I ask.*(?:doctor|clinician|nurse)|healthcare visit)\b", re.I,
     )),
+
+    ("care_update", re.compile(
+        r"\\b(?:not well|unwell|not herself|not himself|not themselves|not quite right|"
+        r"something(?:'s| is) (?:wrong|off)|hasn't been herself|hasn't been himself|"
+        r"unusually (?:tired|sleepy|weak|confused)|more (?:tired|sleepy|weak|confused|unsteady|restless)|"
+        r"less (?:active|mobile|steady|alert)|not eating|not drinking|not sleeping|"
+        r"not finishing (?:meals|food)|eating less|drinking less|sleeping more|"
+        r"getting (?:up|out of bed|around) (?:is|has become|seems) harder|"
+        r"struggling to (?:walk|eat|drink|get up|bathe)|"
+        r"(?:refus(?:ed|ing)|fell|falling|near[- ]fall)|"
+        r"(?:appetite|sleep|mobility|balance|energy|strength|confusion) (?:has |have |is |are |was |were )?(?:changed|worse|better|declining|reduced|increased))\\b",
+        re.I,
+    )),
 )
 
 
@@ -83,7 +96,7 @@ def classify_companion_question_intent(question: str) -> str:
 _PHASE4_HISTORICAL_INTENTS = frozenset({
     "recent_changes", "recorded_patterns", "uncertainty", "missing_information",
     "person_preferences", "person_identity", "person_wishes", "caregiver_clarification",
-    "professional_discussion",
+    "professional_discussion", "care_update",
 })
 
 
@@ -904,6 +917,14 @@ def _snapshot_matches_live_significance_source(
 def _assessment_relevance(assessment: SignificanceAssessment, question: str, intent: str) -> int:
     if intent in {"person_preferences", "person_wishes"}:
         return -1
+    # A new caregiver update is not necessarily phrased using the vocabulary
+    # of an earlier assessment ("Mum is not well" may relate to older reports
+    # about sleep, appetite and mobility). In this intent only, allow the two
+    # newest assessments whose complete live source lineage is independently
+    # revalidated below. This is contextual recall, not a claim that the
+    # assessment explains the new message.
+    if intent == "care_update":
+        return 1
     haystack = " ".join([
         str(getattr(assessment, "subject_type", "") or ""),
         str(getattr(assessment, "target_type", "") or ""),
@@ -1706,21 +1727,28 @@ def build_companion_phase4_context_lines(
     intent = classify_companion_question_intent(question)
     if intent == "general_care_context":
         return []
+    include_person_voice_context = intent != "care_update"
     include_identity_context = intent in {
         "person_identity", "person_preferences", "person_wishes", "caregiver_clarification",
     }
-    person_voice_context = _augment_person_voice_context_from_database(
-        db, str(person_id), shared_lcr_context, limit=500,
-        include_identity_scan=include_identity_context,
+    person_voice_context = (
+        _augment_person_voice_context_from_database(
+            db, str(person_id), shared_lcr_context, limit=500,
+            include_identity_scan=include_identity_context,
+        )
+        if include_person_voice_context else {}
     )
-    voice_records = extract_explicit_person_voice_records(person_voice_context, limit=8)
+    voice_records = (
+        extract_explicit_person_voice_records(person_voice_context, limit=8)
+        if include_person_voice_context else []
+    )
     identity_context_records = (
         extract_person_identity_context_records(person_voice_context, limit=4)
         if include_identity_context else []
     )
     historical_person_voice_records = (
         extract_historical_person_voice_context_records(person_voice_context, limit=8)
-        if include_identity_context else []
+        if include_person_voice_context and include_identity_context else []
     )
     voice_coverage = build_person_voice_retrieval_coverage(
         person_voice_context, voice_records, limit=8,
@@ -1728,6 +1756,7 @@ def build_companion_phase4_context_lines(
     voice_expression_summary = summarize_person_voice_expressions(voice_records)
     assessments, assessment_coverage = load_relevant_significance_assessments_with_coverage(
         db, str(person_id), shared_lcr_context, question,
+        limit=2 if intent == "care_update" else 5,
     )
     voice_status = (
         "explicit_person_attributed_records_found" if voice_records
@@ -1810,6 +1839,8 @@ def build_companion_phase4_context_lines(
             "record": assessment_coverage,
         }, ensure_ascii=False, separators=(",", ":")),
     ]
+    if not include_person_voice_context:
+        lines = lines[1:]
     for item in identity_context_records:
         lines.append(
             "Attributed identity and individuality context (caregiver/third-party report or historical person statement; source and currentness remain explicit): "
