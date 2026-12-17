@@ -57,6 +57,80 @@ def _matches_type(value: Any, expected: str) -> bool:
     return checks.get(expected, False)
 
 
+_SCHEMA_SUPPORTED_KEYWORDS = frozenset({
+    "type", "enum", "required", "properties", "additionalProperties",
+    "minProperties", "maxProperties", "items", "minItems", "maxItems",
+    "minLength", "maxLength", "minimum", "maximum",
+})
+_SCHEMA_ANNOTATION_KEYWORDS = frozenset({"title", "description", "default", "examples"})
+_SCHEMA_TYPES = frozenset({"object", "array", "string", "number", "integer", "boolean", "null"})
+
+
+def _validate_schema_definition(
+    schema: Mapping[str, Any], path: str = "$schema", *, depth: int = 0,
+) -> None:
+    """Reject schema rules this validator cannot enforce instead of silently ignoring them."""
+    if depth > MAX_JSON_DEPTH:
+        _fail("The requested response schema is too deeply nested")
+    if not isinstance(schema, Mapping):
+        _fail("The requested response schema is invalid")
+    unsupported = set(schema) - _SCHEMA_SUPPORTED_KEYWORDS - _SCHEMA_ANNOTATION_KEYWORDS
+    if unsupported:
+        _fail("The requested response schema contains unsupported constraints")
+    expected = schema.get("type")
+    if "type" in schema and (
+        not isinstance(expected, str) or expected not in _SCHEMA_TYPES
+    ):
+        _fail("The requested response schema uses an unsupported type")
+    if "enum" in schema and (
+        not isinstance(schema["enum"], list) or not schema["enum"]
+    ):
+        _fail("The requested response schema has an invalid enum")
+    if "required" in schema:
+        required = schema["required"]
+        if (
+            not isinstance(required, list)
+            or any(not isinstance(item, str) or not item for item in required)
+            or len(required) != len(set(required))
+        ):
+            _fail("The requested response schema has an invalid required list")
+    if "properties" in schema:
+        properties = schema["properties"]
+        if not isinstance(properties, Mapping) or any(
+            not isinstance(key, str) or not isinstance(child, Mapping)
+            for key, child in properties.items()
+        ):
+            _fail("The requested response schema has invalid properties")
+        for key, child in properties.items():
+            _validate_schema_definition(child, f"{path}.{key}", depth=depth + 1)
+    if "items" in schema:
+        items = schema["items"]
+        if not isinstance(items, Mapping):
+            _fail("The requested response schema has an invalid items rule")
+        _validate_schema_definition(items, f"{path}[]", depth=depth + 1)
+    if "additionalProperties" in schema and not isinstance(schema["additionalProperties"], bool):
+        _fail("The requested response schema has an unsupported additional-properties rule")
+    for name in ("minProperties", "maxProperties", "minItems", "maxItems", "minLength", "maxLength"):
+        value = schema.get(name)
+        if name in schema and (
+            not isinstance(value, int) or isinstance(value, bool) or value < 0
+        ):
+            _fail("The requested response schema has an invalid size limit")
+    for name in ("minimum", "maximum"):
+        value = schema.get(name)
+        if name in schema and (
+            not isinstance(value, (int, float)) or isinstance(value, bool)
+            or not math.isfinite(float(value))
+        ):
+            _fail("The requested response schema has an invalid numeric limit")
+    for lower, upper in (
+        ("minProperties", "maxProperties"), ("minItems", "maxItems"),
+        ("minLength", "maxLength"), ("minimum", "maximum"),
+    ):
+        if lower in schema and upper in schema and schema[lower] > schema[upper]:
+            _fail("The requested response schema has contradictory size limits")
+
+
 def _validate_schema(value: Any, schema: Mapping[str, Any], path: str = "$") -> None:
     expected = schema.get("type")
     if isinstance(expected, str) and not _matches_type(value, expected):
@@ -155,6 +229,7 @@ def validate_provider_output(content: Any, *, response_format: dict | str | None
                 _fail("The response must be a JSON object")
         schema = _requested_schema(response_format)
         if schema is not None:
+            _validate_schema_definition(schema)
             _validate_schema(parsed, schema)
     except (json.JSONDecodeError, ProviderOutputValidationError, RecursionError, TypeError, ValueError) as exc:
         raise HTTPException(status_code=502, detail={
