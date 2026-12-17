@@ -161,3 +161,48 @@ def test_generic_recording_verbs_do_not_broaden_topic_retrieval():
 
     terms = _query_search_terms("What was recorded about waking overnight?")
     assert terms == ["waking", "overnight"]
+
+def test_broad_lcr_history_scan_keeps_question_for_cross_session_dialogue_search(monkeypatch):
+    """Disabling LCR lexical filters must not disable historical dialogue search."""
+    from app.services import unified_lcr_retrieval as retrieval
+
+    class FakeQuery:
+        def filter(self, *args, **kwargs):
+            return self
+
+        def first(self):
+            return ("UTC", False)
+
+    class FakeDB:
+        def query(self, *args, **kwargs):
+            return FakeQuery()
+
+    lcr_request = {}
+    conversation_request = {}
+
+    def fake_build_lcr_context(db, person_id, **kwargs):
+        lcr_request.update(kwargs)
+        return {"sources": {}, "history_coverage": "empty"}
+
+    def fake_conversation_context(db, **kwargs):
+        conversation_request.update(kwargs)
+        return {"status": "empty", "items": []}
+
+    monkeypatch.setattr(retrieval, "build_lcr_context", fake_build_lcr_context)
+    monkeypatch.setattr(retrieval, "_conversation_context", fake_conversation_context)
+
+    question = "What have we discussed about her appetite and sleep?"
+    result = retrieval.build_unified_lcr_context(
+        FakeDB(),
+        "person-1",
+        "caregiver-1",
+        query=None,
+        conversation_query=question,
+        temporal_query=question,
+        include_all_history=True,
+    )
+
+    assert lcr_request["query"] is None
+    assert conversation_request["query"] == question
+    assert conversation_request["temporal_window"] is None
+    assert result["retrieval_contract"]["full_source_scan_requested"] is True
