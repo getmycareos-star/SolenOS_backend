@@ -1860,7 +1860,7 @@ def build_longitudinal_care_context_line(
                     if key in {
                         "record_id", "source_type", "attribute", "content",
                         "event_day", "event_time_precision", "epistemic_status",
-                        "information_status", "reported_by",
+                        "information_status", "reporter_attributed", "reporter_label",
                     }
                 }
                 for row in supporting[:3] if isinstance(row, dict)
