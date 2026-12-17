@@ -2730,6 +2730,34 @@ def test_recovery_claims_only_a_bounded_skip_locked_batch():
         assert batch.limit_value == 2
         assert batch.for_update_options == {"skip_locked": True}
 
+def test_recovery_stops_after_bounded_scan_budget_when_markers_are_unrecoverable():
+    pending = [
+        SimpleNamespace(
+            id=f"unrecoverable-marker-{index}",
+            source_refs={"source_event_ids": []},
+        )
+        for index in range(150)
+    ]
+    db = Mock()
+    queries = iter([
+        _Query(pending),       # exact pending count
+        _Query(pending[:100]), # bounded first scan page
+        _Query([]),            # next page not available in this pass
+    ])
+    db.query.side_effect = lambda model: next(queries)
+
+    result = execution.recover_pending_situation_captures(
+        db, "person-scan-bound", limit=1,
+    )
+
+    assert result["status"] == "scan_limit_reached"
+    assert result["pending_count"] == 150
+    assert result["scanned_count"] == 100
+    assert result["scan_limit"] == 100
+    assert result["skipped_count"] == 100
+    assert result["recovered_count"] == 0
+
+
 def test_appointment_workspace_revision_tracks_parent_appointment_and_evidence():
     revision = SimpleNamespace(
         id="workspace-revision-1",
