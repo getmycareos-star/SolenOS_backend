@@ -66,6 +66,8 @@ def classify_turn_intent(text: str) -> TurnIntent:
     if not value:
         return TurnIntent("unknown", "none", "empty_message")
     rules: tuple[tuple[str, str, str, bool, bool], ...] = (
+        ("topic_switch", r"\b(?:new topic|different question|separate question|unrelated question|on another topic|switching topics|changing the subject|something else)\b", "explicit_topic_switch", False, False),
+        ("topic_resolution", r"\b(?:that answers my question|that's resolved|that is resolved|we've settled that|no need to discuss this further|let's leave that|we can close this)\b", "explicit_topic_resolution", False, False),
         ("correction", r"\b(?:i need to correct|correction:|that's not right|that is not right|that\s+is\s+wrong|i meant|i said .* not|please change what i said|you got that wrong)\b", "explicit_correction", True, True),
         ("uncertain_report", r"\b(?:i'm not sure whether|i am not sure whether|i don't know if|i do not know if|might have|may have|possibly|perhaps|can't remember exactly|cannot remember exactly|not certain whether)\b", "uncertainty_language", True, False),
         ("historical_question", r"\b(?:what happened|what did (?:we|i|the caregiver|you) (?:say|record|note|save)|when did|who reported|what was recorded|remind me|do you remember|what do we know about|was there (?:a|any))\b", "historical_recall", False, True),
@@ -191,72 +193,99 @@ def decide_dialogue(
 
 
 def load_dialogue_state(raw: str | None) -> dict[str, Any]:
-    """Load bounded, versioned state; malformed legacy state degrades to empty."""
-    import json
-
+    """Load and normalize durable dialogue state, including legacy v1 sessions."""
     try:
         value = json.loads(raw or "{}")
     except (TypeError, ValueError):
-        return {"schema_version": 1, "active_topic_message_id": None, "pending_question_ids": [], "last_turn": None}
-    if not isinstance(value, dict) or value.get("schema_version") != 1:
-        return {"schema_version": 1, "active_topic_message_id": None, "pending_question_ids": [], "last_turn": None}
+        value = {}
+    if not isinstance(value, dict) or value.get("schema_version") not in {1, 2}:
+        value = {}
     active_id = value.get("active_topic_message_id")
-    if not isinstance(active_id, str) or len(active_id) > 64:
+    if not isinstance(active_id, str) or not 0 < len(active_id) <= 64:
         active_id = None
+    active_status = value.get("active_topic_status")
+    if active_status not in {"active", "resolved"}:
+        active_status = "active" if active_id else "none"
     pending_ids = value.get("pending_question_ids")
     if not isinstance(pending_ids, list):
         pending_ids = []
-    pending_ids = [
-        item for item in pending_ids
-        if isinstance(item, str) and 0 < len(item) <= 64
-    ][:10]
+    pending_ids = [item for item in pending_ids if isinstance(item, str) and 0 < len(item) <= 64][:10]
+    pending = value.get("pending_clarification")
+    if not isinstance(pending, dict):
+        pending = None
+    if pending is not None:
+        message_id, topic_id, status = pending.get("message_id"), pending.get("topic_message_id"), pending.get("status")
+        if (not isinstance(message_id, str) or not 0 < len(message_id) <= 64
+            or not isinstance(topic_id, str) or not 0 < len(topic_id) <= 64
+            or status not in {"awaiting_response", "response_received", "superseded", "resolved"}):
+            pending = None
+        else:
+            pending = {"message_id": message_id, "topic_message_id": topic_id,
+                       "asked_at": str(pending.get("asked_at") or "")[:64], "status": status}
+    history = value.get("topic_history")
+    if not isinstance(history, list):
+        history = []
+    normalized_history = []
+    for item in history[-12:]:
+        if isinstance(item, dict) and isinstance(item.get("message_id"), str) and item.get("status") in {"active", "resolved", "superseded"}:
+            normalized_history.append({
+                "message_id": item["message_id"][:64], "status": item["status"],
+                "started_at": str(item.get("started_at") or "")[:64],
+                "ended_at": str(item.get("ended_at") or "")[:64] or None,
+            })
     last_turn = value.get("last_turn")
     if not isinstance(last_turn, dict):
         last_turn = None
-    return {
-        "schema_version": 1,
-        "active_topic_message_id": active_id,
-        "pending_question_ids": pending_ids,
-        "last_turn": last_turn,
-    }
+    return {"schema_version": 2, "active_topic_message_id": active_id,
+            "active_topic_status": active_status, "topic_history": normalized_history,
+            "pending_clarification": pending, "pending_question_ids": pending_ids,
+            "last_turn": last_turn}
 
 
 def advance_dialogue_state(
-    current: Mapping[str, Any] | None,
-    *,
-    intent: TurnIntent,
-    decision: DialogueDecision,
-    user_message_id: str,
-    timestamp: str,
-    track_topic: bool = True,
-    pending_question_ids: Sequence[str] | None = None,
+    current: Mapping[str, Any] | None, *, intent: TurnIntent, decision: DialogueDecision,
+    user_message_id: str, timestamp: str, track_topic: bool = True,
+    pending_question_ids: Sequence[str] | None = None, assistant_message_id: str | None = None,
+    assistant_asked_clarification: bool = False,
 ) -> dict[str, Any]:
-    """Advance dialogue pointers without copying chat text into care data."""
-    prior = load_dialogue_state(__import__("json").dumps(dict(current or {})))
+    """Advance topic and clarification pointers without copying care facts."""
+    prior = load_dialogue_state(json.dumps(dict(current or {})))
     active_topic_id = prior.get("active_topic_message_id")
-    if track_topic and intent.category != "follow_up":
+    active_topic_status = prior.get("active_topic_status", "none")
+    topic_history = list(prior.get("topic_history", []))
+    pending = prior.get("pending_clarification")
+    if pending and pending.get("status") == "awaiting_response":
+        if intent.category == "topic_switch":
+            pending = {**pending, "status": "superseded"}
+        elif intent.category == "topic_resolution":
+            pending = {**pending, "status": "resolved"}
+        elif intent.category not in {"general"}:
+            pending = {**pending, "status": "response_received"}
+    if intent.category == "topic_resolution":
+        if active_topic_id:
+            topic_history.append({"message_id": active_topic_id, "status": "resolved", "started_at": "", "ended_at": timestamp})
+        active_topic_status = "resolved"
+        pending = {**pending, "status": "resolved"} if pending else None
+    elif track_topic and intent.category not in {"follow_up", "general"}:
+        if active_topic_id and active_topic_id != user_message_id:
+            topic_history.append({"message_id": active_topic_id, "status": "superseded", "started_at": "", "ended_at": timestamp})
         active_topic_id = user_message_id
+        active_topic_status = "active"
+    if assistant_asked_clarification and assistant_message_id and active_topic_id:
+        pending = {"message_id": assistant_message_id, "topic_message_id": active_topic_id,
+                   "asked_at": timestamp, "status": "awaiting_response"}
     next_pending_ids = prior.get("pending_question_ids", [])
     if pending_question_ids is not None:
-        next_pending_ids = list(dict.fromkeys(
-            item for item in pending_question_ids
-            if isinstance(item, str) and 0 < len(item) <= 64
-        ))[:10]
+        next_pending_ids = list(dict.fromkeys(item for item in pending_question_ids if isinstance(item, str) and 0 < len(item) <= 64))[:10]
     return {
-        "schema_version": 1,
-        "active_topic_message_id": active_topic_id,
-        "pending_question_ids": next_pending_ids,
-        "last_turn": {
-            "user_message_id": user_message_id,
-            "intent": intent.category,
-            "intent_confidence": intent.confidence,
-            "decision": decision.action,
-            "occurred_at": timestamp,
-            "conversation_text_is_lcr_evidence": False,
-            "lcr_write_permitted": False,
-        },
+        "schema_version": 2, "active_topic_message_id": active_topic_id,
+        "active_topic_status": active_topic_status, "topic_history": topic_history[-12:],
+        "pending_clarification": pending, "pending_question_ids": next_pending_ids,
+        "last_turn": {"user_message_id": user_message_id, "assistant_message_id": assistant_message_id,
+                      "intent": intent.category, "intent_confidence": intent.confidence,
+                      "decision": decision.action, "occurred_at": timestamp,
+                      "conversation_text_is_lcr_evidence": False, "lcr_write_permitted": False},
     }
-
 
 def execute_conversation_turn(
     *,
