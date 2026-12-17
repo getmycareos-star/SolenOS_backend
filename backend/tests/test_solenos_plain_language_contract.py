@@ -2,6 +2,7 @@ from app.services.solenos_communication_contract import (
     SOLENOS_CORE_SYSTEM_PROMPT,
     SOLENOS_NON_OVERRIDABLE_ENFORCEMENT,
     apply_solenos_system_contract,
+    apply_solenos_compact_system_contract,
 )
 
 
@@ -32,3 +33,11 @@ def test_qwen_contract_injection_includes_the_same_natural_language_rules():
     assert "HOW SOLENOS SPEAKS" in system_text
     assert "Never say LCR or Living Care Record to caregivers" in system_text
     assert "Do not expose technical language" in system_text
+
+
+def test_compact_prompt_keeps_the_same_everyday_language_boundary():
+    messages = apply_solenos_compact_system_contract([{"role": "user", "content": "What happened?"}])
+    system_text = messages[0]["content"]
+    assert "Speak like a calm, capable person" in system_text
+    assert "Never say LCR or Living Care Record to caregivers" in system_text
+    assert "Never mention APIs, databases, schemas" in system_text
