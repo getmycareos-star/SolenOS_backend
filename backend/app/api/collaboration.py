@@ -3967,6 +3967,123 @@ def _humanize_model_context_line(line: str) -> str:
     record = payload.get("record") if isinstance(payload.get("record"), dict) else payload
     prefix = (line[:brace].split(":", 1)[0] or "").casefold()
     source_type = str(payload.get("source_type") or "")
+
+    def _clean_rows(value: Any, allowed: tuple[str, ...], limit: int) -> list[dict[str, Any]]:
+        if not isinstance(value, list):
+            return []
+        return [
+            {key: item.get(key) for key in allowed if key in item}
+            for item in value[:limit] if isinstance(item, dict)
+        ]
+
+    if source_type == "longitudinal_care_understanding":
+        record = dict(record)
+        record["retrieved_historical_evidence"] = _clean_rows(
+            record.get("retrieved_historical_evidence"),
+            (
+                "source_type", "field", "attribute", "content", "event_time",
+                "event_day", "event_time_precision", "event_timezone",
+                "epistemic_status", "information_status", "chronology_order",
+                "interpretation_limit",
+            ),
+            6,
+        )
+        record["documented_recurrence_candidates"] = _clean_rows(
+            record.get("documented_recurrence_candidates"),
+            (
+                "attribute", "value", "occurrence_count", "event_dates",
+                "supporting_record_count", "supporting_records_truncated",
+                "epistemic_statuses", "event_time_precisions", "status",
+                "interpretation_limit",
+            ),
+            4,
+        )
+        record["documented_value_change_candidates"] = _clean_rows(
+            record.get("documented_value_change_candidates"),
+            (
+                "source_type", "subject", "attribute", "ordering_basis",
+                "event_dates", "status", "interpretation_limit",
+            ),
+            4,
+        )
+        record["multi_day_trajectory_candidates"] = [
+            {
+                **{
+                    key: item.get(key)
+                    for key in (
+                        "status", "direction", "start_event_day", "end_event_day",
+                        "event_day_span", "distinct_event_days", "distinct_attributes",
+                        "relationship_established", "causation_established",
+                        "interpretation_limit",
+                    )
+                    if key in item
+                },
+                "supporting_records": _clean_rows(
+                    item.get("supporting_records"),
+                    (
+                        "source_type", "attribute", "content", "event_day",
+                        "event_time_precision", "epistemic_status",
+                        "information_status", "reporter_attributed",
+                    ),
+                    3,
+                ),
+            }
+            for item in (record.get("multi_day_trajectory_candidates") or [])[:3]
+            if isinstance(item, dict)
+        ]
+        record["recorded_conflicts"] = _clean_rows(
+            record.get("recorded_conflicts"),
+            ("source_type", "subject", "attribute", "status", "attention_status", "interpretation_limit"),
+            3,
+        )
+        record["correction_history"] = _clean_rows(
+            record.get("correction_history"),
+            ("source_type", "target_type", "status", "recorded_at", "processed_at", "interpretation_limit"),
+            3,
+        )
+        record["information_gaps"] = _clean_rows(
+            record.get("information_gaps"),
+            ("source_type", "status", "description"),
+            3,
+        )
+    elif source_type == "person_understanding_context":
+        record = dict(record)
+        wellbeing = record.get("wellbeing_intelligence")
+        if isinstance(wellbeing, dict):
+            wellbeing = dict(wellbeing)
+            wellbeing["observations"] = _clean_rows(
+                wellbeing.get("observations"),
+                (
+                    "title", "domain", "attribute", "value", "units", "occurred_at",
+                    "reported_at", "recorded_at", "epistemic_status", "observer_label",
+                    "subject_label", "negated", "hedge_marker",
+                ),
+                4,
+            )
+            wellbeing["patterns"] = _clean_rows(
+                wellbeing.get("patterns"),
+                (
+                    "title", "reason", "pattern_type", "subject_label", "wellbeing_domain",
+                    "wellbeing_domains", "reported_states", "record_count",
+                    "first_observed_at", "last_observed_at", "interpretation_limit",
+                ),
+                2,
+            )
+            record["wellbeing_intelligence"] = wellbeing
+        functional = record.get("functional_ability_intelligence")
+        if isinstance(functional, dict):
+            functional = dict(functional)
+            functional["profiles"] = _clean_rows(
+                functional.get("profiles"),
+                (
+                    "activity", "activity_label", "baseline", "current", "change",
+                    "change_basis", "observations_compared", "preserved_ability_observed",
+                    "potential_support_gap", "review_flags",
+                ),
+                2,
+            )
+            record["functional_ability_intelligence"] = functional
+
     label = source_type.replace("_", " ").strip()
     if source_type == "person_voice_context":
         label = "Person's expressed preferences and wishes (explicit attribution only)"
