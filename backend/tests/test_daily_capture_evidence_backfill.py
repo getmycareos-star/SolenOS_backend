@@ -69,6 +69,7 @@ def _db(event_rows, candidate_count=None):
         else evidence_query
     )
     db._event_query = event_query
+    db._evidence_query = evidence_query
     return db
 
 
@@ -89,6 +90,61 @@ def test_backfill_apply_locks_source_events_and_persists_deterministic_evidence(
     assert event.evidence_ids == [evidence.id]
     db.commit.assert_called_once()
     db.rollback.assert_not_called()
+
+
+def test_backfill_relinks_only_existing_evidence_with_matching_source_and_uploader():
+    event = _event()
+    existing = SimpleNamespace(
+        id="existing-evidence-1",
+        source_text=event.description,
+        uploaded_by_caregiver_id=event.created_by_caregiver_id,
+    )
+    db = _db([event])
+    db._evidence_query.rows = [existing]
+
+    result = backfill_daily_capture_evidence(db, apply=True)
+
+    assert result["relinked_existing"] == 1
+    assert result["skipped_existing_key_conflict"] == 0
+    assert event.evidence_ids == ["existing-evidence-1"]
+    db.add.assert_not_called()
+    db.commit.assert_called_once()
+
+
+def test_backfill_refuses_existing_key_when_immutable_source_does_not_match():
+    event = _event()
+    existing = SimpleNamespace(
+        id="conflicting-evidence-1",
+        source_text="Different source text",
+        uploaded_by_caregiver_id=event.created_by_caregiver_id,
+    )
+    db = _db([event])
+    db._evidence_query.rows = [existing]
+
+    result = backfill_daily_capture_evidence(db, apply=True)
+
+    assert result["skipped_existing_key_conflict"] == 1
+    assert result["relinked_existing"] == 0
+    assert event.evidence_ids == []
+    db.add.assert_not_called()
+    db.commit.assert_called_once()
+
+
+def test_backfill_refuses_existing_key_when_uploader_does_not_match():
+    event = _event()
+    existing = SimpleNamespace(
+        id="foreign-uploader-evidence",
+        source_text=event.description,
+        uploaded_by_caregiver_id="different-caregiver",
+    )
+    db = _db([event])
+    db._evidence_query.rows = [existing]
+
+    result = backfill_daily_capture_evidence(db, apply=True)
+
+    assert result["skipped_existing_key_conflict"] == 1
+    assert event.evidence_ids == []
+    db.add.assert_not_called()
 
 
 def test_backfill_reports_when_all_candidate_events_are_locked_elsewhere():
