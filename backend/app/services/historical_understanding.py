@@ -1020,11 +1020,13 @@ def _build_trajectory_candidates(
                 ),
             })
 
+    # The projection is consumed for the current turn. Prefer the most
+    # recent bounded windows so old history cannot crowd out current changes.
     candidates.sort(key=lambda item: (
-        item["start_event_day"], item["end_event_day"],
+        item["end_event_day"], item["start_event_day"],
         item["subject_type"], item["subject_id"],
         tuple(item["supporting_record_ids"]),
-    ))
+    ), reverse=True)
     return candidates[:max_candidates]
 
 def build_historical_understanding(context: dict[str, Any], query: str | None = None) -> dict[str, Any]:
