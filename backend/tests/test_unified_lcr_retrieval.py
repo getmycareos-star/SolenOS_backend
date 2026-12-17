@@ -692,6 +692,45 @@ def test_companion_history_is_bounded_across_prior_sessions():
 
 
 
+
+def test_companion_cross_session_history_keeps_a_bounded_24_message_window():
+    engine, connection, schema = _postgres_conversation_db()
+    try:
+        with Session(bind=connection) as db:
+            db.add(Person(id="long-history-person", name="Care recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id="long-history-caregiver", name="Caregiver", relationship="family",
+                person_id="long-history-person",
+            ))
+            db.flush()
+            session = ConversationSession(
+                id="long-history-session", person_id="long-history-person",
+                caregiver_id="long-history-caregiver", status="archived",
+            )
+            db.add(session)
+            db.flush()
+            db.add_all([
+                ConversationMessage(
+                    id=f"long-history-message-{index}", session_id=session.id,
+                    role="user", content=f"Caregiver historical observation {index}",
+                    evidence_ids_json="[]",
+                )
+                for index in range(30)
+            ])
+            db.commit()
+            result = _conversation_context(
+                db, person_id="long-history-person",
+                caregiver_id="long-history-caregiver", query=None, limit=100,
+            )
+        assert result["limit"] == 24
+        assert result["returned_count"] == 24
+        assert result["has_more"] is True
+        assert all(item["information_status"] == "conversation_context_only" for item in result["items"])
+        assert all(item["is_lcr_assertion"] is False and item["is_care_evidence"] is False for item in result["items"])
+    finally:
+        _close_postgres_conversation_db(engine, connection, schema)
+
 def test_conversation_search_scans_past_recent_candidate_window():
     engine, connection, schema = _postgres_conversation_db()
     try:
