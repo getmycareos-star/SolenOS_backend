@@ -153,3 +153,80 @@ def reload_active_conversation_with_dialogue(
         caregiver_id=str(caregiver_id),
     )
     return session, state, pending_question
+
+
+def stage_validated_conversation_turn(
+    db: Any,
+    session: Any,
+    *,
+    user_text: str,
+    assistant_text: str,
+    guard_verdict: str | None,
+    safety_note: str | None,
+    evidence_ids: list[str],
+    source_record_refs: list[dict[str, Any]],
+    response_metadata: dict[str, Any],
+    client_turn_id: str | None,
+    timestamp: Any,
+    intent: Any,
+    decision: Any,
+    track_topic: bool,
+    pending_question_ids: list[str] | None,
+) -> tuple[Any, Any]:
+    """Stage a validated user/assistant pair and dialogue state in one DB transaction.
+
+    This function deliberately does not commit. The caller must commit or roll
+    back the entire pair and state together after its disconnect/idempotency checks.
+    """
+    import json
+    from datetime import timedelta
+
+    from app.models.collaboration import ConversationMessage
+    from app.services.conversation_dialogue_manager import persist_dialogue_state
+
+    user_row = ConversationMessage(
+        session_id=str(session.id),
+        role="user",
+        content=user_text,
+        guard_verdict=None,
+        safety_note=None,
+        evidence_ids_json="[]",
+        source_record_refs_json="[]",
+        created_at=timestamp,
+    )
+    db.add(user_row)
+    db.flush()
+    response_metadata["source_message_id"] = str(user_row.id)
+
+    assistant_row = ConversationMessage(
+        session_id=str(session.id),
+        role="assistant",
+        content=assistant_text,
+        guard_verdict=guard_verdict,
+        safety_note=safety_note,
+        evidence_ids_json=json.dumps(evidence_ids),
+        source_record_refs_json=json.dumps(source_record_refs, ensure_ascii=False),
+        client_turn_id=client_turn_id,
+        response_metadata_json=json.dumps(
+            response_metadata, ensure_ascii=False, default=str
+        ),
+        created_at=timestamp + timedelta(microseconds=1),
+    )
+    db.add(assistant_row)
+    db.flush()
+
+    persist_dialogue_state(
+        session,
+        intent=intent,
+        decision=decision,
+        user_message_id=str(user_row.id),
+        assistant_message_id=str(assistant_row.id),
+        timestamp=timestamp.isoformat(),
+        track_topic=track_topic,
+        pending_question_ids=pending_question_ids,
+        assistant_asked_clarification=bool(
+            assistant_text and assistant_text.rstrip().endswith("?")
+            and decision.action not in {"explain_conflict"}
+        ),
+    )
+    return user_row, assistant_row
