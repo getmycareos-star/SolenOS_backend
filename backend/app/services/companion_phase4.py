@@ -1843,17 +1843,26 @@ def build_longitudinal_care_context_line(
     for item in conflicts:
         reports = item.get("reports")
         if isinstance(reports, list):
-            item["reports"] = [
-                {
+            reporter_labels: dict[str, str] = {}
+            compact_reports = []
+            for report in reports[:4]:
+                if not isinstance(report, dict):
+                    continue
+                reporter_id = str(
+                    report.get("reported_by") or report.get("recorded_by") or ""
+                ).strip()
+                if reporter_id and reporter_id not in reporter_labels:
+                    reporter_labels[reporter_id] = f"Caregiver {len(reporter_labels) + 1}"
+                compact_reports.append({
                     "value": report.get("value"),
                     "event_time_precision": report.get("event_time_precision"),
                     "recorded_at": report.get("recorded_at"),
-                    "reporter_attributed": bool(
-                        report.get("reported_by") or report.get("recorded_by")
+                    "reporter_attributed": bool(reporter_id),
+                    "reporter_label": reporter_labels.get(
+                        reporter_id, "Reporter not identified",
                     ),
-                }
-                for report in reports[:4] if isinstance(report, dict)
-            ]
+                })
+            item["reports"] = compact_reports
     corrections = compact_rows(
         historical.get("corrections"), 3,
         (
