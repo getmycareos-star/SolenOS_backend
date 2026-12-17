@@ -230,3 +230,21 @@ def stage_validated_conversation_turn(
         ),
     )
     return user_row, assistant_row
+
+
+async def commit_validated_conversation_turn(
+    db: Any,
+    request: Any,
+    *,
+    user_message: Any,
+    assistant_message: Any,
+) -> None:
+    """Commit and refresh the validated pair after the client-disconnect check."""
+    import asyncio
+
+    if await request.is_disconnected():
+        db.rollback()
+        raise asyncio.CancelledError
+    db.commit()
+    db.refresh(user_message)
+    db.refresh(assistant_message)
