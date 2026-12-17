@@ -545,7 +545,7 @@
         "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write",
         "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_write",
         "backend/tests/test_unified_lcr_retrieval.py::test_companion_history_is_bounded_across_prior_sessions",
-        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_preserves_cross_session-dialogue-coverage"
+        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_preserves_cross_session_dialogue_coverage"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
