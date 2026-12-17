@@ -89,9 +89,25 @@ _INTENT_PATTERNS = (
 )
 
 
+def is_care_update_message(question: str) -> bool:
+    """Detect a new care update independently of other intents in the same sentence.
+
+    A caregiver can report a change and ask whether to contact a clinician in one
+    message. The presence of a question about a doctor must not suppress
+    longitudinal retrieval for the newly reported change.
+    """
+    text = str(question or "").strip()
+    return any(
+        intent == "care_update" and pattern.search(text)
+        for intent, pattern in _INTENT_PATTERNS
+    )
+
+
 def classify_companion_question_intent(question: str) -> str:
     """Classify question intent; this never controls person scope or permissions."""
     text = str(question or "").strip()
+    if is_care_update_message(text):
+        return "care_update"
     for intent, pattern in _INTENT_PATTERNS:
         if pattern.search(text):
             return intent
@@ -107,7 +123,10 @@ _PHASE4_HISTORICAL_INTENTS = frozenset({
 
 def phase4_intent_requires_historical_scan(question: str) -> bool:
     """Phase 4 questions require a history scan, not a recency-only projection."""
-    return classify_companion_question_intent(question) in _PHASE4_HISTORICAL_INTENTS
+    return (
+        is_care_update_message(question)
+        or classify_companion_question_intent(question) in _PHASE4_HISTORICAL_INTENTS
+    )
 
 
 _PERSON_SPEAKER_VALUES = {
@@ -1732,7 +1751,8 @@ def build_companion_phase4_context_lines(
     intent = classify_companion_question_intent(question)
     if intent == "general_care_context":
         return []
-    include_person_voice_context = intent != "care_update"
+    care_update = is_care_update_message(question)
+    include_person_voice_context = not care_update
     include_identity_context = intent in {
         "person_identity", "person_preferences", "person_wishes", "caregiver_clarification",
     }
@@ -1761,7 +1781,7 @@ def build_companion_phase4_context_lines(
     voice_expression_summary = summarize_person_voice_expressions(voice_records)
     assessments, assessment_coverage = load_relevant_significance_assessments_with_coverage(
         db, str(person_id), shared_lcr_context, question,
-        limit=2 if intent == "care_update" else 5,
+        limit=2 if care_update else 5,
     )
     voice_status = (
         "explicit_person_attributed_records_found" if voice_records
