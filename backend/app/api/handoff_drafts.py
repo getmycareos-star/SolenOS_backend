@@ -1636,6 +1636,7 @@ def approve_handoff_draft(
             dependent_type="handoff_draft",
             dependent_id=draft.id,
             caregiver_id=caregiver_id,
+            refresh_prerequisite_revision_vector=True,
         )
     except Exception as exc:
         raise HTTPException(
