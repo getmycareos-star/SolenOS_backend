@@ -732,7 +732,9 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
                     "event_day": "2026-12-01",
                     "event_time": "2026-12-01T08:00:00+00:00",
                     "event_time_precision": "exact",
+                    "event_timezone": "UTC",
                     "recorded_at": "2026-12-01T18:00:00+00:00",
+                    "chronology_order": "exact_timestamp",
                     "epistemic_status": "reported",
                     "information_status": "reported",
                 }],
@@ -766,7 +768,9 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
     assert record["multi_day_trajectory_candidates"][0]["maximum_window_span_days"] == 90
     trajectory_support = record["multi_day_trajectory_candidates"][0]["supporting_records"][0]
     assert trajectory_support["event_time"] == "2026-12-01T08:00:00+00:00"
+    assert trajectory_support["event_timezone"] == "UTC"
     assert trajectory_support["recorded_at"] == "2026-12-01T18:00:00+00:00"
+    assert trajectory_support["chronology_order"] == "exact_timestamp"
     assert record["multi_day_trajectory_candidates"][0]["causation_established"] is False
     assert "maximum 90-day window" in record["interpretation_rules"][4]
     assert record["coverage"]["retrieval_scan_complete"] is True
