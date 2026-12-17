@@ -672,6 +672,14 @@ def test_companion_history_is_bounded_across_prior_sessions():
                 )
                 for index in range(10)
             ])
+            # Assistant turns must not consume the independent caregiver-history quota.
+            db.add_all([
+                ConversationMessage(
+                    id=f"assistant-{index}", session_id=active.id, role="assistant",
+                    content=f"Assistant response {index}", evidence_ids_json="[]"
+                )
+                for index in range(10)
+            ])
             db.add(ConversationMessage(
                 id="archived-message", session_id=archived.id, role="user",
                 content="Archived caregiver note", evidence_ids_json="[]"
@@ -683,9 +691,12 @@ def test_companion_history_is_bounded_across_prior_sessions():
             )
         assert result["returned_count"] == 3
         assert result["has_more"] is True
+        assert result["caregiver_returned_count"] == 3
+        assert result["caregiver_has_more"] is True
+        assert all(item["role"] == "user" for item in result["caregiver_items"])
         assert all(
             item["session_id"] in {"active-session", "archived-session"}
-            for item in result["items"]
+            for item in result["caregiver_items"]
         )
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
@@ -781,6 +792,9 @@ def test_conversation_search_scans_past_recent_candidate_window():
             assert result["candidate_count"] == 126
             assert result["candidate_scan_complete"] is True
             assert result["has_more"] is True
+            assert "old-relevant-message" in {item["id"] for item in result["caregiver_items"]}
+            assert result["caregiver_candidate_count"] == 126
+            assert result["caregiver_candidate_scan_complete"] is True
     finally:
         connection.close()
         engine.dispose()
