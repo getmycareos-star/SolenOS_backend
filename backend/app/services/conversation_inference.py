@@ -92,21 +92,20 @@ def run_companion_model(
     # its bounded, source-grounded deterministic response instead.
     # Keep the established injection seam for focused route tests while
     # routing the default implementation through SolenOS's provider registry.
-    return qwen_chat(
-        messages,
-        timeout=(
+    return execute_conversation_turn(
+        messages=messages,
+        requested_model=model or None,
+        timeout_seconds=(
             _companion_inference_timeout_seconds()
             if timeout_seconds is None else timeout_seconds
         ),
-        # Companion shares one CPU-bound model with background workflows. Do
-        # not let a chat request wait behind a long document/analysis inference;
-        # return the existing safe fallback while preserving queue capacity.
-        queue_timeout=(
-            2.5 if queue_timeout_seconds is None else queue_timeout_seconds
+        queue_timeout_seconds=(
+            COMPANION_MAX_TURN_QUEUE_SECONDS
+            if queue_timeout_seconds is None else queue_timeout_seconds
         ),
-        options=options,
-        audit_context=audit_context,
-    )
+        options=options or {},
+        audit_context=audit_context or {},
+    ).content
 
 
 def run_companion_inference_with_metrics(
