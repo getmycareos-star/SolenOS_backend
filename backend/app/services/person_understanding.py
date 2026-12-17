@@ -572,6 +572,9 @@ def build_person_understanding_projection(
             "The earliest observation is provisional and unobserved activities remain unknown."
         )
     any_dimension_data = any_dimension_data or bool(functional_profiles)
+    # A dated multi-domain trajectory is meaningful person-scoped information
+    # even when no single domain projection has enough evidence to stand alone.
+    any_dimension_data = any_dimension_data or bool(trajectory_candidates_safe)
     source_snapshot = historical.get("reproducibility")
     if not isinstance(source_snapshot, dict):
         source_snapshot = {}
