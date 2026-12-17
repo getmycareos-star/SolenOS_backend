@@ -982,6 +982,9 @@ def _build_trajectory_candidates(
             "recorded_at": row.get("recorded_at"),
             "epistemic_status": row.get("epistemic_status") or "unspecified",
             "information_status": row.get("information_status") or "source_record",
+            "source_status": row.get("source_status"),
+            "confidence": row.get("confidence"),
+            "interpretation_limit": str(row.get("interpretation_limit") or "")[:240],
             "reporter_attributed": bool(
                 row.get("reported_by") or row.get("recorded_by")
                 or row.get("reported_by_caregiver_id") or row.get("caregiver_id")
@@ -1124,7 +1127,8 @@ def _build_trajectory_candidates(
                         "record_id", "source_type", "attribute", "content",
                         "event_day", "event_time", "event_time_precision",
                         "event_timezone", "recorded_at", "chronology_order",
-                        "epistemic_status", "information_status",
+                        "epistemic_status", "information_status", "source_status",
+                        "confidence", "interpretation_limit",
                         "reporter_attributed", "reporter_label",
                     )
                 } for item in ordered[:12]],
@@ -1270,6 +1274,12 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 "subject_id": row.get("subject_id") or (person_scope if name == "events" and person_scope else None),
                 "epistemic_status": row.get("epistemic_status") or row.get("epistemic_state"),
                 "information_status": row.get("information_status") or "source_record",
+                "source_status": row.get("assertion_status") or row.get("evidence_status") or row.get("status"),
+                "confidence": (
+                    row.get("confidence") if row.get("confidence") is not None
+                    else row.get("confidence_score") if row.get("confidence_score") is not None
+                    else row.get("source_confidence")
+                ),
                 "interpretation_limit": str(row.get("interpretation_limit") or "")[:1000] or None,
                 "content": body,
                 "evidence_ids": row.get("evidence_ids") if isinstance(row.get("evidence_ids"), list) else ([str(row.get("evidence_id"))] if row.get("evidence_id") else []),
