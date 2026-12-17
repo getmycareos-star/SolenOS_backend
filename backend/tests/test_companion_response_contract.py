@@ -5908,6 +5908,7 @@ def test_longitudinal_and_person_understanding_context_are_humanized_for_model_i
     person_rendered = _humanize_model_context_line(person_understanding)
     assert "Mum slept much more than usual" in longitudinal_rendered
     assert "multi-domain change window candidate" in longitudinal_rendered or "multi_domain_change_window_candidate" in longitudinal_rendered
+    assert "[truncated]" in longitudinal_rendered
     assert "not_established" in longitudinal_rendered
     assert "physical_condition" in person_rendered
     assert "walking" in person_rendered
