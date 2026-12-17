@@ -1980,6 +1980,8 @@ def build_longitudinal_care_context_line(
         "information_gaps": missing,
         "interpretation_rules": [
             "Use event time for chronology; recorded time is when the information entered the record and is not a substitute for event time.",
+            "When chronology_order is date_group_only or exact_clock_timezone_unknown, do not invent an exact within-day sequence.",
+            "A confidence value is source metadata about the record, not a probability of diagnosis, causation, or clinical certainty.",
             "These records concern the same authenticated care recipient, but that alone does not prove that separate observations are related.",
             "A recurrence candidate means similar details were documented on distinct event days; it does not establish cause, diagnosis, severity, or a clinical pattern.",
             "A value-change candidate is a difference between dated records, not proof of a continuous worsening or recovery trajectory.",
