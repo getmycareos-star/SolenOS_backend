@@ -3967,7 +3967,7 @@ def _humanize_model_context_line(line: str) -> str:
         record["recorded_conflicts"] = _clean_rows(
             record.get("recorded_conflicts"),
             (
-                "source_type", "attribute", "event_date", "status", "reports",
+                "reports", "attribute", "event_date", "status", "source_type",
                 "subject", "field", "attention_status", "description",
                 "resolution_notes", "resolution_scope", "unresolved_remainder",
                 "resolved_at", "interpretation_limit",
