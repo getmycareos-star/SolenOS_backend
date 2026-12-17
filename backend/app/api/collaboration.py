@@ -11115,6 +11115,10 @@ async def companion_message(
                 db, person_id, caregiver_id,
                 limit_per_source=200 if care_journey_request else 50,
                 query=trend_retrieval_query,
+                # Keep the caregiver's actual question for cross-session
+                # dialogue retrieval even when broad LCR recall disables
+                # lexical filtering to scan every care source.
+                conversation_query=user_text,
                 temporal_query=user_text,
                 include_all_history=care_journey_request,
                 conversation_limit=0 if social_only else MAX_CONVERSATION_CONTEXT_ITEMS,
