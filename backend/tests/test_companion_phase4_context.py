@@ -701,6 +701,12 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
     assert record["coverage"]["trajectory_candidate_limit"] == 12
     assert record["coverage"]["trajectory_candidates_truncated"] is False
     assert "does not establish cause" in record["interpretation_rules"][2]
+    from app.services.companion_phase4 import build_companion_phase4_context_manifest
+    manifest = build_companion_phase4_context_manifest(
+        "Mum has been sleeping more and eating less.", [line],
+    )
+    assert manifest["longitudinal_care_understanding"]["retrieval_coverage"]["coverage"]["trajectory_candidate_count"] == 1
+    assert manifest["longitudinal_care_understanding"]["retrieval_coverage"]["coverage"]["trajectory_candidates_truncated"] is False
     assert build_longitudinal_care_context_line(
         person_id="another-person", shared_lcr_context=shared
     ) is None
