@@ -99,6 +99,63 @@ def test_prior_companion_date_phrase_does_not_become_current_calendar_filter(mon
     assert captured["query"] == relevance_query
 
 
+def test_care_update_retrieves_recent_cross_session_dialogue_without_lexical_filter(monkeypatch):
+    from app.services import unified_lcr_retrieval as retrieval
+
+    class FakeQuery:
+        def filter(self, *args, **kwargs):
+            return self
+
+        def first(self):
+            return ("UTC", False)
+
+    class FakeDB:
+        def query(self, *args, **kwargs):
+            return FakeQuery()
+
+    lcr_request = {}
+    conversation_request = {}
+
+    def fake_build_lcr_context(db, person_id, **kwargs):
+        lcr_request.update(kwargs)
+        return {"sources": {}, "history_coverage": "empty"}
+
+    def fake_conversation_context(db, **kwargs):
+        conversation_request.update(kwargs)
+        return {
+            "status": "available",
+            "items": [{
+                "id": "older-topic-message",
+                "role": "user",
+                "content": "Mum has been sleeping much more than usual.",
+                "information_status": "conversation_context_only",
+                "is_care_evidence": False,
+                "is_lcr_assertion": False,
+            }],
+        }
+
+    monkeypatch.setattr(retrieval, "build_lcr_context", fake_build_lcr_context)
+    monkeypatch.setattr(retrieval, "_conversation_context", fake_conversation_context)
+
+    result = retrieval.build_unified_lcr_context(
+        FakeDB(),
+        "person-1",
+        "caregiver-1",
+        query="Mum is not well today.",
+        include_all_history=True,
+        include_recent_conversation_context=True,
+    )
+
+    assert lcr_request["query"] == "Mum is not well today."
+    assert conversation_request["query"] is None
+    assert conversation_request["temporal_window"] is None
+    assert result["retrieval_contract"]["recent_conversation_context_requested"] is True
+    prior = result["sources"]["companion_conversation"]["items"][0]
+    assert prior["information_status"] == "conversation_context_only"
+    assert prior["is_care_evidence"] is False
+    assert prior["is_lcr_assertion"] is False
+
+
 def test_generic_recording_verbs_do_not_broaden_topic_retrieval():
     from app.services.lcr_context import _query_search_terms
 
