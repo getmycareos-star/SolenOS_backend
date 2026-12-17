@@ -49,6 +49,8 @@ def test_caregiver_greeting_uses_care_assistant_not_internal_companion_name():
 
     identity = SOLENOS_RUNTIME_IDENTITY_CONSTITUTION
     assert "introduce yourself as the care assistant" in identity.casefold()
+    assert "you are the care assistant from solenos" in identity.casefold()
+    assert "solenos companion" not in identity.casefold()
     assert 'never use internal feature names such as "companion"' in identity.casefold()
     assert caregiver_language_violations("I'm the Care Assistant. How can I help?") == ()
     assert "internal_runtime" in caregiver_language_violations(
