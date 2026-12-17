@@ -1794,7 +1794,7 @@ def build_longitudinal_care_context_line(
         (
             "record_id", "source_type", "field", "attribute", "content",
             "event_time", "event_day", "event_time_precision", "event_timezone",
-            "recorded_at", "reported_by", "epistemic_status", "information_status",
+            "recorded_at", "reporter_attributed", "epistemic_status", "information_status",
             "chronology_order", "interpretation_limit",
         ),
     )
@@ -1824,18 +1824,40 @@ def build_longitudinal_care_context_line(
     conflicts = compact_rows(
         historical.get("conflicts"), 3,
         (
-            "record_id", "source_type", "subject", "attribute", "status",
-            "attention_status", "interpretation_limit",
+            "record_id", "source_type", "subject", "attribute", "field",
+            "event_date", "status", "attention_status", "description",
+            "reports", "resolution_notes", "resolution_scope", "unresolved_remainder",
+            "resolved_at", "interpretation_limit",
         ),
     )
+    for item in conflicts:
+        reports = item.get("reports")
+        if isinstance(reports, list):
+            item["reports"] = [
+                {
+                    "value": report.get("value"),
+                    "event_time_precision": report.get("event_time_precision"),
+                    "recorded_at": report.get("recorded_at"),
+                    "reporter_attributed": bool(
+                        report.get("reported_by") or report.get("recorded_by")
+                    ),
+                }
+                for report in reports[:4] if isinstance(report, dict)
+            ]
     corrections = compact_rows(
         historical.get("corrections"), 3,
         (
-            "record_id", "source_type", "target_type", "target_id", "status",
-            "correction_refs", "recorded_at", "processed_at",
+            "source_type", "target_type", "status", "original_text",
+            "corrected_text", "reason", "recorded_at", "processed_at",
             "interpretation_limit",
         ),
     )
+    for item in corrections:
+        for key in ("original_text", "corrected_text"):
+            if isinstance(item.get(key), str):
+                item[key] = item[key][:180]
+        if isinstance(item.get("reason"), str):
+            item["reason"] = item["reason"][:120]
     missing = compact_rows(
         historical.get("missing_information"), 3,
         ("record_id", "source_type", "status", "description"),
