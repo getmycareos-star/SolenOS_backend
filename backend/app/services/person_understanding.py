@@ -673,19 +673,10 @@ def build_person_understanding_projection(
     )
     trajectory_candidates_safe = []
     for candidate in trajectory_candidates[:8]:
-        support = []
-        for source in (candidate.get("supporting_records") or [])[:4]:
-            if not isinstance(source, dict):
-                continue
-            support.append({
-                key: source.get(key)
-                for key in (
-                    "record_id", "source_type", "attribute", "content",
-                    "event_day", "event_time", "event_time_precision", "event_timezone", "recorded_at", "chronology_order", "epistemic_status",
-                    "information_status", "reporter_attributed", "reporter_label",
-                )
-                if key in source
-            })
+        # Person Understanding carries the integrated trajectory summary and
+        # source IDs. Detailed record wording/timestamps remain in the
+        # Longitudinal Care Understanding line so the prompt does not duplicate
+        # the same raw evidence twice.
         trajectory_candidates_safe.append({
             key: candidate.get(key)
             for key in (
@@ -694,13 +685,11 @@ def build_person_understanding_projection(
                 "start_event_day", "end_event_day", "event_day_span",
                 "maximum_adjacent_gap_days", "maximum_window_span_days",
                 "distinct_event_days", "distinct_attributes",
-                "supporting_record_ids", "supporting_record_count",
-                "supporting_records_truncated",
+                "supporting_record_count", "supporting_records_truncated",
             )
             if key in candidate
         } | {
             "supporting_record_ids": list(candidate.get("supporting_record_ids") or [])[:8],
-            "supporting_records": support,
             "relationship_established": False,
             "causation_established": False,
         })
