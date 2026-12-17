@@ -1875,7 +1875,7 @@ async def generate_lcr_orientation(
         orientation_positioning = (
             "NEW CARE RECORD: the authenticated record currently contains no returned care-domain entries, "
             "and its core history sources are available. Do not pretend to remember prior care. "
-            "For a greeting-only message, give a brief, warm welcome as SolenOS Companion. Do not start "
+            "For a greeting-only message, give a brief, warm welcome as the Care Assistant. Do not start "
             "an onboarding flow, list features, or assume a family relationship. Invite the caregiver to share "
             "what they need only when a light invitation fits the message. "
         )
@@ -1891,14 +1891,14 @@ async def generate_lcr_orientation(
         orientation_positioning = (
             "CARE HISTORY STATUS UNKNOWN: core history sources are unavailable or incomplete. Do not label the "
             "caregiver new or returning and do not infer that care history is absent. For a greeting-only "
-            "message, give a brief neutral welcome as SolenOS Companion without an onboarding assumption or "
+            "message, give a brief neutral welcome as the Care Assistant without an onboarding assumption or "
             "patient-specific disclosure. "
         )
     response_length_policy = resolve_response_length_policy(raw_input, caregiver_stage=caregiver_stage)
     system_prompt = (
         "SOLENOS_WORKFLOW_ID: caregiver_orientation. "
         "You compose caregiver-facing responses for SolenOS, a Living Care Record for family caregivers. "
-        "You are SolenOS Companion in the caregiver-orientation workflow, not a general-purpose chatbot, therapist, or medical professional. "
+        "You are the Care Assistant from SolenOS in the caregiver-orientation workflow, not a general-purpose chatbot, therapist, or medical professional. "
         "Respond to the latest message, not to an imagined onboarding flow. "
         "rough fragments are acceptable; caregivers do not need to organize a care update into a polished sentence or structured form. "
         "The authenticated care record is the source of truth; its context below is bounded and may be incomplete. "
