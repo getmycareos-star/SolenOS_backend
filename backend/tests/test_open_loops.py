@@ -12,7 +12,9 @@ import app.api.open_loops as open_loop_api
 from app.api.care_continuity import _build_situation_understanding_assessment
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
-from app.models.care import Caregiver, Evidence
+from app.models.care import Caregiver, Correction, Evidence
+from app.models.care_continuity import CareDependencyReassessment, CareStateRevision
+from app.models.open_loop import OpenLoopRecord
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.change import Change
 from app.core.change_enums import ChangeType
@@ -1204,6 +1206,114 @@ def test_response_outcome_and_update_retries_reject_changed_payloads():
     assert same_update.status_code == 200, same_update.text
     assert changed_update.status_code == 409, changed_update.text
 
+
+
+def test_cancellation_of_correction_invalidated_responsibility_clears_review_and_keeps_dependents_blocked():
+    client = TestClient(app)
+    session_body, headers = session(client, "Correction-invalidated cancellation")
+    prerequisite = create_loop(client, headers, "follow_up")
+    dependent = create_loop(client, headers, "follow_up")
+    linked = client.post(
+        f"/api/v1/open-loops/{dependent['id']}/dependencies",
+        headers=headers,
+        json={"prerequisite_id": prerequisite["id"], "mandatory": True},
+    )
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["blocked"] is True
+
+    db = TestSessionLocal()
+    try:
+        correction = Correction(
+            id="correction-cancel-invalidated-loop",
+            person_id=session_body["person"]["id"],
+            target_type="care_event",
+            target_id="event-cancel-invalidated-loop",
+            original_text="Original source",
+            corrected_text="Corrected source",
+            reason="Caregiver correction",
+            caregiver_id=session_body["caregiver"]["id"],
+            processing_status="completed",
+            processing_attempts=1,
+        )
+        loop = db.query(OpenLoopRecord).filter_by(id=prerequisite["id"]).one()
+        loop.dependency_review_required = True
+        db.add(correction)
+        db.flush()
+        db.add_all([
+            CareStateRevision(
+                person_id=session_body["person"]["id"],
+                target_type="care_events",
+                target_id="event-cancel-invalidated-loop",
+                revision_number=1,
+                change_kind="created",
+            ),
+            CareStateRevision(
+                person_id=session_body["person"]["id"],
+                target_type="care_events",
+                target_id="event-cancel-invalidated-loop",
+                revision_number=2,
+                change_kind="corrected",
+            ),
+        ])
+        db.add(CareDependencyReassessment(
+            id="reassessment-cancel-invalidated-loop",
+            person_id=session_body["person"]["id"],
+            correction_id=correction.id,
+            changed_record_type="care_event",
+            changed_record_id="event-cancel-invalidated-loop",
+            dependent_type="open_loop_record",
+            dependent_id=prerequisite["id"],
+            consumer_kind="open_loop",
+            dependency_path=[
+                {"record_type": "care_event", "record_id": "event-cancel-invalidated-loop"},
+                {"record_type": "open_loop_record", "record_id": prerequisite["id"]},
+            ],
+            prerequisite_revision_vector=[{
+                "record_type": "care_event",
+                "record_id": "event-cancel-invalidated-loop",
+                "revision_table": "care_events",
+                "revision_number": 1,
+                "revision_status": "known",
+            }],
+            outcome_status="review_required",
+            reason_code="prerequisite_corrected",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    cancelled = client.post(
+        f"/api/v1/open-loops/{prerequisite['id']}/cancel",
+        headers=headers,
+        json={
+            "text": "The corrected care information confirms this follow-up is no longer needed.",
+            "evidence": [],
+            "expected_version": current_loop_version(client, headers, prerequisite["id"]),
+        },
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["loop"]["status"] == "cancelled"
+    assert cancelled.json()["loop"]["dependency_review_required"] is False
+
+    db = TestSessionLocal()
+    try:
+        review = db.query(CareDependencyReassessment).filter_by(
+            person_id=session_body["person"]["id"],
+            dependent_type="open_loop_record",
+            dependent_id=prerequisite["id"],
+            outcome_status="reviewed_rejected",
+        ).one()
+        assert review.supersedes_id == "reassessment-cancel-invalidated-loop"
+        assert review.prerequisite_revision_vector[0]["revision_number"] == 2
+        remaining_dependent = db.query(OpenLoopRecord).filter_by(id=dependent["id"]).one()
+        assert remaining_dependent.status == "blocked"
+        assert remaining_dependent.dependency_blocked is True
+    finally:
+        db.close()
+
+    open_items = client.get("/api/v1/open-loops", headers=headers, params={"status": "open"})
+    assert open_items.status_code == 200, open_items.text
+    assert prerequisite["id"] not in {item["id"] for item in open_items.json()["items"]}
 
 
 def test_closure_retry_rejects_changed_closure_note():
