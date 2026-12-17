@@ -913,9 +913,16 @@ def test_open_loop_dependency_review_supersedes_correction_invalidation_ledger()
     )
     assert reviewed.status_code == 200, reviewed.text
     assert reviewed.json()["loop"]["dependency_review_required"] is False
+    assert reviewed.json()["loop"]["status"] == "open"
 
     db = TestSessionLocal()
     try:
+        review_event = db.query(OpenLoopEvent).filter_by(
+            loop_id=loop_id,
+            event_type="dependency_review_confirmed",
+        ).one()
+        assert review_event.after_state["dependency_review_required"] is False
+        assert review_event.event_context["caregiver_confirmed_open_responsibility_remains_valid"] is True
         invalidation = db.query(CareDependencyReassessment).filter_by(
             id="reassessment-open-loop-ledger",
         ).one()
