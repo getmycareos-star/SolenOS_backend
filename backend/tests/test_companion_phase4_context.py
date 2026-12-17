@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from app.services.companion_phase4 import (
     classify_companion_question_intent,
     is_care_update_message,
+    is_vague_longitudinal_recall_request,
     build_longitudinal_care_context_line,
     extract_explicit_person_voice_records,
     build_companion_phase4_context_lines,
@@ -24,6 +25,10 @@ from app.models.uncertainty import ContradictionResolutionEvent
 
 def test_question_intents_cover_phase_four_questions():
     cases = {
+        "She's been having another difficult week.": "care_journey",
+        "The same problem is happening again.": "care_journey",
+        "It is similar to last time.": "care_journey",
+        "She's back to the previous situation.": "care_journey",
         "What has changed recently?": "recent_changes",
         "What patterns have been recorded?": "recorded_patterns",
         "What information is uncertain?": "uncertainty",
@@ -41,6 +46,10 @@ def test_question_intents_cover_phase_four_questions():
         assert classify_companion_question_intent(question) == expected
         assert phase4_intent_requires_historical_scan(question) is True
     assert phase4_intent_requires_historical_scan("Hello there") is False
+    assert is_vague_longitudinal_recall_request("She's been having another difficult week.") is True
+    assert is_vague_longitudinal_recall_request("The same problem is happening again.") is True
+    assert is_vague_longitudinal_recall_request("It is similar to last time.") is True
+    assert is_vague_longitudinal_recall_request("Hello there") is False
     # Vague recurrence language is still a care-journey reference. It must
     # retrieve history rather than treating the caregiver as a first-time reporter.
     for question in (
