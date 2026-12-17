@@ -2784,7 +2784,29 @@ def test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write
     client = TestClient(app)
     created = _new_anonymous(client, f"Provider substitution recipient {suffix}")
     person_id = created["person"]["id"]
+    caregiver_id = created["caregiver"]["id"]
     headers = {"Authorization": f"Bearer {created['access_token']}"}
+    now = datetime.now(timezone.utc)
+    with Session() as db:
+        db.add_all([
+            CareEvent(
+                id=f"provider-openai-sleep-{suffix}", person_id=person_id,
+                event_type="sleep", status="recorded",
+                occurred_at=now - timedelta(days=2), occurred_at_precision="exact",
+                occurred_at_timezone="UTC", title="Sleeping much more",
+                description="Caregiver recorded unusual tiredness.",
+                evidence_ids=[], created_by_caregiver_id=caregiver_id,
+            ),
+            CareEvent(
+                id=f"provider-openai-appetite-{suffix}", person_id=person_id,
+                event_type="appetite", status="recorded",
+                occurred_at=now - timedelta(days=1), occurred_at_precision="exact",
+                occurred_at_timezone="UTC", title="Ate very little",
+                description="Caregiver recorded reduced food intake.",
+                evidence_ids=[], created_by_caregiver_id=caregiver_id,
+            ),
+        ])
+        db.commit()
     monkeypatch.setenv("SOLENOS_CONVERSATION_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("OPENAI_MODEL", "gpt-test-model")
@@ -2799,6 +2821,9 @@ def test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write
         )
         assert "SOLENOS OPERATING CONTRACT VERSION" in system_prompt
         assert "INFORMATION STEWARDSHIP" in system_prompt
+        assert "Longitudinal care understanding from retrieved Living Care Record history" in system_prompt
+        assert f"provider-openai-sleep-{suffix}" in system_prompt
+        assert f"provider-openai-appetite-{suffix}" in system_prompt
         return ModelResponse(
             content="I can only confirm what is present in the authorized care record.",
             provider="openai",
@@ -2820,7 +2845,7 @@ def test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write
     response = client.post(
         "/api/v1/conversation/message",
         headers=headers,
-        json={"person_id": person_id, "text": "What information is currently recorded?"},
+        json={"person_id": person_id, "text": "Mum hasn't been feeling well today. She's unusually tired."},
     )
     assert response.status_code == 200, response.text
 
@@ -2847,7 +2872,29 @@ def test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_wr
     client = TestClient(app)
     created = _new_anonymous(client, f"Claude provider substitution {suffix}")
     person_id = created["person"]["id"]
+    caregiver_id = created["caregiver"]["id"]
     headers = {"Authorization": f"Bearer {created['access_token']}"}
+    now = datetime.now(timezone.utc)
+    with Session() as db:
+        db.add_all([
+            CareEvent(
+                id=f"provider-anthropic-sleep-{suffix}", person_id=person_id,
+                event_type="sleep", status="recorded",
+                occurred_at=now - timedelta(days=2), occurred_at_precision="exact",
+                occurred_at_timezone="UTC", title="Sleeping much more",
+                description="Caregiver recorded unusual tiredness.",
+                evidence_ids=[], created_by_caregiver_id=caregiver_id,
+            ),
+            CareEvent(
+                id=f"provider-anthropic-appetite-{suffix}", person_id=person_id,
+                event_type="appetite", status="recorded",
+                occurred_at=now - timedelta(days=1), occurred_at_precision="exact",
+                occurred_at_timezone="UTC", title="Ate very little",
+                description="Caregiver recorded reduced food intake.",
+                evidence_ids=[], created_by_caregiver_id=caregiver_id,
+            ),
+        ])
+        db.commit()
     monkeypatch.setenv("SOLENOS_CONVERSATION_PROVIDER", "anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     monkeypatch.setenv("ANTHROPIC_MODEL", "claude-test-model")
@@ -2863,6 +2910,9 @@ def test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_wr
         assert "SOLENOS OPERATING CONTRACT VERSION" in system_prompt
         assert "INFORMATION STEWARDSHIP" in system_prompt
         assert "Never say LCR or Living Care Record to caregivers" in system_prompt
+        assert "Longitudinal care understanding from retrieved Living Care Record history" in system_prompt
+        assert f"provider-anthropic-sleep-{suffix}" in system_prompt
+        assert f"provider-anthropic-appetite-{suffix}" in system_prompt
         return ModelResponse(
             content="I can only confirm what is present in the authorized care record.",
             provider="anthropic",
@@ -2884,7 +2934,7 @@ def test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_wr
     response = client.post(
         "/api/v1/conversation/message",
         headers=headers,
-        json={"person_id": person_id, "text": "What information is currently recorded?"},
+        json={"person_id": person_id, "text": "Mum hasn't been feeling well today. She's unusually tired."},
     )
     assert response.status_code == 200, response.text
 
