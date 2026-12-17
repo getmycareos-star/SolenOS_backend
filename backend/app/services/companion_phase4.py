@@ -2214,12 +2214,14 @@ def build_semantic_relationship_context_line(
     candidates = []
     source_ids: list[str] = []
     omitted_missing_source_count = 0
+    excluded_reviewed_candidate_count = 0
     raw_candidates = evaluation.get("candidates") if isinstance(evaluation.get("candidates"), list) else []
     for candidate in raw_candidates:
         if not isinstance(candidate, dict):
             continue
         review_status = str(candidate.get("correction_review_status") or "review_candidate")
         if review_status in {"reviewed_rejected", "reviewed_corrected"}:
+            excluded_reviewed_candidate_count += 1
             continue
         left_id = str(candidate.get("left_assertion_id") or "")
         right_id = str(candidate.get("right_assertion_id") or "")
@@ -2314,6 +2316,7 @@ def build_semantic_relationship_context_line(
         "candidate_count": int(evaluation.get("candidate_count") or len(raw_candidates)),
         "available_candidate_count": len(candidates),
         "omitted_missing_or_retired_source_count": omitted_missing_source_count,
+        "excluded_reviewed_candidate_count": excluded_reviewed_candidate_count,
         "scan_complete": (
             evaluation_status == "candidate_evaluation_complete"
             and not bool(evaluation.get("truncated"))
