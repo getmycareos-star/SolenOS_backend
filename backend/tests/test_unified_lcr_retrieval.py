@@ -4954,6 +4954,8 @@ def test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates()
         assert first_trajectory_source["event_time"] != first_trajectory_source["recorded_at"]
         prompt = format_lcr_context_for_prompt(context, max_chars=20000)
         assert "trajectory_candidates" in prompt
+        assert '"trajectory_candidate_count":1' in prompt
+        assert '"trajectory_candidates_truncated":false' in prompt
         assert "trajectory-sleep" in prompt
         assert "trajectory-appetite" in prompt
 
