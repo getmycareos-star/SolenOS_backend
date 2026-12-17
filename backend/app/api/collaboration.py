@@ -4095,6 +4095,49 @@ def _humanize_model_context_line(line: str) -> str:
             ("interpretation_rules", "interpretation boundaries"),
             ("current_message_is_lcr_evidence", "whether this message is saved care evidence"),
         )
+    elif source_type == "semantic_relationship_context":
+        label = (
+            "Possible connections between recorded reports (not confirmed facts; "
+            "keep each report distinct until reviewed)"
+        )
+        fields = (
+            ("evaluation_status", "relationship review scan status"),
+            ("candidate_count", "possible connections found"),
+            ("available_candidate_count", "connections with both source reports available"),
+            ("omitted_missing_or_retired_source_count", "connections omitted because a source was unavailable or no longer current"),
+            ("scan_complete", "whether the relationship review scan completed"),
+            ("review_candidates", "possible connections and their original reports"),
+            ("interpretation_limit", "important limitation"),
+        )
+        record = dict(record)
+        compact_candidates = []
+        for item in (record.get("review_candidates") or [])[:3]:
+            if not isinstance(item, dict):
+                continue
+            compact = {
+                key: item.get(key)
+                for key in (
+                    "candidate_relation", "temporal_context", "context_comparison",
+                    "reporter_comparison", "review_status", "uncertainty_present",
+                    "negation_mismatch", "matched_concepts", "requires_human_review",
+                    "does_not_establish_truth_or_causation",
+                )
+                if key in item
+            }
+            for report_key in ("left_report", "right_report"):
+                report = item.get(report_key)
+                if isinstance(report, dict):
+                    compact[report_key] = {
+                        key: (str(report.get(key) or "")[:120] if isinstance(report.get(key), str) else report.get(key))
+                        for key in (
+                            "report", "field", "source_label", "event_time_text",
+                            "observed_at", "recorded_at", "epistemic_state",
+                            "assertion_status", "reporter_label",
+                        )
+                        if key in report
+                    }
+            compact_candidates.append(compact)
+        record["review_candidates"] = compact_candidates
     elif source_type == "person_understanding_context":
         label = "Person Understanding (derived summary; source records remain authoritative)"
         fields = (
@@ -4242,7 +4285,8 @@ def _humanize_model_context_line(line: str) -> str:
             flags=re.IGNORECASE,
         )
         value_limit = (
-            220 if source_type in {
+            700 if source_type == "semantic_relationship_context"
+            else 220 if source_type in {
                 "longitudinal_care_understanding", "person_understanding_context",
             }
             else 500
