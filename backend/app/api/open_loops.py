@@ -1599,6 +1599,7 @@ def close_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Sess
 def cancel_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
+    _lock_dependency_graph(db, person_id)
     loop = _get_scoped(db, person_id, caregiver_id, loop_id, for_update=True)
     replay = _replay_event(db, person_id, caregiver_id, loop_id, "cancelled", payload.idempotency_key, payload)
     if replay is not None:
@@ -1606,14 +1607,49 @@ def cancel_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
     _require_expected_version(loop, payload.expected_version)
     if loop.status in TERMINAL_STATES:
         raise HTTPException(status_code=409, detail="Loop is already terminal")
+    had_dependency_review = loop.dependency_review_required
+    if had_dependency_review and has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=person_id,
+        dependent_type="open_loop_record",
+        dependent_id=loop.id,
+    ):
+        try:
+            # Cancellation is an explicit rejection of this still-active
+            # responsibility after its source changed. Supersede the stale
+            # consumer review so it cannot remain in the caregiver's open view.
+            record_care_dependency_reassessment_review(
+                db,
+                person_id=person_id,
+                dependent_type="open_loop_record",
+                dependent_id=loop.id,
+                caregiver_id=caregiver_id,
+                review_outcome="reviewed_rejected",
+                review_rationale=payload.text,
+                refresh_prerequisite_revision_vector=True,
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="The care information behind this responsibility changed again. Refresh the care record before cancelling it.",
+            ) from exc
     before = _snapshot(loop)
     loop.status = "cancelled"
+    loop.dependency_blocked = False
+    loop.dependency_review_required = False
     loop.cancellation_reason = payload.text
     loop.closure_result = "cancelled_not_resolved"
     loop.closure_actor = "session_caregiver"
     loop.closed_at = datetime.now(timezone.utc)
     _reassess(db, loop)
-    _audit(db, loop, "cancelled", before, payload.evidence, payload.idempotency_key)
+    _audit(
+        db, loop, "cancelled", before, payload.evidence, payload.idempotency_key,
+        event_context={
+            "cancelled_not_resolved": True,
+            "dependency_review_cleared": had_dependency_review,
+        },
+    )
+    _reconcile_dependency_descendants(db, person_id, caregiver_id, loop.id)
     db.commit()
     db.refresh(loop)
     return {"accepted": True, "verification": "cancelled_not_resolved", "loop": _snapshot(loop)}
