@@ -62,3 +62,72 @@ def test_lifecycle_service_rolls_back_if_the_caregiver_disconnects_before_commit
     assert db.commits == 0
     assert db.rollbacks == 1
     assert db.refreshed == []
+
+
+
+def test_idempotency_lease_key_is_stable_and_person_caregiver_scoped():
+    from app.services.conversation_lifecycle import companion_idempotency_lock_key
+
+    first = companion_idempotency_lock_key("person-a", "caregiver-a", "turn-1")
+    assert first == companion_idempotency_lock_key("person-a", "caregiver-a", "turn-1")
+    assert first != companion_idempotency_lock_key("person-b", "caregiver-a", "turn-1")
+    assert first != companion_idempotency_lock_key("person-a", "caregiver-b", "turn-1")
+    assert len(first) == len("idempotency:") + 64
+
+
+def test_lease_acquisition_and_release_are_owned_by_the_lifecycle_service():
+    from types import SimpleNamespace
+
+    from app.services.conversation_lifecycle import (
+        acquire_companion_turn_lease,
+        release_companion_turn_leases,
+    )
+
+    class Result:
+        def first(self):
+            return ("lease-key",)
+
+    class PostgresDatabase(FakeDatabase):
+        def __init__(self):
+            super().__init__()
+            self.executed = []
+
+        def get_bind(self):
+            return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        def execute(self, statement, params=None):
+            self.executed.append((str(statement), params))
+            return Result()
+
+    db = PostgresDatabase()
+    request = SimpleNamespace(state=SimpleNamespace())
+    asyncio.run(acquire_companion_turn_lease(db, request, "lease-key", wait_timeout_seconds=1.0))
+    assert db.commits == 1
+    assert request.state.companion_turn_leases == ["lease-key"]
+    assert request.state.companion_turn_lease_owner
+
+    release_companion_turn_leases(db, request)
+    assert db.commits == 2
+    assert request.state.companion_turn_leases == []
+    assert any("DELETE FROM companion_turn_leases" in statement for statement, _ in db.executed)
+
+
+def test_lease_acquisition_fails_closed_without_postgresql():
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.services.conversation_lifecycle import acquire_companion_turn_lease
+
+    class NonPostgresDatabase(FakeDatabase):
+        def get_bind(self):
+            return SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(acquire_companion_turn_lease(
+            NonPostgresDatabase(),
+            SimpleNamespace(state=SimpleNamespace()),
+            "lease-key",
+            wait_timeout_seconds=1.0,
+        ))
+    assert error.value.status_code == 503
