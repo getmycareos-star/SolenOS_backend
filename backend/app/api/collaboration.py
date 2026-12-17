@@ -3358,7 +3358,8 @@ _LCR_CONTEXT_SOURCE_PRIORITY = (
     # derived assessments so it survives source-balanced prompt reduction.
     "longitudinal_care_understanding", "care_journey_communication_rules",
     "semantic_relationship_context", "person_understanding_context",
-    "significance_assessments", "significance_assessment_coverage", "person_voice_context",
+    "significance_assessments", "significance_assessment_coverage",
+    "care_intelligence_decisions", "person_voice_context",
 )
 
 
