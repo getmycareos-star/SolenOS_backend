@@ -167,6 +167,7 @@ from app.services.conversation_lifecycle import (
     companion_idempotency_lock_key,
     ensure_companion_turn_leases_owned,
     release_companion_turn_leases,
+    resolve_anonymous_session_id,
     reload_active_conversation_with_dialogue,
     resolve_or_create_conversation_session,
     stage_validated_conversation_turn,
@@ -1314,35 +1315,6 @@ def _caregiver_preferences_scope(request: Request, db: Session) -> tuple[str, st
 
 
 
-def _resolve_anonymous_session_id(request: Request, db: Session, person_id: str, caregiver_id: str) -> str:
-    """Revalidate the bearer capability at the point a conversation write/replay uses it.
-
-    Middleware-populated ASGI state is a cache of an earlier authentication
-    decision, not an authorization capability. Companion inference can take
-    long enough for a bearer session or caregiver grant to be revoked/expire
-    after request entry. Always bind the returned session ID to the live bearer
-    token, recipient, caregiver, revocation state and expiry at this boundary.
-    """
-    authorization = request.headers.get("authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        raise HTTPException(status_code=401, detail="A valid SolenOS anonymous session is required")
-    token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
-    session = db.query(AnonymousSession).filter(
-        AnonymousSession.token_hash == token_hash,
-        AnonymousSession.person_id == str(person_id),
-        AnonymousSession.caregiver_id == str(caregiver_id),
-        AnonymousSession.revoked_at.is_(None),
-        AnonymousSession.expires_at > datetime.now(timezone.utc),
-    ).first()
-    if session is None:
-        raise HTTPException(status_code=401, detail="Anonymous session is invalid or expired")
-
-    state_session_id = getattr(request.state, "anonymous_session_id", None)
-    if state_session_id and str(state_session_id) != str(session.id):
-        raise HTTPException(status_code=401, detail="The authenticated session changed during this request")
-    request.state.anonymous_session_id = str(session.id)
-    return str(session.id)
 
 _DOCUMENT_DERIVED_RECORD_TYPES = frozenset({
     "document",
@@ -1522,7 +1494,7 @@ def _companion_scope(request: Request, db: Session) -> tuple[str, str]:
     person_id, caregiver_id = _scope(
         request, db, required_permission="view_conversations",
     )
-    _resolve_anonymous_session_id(request, db, person_id, caregiver_id)
+    resolve_anonymous_session_id(request, db, person_id, caregiver_id)
     return person_id, caregiver_id
 
 
@@ -9990,7 +9962,7 @@ def report_client_runtime_error(
 ):
     """Accept authenticated, allowlisted browser crash metadata without care content."""
     person_id, caregiver_id = _scope(request, db, required_permission="view_lcr")
-    _resolve_anonymous_session_id(request, db, person_id, caregiver_id)
+    resolve_anonymous_session_id(request, db, person_id, caregiver_id)
     if not _allow_client_error_report(caregiver_id):
         raise HTTPException(
             status_code=429,
@@ -10369,7 +10341,7 @@ async def companion_message(
             "history_truncated": bool(appointment_list_truncated or coverage_truncated),
         })
 
-    authenticated_session_id = _resolve_anonymous_session_id(
+    authenticated_session_id = resolve_anonymous_session_id(
         request, db, person_id, caregiver_id,
     )
     authenticated_session = db.query(AnonymousSession).filter(
