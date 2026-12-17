@@ -1441,3 +1441,96 @@ def test_has_more_overrides_inconsistent_complete_flags_for_decision_history():
     assert result["history_complete"] is False
     assert result["decisions"][0]["outcome_status"] == "outcome_not_returned_or_history_incomplete"
     assert result["follow_up_candidate_count"] == 0
+
+
+
+def test_multi_day_trajectory_groups_only_explicit_same_subject_records_and_keeps_direction_unknown():
+    rows = [
+        {
+            "id": "sleep-day-1", "event_type": "daily_observation", "status": "recorded",
+            "title": "Sleeping more than usual", "description": "Unusually tired",
+            "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-01T09:00:00+00:00",
+        },
+        {
+            "id": "appetite-day-2", "event_type": "daily_observation", "status": "recorded",
+            "title": "Ate very little", "description": "Barely ate lunch",
+            "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": "2026-12-02T12:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-02T13:00:00+00:00",
+        },
+        {
+            "id": "mobility-other-person", "event_type": "daily_observation", "status": "recorded",
+            "title": "Walking became difficult", "description": "Needed help walking",
+            "subject_type": "person", "subject_id": "person-b",
+            "occurred_at": "2026-12-03T12:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-03T13:00:00+00:00",
+        },
+    ]
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+    trajectories = result["trajectory_candidates"]
+    assert len(trajectories) == 1
+    trajectory = trajectories[0]
+    assert trajectory["subject_id"] == "person-a"
+    assert trajectory["start_event_day"] == "2026-12-01"
+    assert trajectory["end_event_day"] == "2026-12-02"
+    assert trajectory["distinct_attributes"] == ["daily_observation"]
+    assert set(trajectory["supporting_record_ids"]) == {"sleep-day-1", "appetite-day-2"}
+    assert trajectory["direction"] == "not_established"
+    assert trajectory["relationship_established"] is False
+    assert trajectory["causation_established"] is False
+
+
+def test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_records():
+    rows = [
+        {
+            "id": "same-day-sleep", "event_type": "sleep", "status": "recorded",
+            "title": "Slept more", "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
+        },
+        {
+            "id": "same-day-food", "event_type": "appetite", "status": "recorded",
+            "title": "Ate less", "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": "2026-12-01T12:00:00+00:00", "occurred_at_precision": "exact",
+        },
+        {
+            "id": "undated-mobility", "event_type": "mobility", "status": "recorded",
+            "title": "Walking was difficult", "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": None, "occurred_at_precision": "unknown",
+            "recorded_at": "2026-12-02T12:00:00+00:00",
+        },
+    ]
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+    assert result["trajectory_candidates"] == []
+
+
+def test_trajectory_candidates_are_bounded_and_report_presentation_truncation():
+    rows = [
+        {
+            "id": f"event-{i}", "event_type": f"domain-{i % 2}", "status": "recorded",
+            "title": f"Observation {i}", "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": f"2026-12-0{i + 1}T08:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": f"2026-12-0{i + 1}T09:00:00+00:00",
+        }
+        for i in range(15)
+    ]
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+    assert len(result["trajectory_candidates"]) <= 12
+    assert "trajectory_candidates" in result["coverage"]["projection_counts"]
+    assert result["coverage"]["projection_counts"]["trajectory_candidates"] >= len(result["trajectory_candidates"])
