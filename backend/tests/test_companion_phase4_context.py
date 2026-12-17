@@ -637,6 +637,9 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
                 "subject_id": "person-1",
                 "start_event_day": "2026-12-01",
                 "end_event_day": "2026-12-03",
+                "event_day_span": 2,
+                "maximum_adjacent_gap_days": 14,
+                "maximum_window_span_days": 90,
                 "distinct_attributes": ["appetite", "sleep"],
                 "supporting_record_ids": ["assertion-sleep-1", "assertion-appetite-1"],
                 "status": "multi_domain_change_window_candidate",
@@ -664,7 +667,11 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
     ]
     assert record["documented_value_change_candidates"][0]["earlier_record_ids"] == ["assertion-appetite-1"]
     assert record["multi_day_trajectory_candidates"][0]["direction"] == "not_established"
+    assert record["multi_day_trajectory_candidates"][0]["event_day_span"] == 2
+    assert record["multi_day_trajectory_candidates"][0]["maximum_adjacent_gap_days"] == 14
+    assert record["multi_day_trajectory_candidates"][0]["maximum_window_span_days"] == 90
     assert record["multi_day_trajectory_candidates"][0]["causation_established"] is False
+    assert "maximum 90-day window" in record["interpretation_rules"][4]
     assert record["coverage"]["retrieval_scan_complete"] is True
     assert "does not establish cause" in record["interpretation_rules"][2]
     assert build_longitudinal_care_context_line(
