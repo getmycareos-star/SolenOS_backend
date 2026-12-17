@@ -139,6 +139,7 @@ from app.services.claim_provenance import build_claim_provenance, build_distinct
 from app.services.companion_phase4 import (
     classify_companion_question_intent,
     is_care_update_message,
+    is_vague_longitudinal_recall_request,
     build_companion_phase4_context_lines,
     phase4_intent_requires_historical_scan,
     build_companion_phase4_response_metadata,
@@ -11104,6 +11105,12 @@ async def companion_message(
                     flags=re.IGNORECASE,
                 )
                 trend_retrieval_query = re.sub(r"\s+", " ", trend_retrieval_query).strip()
+            # Vague recurrence wording contains no reliable topic terms. A
+            # lexical filter would omit the older sleep/appetite/mobility evidence
+            # the caregiver needs us to reconnect. Scan authorized person history
+            # without a text filter; retrieval coverage still reports any bounds.
+            if is_vague_longitudinal_recall_request(user_text):
+                trend_retrieval_query = None
             shared_lcr_context = _build_unified_lcr_context_or_422(
                 db, person_id, caregiver_id,
                 limit_per_source=200 if care_journey_request else 50,
