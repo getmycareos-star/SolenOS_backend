@@ -2966,7 +2966,7 @@ def build_companion_phase4_context_manifest(
                         "temporal_precision": item.get("temporal_precision"),
                     })
     return {
-        "manifest_version": "phase4-context-manifest-v1",
+        "manifest_version": "phase4-context-manifest-v2",
         "question_intent": intent,
         "person_voice": {
             "status": voice_status,
