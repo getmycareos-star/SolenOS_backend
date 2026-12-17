@@ -817,3 +817,17 @@ def test_pending_clarification_with_missing_timestamp_expires_safely():
     )
     assert state["pending_clarification"]["status"] == "expired"
     assert state["active_topic_message_id"] == "topic-1"
+
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "By the way, can you help me with Dad's appointment?",
+        "On a separate note, I have a question about respite care.",
+        "Let's move on to the transport arrangements.",
+        "Let's switch topics and talk about the home assessment.",
+    ],
+)
+def test_natural_topic_switch_phrases_close_the_previous_topic(message):
+    assert classify_turn_intent(message).category == "topic_switch"
