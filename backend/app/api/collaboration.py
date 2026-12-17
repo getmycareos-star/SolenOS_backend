@@ -9605,9 +9605,9 @@ def _companion_identity_direct_answer(user_text: str) -> str | None:
     normalized = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9' ]", " ", (user_text or "").casefold())).strip()
     if re.search(r"\bwho (?:are|made|created|built|developed) you$|\bwho is your creator$", normalized):
         if re.search(r"\bwho are you$", normalized):
-            return "I'm SolenOS Companion, the AI care-continuity companion within SolenOS."
+            return "I'm the Care Assistant from SolenOS."
         return (
-            "I'm SolenOS Companion, an AI companion developed as part of SolenOS. "
+            "I'm the Care Assistant from SolenOS, an AI assistant designed to help family caregivers. "
             "SolenOS was founded by David Abuchi to help family caregivers maintain "
             "continuity throughout the care journey."
         )
@@ -9616,13 +9616,13 @@ def _companion_identity_direct_answer(user_text: str) -> str | None:
     if re.search(r"\bwho owns you$", normalized):
         return "I'm part of the SolenOS product. I can't make a separate legal ownership claim."
     if re.search(r"\bare you (?:a )?human or (?:a )?(?:doctor|nurse|therapist|medical professional|healthcare professional)$", normalized):
-        return "No. I'm an AI companion, not a person or healthcare professional."
+        return "No. I'm an AI assistant, not a person or healthcare professional."
     if re.search(r"\bare you (?:a )?(?:human|person)$", normalized):
-        return "No. I'm an AI companion, not a person."
+        return "No. I'm an AI assistant, not a person."
     if re.search(r"\bare you (?:a )?(?:doctor|nurse|therapist|medical professional|healthcare professional)$", normalized):
-        return "No. I'm an AI companion, not a healthcare professional or a replacement for professional medical judgment."
+        return "No. I'm an AI assistant, not a healthcare professional or a replacement for professional medical judgment."
     if re.search(r"\bare you (?:chatgpt|ai)$", normalized):
-        return "I'm SolenOS Companion, powered by AI technology within SolenOS."
+        return "I'm the Care Assistant from SolenOS."
     if re.search(r"\bdo you (?:remember|know) everything$", normalized):
         return "No. I use only information available through the current authorized SolenOS context."
     if re.search(r"\bcan you make mistakes$", normalized):
@@ -9640,13 +9640,13 @@ def _companion_identity_direct_answer(user_text: str) -> str | None:
         return (
             "I can't diagnose, prescribe, replace professional medical judgment, verify every "
             "caregiver report, access records that aren't available or authorized, or independently "
-            "change the Living Care Record. I can make mistakes, so important care information "
+            "change saved care information. I can make mistakes, so important care information "
             "should be checked against its source."
         )
     if re.search(r"\bwhat information can you see$", normalized):
         return (
             "I can use only information SolenOS has authorized and supplied for this request. "
-            "I cannot assume access to the whole LCR, every document, every conversation, or external accounts."
+            "I cannot assume access to every care note, document, conversation, or outside account."
         )
     if re.search(r"\b(?:can you|do you) (?:see|access|have access to) (?:all )?(?:my|our|the) (?:care |medical )?records$", normalized):
         return (
@@ -9694,7 +9694,7 @@ def _companion_identity_direct_answer(user_text: str) -> str | None:
         return (
             "I use information supplied for the current request to answer it and, when a workflow "
             "supports it, prepare an extraction, summary, comparison, or proposed care update. "
-            "I do not claim it is saved to the LCR unless the application confirms persistence."
+            "I do not claim it has been added to the saved care information unless the app confirms it."
         )
     if re.search(r"\bdo you train yourself on my information$", normalized):
         return (
@@ -9751,12 +9751,12 @@ def _companion_identity_direct_answer(user_text: str) -> str | None:
         return f"This SolenOS environment is configured to use {configured_model} through Ollama."
     if re.search(r"\bwhat (?:is|are) your (?:name|purpose|role|identity)$|\bwhat are you$", normalized):
         return (
-            "I'm SolenOS Companion, the AI care-continuity companion within SolenOS. "
+            "I'm the Care Assistant from SolenOS. "
             "My purpose is to help family caregivers understand what happened, what is happening, "
             "what changed, and what may need attention across the care journey."
         )
     return (
-        "I'm SolenOS Companion, an AI care-continuity companion within SolenOS. "
+        "I'm the Care Assistant from SolenOS. "
         "I help caregivers understand authorized care information while respecting the limits "
         "of the available record and professional medical judgment."
     )
@@ -12289,7 +12289,7 @@ async def companion_message(
             if caregiver_context.get("conversation_stage") == "first_time" and not (emergency or urgent_change):
                 model_messages[0]["content"] += (
                     "\nThis is the caregiver's first persisted Companion conversation. "
-                    "Briefly identify yourself as SolenOS Companion once, naturally and without delaying the direct answer. "
+                    "Briefly introduce yourself as the Care Assistant once, naturally and without delaying the direct answer. "
                     "Do not imply prior conversation memory or introduce a care issue that the caregiver did not raise. "
                 )
             # The compiler preserves source-attributed evidence lines as whole
@@ -13212,7 +13212,7 @@ async def companion_message(
                         "content": (
                             "Revise your previous response for the current greeting. "
                             + (
-                                "This is the caregiver's first Companion conversation. Introduce yourself as SolenOS Companion in the greeting. "
+                                "This is the caregiver's first conversation. Introduce yourself as the Care Assistant in the greeting. "
                                 if caregiver_context.get("conversation_stage") == "first_time"
                                 else "This is a returning caregiver. Do not claim to remember conversation content that was not supplied. "
                             )
