@@ -2619,23 +2619,6 @@ def recover_pending_situation_captures(
             "skipped_count": 0,
         }
 
-    completed_receipts = (
-        db.query(CareContinuityExecutionReceipt)
-        .filter(
-            CareContinuityExecutionReceipt.person_id == person_id,
-            CareContinuityExecutionReceipt.workflow == "situation_capture",
-            CareContinuityExecutionReceipt.status == "completed_in_caller_transaction",
-        )
-        .order_by(CareContinuityExecutionReceipt.created_at.desc())
-        .all()
-    )
-    completed_event_ids = {
-        str(event_id)
-        for receipt in completed_receipts
-        for event_id in ((receipt.source_refs or {}).get("source_event_ids") or [])
-        if event_id
-    }
-
     recovered: list[dict[str, Any]] = []
     skipped = 0
     visited_marker_ids: set[str] = set()
@@ -2688,9 +2671,6 @@ def recover_pending_situation_captures(
                 skipped += 1
                 continue
             event_id = event_ids[0]
-            if event_id in completed_event_ids:
-                skipped += 1
-                continue
             event = db.query(CareEvent).filter(
                 CareEvent.id == event_id,
                 CareEvent.person_id == person_id,
