@@ -477,7 +477,8 @@
         "semantic_relationship_candidates_are_source_backed_review_prompts_not_established_facts",
         "semantic_relationship_context_excludes_dependency_blocked_or_retired_sources",
         "semantic_relationship_context_requires_authenticated_person_scope",
-        "multi_week_trajectory_bounds_are_preserved_in_companion_context"
+        "multi_week_trajectory_bounds_are_preserved_in_companion_context",
+        "person_understanding_integrates_person_scoped_longitudinal_trajectory_provenance"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -517,7 +518,8 @@
         "backend/tests/test_companion_response_contract.py::test_conversation_history_recall_does_not_enter_source_quote_only_mode",
         "backend/tests/test_companion_phase4_context.py::test_longitudinal_conflicts_preserve_distinct_reporters_without_account_ids",
         "backend/tests/test_companion_phase4_context.py::test_semantic_relationship_context_connects_reports_without_promoting_them_to_facts",
-        "backend/tests/test_companion_response_contract.py::test_semantic_relationship_context_is_humanized_without_internal_identifiers"
+        "backend/tests/test_companion_response_contract.py::test_semantic_relationship_context_is_humanized_without_internal_identifiers",
+        "backend/tests/test_companion_phase4_context.py::test_person_understanding_companion_context_carries_trajectory_provenance"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -614,6 +616,9 @@
         ],
         "multi_week_trajectory_bounds_are_preserved_in_companion_context": [
           "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits"
+        ],
+        "person_understanding_integrates_person_scoped_longitudinal_trajectory_provenance": [
+          "backend/tests/test_companion_phase4_context.py::test_person_understanding_companion_context_carries_trajectory_provenance"
         ]
       },
       "uncovered_failure_modes": []
