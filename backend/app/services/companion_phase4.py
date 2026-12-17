@@ -1867,7 +1867,8 @@ def build_longitudinal_care_context_line(
     trajectories = compact_rows(
         historical.get("trajectory_candidates"), 3,
         (
-            "status", "direction", "start_event_day", "end_event_day",
+            "status", "direction", "direction_basis", "directional_event_day_count",
+            "direction_evidence_record_count", "start_event_day", "end_event_day",
             "event_day_span", "distinct_event_days", "distinct_attributes",
             "relationship_established", "causation_established",
             "supporting_record_ids", "supporting_records", "subject_type",
