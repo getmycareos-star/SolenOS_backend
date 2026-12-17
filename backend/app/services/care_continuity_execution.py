@@ -237,12 +237,12 @@ def _appointment_workspace_revision_dependency_edges(
     evidence_ids: set[str] = set()
     appointment_ids: set[str] = set()
     incomplete = False
-    evidence_keys = {
+    evidence_list_keys = {
         "attachedevidenceids", "attached_evidence_ids",
-        "evidenceids", "evidence_ids", "evidenceid", "evidence_id",
-        "sourcedocumentid", "source_document_id",
+        "evidenceids", "evidence_ids",
         "sourcedocumentids", "source_document_ids",
     }
+    evidence_single_keys = {"evidenceid", "evidence_id", "sourcedocumentid", "source_document_id"}
     appointment_keys = {"appointmentid", "appointment_id"}
     stack = [payload]
     while stack:
@@ -250,12 +250,23 @@ def _appointment_workspace_revision_dependency_edges(
         if isinstance(current, dict):
             for raw_key, value in current.items():
                 key = str(raw_key).casefold()
-                if key in evidence_keys:
-                    values = value if isinstance(value, list) else [value]
+                if key in evidence_list_keys or key in evidence_single_keys:
                     if value is None:
                         values = []
-                    elif not isinstance(value, (str, list)):
-                        incomplete = True
+                    elif key in evidence_list_keys:
+                        if not isinstance(value, list):
+                            incomplete = True
+                            values = []
+                        else:
+                            values = value
+                    else:
+                        if isinstance(value, list):
+                            values = value
+                        elif isinstance(value, str):
+                            values = [value]
+                        else:
+                            incomplete = True
+                            values = []
                     for candidate in values:
                         if isinstance(candidate, str) and candidate.strip():
                             evidence_ids.add(candidate.strip())
