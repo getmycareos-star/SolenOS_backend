@@ -2358,6 +2358,10 @@ def build_companion_phase4_context_lines(
         person_id=str(person_id),
         shared_lcr_context=shared_lcr_context,
     )
+    semantic_relationship_line = build_semantic_relationship_context_line(
+        person_id=str(person_id),
+        shared_lcr_context=shared_lcr_context,
+    )
     person_understanding_line = build_person_understanding_context_line(
         person_id=str(person_id),
         shared_lcr_context=shared_lcr_context,
@@ -2379,6 +2383,7 @@ def build_companion_phase4_context_lines(
     )
     lines = [
         *([longitudinal_context_line] if longitudinal_context_line else []),
+        *([semantic_relationship_line] if semantic_relationship_line else []),
         *([person_understanding_line] if person_understanding_line else []),
         "Companion question intent and Person's Voice retrieval boundary: " + json.dumps({
             "source_type": "person_voice_context",
