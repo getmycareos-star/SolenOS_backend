@@ -827,7 +827,8 @@
         "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_records",
         "backend/tests/test_historical_understanding.py::test_trajectory_candidates_are_bounded_and_report_presentation_truncation",
         "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits",
-        "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records"
+        "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records",
+        "backend/tests/test_historical_understanding.py::test_daily_care_events_use_authenticated_lcr_person_scope_when_event_schema_has_no_subject_columns"
       ],
       "known_gaps": [
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
@@ -872,7 +873,8 @@
           "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_records",
           "backend/tests/test_historical_understanding.py::test_trajectory_candidates_are_bounded_and_report_presentation_truncation",
           "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits",
-          "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records"
+          "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records",
+          "backend/tests/test_historical_understanding.py::test_daily_care_events_use_authenticated_lcr_person_scope_when_event_schema_has_no_subject_columns"
         ]
       },
       "uncovered_failure_modes": []
