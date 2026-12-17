@@ -28,12 +28,19 @@ from app.services.retrieval_quality_evaluation import evaluate_retrieval_case
 from app.services.claim_dependency_snapshot import build_claim_dependency_snapshot, dependency_snapshot_covers_source
 from app.services.unified_lcr_retrieval import (
     _conversation_context,
+    MAX_CONVERSATION_CONTEXT_ITEMS,
     _temporal_window,
     build_unified_lcr_context,
     resolve_care_entity_reference,
     _assertion_conflict_groups,
 )
 
+
+
+def test_longitudinal_conversation_retrieval_has_a_deliberate_multi_session_window():
+    # A single-digit dialogue window loses earlier care context across sessions.
+    # The hard cap remains bounded; this is not an unlimited archive dump.
+    assert MAX_CONVERSATION_CONTEXT_ITEMS == 24
 
 
 def test_companion_context_does_not_treat_legacy_pdf_page_total_as_verified():
