@@ -119,6 +119,11 @@ def advance_dialogue_state(
     if assistant_asked_clarification and assistant_message_id and active_topic_id:
         pending = {"message_id": assistant_message_id, "topic_message_id": active_topic_id,
                    "asked_at": timestamp, "status": "awaiting_response"}
+    elif isinstance(pending, dict) and pending.get("status") == "response_received":
+        # Once the assistant has processed the caregiver's answer, stop carrying
+        # the old question into unrelated turns. A newly asked question above
+        # replaces it and remains pending.
+        pending = None
     next_pending_ids = prior.get("pending_question_ids", [])
     if pending_question_ids is not None:
         next_pending_ids = list(dict.fromkeys(item for item in pending_question_ids if isinstance(item, str) and 0 < len(item) <= 64))[:10]
