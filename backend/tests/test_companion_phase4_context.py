@@ -567,6 +567,9 @@ def test_broad_care_journey_questions_trigger_historical_projection():
         "How has she been doing lately?",
         "I need the overall care picture.",
         "Help me understand the care journey.",
+        "She's been having another difficult week.",
+        "It's been a hard week again.",
+        "This is similar to the previous time.",
     ):
         assert classify_companion_question_intent(question) == "care_journey", question
         assert phase4_intent_requires_historical_scan(question) is True, question
