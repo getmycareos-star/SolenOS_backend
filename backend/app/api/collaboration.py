@@ -163,6 +163,7 @@ router = APIRouter(tags=["community and companion"])
 # Provider-neutral Companion inference limits and execution live in a service module.
 from app.services.conversation_lifecycle import (
     authorize_companion_scope,
+    commit_validated_conversation_turn,
     reload_active_conversation_with_dialogue,
     resolve_or_create_conversation_session,
     stage_validated_conversation_turn,
@@ -13983,12 +13984,12 @@ async def companion_message(
             track_topic=not social_only,
             pending_question_ids=pending_question_ids_for_state,
         )
-        if await request.is_disconnected():
-            db.rollback()
-            raise asyncio.CancelledError
-        db.commit()
-        db.refresh(user_row)
-        db.refresh(assistant_row)
+        await commit_validated_conversation_turn(
+            db,
+            request,
+            user_message=user_row,
+            assistant_message=assistant_row,
+        )
     except IntegrityError as exc:
         db.rollback()
         replay = _companion_replay_response(
