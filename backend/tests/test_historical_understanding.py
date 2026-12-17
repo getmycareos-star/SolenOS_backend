@@ -809,7 +809,7 @@ def test_historical_snapshot_manifest_is_stable_and_content_sensitive_without_ex
     reordered_result = build_historical_understanding(reordered)
     changed_result = build_historical_understanding(changed)
     manifest = result["reproducibility"]
-    assert manifest["algorithm_version"] == "historical-understanding.v5-multi-week-trajectories"
+    assert manifest["algorithm_version"] == "historical-understanding.v6-trajectory-coverage"
     assert manifest["snapshot_status"] == "complete_retrieved_projection"
     assert manifest["source_snapshot_sha256"] == reordered_result["reproducibility"]["source_snapshot_sha256"]
     assert manifest["source_snapshot_sha256"] != changed_result["reproducibility"]["source_snapshot_sha256"]
@@ -1545,6 +1545,46 @@ def test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_reco
         "sources": {"events": {"status": "available", "items": rows}},
     })
     assert result["trajectory_candidates"] == []
+
+
+def test_trajectory_candidate_limit_is_reported_as_incomplete_projection_coverage():
+    from datetime import date, timedelta
+
+    rows = []
+    start = date(2026, 1, 1)
+    for index in range(13):
+        day = start + timedelta(days=index * 30)
+        next_day = day + timedelta(days=1)
+        rows.extend([
+            {
+                "id": f"trajectory-{index}-sleep", "event_type": "sleep",
+                "status": "recorded", "title": "Sleeping more",
+                "description": "Unusually tired.",
+                "occurred_at": f"{day.isoformat()}T08:00:00+00:00",
+                "occurred_at_precision": "exact",
+                "recorded_at": f"{day.isoformat()}T09:00:00+00:00",
+            },
+            {
+                "id": f"trajectory-{index}-appetite", "event_type": "appetite",
+                "status": "recorded", "title": "Eating less",
+                "description": "Ate very little.",
+                "occurred_at": f"{next_day.isoformat()}T12:00:00+00:00",
+                "occurred_at_precision": "exact",
+                "recorded_at": f"{next_day.isoformat()}T13:00:00+00:00",
+            },
+        ])
+    result = build_historical_understanding({
+        "retrieval_contract": {"person_scope": "authenticated-person-1"},
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+    assert len(result["trajectory_candidates"]) == 12
+    assert result["coverage"]["projection_counts"]["trajectory_candidates"] == 13
+    assert result["coverage"]["projection_limits"]["trajectory_candidates"] == 12
+    assert "trajectory_candidates" in result["coverage"]["truncated_sections"]
+    assert result["coverage"]["historical_projection_complete"] is False
 
 
 def test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_span():
