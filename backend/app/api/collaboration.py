@@ -3602,6 +3602,10 @@ _LCR_CONTEXT_SOURCE_PRIORITY = (
     "evidence_observations", "caregiver_observations", "timeline",
     "provenance", "follow_up_links", "open_loop_records",
     "caregiver_contexts", "caregiver_perspectives",
+    # The bounded longitudinal synthesis is a first-class Companion context
+    # source. Place it after canonical evidence families but before optional
+    # derived assessments so it survives source-balanced prompt reduction.
+    "longitudinal_care_understanding",
     "significance_assessments", "significance_assessment_coverage", "person_voice_context",
 )
 
