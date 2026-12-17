@@ -484,6 +484,7 @@ def revalidate_companion_replay_access(
     bearer_session_id: str,
     response_requires_document_permission: Any,
     history_source_restrictions: Any,
+    replay_response: dict | None = None,
 ) -> None:
     """Re-authorize a persisted response immediately before replay.
 
