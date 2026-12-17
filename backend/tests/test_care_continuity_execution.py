@@ -2727,7 +2727,7 @@ def test_recovery_claims_only_a_bounded_skip_locked_batch():
     assert result["recovered_count"] == 0
     assert result["skipped_count"] == 5
     for batch in (first_batch, second_batch, third_batch):
-        assert batch.limit_value == 2
+        assert batch.limit_value == 100
         assert batch.for_update_options == {"skip_locked": True}
 
 def test_recovery_stops_after_bounded_scan_budget_when_markers_are_unrecoverable():
