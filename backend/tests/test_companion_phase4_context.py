@@ -595,6 +595,64 @@ def test_caregiver_updates_trigger_longitudinal_retrieval_across_multi_day_chang
         assert phase4_intent_requires_historical_scan(update) is True, update
 
 
+def test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_returned(monkeypatch):
+    import json
+    import app.services.companion_phase4 as phase4
+
+    monkeypatch.setattr(
+        phase4, "_augment_person_voice_context_from_database",
+        lambda *args, **kwargs: {},
+    )
+    monkeypatch.setattr(
+        phase4, "load_relevant_significance_assessments_with_coverage",
+        lambda *args, **kwargs: ([], {"status": "not_assessed"}),
+    )
+    shared = {
+        "retrieval_contract": {"person_scope": "person-1"},
+        "historical_understanding": {
+            "retrieval_status": "available",
+            "event_range": {"from": "2026-11-20", "to": "2026-11-22", "precision": "date"},
+            "coverage": {
+                "history_coverage": "complete",
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+                "truncated_sections": [],
+            },
+            "evidence": [{
+                "record_id": "prior-sleep-change",
+                "source_type": "assertions",
+                "field": "sleep",
+                "content": "Mother was sleeping more than usual.",
+                "event_time": "2026-11-20",
+                "event_time_precision": "date",
+                "recorded_at": "2026-11-20T18:00:00+00:00",
+                "epistemic_status": "reported",
+                "information_status": "reported",
+            }],
+            "patterns": [], "changes": [], "conflicts": [],
+            "corrections": [], "missing_information": [],
+            "trajectory_candidates": [],
+        },
+    }
+    question = "She's been having another difficult week."
+    lines = phase4.build_companion_phase4_context_lines(
+        db=object(), person_id="person-1", shared_lcr_context=shared,
+        question=question,
+    )
+    joined = "\n".join(lines)
+    assert "prior-sleep-change" in joined
+    communication_line = next(
+        line for line in lines if line.startswith("Care journey communication rules:")
+    )
+    payload = json.loads(communication_line[communication_line.index("{"):])
+    recurrence = payload["record"]["vague_recurrence_handling"]
+    assert recurrence["triggered"] is True
+    assert "Never assume that the same problem has returned." in recurrence["when_triggered"]
+    assert "no relevant earlier episode" in recurrence["if_no_relevant_history"]
+    assert "retrieved history is incomplete" in recurrence["if_history_is_incomplete"]
+
+
 def test_care_update_detection_wins_when_the_same_message_also_asks_about_a_doctor():
     cases = [
         "Mum has been much weaker this morning. Should I call her doctor?",
