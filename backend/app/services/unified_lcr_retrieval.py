@@ -25,7 +25,7 @@ from app.services.lcr_context import (
     build_lcr_context,
 )
 
-MAX_CONVERSATION_CONTEXT_ITEMS = 8
+MAX_CONVERSATION_CONTEXT_ITEMS = 24
 MAX_CONVERSATION_MESSAGE_CHARS = 1200
 MAX_QUERY_TERMS = 8
 _TEMPORAL_STOPWORDS = {"last", "past", "this", "week", "month", "year", "today", "yesterday", "days", "day", "since", "before", "after", "between", "and", "on"}
