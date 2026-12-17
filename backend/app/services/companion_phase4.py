@@ -955,12 +955,12 @@ def _snapshot_matches_live_significance_source(
 def _assessment_relevance(assessment: SignificanceAssessment, question: str, intent: str) -> int:
     if intent in {"person_preferences", "person_wishes"}:
         return -1
-    # A new caregiver update is not necessarily phrased using the vocabulary
-    # of an earlier assessment ("Mum is not well" may relate to older reports
-    # about sleep, appetite and mobility). In this intent only, allow the two
-    # newest assessments whose complete live source lineage is independently
-    # revalidated below. This is contextual recall, not a claim that the
-    # assessment explains the new message.
+    # A new caregiver update or broad care-journey question is not necessarily
+    # phrased using the vocabulary of an earlier assessment ("Mum is not well"
+    # may relate to older reports about sleep, appetite and mobility). For these
+    # intents, allow the two newest assessments whose complete live source
+    # lineage is independently revalidated below. This is contextual recall,
+    # not a claim that the assessment explains the new message.
     if intent in {"care_update", "care_journey"}:
         return 1
     haystack = " ".join([
