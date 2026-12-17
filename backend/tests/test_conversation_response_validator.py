@@ -3,7 +3,10 @@ from __future__ import annotations
 import pytest
 from fastapi import HTTPException
 
-from app.services.conversation_response_validator import validate_provider_output
+from app.services.conversation_response_validator import (
+    validate_provider_output,
+    validate_provider_response_envelope,
+)
 
 
 def test_plain_response_is_trimmed_and_bounded():
@@ -66,3 +69,26 @@ def test_direct_json_schema_response_format_is_enforced():
     assert validate_provider_output('{"answer":"hello"}', response_format=schema)
     with pytest.raises(HTTPException):
         validate_provider_output('{"answer":3}', response_format=schema)
+
+
+
+def test_provider_envelope_rejects_mismatched_identity_and_invalid_usage():
+    from types import SimpleNamespace
+
+    good = SimpleNamespace(
+        provider="openai",
+        model="gpt-test",
+        content="Answer",
+        usage={"input_tokens": 10, "output_tokens": 3},
+        finish_reason="stop",
+    )
+    assert validate_provider_response_envelope(good, expected_provider="openai")["usage"] == {
+        "input_tokens": 10,
+        "output_tokens": 3,
+    }
+    wrong_provider = SimpleNamespace(**{**good.__dict__, "provider": "anthropic"})
+    with pytest.raises(HTTPException):
+        validate_provider_response_envelope(wrong_provider, expected_provider="openai")
+    bad_usage = SimpleNamespace(**{**good.__dict__, "usage": {"input_tokens": True}})
+    with pytest.raises(HTTPException):
+        validate_provider_response_envelope(bad_usage, expected_provider="openai")
