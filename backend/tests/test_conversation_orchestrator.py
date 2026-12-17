@@ -603,3 +603,41 @@ def test_only_essential_information_questions_become_pending_clarifications():
     assert not is_essential_clarification_question(
         "I can help with that."
     )
+
+
+def test_standalone_courtesy_does_not_consume_pending_clarification_or_replace_topic():
+    from app.services.conversation_dialogue_manager import advance_dialogue_state
+
+    prior = {
+        "schema_version": 2,
+        "active_topic_message_id": "topic-1",
+        "active_topic_status": "active",
+        "active_topic_started_at": "2026-12-17T08:00:00Z",
+        "pending_clarification": {
+            "message_id": "assistant-question",
+            "topic_message_id": "topic-1",
+            "asked_at": "2026-12-17T08:01:00Z",
+            "status": "awaiting_response",
+        },
+    }
+    intent = classify_turn_intent("Thanks.")
+    assert intent.category == "courtesy"
+    decision = decide_dialogue(intent, evidence_count=0, retrieval_complete=False)
+    assert decision.action == "conversational_acknowledgement"
+    state = advance_dialogue_state(
+        prior,
+        intent=intent,
+        decision=decision,
+        user_message_id="thanks-message",
+        assistant_message_id="assistant-thanks",
+        timestamp="2026-12-17T08:02:00Z",
+    )
+    assert state["active_topic_message_id"] == "topic-1"
+    assert state["active_topic_status"] == "active"
+    assert state["pending_clarification"]["message_id"] == "assistant-question"
+    assert state["pending_clarification"]["status"] == "awaiting_response"
+
+
+def test_courtesy_prefix_does_not_hide_a_real_topic_switch():
+    result = classify_turn_intent("Thanks, I have a different question about the appointment.")
+    assert result.category == "topic_switch"
