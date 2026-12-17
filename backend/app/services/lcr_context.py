@@ -5042,7 +5042,24 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                         .get("truncated_sections", []) or []
                     )
                 ),
-                "trajectory_candidates": (context.get("historical_understanding") or {}).get("trajectory_candidates", [])[:2],
+                "trajectory_candidates": [
+                    {
+                        key: item.get(key)
+                        for key in (
+                            "status", "start_event_day", "end_event_day", "event_day_span",
+                            "distinct_event_days", "distinct_attributes", "direction",
+                            "direction_basis", "supporting_record_count",
+                        )
+                        if key in item
+                    } | {
+                        "supporting_record_ids": list(item.get("supporting_record_ids") or [])[:5],
+                        "relationship_established": False,
+                        "causation_established": False,
+                    }
+                    for item in (
+                        (context.get("historical_understanding") or {}).get("trajectory_candidates", []) or []
+                    )[:2] if isinstance(item, dict)
+                ],
                 "conflicts": (context.get("historical_understanding") or {}).get("conflicts", [])[:3],
                 "corrections": (context.get("historical_understanding") or {}).get("corrections", [])[:3],
                 "missing_information": (context.get("historical_understanding") or {}).get("missing_information", [])[:4],
