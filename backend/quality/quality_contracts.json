@@ -470,7 +470,8 @@
         "broad_care_journey_questions_trigger_longitudinal_retrieval",
         "broad_care_journey_recall_includes_same_caregiver_cross_session_dialogue",
         "person_understanding_context_rejects_cross_recipient_projection",
-        "longitudinal_projection_and_person_understanding_are_humanized_before_inference"
+        "longitudinal_projection_and_person_understanding_are_humanized_before_inference",
+        "broad_care_journey_recall_includes_current_significance_candidates"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -505,7 +506,8 @@
         "backend/tests/test_companion_phase4_context.py::test_broad_care_journey_questions_trigger_historical_projection",
         "backend/tests/test_companion_response_contract.py::test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue",
         "backend/tests/test_companion_phase4_context.py::test_person_understanding_context_rejects_mismatched_recipient_scope",
-        "backend/tests/test_companion_response_contract.py::test_longitudinal_and_person_understanding_context_are_humanized_for_model_input"
+        "backend/tests/test_companion_response_contract.py::test_longitudinal_and_person_understanding_context_are_humanized_for_model_input",
+        "backend/tests/test_companion_phase4_context.py::test_care_journey_recall_includes_latest_lineage_checked_significance_candidates"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -580,6 +582,9 @@
         ],
         "longitudinal_projection_and_person_understanding_are_humanized_before_inference": [
           "backend/tests/test_companion_response_contract.py::test_longitudinal_and_person_understanding_context_are_humanized_for_model_input"
+        ],
+        "broad_care_journey_recall_includes_current_significance_candidates": [
+          "backend/tests/test_companion_phase4_context.py::test_care_journey_recall_includes_latest_lineage_checked_significance_candidates"
         ]
       },
       "uncovered_failure_modes": []
