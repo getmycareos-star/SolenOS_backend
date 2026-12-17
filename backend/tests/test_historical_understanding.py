@@ -1447,21 +1447,21 @@ def test_has_more_overrides_inconsistent_complete_flags_for_decision_history():
 def test_multi_day_trajectory_groups_only_explicit_same_subject_records_and_keeps_direction_unknown():
     rows = [
         {
-            "id": "sleep-day-1", "event_type": "daily_observation", "status": "recorded",
+            "id": "sleep-day-1", "event_type": "sleep", "status": "recorded",
             "title": "Sleeping more than usual", "description": "Unusually tired",
             "subject_type": "person", "subject_id": "person-a",
             "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
             "recorded_at": "2026-12-01T09:00:00+00:00",
         },
         {
-            "id": "appetite-day-2", "event_type": "daily_observation", "status": "recorded",
+            "id": "appetite-day-2", "event_type": "appetite", "status": "recorded",
             "title": "Ate very little", "description": "Barely ate lunch",
             "subject_type": "person", "subject_id": "person-a",
             "occurred_at": "2026-12-02T12:00:00+00:00", "occurred_at_precision": "exact",
             "recorded_at": "2026-12-02T13:00:00+00:00",
         },
         {
-            "id": "mobility-other-person", "event_type": "daily_observation", "status": "recorded",
+            "id": "mobility-other-person", "event_type": "mobility", "status": "recorded",
             "title": "Walking became difficult", "description": "Needed help walking",
             "subject_type": "person", "subject_id": "person-b",
             "occurred_at": "2026-12-03T12:00:00+00:00", "occurred_at_precision": "exact",
@@ -1480,7 +1480,7 @@ def test_multi_day_trajectory_groups_only_explicit_same_subject_records_and_keep
     assert trajectory["subject_id"] == "person-a"
     assert trajectory["start_event_day"] == "2026-12-01"
     assert trajectory["end_event_day"] == "2026-12-02"
-    assert trajectory["distinct_attributes"] == ["daily_observation"]
+    assert trajectory["distinct_attributes"] == ["appetite", "sleep"]
     assert set(trajectory["supporting_record_ids"]) == {"sleep-day-1", "appetite-day-2"}
     assert trajectory["direction"] == "not_established"
     assert trajectory["relationship_established"] is False
