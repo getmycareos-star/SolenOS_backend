@@ -2266,3 +2266,31 @@ def test_companion_person_voice_context_rejects_stale_incomplete_and_unreviewed_
     ]}}}
     result = extract_person_identity_context_records(context)
     assert [item["source_id"] for item in result] == ["voice-current"]
+
+
+
+def test_person_understanding_context_rejects_mismatched_recipient_scope():
+    from app.services.companion_phase4 import build_person_understanding_context_line
+
+    projection = {
+        "person_id": "person-b",
+        "status": "partial",
+        "dimensions": {},
+        "wellbeing_intelligence": {},
+        "functional_ability_intelligence": {},
+    }
+    assert build_person_understanding_context_line(
+        person_id="person-a",
+        shared_lcr_context={
+            "retrieval_contract": {"person_scope": "person-a"},
+            "person_understanding": projection,
+        },
+    ) is None
+    assert build_person_understanding_context_line(
+        person_id="person-b",
+        shared_lcr_context={
+            "retrieval_contract": {"person_scope": "person-a"},
+            "person_understanding": projection,
+        },
+    ) is None
+
