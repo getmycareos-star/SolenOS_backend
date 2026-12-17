@@ -2173,7 +2173,7 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         person_id="person-edge-loader",
         changed_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
         payload={
-            "attachedEvidenceIds": ["evidence-workspace"],
+            "attachedEvidenceIds": ["evidence-workspace", "evidence-workspace-stale"],
             "healthcareInteraction": {
                 "source_document_id": "evidence-workspace-nested",
                 "investigations": [{"id": "lab-1", "evidence_ids": ["evidence-workspace-nested-2"]}],
@@ -2202,8 +2202,16 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         target_type="care_event",
         target_id="event-root",
     )
+    stale_workspace_evidence_dependency = SimpleNamespace(
+        id="workspace-stale-evidence-dependency",
+        source_type="appointment_workspace_record",
+        source_id="workspace-record-dependent",
+        relationship_type="uses_as_evidence",
+        target_type="evidence",
+        target_id="evidence-workspace-stale",
+    )
     db = _session({
-        CareRecordRelationship: [workspace_event_dependency],
+        CareRecordRelationship: [workspace_event_dependency, stale_workspace_evidence_dependency],
         AppointmentWorkspaceRecord: [workspace_record],
         CareAssertion: [assertion],
         EvidenceClaimDependency: [claim_dependency],
@@ -2262,6 +2270,14 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         "evidence", "evidence-workspace-nested-2",
     ) in pairs
     assert (
+        "appointment_workspace_revision", "workspace-revision-dependent", "uses_as_evidence",
+        "evidence", "evidence-workspace-stale",
+    ) in pairs
+    assert not (
+        "appointment_workspace_record", "workspace-record-dependent", "uses_as_evidence",
+        "evidence", "evidence-workspace-stale",
+    ) in pairs
+    assert (
         "appointment_workspace_record", "workspace-record-dependent", "uses_as_evidence",
         "evidence", "evidence-workspace-nested",
     ) in pairs
@@ -2308,6 +2324,17 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
     assert ("appointment_workspace_revision", "workspace-revision-dependent") in nested_impacted_pairs
     assert ("open_loop_record", "follow-up-loop-dependent") in nested_impacted_pairs
     assert nested_evidence_impact["impact_complete"] is True
+
+    historical_evidence_impact = execution.build_typed_record_dependency_impact(
+        edges, "evidence", "evidence-workspace-stale",
+    )
+    historical_impacted_pairs = {
+        (item["record_type"], item["record_id"])
+        for item in historical_evidence_impact["impacted_records"]
+    }
+    assert ("appointment_workspace_revision", "workspace-revision-dependent") in historical_impacted_pairs
+    assert ("appointment_workspace_record", "workspace-record-dependent") not in historical_impacted_pairs
+    assert historical_evidence_impact["impact_complete"] is True
 
 
 def test_completed_correction_reports_downstream_review_required_without_claiming_consumers_are_reassessed(monkeypatch):
