@@ -205,36 +205,23 @@ def _handoff_snapshot_dependency_edges(
     return edges, incomplete
 
 
-def _appointment_workspace_revision_dependency_edges(
-    revision: Any,
+def _workspace_payload_evidence_dependency_edges(
+    *,
+    source_type: str,
+    source_id: str,
+    payload: Any,
 ) -> tuple[list[Any], bool]:
-    """Bind an immutable appointment-workspace revision to its parent and sources."""
-    revision_id = str(getattr(revision, "id", "") or "").strip()
-    record_id = str(getattr(revision, "record_id", "") or "").strip()
-    if not revision_id or not record_id:
-        return [], True
-    edges = [SimpleNamespace(
-        id=f"appointment-workspace-revision-parent:{revision_id}",
-        source_type="appointment_workspace_revision",
-        source_id=revision_id,
-        relationship_type="derived_from",
-        target_type="appointment_workspace_record",
-        target_id=record_id,
-    )]
-    payload = getattr(revision, "payload", None)
+    """Extract only evidence references declared by the validated workspace schema."""
     if isinstance(payload, str):
         try:
             payload = json.loads(payload)
         except (TypeError, ValueError):
-            return edges, True
+            return [], True
     if not isinstance(payload, dict):
-        return edges, True
-    # Match the persisted workspace contract exactly. Evidence lineage is
-    # declared by root attachments or the structured healthcareInteraction
-    # fields validated at save time; arbitrary metadata is not a source link.
+        return [], True
+
     evidence_ids: set[str] = set()
     incomplete = False
-
     raw_attached = payload.get("attachedEvidenceIds", payload.get("attached_evidence_ids", []))
     if raw_attached is not None:
         if not isinstance(raw_attached, list):
@@ -285,16 +272,42 @@ def _appointment_workspace_revision_dependency_edges(
                     else:
                         incomplete = True
 
-    for evidence_id in sorted(evidence_ids):
-        edges.append(SimpleNamespace(
-            id=f"appointment-workspace-revision-evidence:{revision_id}:{evidence_id}",
-            source_type="appointment_workspace_revision",
-            source_id=revision_id,
+    edges = [
+        SimpleNamespace(
+            id=f"{source_type}-evidence:{source_id}:{evidence_id}",
+            source_type=source_type,
+            source_id=source_id,
             relationship_type="uses_as_evidence",
             target_type="evidence",
             target_id=evidence_id,
-        ))
+        )
+        for evidence_id in sorted(evidence_ids)
+    ]
     return edges, incomplete
+
+
+def _appointment_workspace_revision_dependency_edges(
+    revision: Any,
+) -> tuple[list[Any], bool]:
+    """Bind an immutable appointment-workspace revision to its parent and sources."""
+    revision_id = str(getattr(revision, "id", "") or "").strip()
+    record_id = str(getattr(revision, "record_id", "") or "").strip()
+    if not revision_id or not record_id:
+        return [], True
+    parent_edge = SimpleNamespace(
+        id=f"appointment-workspace-revision-parent:{revision_id}",
+        source_type="appointment_workspace_revision",
+        source_id=revision_id,
+        relationship_type="derived_from",
+        target_type="appointment_workspace_record",
+        target_id=record_id,
+    )
+    source_edges, incomplete = _workspace_payload_evidence_dependency_edges(
+        source_type="appointment_workspace_revision",
+        source_id=revision_id,
+        payload=getattr(revision, "payload", None),
+    )
+    return [parent_edge, *source_edges], incomplete
 
 
 def _dependency_consumer_kind(record_type: str) -> str:
@@ -395,6 +408,9 @@ def _load_correction_dependency_edges(
     handoff_revision_rows = db.query(HandoffDraftRevision).filter(
         HandoffDraftRevision.person_id == person_id,
     ).order_by(HandoffDraftRevision.created_at.asc(), HandoffDraftRevision.id.asc()).limit(bounded_limit + 1).all()
+    appointment_workspace_record_rows = db.query(AppointmentWorkspaceRecord).filter(
+        AppointmentWorkspaceRecord.person_id == person_id,
+    ).order_by(AppointmentWorkspaceRecord.updated_at.asc(), AppointmentWorkspaceRecord.id.asc()).limit(bounded_limit + 1).all()
     appointment_workspace_revision_rows = db.query(AppointmentWorkspaceRevision).filter(
         AppointmentWorkspaceRevision.person_id == person_id,
     ).order_by(AppointmentWorkspaceRevision.changed_at.asc(), AppointmentWorkspaceRevision.id.asc()).limit(bounded_limit + 1).all()
@@ -409,7 +425,7 @@ def _load_correction_dependency_edges(
             daily_intelligence_rows, significance_rows, action_outcome_rows,
             open_loop_rows, open_loop_dependency_rows, open_loop_intelligence_rows,
             handoff_draft_rows, handoff_revision_rows,
-            appointment_workspace_revision_rows,
+            appointment_workspace_record_rows, appointment_workspace_revision_rows,
         )
     )
     legacy_decision_edges: list[Any] = []
@@ -520,6 +536,42 @@ def _load_correction_dependency_edges(
         truncated = True
 
     edges: list[Any] = list(relationship_rows[:bounded_limit]) + legacy_decision_edges
+    existing_edge_keys = {
+        (
+            str(edge.source_type), str(edge.source_id), str(edge.relationship_type),
+            str(edge.target_type), str(edge.target_id),
+        )
+        for edge in edges
+    }
+    # The mutable workspace record is the caregiver-visible current view.
+    # Derive its current evidence edges from its current payload as well as
+    # retaining immutable revision edges. This repairs lineage for older
+    # records created before nested evidence relationships were persisted.
+    for workspace in appointment_workspace_record_rows[:bounded_limit]:
+        workspace_edges, workspace_incomplete = _workspace_payload_evidence_dependency_edges(
+            source_type="appointment_workspace_record",
+            source_id=str(workspace.id),
+            payload=workspace.payload,
+        )
+        if workspace.appointment_id:
+            workspace_edges.append(SimpleNamespace(
+                id=f"appointment-workspace-record-appointment:{workspace.id}:{workspace.appointment_id}",
+                source_type="appointment_workspace_record",
+                source_id=str(workspace.id),
+                relationship_type="depends_on",
+                target_type="appointment",
+                target_id=str(workspace.appointment_id),
+            ))
+        for edge in workspace_edges:
+            edge_key = (
+                str(edge.source_type), str(edge.source_id), str(edge.relationship_type),
+                str(edge.target_type), str(edge.target_id),
+            )
+            if edge_key not in existing_edge_keys:
+                edges.append(edge)
+                existing_edge_keys.add(edge_key)
+        truncated = truncated or workspace_incomplete
+
     for revision in appointment_workspace_revision_rows[:bounded_limit]:
         revision_edges, revision_incomplete = _appointment_workspace_revision_dependency_edges(revision)
         edges.extend(revision_edges)
