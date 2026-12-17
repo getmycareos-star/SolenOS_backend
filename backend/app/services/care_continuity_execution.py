@@ -2662,10 +2662,10 @@ def recover_pending_situation_captures(
             marker_id = str(getattr(marker, "id", None) or f"object:{id(marker)}")
             if marker_id in visited_marker_ids:
                 continue
-            visited_marker_ids.add(marker_id)
-            scanned += 1
             if len(recovered) >= bounded_limit:
                 break
+            visited_marker_ids.add(marker_id)
+            scanned += 1
             refs = marker.source_refs if isinstance(marker.source_refs, dict) else {}
             event_ids = [
                 str(value) for value in (refs.get("source_event_ids") or []) if value
