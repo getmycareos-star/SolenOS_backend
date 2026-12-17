@@ -478,7 +478,8 @@
         "semantic_relationship_context_excludes_dependency_blocked_or_retired_sources",
         "semantic_relationship_context_requires_authenticated_person_scope",
         "multi_week_trajectory_bounds_are_preserved_in_companion_context",
-        "person_understanding_integrates_person_scoped_longitudinal_trajectory_provenance"
+        "person_understanding_integrates_person_scoped_longitudinal_trajectory_provenance",
+        "person_understanding_trajectory_survives_prompt_budget_compaction"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -487,7 +488,8 @@
         "backend/tests/test_qwen_operational_grounding.py",
         "backend/tests/test_unified_lcr_retrieval.py",
         "backend/tests/test_companion_phase4_context.py",
-        "backend/tests/test_unified_lcr_temporal_intent.py"
+        "backend/tests/test_unified_lcr_temporal_intent.py",
+        "backend/tests/test_person_understanding.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -519,7 +521,8 @@
         "backend/tests/test_companion_phase4_context.py::test_longitudinal_conflicts_preserve_distinct_reporters_without_account_ids",
         "backend/tests/test_companion_phase4_context.py::test_semantic_relationship_context_connects_reports_without_promoting_them_to_facts",
         "backend/tests/test_companion_response_contract.py::test_semantic_relationship_context_is_humanized_without_internal_identifiers",
-        "backend/tests/test_companion_phase4_context.py::test_person_understanding_companion_context_carries_trajectory_provenance"
+        "backend/tests/test_companion_phase4_context.py::test_person_understanding_companion_context_carries_trajectory_provenance",
+        "backend/tests/test_person_understanding.py::test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_status"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -619,6 +622,9 @@
         ],
         "person_understanding_integrates_person_scoped_longitudinal_trajectory_provenance": [
           "backend/tests/test_companion_phase4_context.py::test_person_understanding_companion_context_carries_trajectory_provenance"
+        ],
+        "person_understanding_trajectory_survives_prompt_budget_compaction": [
+          "backend/tests/test_person_understanding.py::test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_status"
         ]
       },
       "uncovered_failure_modes": []
@@ -858,7 +864,8 @@
         "safety_projection_drops_source_report_time_or_linked_evidence_lineage",
         "multi_day_trajectory_requires_same_subject_dated_evidence_and_preserves_uncertainty",
         "trajectory_direction_requires_repeated_explicit_non_negated_source_language",
-        "multi_week_trajectory_continues_across_adjacent_event_gaps_without_unbounded_windows"
+        "multi_week_trajectory_continues_across_adjacent_event_gaps_without_unbounded_windows",
+        "person_understanding_integrates_only_same_person_longitudinal_trajectories"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -871,7 +878,8 @@
         "backend/tests/test_safety_vulnerability_intelligence.py",
         "backend/tests/test_safety_vulnerability_intelligence_postgres.py",
         "backend/tests/test_companion_phase4_context.py",
-        "backend/tests/test_companion_response_contract.py"
+        "backend/tests/test_companion_response_contract.py",
+        "backend/tests/test_person_understanding.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -899,7 +907,8 @@
         "backend/tests/test_companion_response_contract.py::test_temporal_history_page_collector_merges_pages_and_marks_complete",
         "backend/tests/test_historical_understanding.py::test_trajectory_candidates_prioritize_most_recent_windows",
         "backend/tests/test_historical_understanding.py::test_trajectory_direction_requires_explicit_wording_on_multiple_event_days",
-        "backend/tests/test_historical_understanding.py::test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_span"
+        "backend/tests/test_historical_understanding.py::test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_span",
+        "backend/tests/test_person_understanding.py::test_person_understanding_integrates_same_person_longitudinal_trajectory_candidates"
       ],
       "known_gaps": [
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
@@ -955,6 +964,9 @@
         ],
         "multi_week_trajectory_continues_across_adjacent_event_gaps_without_unbounded_windows": [
           "backend/tests/test_historical_understanding.py::test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_span"
+        ],
+        "person_understanding_integrates_only_same_person_longitudinal_trajectories": [
+          "backend/tests/test_person_understanding.py::test_person_understanding_integrates_same_person_longitudinal_trajectory_candidates"
         ]
       },
       "uncovered_failure_modes": []
