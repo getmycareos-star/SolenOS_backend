@@ -2466,6 +2466,14 @@ def test_person_understanding_companion_context_carries_trajectory_provenance():
     assert {"sleep-1", "appetite-2", "mobility-3"}.issubset(
         set(record["supporting_source_ids"])
     )
+    from app.services.companion_phase4 import build_companion_phase4_context_manifest
+    manifest = build_companion_phase4_context_manifest(
+        "Mum has been sleeping more and eating less.", [line],
+    )
+    assert manifest["person_understanding"]["projection_status"] == "partial"
+    assert {"sleep-1", "appetite-2", "mobility-3"}.issubset(
+        set(manifest["person_understanding"]["supporting_source_ids"])
+    )
 
 
 def test_longitudinal_conflicts_preserve_distinct_reporters_without_account_ids():
