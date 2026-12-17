@@ -63,3 +63,61 @@ def authorize_companion_scope(
         access_grant=access_grant,
         can_view_documents=can_view_documents,
     )
+
+
+async def resolve_or_create_conversation_session(
+    db: Any,
+    request: Any,
+    *,
+    person_id: str,
+    caregiver_id: str,
+    requested_session_id: str | None,
+    first_message: str,
+) -> Any:
+    """Resolve only an active session in this exact scope or persist a new one."""
+    import asyncio
+    import logging
+
+    from fastapi import HTTPException
+    from app.models.collaboration import ConversationSession
+
+    logger = logging.getLogger(__name__)
+    if requested_session_id:
+        session = db.query(ConversationSession).filter_by(
+            id=requested_session_id,
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            status="active",
+        ).first()
+        if session is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Active conversation not found for this care record",
+            )
+        return session
+
+    session = ConversationSession(
+        person_id=person_id,
+        caregiver_id=caregiver_id,
+        title=first_message[:80],
+    )
+    db.add(session)
+    db.flush()
+    db.refresh(session)
+    request.state.companion_new_session_id = str(session.id)
+    try:
+        # Persist before the route releases its read transaction and waits for
+        # the durable per-session turn lease.
+        if await request.is_disconnected():
+            db.rollback()
+            raise asyncio.CancelledError
+        db.commit()
+        db.refresh(session)
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Companion conversation session failed to persist")
+        raise HTTPException(
+            status_code=503,
+            detail="Companion conversation could not be confirmed as persisted. No saved response is confirmed; please retry.",
+        ) from exc
+    return session
