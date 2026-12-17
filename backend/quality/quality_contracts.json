@@ -495,7 +495,8 @@
         "person_understanding_trajectory_preserves_timezone_and_chronology_basis",
         "temporal_cooccurrence_not_presented_as_established_relationship",
         "vague_recurrence_retrieves_prior_dialogue_without_irrelevant_lexical_filtering",
-        "companion_receives_current_cide_decisions_as_advisory_significance_context"
+        "companion_receives_current_cide_decisions_as_advisory_significance_context",
+        "cide_significance_context_has_prompt_priority_over_optional_person_voice_context"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -704,6 +705,9 @@
         ],
         "companion_receives_current_cide_decisions_as_advisory_significance_context": [
           "backend/tests/test_companion_phase4_context.py::test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_returned"
+        ],
+        "cide_significance_context_has_prompt_priority_over_optional_person_voice_context": [
+          "backend/tests/test_companion_response_contract.py::test_longitudinal_understanding_has_prompt_priority_over_optional_derived_context"
         ]
       },
       "uncovered_failure_modes": []
