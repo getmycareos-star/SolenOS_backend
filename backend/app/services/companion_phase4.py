@@ -2230,11 +2230,19 @@ def build_companion_phase4_context_manifest(
                     value = str(item["record_id"])
                     if value not in longitudinal_source_ids:
                         longitudinal_source_ids.append(value)
-            for group in ("documented_recurrence_candidates", "documented_value_change_candidates"):
+            for group in (
+                "documented_recurrence_candidates",
+                "documented_value_change_candidates",
+                "multi_day_trajectory_candidates",
+            ):
                 for item in record.get(group, []) or []:
                     if not isinstance(item, dict):
                         continue
-                    keys = ("supporting_record_ids",) if group == "documented_recurrence_candidates" else ("earlier_record_ids", "later_record_ids")
+                    keys = (
+                        ("supporting_record_ids",)
+                        if group in {"documented_recurrence_candidates", "multi_day_trajectory_candidates"}
+                        else ("earlier_record_ids", "later_record_ids")
+                    )
                     for key in keys:
                         for source_id in item.get(key, []) or []:
                             value = str(source_id)
