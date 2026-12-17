@@ -4051,21 +4051,21 @@ def test_structured_healthcare_item_evidence_must_belong_to_authenticated_person
         "payload": {
             "unrelatedMetadata": {"evidence_ids": [foreign_id]},
             "healthcareInteraction": {
-            "type": "consultation",
-            "source_document_id": own_id,
-            "investigations": [{
-                "id": "own-lab-result",
-                "name": "Blood test",
-                "status": "result_available",
-                "evidence_ids": [own_id],
-            }],
-            "questions": [{
-                "id": "own-consultation-question",
-                "question": "When will the result be ready?",
-                "status": "awaiting_response",
-                "evidence_ids": [own_id],
-            }],
-        }},
+                "type": "consultation",
+                "source_document_id": own_id,
+                "investigations": [{
+                    "id": "own-lab-result",
+                    "name": "Blood test",
+                    "status": "result_available",
+                    "evidence_ids": [own_id],
+                }],
+                "questions": [{
+                    "id": "own-consultation-question",
+                    "question": "When will the result be ready?",
+                    "status": "awaiting_response",
+                    "evidence_ids": [own_id],
+                }],
+            },
         },
     })
     assert own.status_code == 201, own.text
