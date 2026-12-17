@@ -189,3 +189,6 @@ This is a material extraction, but it is not the full requested extraction. The 
 - No live Qwen, Claude, or GPT provider calls were made. Live parity, timeout/outage behaviour, malformed provider envelopes, refusals, and model-specific drift remain unverified.
 - No local pytest/Ruff run, browser end-to-end run, production deployment, or clinical validation is claimed.
 
+
+- Deterministic caregiver identity and privacy answers have been extracted from collaboration.py into conversation_identity.py. The route delegates those questions to a provider-independent service; regression tests now import the service directly.
+- Response-schema validation also rejects numeric bounds that overflow the validator's finite-number check, with a dedicated regression case.
