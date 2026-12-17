@@ -1490,6 +1490,69 @@ def test_multi_day_trajectory_groups_same_subject_records_and_keeps_direction_un
     assert "private-caregiver-account-id" not in str(trajectory)
 
 
+
+def test_four_day_caregiver_scenario_reconstructs_one_uncertain_care_journey():
+    rows = [
+        {
+            "id": "day-1-fatigue", "event_type": "energy", "status": "recorded",
+            "title": "Unusually tired", "description": "Mum has been unusually tired today.",
+            "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": "2026-12-01T10:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-01T19:00:00+00:00",
+        },
+        {
+            "id": "day-2-appetite", "event_type": "appetite", "status": "recorded",
+            "title": "Barely ate", "description": "She barely ate anything today.",
+            "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": "2026-12-02T13:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-03T08:00:00+00:00",
+        },
+        {
+            "id": "day-2-sleep", "event_type": "sleep", "status": "recorded",
+            "title": "Slept most of afternoon", "description": "She spent most of the afternoon sleeping.",
+            "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": "2026-12-02T15:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-03T08:05:00+00:00",
+        },
+        {
+            "id": "day-3-mobility", "event_type": "mobility", "status": "recorded",
+            "title": "Difficulty getting out of bed", "description": "She did not want to get out of bed and remained weak.",
+            "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": "2026-12-03T08:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-03T09:00:00+00:00",
+        },
+        {
+            "id": "day-4-appetite", "event_type": "appetite", "status": "recorded",
+            "title": "Appetite still reduced", "description": "She seems a little better today but is still not eating properly.",
+            "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": "2026-12-04T12:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-04T18:00:00+00:00",
+        },
+    ]
+    result = build_historical_understanding({
+        "retrieval_contract": {"person_scope": "person-a"},
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+
+    assert len(result["trajectory_candidates"]) == 1
+    trajectory = result["trajectory_candidates"][0]
+    assert trajectory["subject_id"] == "person-a"
+    assert trajectory["start_event_day"] == "2026-12-01"
+    assert trajectory["end_event_day"] == "2026-12-04"
+    assert trajectory["distinct_event_days"] == 4
+    assert trajectory["distinct_attributes"] == ["appetite", "energy", "mobility", "sleep"]
+    assert set(trajectory["supporting_record_ids"]) == {
+        "day-1-fatigue", "day-2-appetite", "day-2-sleep",
+        "day-3-mobility", "day-4-appetite",
+    }
+    assert trajectory["direction"] == "not_established"
+    assert trajectory["relationship_established"] is False
+    assert trajectory["causation_established"] is False
+    assert result["evidence"][0]["event_time"] != result["evidence"][0]["recorded_at"]
+
 def test_daily_care_events_use_authenticated_lcr_person_scope_when_event_schema_has_no_subject_columns():
     rows = [
         {
