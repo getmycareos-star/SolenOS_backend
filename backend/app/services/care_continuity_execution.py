@@ -229,60 +229,78 @@ def _appointment_workspace_revision_dependency_edges(
             return edges, True
     if not isinstance(payload, dict):
         return edges, True
-    # Workspace payloads contain both top-level attachments and nested
-    # healthcare-interaction evidence (consultations, investigations,
-    # referrals, questions, recommendations and discharge instructions).
-    # Walk only explicit evidence/appointment reference fields: never infer
-    # lineage from arbitrary strings or human-readable narrative.
+    # Match the persisted workspace contract exactly. Evidence lineage is
+    # declared by root attachments or the structured healthcareInteraction
+    # fields validated at save time; arbitrary metadata is not a source link.
     evidence_ids: set[str] = set()
     appointment_ids: set[str] = set()
     incomplete = False
-    evidence_list_keys = {
-        "attachedevidenceids", "attached_evidence_ids",
-        "evidenceids", "evidence_ids",
-        "sourcedocumentids", "source_document_ids",
-    }
-    evidence_single_keys = {"evidenceid", "evidence_id", "sourcedocumentid", "source_document_id"}
-    appointment_keys = {"appointmentid", "appointment_id"}
-    stack = [payload]
-    while stack:
-        current = stack.pop()
-        if isinstance(current, dict):
-            for raw_key, value in current.items():
-                key = str(raw_key).casefold()
-                if key in evidence_list_keys or key in evidence_single_keys:
-                    if value is None:
-                        values = []
-                    elif key in evidence_list_keys:
-                        if not isinstance(value, list):
-                            incomplete = True
-                            values = []
-                        else:
-                            values = value
-                    else:
-                        if isinstance(value, list):
-                            values = value
-                        elif isinstance(value, str):
-                            values = [value]
-                        else:
-                            incomplete = True
-                            values = []
-                    for candidate in values:
-                        if isinstance(candidate, str) and candidate.strip():
-                            evidence_ids.add(candidate.strip())
-                        else:
-                            incomplete = True
-                elif key in appointment_keys:
-                    if value is None:
-                        continue
-                    if isinstance(value, str) and value.strip():
-                        appointment_ids.add(value.strip())
+    for key in ("appointmentId", "appointment_id"):
+        value = payload.get(key)
+        if value is None:
+            continue
+        if isinstance(value, str) and value.strip():
+            appointment_ids.add(value.strip())
+        else:
+            incomplete = True
+
+    raw_attached = payload.get("attachedEvidenceIds", payload.get("attached_evidence_ids", []))
+    if raw_attached is not None:
+        if not isinstance(raw_attached, list):
+            incomplete = True
+        else:
+            for value in raw_attached:
+                if isinstance(value, str) and value.strip():
+                    evidence_ids.add(value.strip())
+                else:
+                    incomplete = True
+
+    interaction = payload.get("healthcareInteraction", payload.get("healthcare_interaction"))
+    if interaction is not None and not isinstance(interaction, dict):
+        incomplete = True
+    if isinstance(interaction, dict):
+        for key in ("appointmentId", "appointment_id"):
+            value = interaction.get(key)
+            if value is None:
+                continue
+            if isinstance(value, str) and value.strip():
+                appointment_ids.add(value.strip())
+            else:
+                incomplete = True
+        source_document_id = interaction.get("source_document_id")
+        if source_document_id is not None:
+            if isinstance(source_document_id, str) and source_document_id.strip():
+                evidence_ids.add(source_document_id.strip())
+            else:
+                incomplete = True
+        for collection in ("recommendations", "investigations", "referrals", "discharge_instructions", "questions"):
+            items = interaction.get(collection)
+            if items is None:
+                continue
+            if not isinstance(items, list):
+                incomplete = True
+                continue
+            for item in items:
+                if not isinstance(item, dict):
+                    incomplete = True
+                    continue
+                item_source_document_id = item.get("source_document_id")
+                if item_source_document_id is not None:
+                    if isinstance(item_source_document_id, str) and item_source_document_id.strip():
+                        evidence_ids.add(item_source_document_id.strip())
                     else:
                         incomplete = True
-                if isinstance(value, (dict, list)):
-                    stack.append(value)
-        elif isinstance(current, list):
-            stack.extend(current)
+                item_evidence_ids = item.get("evidence_ids")
+                if item_evidence_ids is None:
+                    continue
+                if not isinstance(item_evidence_ids, list):
+                    incomplete = True
+                    continue
+                for evidence_id in item_evidence_ids:
+                    if isinstance(evidence_id, str) and evidence_id.strip():
+                        evidence_ids.add(evidence_id.strip())
+                    else:
+                        incomplete = True
 
     for appointment_id in sorted(appointment_ids):
         edges.append(SimpleNamespace(
