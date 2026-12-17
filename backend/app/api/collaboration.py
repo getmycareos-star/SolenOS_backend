@@ -4149,7 +4149,14 @@ def _humanize_model_context_line(line: str) -> str:
             str(value),
             flags=re.IGNORECASE,
         )
-        parts.append(f"{label_text}: {value_text[:500]}")
+        value_limit = (
+            220 if source_type == "longitudinal_care_understanding"
+            else 160 if source_type == "person_understanding_context"
+            else 500
+        )
+        if len(value_text) > value_limit:
+            value_text = value_text[:value_limit] + " … [truncated]"
+        parts.append(f"{label_text}: {value_text}")
     if str(payload.get("source_type") or "") == "caregiver_question_queue":
         for key, label_text in (
             ("question", "approved caregiver question"),
