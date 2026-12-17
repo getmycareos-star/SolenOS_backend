@@ -1547,6 +1547,30 @@ def test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_reco
     assert result["trajectory_candidates"] == []
 
 
+def test_trajectory_candidates_prioritize_most_recent_windows():
+    rows = []
+    for subject_id, start_day in (("older-person", 1), ("current-person", 10)):
+        for day, domain in ((start_day, "sleep"), (start_day + 1, "appetite")):
+            rows.append({
+                "id": f"{subject_id}-{domain}", "event_type": domain, "status": "recorded",
+                "title": f"{domain} observation", "subject_type": "person",
+                "subject_id": subject_id,
+                "occurred_at": f"2026-12-{day:02d}T08:00:00+00:00",
+                "occurred_at_precision": "exact",
+                "recorded_at": f"2026-12-{day:02d}T09:00:00+00:00",
+            })
+    result = build_historical_understanding({
+        "retrieval_contract": {"person_scope": "authenticated-person"},
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+    assert [item["subject_id"] for item in result["trajectory_candidates"]] == [
+        "current-person", "older-person",
+    ]
+
+
 def test_trajectory_candidates_are_bounded_and_report_presentation_truncation():
     rows = []
     for i in range(15):
