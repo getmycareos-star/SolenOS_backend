@@ -1016,6 +1016,7 @@ def build_unified_lcr_context(
     temporal_query: str | None = None,
     reference_time: datetime | None = None,
     conversation_limit: int = MAX_CONVERSATION_CONTEXT_ITEMS,
+    include_recent_conversation_context: bool = False,
     include_all_history: bool = False,
     source_offsets: dict[str, int] | None = None,
     only_sources: set[str] | None = None,
@@ -1089,9 +1090,12 @@ def build_unified_lcr_context(
         db,
         person_id=str(person_id),
         caregiver_id=str(caregiver_id),
-        query=query,
+        # For a newly reported care change, retrieve the recent same-caregiver
+        # dialogue even when the wording differs from earlier updates. These
+        # messages remain conversational context only, never care evidence.
+        query=None if include_recent_conversation_context else query,
         limit=conversation_limit,
-        temporal_window=temporal_window,
+        temporal_window=temporal_window if not include_recent_conversation_context else None,
     )
     context.setdefault("sources", {})["companion_conversation"] = conversation
     context["source_status"] = {
@@ -1104,6 +1108,7 @@ def build_unified_lcr_context(
         "caregiver_scope_applied": True,
         "document_permission_applied": bool(can_view_documents),
         "conversation_is_evidence": False,
+        "recent_conversation_context_requested": bool(include_recent_conversation_context),
         "authoritative_record": "care_assertions_and_canonical_lcr_sources",
         "retrieval_is_bounded": True,
         "full_source_scan_requested": bool(include_all_history),
