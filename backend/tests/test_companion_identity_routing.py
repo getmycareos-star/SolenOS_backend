@@ -1,9 +1,9 @@
 import pytest
 from pathlib import Path
 
-from app.api.collaboration import (
-    _companion_identity_direct_answer,
-    _is_companion_identity_question,
+from app.services.conversation_identity import (
+    companion_identity_direct_answer,
+    is_companion_identity_question,
 )
 
 
@@ -57,7 +57,7 @@ from app.api.collaboration import (
     ],
 )
 def test_explicit_product_identity_questions_are_classified_without_care_history(question):
-    assert _is_companion_identity_question(question)
+    assert is_companion_identity_question(question)
 
 
 @pytest.mark.parametrize(
@@ -80,7 +80,7 @@ def test_explicit_product_identity_questions_are_classified_without_care_history
     ],
 )
 def test_care_questions_are_not_misclassified_as_product_identity(question):
-    assert not _is_companion_identity_question(question)
+    assert not is_companion_identity_question(question)
 
 
 @pytest.mark.parametrize(
@@ -125,30 +125,30 @@ def test_care_questions_are_not_misclassified_as_product_identity(question):
 def test_identity_answers_use_plain_caregiver_language(question):
     from app.services.caregiver_language_boundary import caregiver_language_violations
 
-    answer = _companion_identity_direct_answer(question)
+    answer = companion_identity_direct_answer(question)
     assert isinstance(answer, str) and answer.strip()
     assert caregiver_language_violations(answer) == ()
 
 
 def test_identity_answers_use_the_care_assistant_name_and_provider_neutral_explanation():
-    assert _companion_identity_direct_answer("Who are you?") == (
+    assert companion_identity_direct_answer("Who are you?") == (
         "I'm the Care Assistant from SolenOS."
     )
-    assert _companion_identity_direct_answer("Which model powers you?") == (
+    assert companion_identity_direct_answer("Which model powers you?") == (
         "I'm the Care Assistant from SolenOS. The AI technology behind me can change, "
         "but my role and the way I handle your care information stay the same."
     )
 
 
 def test_identity_answer_does_not_read_qwen_configuration(monkeypatch):
-    import app.api.collaboration as collaboration
+    import app.services.qwen_gateway as qwen_gateway
 
     monkeypatch.setattr(
-        collaboration,
+        qwen_gateway,
         "get_ollama_config",
         lambda: (_ for _ in ()).throw(AssertionError("identity answers must not depend on Qwen")),
     )
-    assert collaboration._companion_identity_direct_answer("Which model powers you?").startswith(
+    assert companion_identity_direct_answer("Which model powers you?").startswith(
         "I'm the Care Assistant from SolenOS."
     )
 
@@ -160,7 +160,7 @@ def test_caregiver_identity_is_consistent_across_the_companion_route_source():
 
 
 def test_non_identity_care_question_has_no_product_identity_answer():
-    assert _companion_identity_direct_answer("What changed in Mum's sleep this week?") is None
+    assert companion_identity_direct_answer("What changed in Mum's sleep this week?") is None
 
 
 
