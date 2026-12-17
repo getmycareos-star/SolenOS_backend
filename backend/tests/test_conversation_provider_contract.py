@@ -261,3 +261,62 @@ def test_model_request_enforces_message_count_content_and_model_label_bounds():
             messages=[{"role": "user", "content": "x"}],
             requested_model="m" * 257,
         )
+
+
+
+@pytest.mark.parametrize(
+    ("provider_id", "policy_handling"),
+    [
+        ("qwen", "adapter"),
+        ("openai", "orchestrator"),
+        ("anthropic", "orchestrator"),
+    ],
+)
+def test_all_providers_share_solenos_identity_and_response_validation(
+    monkeypatch, provider_id, policy_handling,
+):
+    from app.services import conversation_orchestrator
+    from app.services.conversation_provider import (
+        ModelResponse,
+        ProviderCapabilities,
+    )
+    from app.services.solenos_communication_contract import apply_solenos_system_contract
+
+    observed = {}
+
+    class StubProvider:
+        capabilities = ProviderCapabilities()
+
+        def __init__(self):
+            self.provider_id = provider_id
+            self.solenos_policy_handling = policy_handling
+
+        def complete(self, request):
+            messages = [dict(message) for message in request.messages]
+            if self.solenos_policy_handling == "adapter":
+                messages = apply_solenos_system_contract(messages)
+            observed["messages"] = messages
+            return ModelResponse(
+                content="I'm the Care Assistant from SolenOS. I can help make sense of the care notes.",
+                provider=self.provider_id,
+                model=f"{self.provider_id}-test",
+            )
+
+    monkeypatch.setattr(
+        conversation_orchestrator,
+        "get_conversation_provider",
+        lambda: StubProvider(),
+    )
+    result = conversation_orchestrator.execute_conversation_turn(
+        messages=[
+            {"role": "system", "content": "Keep the answer brief and natural."},
+            {"role": "user", "content": "Who are you?"},
+        ],
+    )
+    system_text = "\\n".join(
+        message["content"] for message in observed["messages"] if message["role"] == "system"
+    )
+    assert result.content.startswith("I'm the Care Assistant from SolenOS.")
+    assert "Never say LCR or Living Care Record to caregivers" in system_text
+    assert "Do not expose technical language" in system_text
+    assert result.provider == provider_id
