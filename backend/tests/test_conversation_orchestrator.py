@@ -765,3 +765,55 @@ def test_dialogue_state_persists_only_the_explicitly_selected_clarification():
         assistant_asked_clarification=False,
     )
     assert no_question_state["pending_clarification"] is None
+
+
+
+def test_answering_a_pending_clarification_refreshes_the_active_topic_timestamp():
+    from app.services.conversation_dialogue_manager import advance_dialogue_state
+
+    intent = classify_turn_intent("Tuesday")
+    decision = decide_dialogue(intent, evidence_count=0, retrieval_complete=False)
+    state = advance_dialogue_state(
+        {
+            "schema_version": 2,
+            "active_topic_message_id": "topic-1",
+            "active_topic_status": "active",
+            "active_topic_started_at": "2026-12-01T09:00:00+00:00",
+            "active_topic_last_seen_at": "2026-12-01T09:00:00+00:00",
+            "pending_clarification": {
+                "message_id": "assistant-question-1",
+                "topic_message_id": "topic-1",
+                "asked_at": "2026-12-01T09:00:00+00:00",
+                "status": "awaiting_response",
+            },
+        },
+        intent=intent,
+        decision=decision,
+        user_message_id="user-answer-1",
+        timestamp="2026-12-17T09:00:00+00:00",
+    )
+    assert state["pending_clarification"]["status"] == "response_received"
+    assert state["active_topic_last_seen_at"] == "2026-12-17T09:00:00+00:00"
+
+
+def test_pending_clarification_with_missing_timestamp_expires_safely():
+    from app.services.conversation_dialogue_manager import expire_stale_dialogue_state
+
+    state = expire_stale_dialogue_state(
+        {
+            "schema_version": 2,
+            "active_topic_message_id": "topic-1",
+            "active_topic_status": "active",
+            "active_topic_started_at": "2026-12-16T09:00:00+00:00",
+            "active_topic_last_seen_at": "2026-12-16T09:00:00+00:00",
+            "pending_clarification": {
+                "message_id": "assistant-question-1",
+                "topic_message_id": "topic-1",
+                "asked_at": "not-a-timestamp",
+                "status": "awaiting_response",
+            },
+        },
+        now="2026-12-17T09:00:00+00:00",
+    )
+    assert state["pending_clarification"]["status"] == "expired"
+    assert state["active_topic_message_id"] == "topic-1"
