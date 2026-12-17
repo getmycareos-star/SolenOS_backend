@@ -1560,7 +1560,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     historical_projection_complete = not truncated_sections
     reproducibility = _build_source_snapshot_manifest(context)
     return {
-        "contract_version": "historical-understanding.v3-person-voice-attribution",
+        "contract_version": HISTORICAL_UNDERSTANDING_ALGORITHM_VERSION,
         "reproducibility": reproducibility,
         "query": (query or "")[:1000],
         "retrieval_status": (
