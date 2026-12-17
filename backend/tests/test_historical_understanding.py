@@ -1695,7 +1695,7 @@ def test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_s
             "id": "week-1-sleep", "event_type": "sleep", "status": "recorded",
             "title": "Sleeping much more than usual", "description": "Unusually tired.",
             "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
-            "recorded_at": "2026-12-01T09:00:00+00:00",
+            "recorded_at": "2026-12-12T09:00:00+00:00",
         },
         {
             "id": "week-2-appetite", "event_type": "appetite", "status": "recorded",
@@ -1726,8 +1726,13 @@ def test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_s
     assert trajectory["maximum_window_span_days"] == 90
     assert trajectory["distinct_attributes"] == ["appetite", "mobility", "sleep"]
     first_support = trajectory["supporting_records"][0]
+    second_support = trajectory["supporting_records"][1]
     assert first_support["event_time"].startswith("2026-12-01T08:00")
-    assert first_support["recorded_at"].startswith("2026-12-01T09:00")
+    assert first_support["recorded_at"].startswith("2026-12-12T09:00")
+    assert second_support["event_time"].startswith("2026-12-11T12:00")
+    assert second_support["recorded_at"].startswith("2026-12-11T13:00")
+    assert first_support["event_time"] < second_support["event_time"]
+    assert first_support["recorded_at"] > second_support["recorded_at"]
     assert trajectory["direction"] == "not_established"
     assert trajectory["relationship_established"] is False
     assert trajectory["causation_established"] is False
