@@ -2342,6 +2342,8 @@ def build_companion_phase4_context_manifest(
     coverage: dict[str, Any] | None = None
     longitudinal_coverage: dict[str, Any] | None = None
     longitudinal_source_ids: list[str] = []
+    person_understanding_status: str | None = None
+    person_understanding_source_ids: list[str] = []
     for line in context_lines or []:
         text = str(line or "").strip()
         if not text:
@@ -2354,7 +2356,13 @@ def build_companion_phase4_context_manifest(
             continue
         source_type = str(payload.get("source_type") or "")
         record = payload.get("record") if isinstance(payload.get("record"), dict) else {}
-        if source_type == "longitudinal_care_understanding":
+        if source_type == "person_understanding_context":
+            person_understanding_status = str(record.get("projection_status") or "unknown")
+            for source_id in record.get("supporting_source_ids", []) or []:
+                value = str(source_id)
+                if value and value not in person_understanding_source_ids:
+                    person_understanding_source_ids.append(value)
+        elif source_type == "longitudinal_care_understanding":
             longitudinal_coverage = {
                 "projection_status": record.get("projection_status"),
                 "event_range": record.get("event_range"),
@@ -2433,6 +2441,14 @@ def build_companion_phase4_context_manifest(
             "interpretation_limit": (
                 "Only explicit person-speaker attribution is eligible. Caregiver-reported expressions remain "
                 "caregiver-reported; missing records do not prove absence of a preference or wish."
+            ),
+        },
+        "person_understanding": {
+            "projection_status": person_understanding_status or "not_included",
+            "supporting_source_ids": person_understanding_source_ids[:20],
+            "interpretation_limit": (
+                "This is a derived summary. Its supporting IDs identify source material considered by the projection; "
+                "they do not make the projection an authoritative care fact."
             ),
         },
         "longitudinal_care_understanding": {
