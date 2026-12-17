@@ -2718,6 +2718,7 @@ def test_voice_and_text_companion_turns_share_the_same_longitudinal_lcr_context(
         ])
         db.commit()
         before_assertions = db.query(CareAssertion).filter_by(person_id=person_id).count()
+        before_events = db.query(CareEvent).filter_by(person_id=person_id).count()
 
     captured = []
 
@@ -2778,7 +2779,9 @@ def test_voice_and_text_companion_turns_share_the_same_longitudinal_lcr_context(
 
     with Session() as db:
         after_assertions = db.query(CareAssertion).filter_by(person_id=person_id).count()
+        after_events = db.query(CareEvent).filter_by(person_id=person_id).count()
     assert after_assertions == before_assertions
+    assert after_events == before_events
 
 
 def test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write(monkeypatch):
@@ -2846,6 +2849,7 @@ def test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write
 
     with Session() as db:
         before_assertions = db.query(CareAssertion).filter_by(person_id=person_id).count()
+        before_events = db.query(CareEvent).filter_by(person_id=person_id).count()
 
     response = client.post(
         "/api/v1/conversation/message",
@@ -2862,10 +2866,12 @@ def test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write
         ).order_by(ConversationMessage.created_at.desc()).first()
         metadata = json.loads(assistant_row.response_metadata_json)
         after_assertions = db.query(CareAssertion).filter_by(person_id=person_id).count()
+        after_events = db.query(CareEvent).filter_by(person_id=person_id).count()
 
     assert metadata["model_provider"] == "openai"
     assert metadata["model"] == "gpt-test-model"
     assert after_assertions == before_assertions
+    assert after_events == before_events
 
 
 
@@ -2935,6 +2941,7 @@ def test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_wr
 
     with Session() as db:
         before_assertions = db.query(CareAssertion).filter_by(person_id=person_id).count()
+        before_events = db.query(CareEvent).filter_by(person_id=person_id).count()
 
     response = client.post(
         "/api/v1/conversation/message",
@@ -2951,10 +2958,12 @@ def test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_wr
         ).order_by(ConversationMessage.created_at.desc()).first()
         metadata = json.loads(assistant_row.response_metadata_json)
         after_assertions = db.query(CareAssertion).filter_by(person_id=person_id).count()
+        after_events = db.query(CareEvent).filter_by(person_id=person_id).count()
 
     assert metadata["model_provider"] == "anthropic"
     assert metadata["model"] == "claude-test-model"
     assert after_assertions == before_assertions
+    assert after_events == before_events
 
 
 def test_pending_clarification_is_reused_in_next_turn_without_repeating_the_question(monkeypatch):
