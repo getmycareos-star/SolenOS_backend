@@ -1872,7 +1872,11 @@ def build_longitudinal_care_context_line(
     return (
         "Longitudinal care understanding from retrieved Living Care Record history "
         "(derived context; not a diagnosis or new care fact): "
-        + json.dumps(record, ensure_ascii=False, separators=(",", ":"), default=str)
+        + json.dumps({
+            "source_type": "longitudinal_care_understanding",
+            "source_id": "historical_understanding_projection",
+            "record": record,
+        }, ensure_ascii=False, separators=(",", ":"), default=str)
     )
 
 
@@ -2189,6 +2193,8 @@ def build_companion_phase4_context_manifest(
     assessment_ids: list[str] = []
     lineage: list[dict[str, Any]] = []
     coverage: dict[str, Any] | None = None
+    longitudinal_coverage: dict[str, Any] | None = None
+    longitudinal_source_ids: list[str] = []
     for line in context_lines or []:
         text = str(line or "").strip()
         if not text:
@@ -2201,7 +2207,34 @@ def build_companion_phase4_context_manifest(
             continue
         source_type = str(payload.get("source_type") or "")
         record = payload.get("record") if isinstance(payload.get("record"), dict) else {}
-        if source_type == "person_voice_context":
+        if source_type == "longitudinal_care_understanding":
+            longitudinal_coverage = {
+                "projection_status": record.get("projection_status"),
+                "event_range": record.get("event_range"),
+                "coverage": record.get("coverage"),
+                "current_message_is_lcr_evidence": record.get("current_message_is_lcr_evidence"),
+            }
+            for item in record.get("retrieved_historical_evidence", []) or []:
+                if isinstance(item, dict) and item.get("record_id"):
+                    value = str(item["record_id"])
+                    if value not in longitudinal_source_ids:
+                        longitudinal_source_ids.append(value)
+            for group in ("documented_recurrence_candidates", "documented_value_change_candidates"):
+                for item in record.get(group, []) or []:
+                    if not isinstance(item, dict):
+                        continue
+                    keys = ("supporting_record_ids",) if group == "documented_recurrence_candidates" else ("earlier_record_ids", "later_record_ids")
+                    for key in keys:
+                        for source_id in item.get(key, []) or []:
+                            value = str(source_id)
+                            if value and value not in longitudinal_source_ids:
+                                longitudinal_source_ids.append(value)
+            for item in record.get("correction_history", []) or []:
+                if isinstance(item, dict) and item.get("record_id"):
+                    value = str(item["record_id"])
+                    if value not in longitudinal_source_ids:
+                        longitudinal_source_ids.append(value)
+        elif source_type == "person_voice_context":
             voice_status = str(record.get("status") or "unknown")
             for item in record.get("records", []) or []:
                 if isinstance(item, dict) and item.get("source_id"):
@@ -2245,6 +2278,14 @@ def build_companion_phase4_context_manifest(
             "interpretation_limit": (
                 "Only explicit person-speaker attribution is eligible. Caregiver-reported expressions remain "
                 "caregiver-reported; missing records do not prove absence of a preference or wish."
+            ),
+        },
+        "longitudinal_care_understanding": {
+            "source_ids": longitudinal_source_ids[:80],
+            "retrieval_coverage": longitudinal_coverage,
+            "interpretation_limit": (
+                "This manifest lists only source records supplied in the longitudinal context. "
+                "It does not independently validate their content or establish causal relationships."
             ),
         },
         "care_significance": {
