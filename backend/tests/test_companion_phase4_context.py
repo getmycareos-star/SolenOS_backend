@@ -805,8 +805,16 @@ def test_ordinary_care_update_receives_current_lineage_checked_significance_cont
                     "activity_label": "Walking",
                     "change": "unknown",
                     "evidence_ids": ["evidence-walking"],
-                    "baseline": None,
-                    "current": None,
+                    "baseline": {
+                        "label": "Usually walks independently",
+                        "status": "established",
+                        "evidence_ids": ["baseline-private-id"],
+                    },
+                    "current": {
+                        "assistance_required_label": "Needs some help",
+                        "status": "observed",
+                        "evidence_ids": ["current-private-id"],
+                    },
                     "measure_profiles": {},
                 }],
                 "caregiver_follow_up_candidates": [],
