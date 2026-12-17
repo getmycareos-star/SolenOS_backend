@@ -1487,6 +1487,35 @@ def test_multi_day_trajectory_groups_only_explicit_same_subject_records_and_keep
     assert trajectory["causation_established"] is False
 
 
+def test_daily_care_events_use_authenticated_lcr_person_scope_when_event_schema_has_no_subject_columns():
+    rows = [
+        {
+            "id": "daily-sleep", "event_type": "sleep", "status": "recorded",
+            "title": "Sleeping much more", "description": "Caregiver recorded increased sleep.",
+            "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-01T09:00:00+00:00",
+        },
+        {
+            "id": "daily-appetite", "event_type": "appetite", "status": "recorded",
+            "title": "Ate very little", "description": "Caregiver recorded reduced food intake.",
+            "occurred_at": "2026-12-02T12:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-02T13:00:00+00:00",
+        },
+    ]
+    result = build_historical_understanding({
+        "retrieval_contract": {"person_scope": "authenticated-person-1"},
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+    assert len(result["trajectory_candidates"]) == 1
+    trajectory = result["trajectory_candidates"][0]
+    assert trajectory["subject_type"] == "person"
+    assert trajectory["subject_id"] == "authenticated-person-1"
+    assert set(trajectory["supporting_record_ids"]) == {"daily-sleep", "daily-appetite"}
+
+
 def test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_records():
     rows = [
         {
