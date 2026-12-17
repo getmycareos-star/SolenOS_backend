@@ -1547,6 +1547,47 @@ def test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_reco
     assert result["trajectory_candidates"] == []
 
 
+def test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_span():
+    rows = [
+        {
+            "id": "week-1-sleep", "event_type": "sleep", "status": "recorded",
+            "title": "Sleeping much more than usual", "description": "Unusually tired.",
+            "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-01T09:00:00+00:00",
+        },
+        {
+            "id": "week-2-appetite", "event_type": "appetite", "status": "recorded",
+            "title": "Eating very little", "description": "Barely ate lunch.",
+            "occurred_at": "2026-12-11T12:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-11T13:00:00+00:00",
+        },
+        {
+            "id": "week-3-mobility", "event_type": "mobility", "status": "recorded",
+            "title": "Difficulty getting out of bed", "description": "Still weak.",
+            "occurred_at": "2026-12-21T08:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-21T09:00:00+00:00",
+        },
+    ]
+    result = build_historical_understanding({
+        "retrieval_contract": {"person_scope": "authenticated-person-1"},
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+    assert len(result["trajectory_candidates"]) == 1
+    trajectory = result["trajectory_candidates"][0]
+    assert trajectory["start_event_day"] == "2026-12-01"
+    assert trajectory["end_event_day"] == "2026-12-21"
+    assert trajectory["event_day_span"] == 20
+    assert trajectory["maximum_adjacent_gap_days"] == 14
+    assert trajectory["maximum_window_span_days"] == 90
+    assert trajectory["distinct_attributes"] == ["appetite", "mobility", "sleep"]
+    assert trajectory["direction"] == "not_established"
+    assert trajectory["relationship_established"] is False
+    assert trajectory["causation_established"] is False
+
+
 def test_trajectory_direction_requires_explicit_wording_on_multiple_event_days():
     def project(day_one, day_two):
         rows = [
