@@ -522,6 +522,23 @@ def test_phase4_context_builder_skips_engine_queries_for_general_chat():
     ) == []
 
 
+def test_broad_care_journey_questions_trigger_historical_projection():
+    from app.services.companion_phase4 import (
+        classify_companion_question_intent,
+        phase4_intent_requires_historical_scan,
+    )
+
+    for question in (
+        "What's been happening with Mum?",
+        "What has been going on with Mom recently?",
+        "How has she been doing lately?",
+        "I need the overall care picture.",
+        "Help me understand the care journey.",
+    ):
+        assert classify_companion_question_intent(question) == "care_journey", question
+        assert phase4_intent_requires_historical_scan(question) is True, question
+
+
 def test_caregiver_updates_trigger_longitudinal_retrieval_across_multi_day_changes():
     cases = [
         "Mum hasn't been feeling well today. She's unusually tired.",
