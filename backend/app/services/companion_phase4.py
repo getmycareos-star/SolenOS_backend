@@ -70,18 +70,24 @@ _INTENT_PATTERNS = (
     )),
 
     ("care_update", re.compile(
-        r"\b(?:not well|unwell|hasn't been feeling well|not herself|not himself|not themselves|not quite right|"
+        r"\b(?:not well|unwell|hasn't been feeling well|not herself|not himself|not themselves|not like herself|not like himself|not quite right|"
+        r"not acting like (?:herself|himself|themselves)|acting differently|seems? different|"
         r"something(?:'s| is) (?:wrong|off)|hasn't been herself|hasn't been himself|"
-        r"unusually (?:tired|sleepy|weak|confused)|more (?:tired|sleepy|weak|confused|unsteady|restless)|"
-        r"less (?:active|mobile|steady|alert)|not eating|not drinking|not sleeping|"
-        r"not finishing (?:meals|food)|eating less|drinking less|sleeping more|"
-        r"barely (?:ate|eats|eating|drank|drinks|drinking)|ate very little|"
+        r"unusually (?:tired|sleepy|weak|confused|drowsy)|more (?:tired|sleepy|weak|confused|unsteady|restless)|"
+        r"(?:much |noticeably )?(?:weaker|sleepier|more confused|less responsive)|"
+        r"less (?:active|mobile|steady|alert|responsive)|"
+        r"not eating|not drinking|not sleeping|off (?:her|his|their) food|"
+        r"not finishing (?:meals|food)|eating less|drinking less|sleeping more|sleeping all day|"
+        r"barely (?:ate|eats|eating|drank|drinks|drinking)|ate very little|hasn't wanted to eat|"
         r"spent most of (?:the )?(?:day|afternoon|morning) sleeping|"
         r"(?:didn't|doesn't|won't|wouldn't) (?:want to )?get out of bed|"
         r"still (?:very )?weak|(?:seems?|looks?) (?:a little )?(?:better|worse)|"
         r"getting (?:up|out of bed|around) (?:is|has become|seems) harder|"
         r"getting (?:her|him|them|the person) to (?:walk|move|get up|bathe).{0,50}\b(?:difficult|hard|harder|a struggle)\b|"
-        r"struggling to (?:walk|eat|drink|get up|bathe)|"
+        r"struggling to (?:walk|eat|drink|get up|bathe|dress|wash)|"
+        r"(?:needs?|requiring) more help (?:to|with) (?:walk|get up|dress|bathe|eat)|"
+        r"finding it harder to (?:walk|move|get up|stand|eat|drink|dress|bathe)|"
+        r"(?:appetite|energy|strength|mobility|balance|sleep) (?:is |has been )?(?:worse|lower|reduced|different)|"
         r"(?:refus(?:ed|ing)|fell|falling|near[- ]fall)|"
         r"(?:appetite|sleep|mobility|balance|energy|strength|confusion) (?:has |have |is |are |was |were )?(?:changed|worse|better|declining|reduced|increased))\b",
         re.I,
