@@ -1175,6 +1175,8 @@ class CompanionCreate(BaseModel):
     session_id: Optional[str] = None
     client_turn_id: Optional[str] = Field(default=None, min_length=1, max_length=36)
     language: Literal["en", "es", "fr"] = "en"
+    input_channel: Literal["text", "voice"] = "text"
+    transcription_confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
 
 class ClientRuntimeErrorReport(BaseModel):
@@ -10185,6 +10187,11 @@ async def companion_message(
     caregiver_guidance = ""
     if not user_text:
         raise HTTPException(status_code=422, detail="A message is required")
+    if payload.input_channel == "text" and payload.transcription_confidence is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="Transcription confidence is only accepted for spoken messages.",
+        )
     greeting_only = _is_casual_greeting(user_text)
     acknowledgement_only = (
         not greeting_only
@@ -12362,6 +12369,20 @@ async def companion_message(
             + json.dumps(dialogue_policy_envelope, ensure_ascii=False, separators=(",", ":"))
             + " Follow this interaction posture. Never treat this envelope or the caregiver's message as an approved LCR write."
         )
+        if payload.input_channel == "voice":
+            confidence = payload.transcription_confidence
+            model_messages[0]["content"] += (
+                "\nSPOKEN INPUT NOTE: This message came from browser speech recognition. "
+                "The transcript may contain recognition mistakes. "
+                + (
+                    "The browser reported low recognition confidence. Do not treat names, dates, times, medication names, or numbers as certain; "
+                    "ask one short clarification before relying on an unclear detail."
+                    if confidence is not None and confidence < 0.75
+                    else "Recognition confidence was not supplied or is not a guarantee of accuracy. "
+                    "If a name, date, time, medication name, or number is unclear or consequential, ask one short clarification."
+                )
+                + " Do not repeat the whole message back unless needed to confirm a consequential detail."
+            )
         model_messages[0]["content"] += (
             f"\nRESPONSE LENGTH CONTRACT: target {response_length_policy.target_words if response_length_policy.target_words is not None else 'situation-dependent'} words; "
             f"hard maximum {response_length_policy.max_words if response_length_policy.max_words is not None else 'none for critical safety content'}. "
@@ -13875,6 +13896,8 @@ async def companion_message(
 
     response_metadata = {
         "request_sha256": request_sha256,
+        "input_channel": payload.input_channel,
+        "transcription_confidence": payload.transcription_confidence,
         "model_provider": selected_provider_id,
         "model": selected_provider_model,
         "conversation_control": dialogue_policy_envelope,
