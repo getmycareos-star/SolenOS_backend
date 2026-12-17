@@ -1547,6 +1547,53 @@ def test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_reco
     assert result["trajectory_candidates"] == []
 
 
+def test_trajectory_direction_requires_explicit_wording_on_multiple_event_days():
+    def project(day_one, day_two):
+        rows = [
+            {
+                "id": "day-1-sleep", "event_type": "sleep", "status": "recorded",
+                "title": day_one, "description": day_one,
+                "subject_type": "person", "subject_id": "person-a",
+                "occurred_at": "2026-12-01T08:00:00+00:00",
+                "occurred_at_precision": "exact",
+            },
+            {
+                "id": "day-1-appetite", "event_type": "appetite", "status": "recorded",
+                "title": "Appetite note", "description": "Caregiver recorded appetite changes.",
+                "subject_type": "person", "subject_id": "person-a",
+                "occurred_at": "2026-12-01T12:00:00+00:00",
+                "occurred_at_precision": "exact",
+            },
+            {
+                "id": "day-2-mobility", "event_type": "mobility", "status": "recorded",
+                "title": day_two, "description": day_two,
+                "subject_type": "person", "subject_id": "person-a",
+                "occurred_at": "2026-12-02T08:00:00+00:00",
+                "occurred_at_precision": "exact",
+            },
+        ]
+        return build_historical_understanding({
+            "retrieval_scan_complete": True,
+            "retrieval_projection_complete": True,
+            "history_coverage": "complete",
+            "sources": {"events": {"status": "available", "items": rows}},
+        })["trajectory_candidates"][0]
+
+    worsening = project("Mum is getting worse.", "She is deteriorating.")
+    assert worsening["direction"] == "explicitly_reported_worsening"
+    assert worsening["directional_event_day_count"] == 2
+    assert worsening["direction_basis"] == "same_explicit_direction_on_multiple_event_days"
+
+    improvement = project("Mum is getting better.", "She is improving.")
+    assert improvement["direction"] == "explicitly_reported_improvement"
+
+    mixed = project("Mum is getting worse.", "She is getting better.")
+    assert mixed["direction"] == "mixed_or_uncertain"
+
+    negated = project("Mum is not getting worse.", "She is not improving.")
+    assert negated["direction"] == "not_established"
+
+
 def test_trajectory_candidates_prioritize_most_recent_windows():
     rows = []
     for subject_id, start_day in (("older-person", 1), ("current-person", 10)):
