@@ -250,3 +250,20 @@ def test_session_revalidation_rejects_a_changed_bearer_identity():
     with pytest.raises(HTTPException) as error:
         resolve_anonymous_session_id(request, Database(), "person-1", "caregiver-1")
     assert error.value.status_code == 401
+
+
+
+def test_text_and_voice_share_one_conversation_path_with_voice_only_transcript_caution():
+    from app.services.conversation_lifecycle import build_input_channel_note
+
+    assert build_input_channel_note("text") == ""
+    low_confidence = build_input_channel_note("voice", 0.42)
+    high_confidence = build_input_channel_note("voice", 0.98)
+    missing_confidence = build_input_channel_note("voice", None)
+
+    assert "may contain mistakes" in low_confidence
+    assert "not a guarantee of accuracy" in high_confidence
+    assert "not a guarantee of accuracy" in missing_confidence
+    for note in (low_confidence, high_confidence, missing_confidence):
+        assert "medication names" in note
+        assert "one short question" in note
