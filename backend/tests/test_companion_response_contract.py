@@ -5895,7 +5895,7 @@ def test_longitudinal_and_person_understanding_context_are_humanized_for_model_i
         "record": {
             "projection_status": "available",
             "retrieved_historical_evidence": [{
-                "record_id": "sleep-report", "content": "Mum slept much more than usual.",
+                "record_id": "sleep-report", "content": "Mum slept much more than usual. " * 20,
                 "event_day": "2026-12-01", "reported_by": "private-caregiver-account-id",
             }],
             "recorded_conflicts": [{
