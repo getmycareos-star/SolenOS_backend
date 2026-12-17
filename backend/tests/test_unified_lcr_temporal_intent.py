@@ -242,6 +242,11 @@ def test_broad_lcr_history_scan_keeps_question_for_cross_session_dialogue_search
     assert {item["id"] for item in dialogue["items"]} == {
         "recent-caregiver-message", "older-appetite-message",
     }
+    assert {item["id"] for item in dialogue["caregiver_items"]} == {
+        "recent-caregiver-message", "older-appetite-message",
+    }
+    assert dialogue["caregiver_returned_count"] == 2
+    assert dialogue["caregiver_candidate_scan_complete"] is True
     assert dialogue["retrieval_strategy"] == "recent_plus_relevant_cross_session_dialogue"
     assert dialogue["candidate_scan_complete"] is True
     assert dialogue["has_more"] is True
