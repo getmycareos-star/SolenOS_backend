@@ -104,7 +104,9 @@ from app.services.conversation_orchestrator import execute_conversation_turn
 from app.services.conversation_orchestrator import (
     classify_turn_intent, decide_dialogue, has_active_retrieved_conflict, retrieval_is_complete,
 )
-from app.services.conversation_orchestrator import load_dialogue_state, advance_dialogue_state
+from app.services.conversation_dialogue_manager import (
+    load_session_dialogue_state, build_dialogue_policy_envelope, persist_dialogue_state,
+)
 from app.services.conversation_context_compiler import compile_conversation_context
 from app.services.unified_lcr_retrieval import (
     MAX_CONVERSATION_CONTEXT_ITEMS,
@@ -10794,17 +10796,9 @@ async def companion_message(
     ).first()
     if session is None:
         raise HTTPException(status_code=409, detail="This conversation is no longer active. Start a new conversation to continue")
-    dialogue_state = load_dialogue_state(session.dialogue_state_json)
-    pending_clarification_text = None
-    pending_clarification = dialogue_state.get("pending_clarification")
-    if isinstance(pending_clarification, dict) and pending_clarification.get("status") == "awaiting_response":
-        pending_message = db.query(ConversationMessage).filter(
-            ConversationMessage.id == pending_clarification.get("message_id"),
-            ConversationMessage.session_id == str(session.id),
-            ConversationMessage.role == "assistant",
-        ).first()
-        if pending_message is not None:
-            pending_clarification_text = (pending_message.content or "").strip()[:600]
+    dialogue_state, pending_clarification_text = load_session_dialogue_state(
+        db, session, person_id=person_id, caregiver_id=caregiver_id,
+    )
 
     lowered = user_text.casefold()
     # Use the shared safety classifier rather than a narrower route-local list.
@@ -12523,33 +12517,9 @@ async def companion_message(
             required_question_pending=bool(caregiver_question_queue_lines),
             has_conflicts=has_active_retrieved_conflict(shared_lcr_context),
         )
-        dialogue_policy_envelope = {
-            "intent": turn_intent.category,
-            "intent_confidence": turn_intent.confidence,
-            "intent_rule": turn_intent.matched_rule,
-            "decision": dialogue_decision.action,
-            "decision_rationale": dialogue_decision.rationale,
-            "ask_saved_question": dialogue_decision.ask_saved_question,
-            "clarification_policy": (
-                "ask_one_backend_approved_question"
-                if dialogue_decision.ask_saved_question
-                else "ask_one_only_if_an_essential_detail_is_missing"
-            ),
-            "preserve_uncertainty": dialogue_decision.preserve_uncertainty,
-            "active_topic_status": dialogue_state.get("active_topic_status"),
-            "pending_clarification_status": (
-                pending_clarification.get("status")
-                if isinstance(pending_clarification, dict) else "none"
-            ),
-            "pending_clarification_text": pending_clarification_text,
-            "do_not_repeat_pending_question": bool(
-                pending_clarification_text
-                and isinstance(pending_clarification, dict)
-                and pending_clarification.get("status") == "awaiting_response"
-            ),
-            "lcr_write_permitted": False,
-            "conversation_text_is_lcr_evidence": False,
-        }
+        dialogue_policy_envelope = build_dialogue_policy_envelope(
+            turn_intent, dialogue_decision, dialogue_state, pending_clarification_text,
+        )
         model_messages[0]["content"] += (
             "\\nSOLENOS DIALOGUE CONTROL (backend decision, not evidence): "
             + json.dumps(dialogue_policy_envelope, ensure_ascii=False, separators=(",", ":"))
@@ -14200,23 +14170,19 @@ async def companion_message(
         # Persist dialogue pointers atomically with the validated assistant turn.
         # The state stores message IDs and deterministic policy metadata only;
         # it does not duplicate message text or promote it into the LCR.
-        current_conversation.dialogue_state_json = json.dumps(
-            advance_dialogue_state(
-                load_dialogue_state(current_conversation.dialogue_state_json),
-                intent=turn_intent,
-                decision=dialogue_decision,
-                user_message_id=str(user_row.id),
-                timestamp=turn_timestamp.isoformat(),
-                track_topic=not social_only,
-                pending_question_ids=pending_question_ids_for_state,
-                assistant_message_id=str(assistant_row.id),
-                assistant_asked_clarification=bool(
-                    reply and reply.rstrip().endswith("?")
-                    and dialogue_decision.action not in {"explain_conflict"}
-                ),
+        persist_dialogue_state(
+            current_conversation,
+            intent=turn_intent,
+            decision=dialogue_decision,
+            user_message_id=str(user_row.id),
+            assistant_message_id=str(assistant_row.id),
+            timestamp=turn_timestamp.isoformat(),
+            track_topic=not social_only,
+            pending_question_ids=pending_question_ids_for_state,
+            assistant_asked_clarification=bool(
+                reply and reply.rstrip().endswith("?")
+                and dialogue_decision.action not in {"explain_conflict"}
             ),
-            ensure_ascii=False,
-            separators=(",", ":"),
         )
         if await request.is_disconnected():
             db.rollback()
