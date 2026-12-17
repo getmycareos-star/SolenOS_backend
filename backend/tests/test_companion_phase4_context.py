@@ -520,6 +520,70 @@ def test_phase4_context_builder_skips_engine_queries_for_general_chat():
     ) == []
 
 
+def test_caregiver_updates_trigger_longitudinal_retrieval_across_multi_day_changes():
+    cases = [
+        "Mum hasn't been feeling well today. She's unusually tired.",
+        "She barely ate anything today. She also spent most of the afternoon sleeping.",
+        "She didn't want to get out of bed this morning. She's still very weak.",
+        "Getting her to walk around the house has become difficult.",
+        "Mum seems a little better today, but she's still not eating properly.",
+    ]
+    for update in cases:
+        assert classify_companion_question_intent(update) == "care_update", update
+        assert phase4_intent_requires_historical_scan(update) is True, update
+
+
+def test_ordinary_care_update_receives_current_lineage_checked_significance_context():
+    assessment = SimpleNamespace(
+        id="assessment-care-update",
+        created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        subject_type="care_change",
+        subject_id="change-care-update",
+        target_type="change",
+        target_id="change-care-update",
+        verdict="significant",
+        evidence_status="reported",
+        explanation="Several recorded changes may deserve caregiver attention.",
+        dimensions=[],
+        algorithm_version="v1",
+        version=1,
+        reassessment_reason="source_review",
+    )
+    link = SimpleNamespace(
+        assessment_id="assessment-care-update",
+        person_id="person-1",
+        source_type="assertion",
+        source_id="assertion-care-update",
+        evidence_role="supporting",
+        source_status="accepted",
+        occurred_at=None,
+        recorded_at=None,
+        temporal_precision="unknown",
+    )
+    shared_context = {"sources": {"assertions": {"items": [{
+        "id": "assertion-care-update",
+        "record_status": "accepted",
+    }]}}}
+
+    class _CareUpdateDB(_SignificanceDB):
+        def query(self, model):
+            if model is CareAssertion:
+                raise AssertionError("Care updates must not trigger an unrelated Person's Voice scan")
+            return super().query(model)
+
+    lines = build_companion_phase4_context_lines(
+        db=_CareUpdateDB(assessment, link),
+        person_id="person-1",
+        shared_lcr_context=shared_context,
+        question="Mum is not well today.",
+    )
+    joined = "\n".join(lines)
+    assert "assessment-care-update" in joined
+    assert "Persisted Care Significance assessment" in joined
+    assert "Care Significance assessment retrieval coverage" in joined
+    assert "Person's Voice retrieval boundary" not in joined
+
+
 def test_phase4_claim_provenance_maps_statements_to_explicit_sections_without_upgrading_support():
     from app.services.companion_phase4 import annotate_phase4_claim_provenance
 
