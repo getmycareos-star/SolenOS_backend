@@ -893,6 +893,39 @@ def _build_temporal_cooccurrence_candidates(
 
 
 
+
+_EXPLICIT_IMPROVEMENT_LANGUAGE = re.compile(
+    r"\b(?:improving|improved|getting better|becoming better|back to (?:usual|normal)|recovered|resolved)\b",
+    re.I,
+)
+_EXPLICIT_WORSENING_LANGUAGE = re.compile(
+    r"\b(?:worsening|getting worse|becoming worse|deteriorating|declining|more severe)\b",
+    re.I,
+)
+_NEGATED_DIRECTION_LANGUAGE = re.compile(
+    r"\b(?:not|never|hasn't|haven't|isn't|aren't|doesn't|don't)\s+"
+    r"(?:been\s+)?(?:improving|improved|getting better|becoming better|"
+    r"getting worse|becoming worse|worsening|deteriorating|declining|recovered|resolved)\b",
+    re.I,
+)
+
+
+def _explicit_direction_for_report(content: str) -> str | None:
+    """Return only an explicit, non-negated direction phrase from source wording."""
+    text = str(content or "")
+    if _NEGATED_DIRECTION_LANGUAGE.search(text):
+        return None
+    improvement = bool(_EXPLICIT_IMPROVEMENT_LANGUAGE.search(text))
+    worsening = bool(_EXPLICIT_WORSENING_LANGUAGE.search(text))
+    if improvement and worsening:
+        return "mixed"
+    if improvement:
+        return "improvement"
+    if worsening:
+        return "worsening"
+    return None
+
+
 def _build_trajectory_candidates(
     evidence: list[dict[str, Any]],
     *,
@@ -985,6 +1018,29 @@ def _build_trajectory_candidates(
             ordered = sorted(unique.values(), key=lambda item: (
                 item["parsed_day"], str(item.get("recorded_at") or ""), item["record_id"]
             ))
+            direction_by_day: dict[str, set[str]] = defaultdict(set)
+            direction_record_ids: list[str] = []
+            for item in ordered:
+                direction = _explicit_direction_for_report(item.get("content") or "")
+                if direction:
+                    direction_by_day[item["event_day"]].add(direction)
+                    direction_record_ids.append(item["record_id"])
+            observed_directions = {
+                direction for directions in direction_by_day.values() for direction in directions
+            }
+            directional_days = sum(bool(directions) for directions in direction_by_day.values())
+            if "mixed" in observed_directions or {"improvement", "worsening"}.issubset(observed_directions):
+                direction_label = "mixed_or_uncertain"
+                direction_basis = "conflicting_explicit_direction_wording"
+            elif directional_days >= 2 and observed_directions == {"improvement"}:
+                direction_label = "explicitly_reported_improvement"
+                direction_basis = "same_explicit_direction_on_multiple_event_days"
+            elif directional_days >= 2 and observed_directions == {"worsening"}:
+                direction_label = "explicitly_reported_worsening"
+                direction_basis = "same_explicit_direction_on_multiple_event_days"
+            else:
+                direction_label = "not_established"
+                direction_basis = "insufficient_explicit_direction_evidence"
             candidates.append({
                 "subject_type": subject_type,
                 "subject_id": subject_id,
@@ -1008,7 +1064,10 @@ def _build_trajectory_candidates(
                 "supporting_records_truncated": len(ordered) > 12,
                 "supporting_record_count": len(ordered),
                 "status": "multi_domain_change_window_candidate",
-                "direction": "not_established",
+                "direction": direction_label,
+                "direction_basis": direction_basis,
+                "directional_event_day_count": directional_days,
+                "direction_evidence_record_count": len(direction_record_ids),
                 "relationship_established": False,
                 "causation_established": False,
                 "interpretation_limit": (
