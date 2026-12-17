@@ -2508,7 +2508,7 @@ def test_person_understanding_companion_context_carries_trajectory_provenance():
     projection = {
         "person_id": "person-1",
         "status": "partial",
-        "engine_version": "person-understanding.v8-trajectory-coverage",
+        "engine_version": "person-understanding.v9-trajectory-time-lineage",
         "dimensions": {},
         "wellbeing_intelligence": {},
         "functional_ability_intelligence": {},
