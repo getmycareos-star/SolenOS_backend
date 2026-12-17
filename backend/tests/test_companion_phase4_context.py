@@ -522,6 +522,20 @@ def test_phase4_context_builder_skips_engine_queries_for_general_chat():
     ) == []
 
 
+def test_care_journey_recall_includes_latest_lineage_checked_significance_candidates():
+    from app.services.companion_phase4 import _assessment_relevance
+
+    assessment = SimpleNamespace(
+        subject_type="care_change",
+        target_type="change",
+        explanation="Appetite and mobility observations were recorded.",
+        dimensions=[],
+    )
+    assert _assessment_relevance(
+        assessment, "What's been happening with Mum?", "care_journey",
+    ) == 1
+
+
 def test_broad_care_journey_questions_trigger_historical_projection():
     from app.services.companion_phase4 import (
         classify_companion_question_intent,
