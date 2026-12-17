@@ -492,7 +492,8 @@
         "cross_session_caregiver_memory_is_not_displaced_by_assistant_turns",
         "conversation_history_coverage_receipt_preserved",
         "companion_trajectory_context_preserves_event_time_and_recorded_time",
-        "person_understanding_trajectory_preserves_timezone_and_chronology_basis"
+        "person_understanding_trajectory_preserves_timezone_and_chronology_basis",
+        "temporal_cooccurrence_not_presented_as_established_relationship"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -691,6 +692,9 @@
         ],
         "person_understanding_trajectory_preserves_timezone_and_chronology_basis": [
           "backend/tests/test_person_understanding.py::test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_status"
+        ],
+        "temporal_cooccurrence_not_presented_as_established_relationship": [
+          "backend/tests/test_companion_phase4_context.py::test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_returned"
         ]
       },
       "uncovered_failure_modes": []
