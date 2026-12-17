@@ -2386,3 +2386,94 @@ def test_longitudinal_conflicts_preserve_distinct_reporters_without_account_ids(
     assert "caregiver-account-two" not in line
 
 
+
+
+
+def test_semantic_relationship_context_connects_reports_without_promoting_them_to_facts():
+    import json
+    from app.services.companion_phase4 import (
+        build_companion_phase4_context_manifest,
+        build_semantic_relationship_context_line,
+    )
+
+    shared = {
+        "retrieval_contract": {"person_scope": "person-1"},
+        "semantic_relationship_evaluation": {
+            "status": "candidate_evaluation_complete",
+            "candidate_count": 1,
+            "truncated": False,
+            "candidates": [{
+                "candidate_id": "candidate-hash",
+                "left_assertion_id": "assertion-left",
+                "right_assertion_id": "assertion-right",
+                "candidate_relation": "possible_contradiction",
+                "temporal_status": "overlapping_observation_windows",
+                "reporter_relation": "different_reporters",
+                "context_status": "context_differs",
+                "uncertainty_present": True,
+                "negation_mismatch": True,
+                "matched_concepts": ["eating", "meal"],
+                "requires_human_review": True,
+                "does_not_establish_truth_or_causation": True,
+            }],
+        },
+        "sources": {
+            "assertions": {
+                "items": [
+                    {
+                        "id": "assertion-left",
+                        "person_id": "person-1",
+                        "field": "appetite",
+                        "asserted_value": "ate half the meal",
+                        "source_text": "Mum ate half the meal.",
+                        "source_label": "Companion",
+                        "observed_at": "2026-12-01T12:00:00+00:00",
+                        "recorded_at": "2026-12-02T09:00:00+00:00",
+                        "epistemic_state": "reported",
+                        "assertion_status": "accepted",
+                        "created_by_caregiver_id": "caregiver-account-one",
+                    },
+                    {
+                        "id": "assertion-right",
+                        "person_id": "person-1",
+                        "field": "appetite",
+                        "asserted_value": "ate none of the meal",
+                        "source_text": "Mum did not eat any of the meal.",
+                        "source_label": "Daily Care",
+                        "observed_at": "2026-12-01T12:00:00+00:00",
+                        "recorded_at": "2026-12-02T10:00:00+00:00",
+                        "epistemic_state": "reported",
+                        "assertion_status": "accepted",
+                        "created_by_caregiver_id": "caregiver-account-two",
+                    },
+                ],
+            },
+        },
+    }
+    line = build_semantic_relationship_context_line(
+        person_id="person-1",
+        shared_lcr_context=shared,
+    )
+    assert line is not None
+    payload = json.loads(line[line.index("{"):])
+    candidate = payload["record"]["review_candidates"][0]
+    assert candidate["candidate_relation"] == "These two reports may disagree."
+    assert candidate["reporter_comparison"] == "The reports came from different caregivers."
+    assert candidate["left_report"]["reporter_label"] == "Caregiver 1"
+    assert candidate["right_report"]["reporter_label"] == "Caregiver 2"
+    assert candidate["left_report"]["observed_at"] != candidate["left_report"]["recorded_at"]
+    assert candidate["requires_human_review"] is True
+    assert candidate["does_not_establish_truth_or_causation"] is True
+    assert "caregiver-account-one" not in line
+    assert "caregiver-account-two" not in line
+
+    manifest = build_companion_phase4_context_manifest(
+        "What's been happening with Mum?", [line],
+    )
+    assert manifest["semantic_relationships"]["evaluation_status"] == "candidate_evaluation_complete"
+    assert manifest["semantic_relationships"]["scan_complete"] is True
+    assert set(manifest["semantic_relationships"]["source_ids"]) == {
+        "assertion-left", "assertion-right",
+    }
+
+
