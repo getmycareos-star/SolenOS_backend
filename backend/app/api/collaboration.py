@@ -3978,7 +3978,10 @@ def _humanize_model_context_line(line: str) -> str:
         for conflict in record["recorded_conflicts"]:
             conflict["reports"] = _clean_rows(
                 conflict.get("reports"),
-                ("value", "event_time_precision", "recorded_at", "reporter_attributed", "reporter_label"),
+                (
+                    "value", "event_time_precision", "recorded_at",
+                    "reporter_attributed", "reporter_label",
+                ),
                 4,
             )
         record["correction_history"] = _clean_rows(
