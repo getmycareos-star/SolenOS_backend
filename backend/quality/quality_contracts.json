@@ -880,7 +880,9 @@
         "trajectory_direction_requires_repeated_explicit_non_negated_source_language",
         "multi_week_trajectory_continues_across_adjacent_event_gaps_without_unbounded_windows",
         "person_understanding_integrates_only_same_person_longitudinal_trajectories",
-        "daily_care_multi_day_trajectory_flows_from_postgres_lcr_into_companion_context"
+        "daily_care_multi_day_trajectory_flows_from_postgres_lcr_into_companion_context",
+        "trajectory_candidate_presentation_limit_is_reported_as_incomplete_history",
+        "person_understanding_does_not_promote_truncated_trajectory_projection_to_complete"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -923,7 +925,9 @@
         "backend/tests/test_historical_understanding.py::test_trajectory_candidates_prioritize_most_recent_windows",
         "backend/tests/test_historical_understanding.py::test_trajectory_direction_requires_explicit_wording_on_multiple_event_days",
         "backend/tests/test_historical_understanding.py::test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_span",
-        "backend/tests/test_person_understanding.py::test_person_understanding_integrates_same_person_longitudinal_trajectory_candidates"
+        "backend/tests/test_person_understanding.py::test_person_understanding_integrates_same_person_longitudinal_trajectory_candidates",
+        "backend/tests/test_historical_understanding.py::test_trajectory_candidate_limit_is_reported_as_incomplete_projection_coverage",
+        "backend/tests/test_person_understanding.py::test_person_understanding_marks_trajectory_projection_partial_when_history_is_incomplete"
       ],
       "known_gaps": [
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
@@ -985,6 +989,12 @@
         ],
         "daily_care_multi_day_trajectory_flows_from_postgres_lcr_into_companion_context": [
           "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates"
+        ],
+        "trajectory_candidate_presentation_limit_is_reported_as_incomplete_history": [
+          "backend/tests/test_historical_understanding.py::test_trajectory_candidate_limit_is_reported_as_incomplete_projection_coverage"
+        ],
+        "person_understanding_does_not_promote_truncated_trajectory_projection_to_complete": [
+          "backend/tests/test_person_understanding.py::test_person_understanding_marks_trajectory_projection_partial_when_history_is_incomplete"
         ]
       },
       "uncovered_failure_modes": []
