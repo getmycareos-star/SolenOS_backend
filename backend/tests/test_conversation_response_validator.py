@@ -55,3 +55,14 @@ def test_json_rejects_excessive_nesting_and_non_finite_values():
     nested = '{"x":' + "[" * 30 + "0" + "]" * 30 + '}'
     with pytest.raises(HTTPException):
         validate_provider_output(nested, response_format="json_object")
+
+
+def test_direct_json_schema_response_format_is_enforced():
+    schema = {
+        "type": "object",
+        "required": ["answer"],
+        "properties": {"answer": {"type": "string"}},
+    }
+    assert validate_provider_output('{"answer":"hello"}', response_format=schema)
+    with pytest.raises(HTTPException):
+        validate_provider_output('{"answer":3}', response_format=schema)
