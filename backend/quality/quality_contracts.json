@@ -865,7 +865,8 @@
         "multi_day_trajectory_requires_same_subject_dated_evidence_and_preserves_uncertainty",
         "trajectory_direction_requires_repeated_explicit_non_negated_source_language",
         "multi_week_trajectory_continues_across_adjacent_event_gaps_without_unbounded_windows",
-        "person_understanding_integrates_only_same_person_longitudinal_trajectories"
+        "person_understanding_integrates_only_same_person_longitudinal_trajectories",
+        "daily_care_multi_day_trajectory_flows_from_postgres_lcr_into_companion_context"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -967,6 +968,9 @@
         ],
         "person_understanding_integrates_only_same_person_longitudinal_trajectories": [
           "backend/tests/test_person_understanding.py::test_person_understanding_integrates_same_person_longitudinal_trajectory_candidates"
+        ],
+        "daily_care_multi_day_trajectory_flows_from_postgres_lcr_into_companion_context": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates"
         ]
       },
       "uncovered_failure_modes": []
