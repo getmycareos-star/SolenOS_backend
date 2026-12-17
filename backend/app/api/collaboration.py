@@ -172,6 +172,7 @@ from app.services.conversation_lifecycle import (
     companion_idempotency_lock_key,
     ensure_companion_turn_leases_owned,
     release_companion_turn_leases,
+    revalidate_companion_replay_access,
     resolve_anonymous_session_id,
     reload_active_conversation_with_dialogue,
     resolve_or_create_conversation_session,
@@ -1392,105 +1393,6 @@ def _companion_response_requires_document_permission(
             for value in evidence_ids
         )
     )
-
-
-def _revalidate_companion_replay_access(
-    db: Session,
-    *,
-    person_id: str,
-    caregiver_id: str,
-    bearer_session_id: str,
-    replay_response: dict | None = None,
-) -> None:
-    """Re-authorize a persisted response immediately before replay.
-
-    A replay avoids model inference, but it still discloses care history. The
-    request-entry scope check is not enough if a membership or bearer session
-    is revoked between that check and the replay. Row locks make the final
-    authorization check the serialization point against concurrent revocation.
-    """
-    grant = db.query(CaregiverAccessGrant).filter(
-        CaregiverAccessGrant.person_id == str(person_id),
-        CaregiverAccessGrant.caregiver_id == str(caregiver_id),
-        CaregiverAccessGrant.status == "active",
-        CaregiverAccessGrant.revoked_at.is_(None),
-    ).populate_existing().with_for_update().first()
-    if grant is None:
-        raise HTTPException(status_code=403, detail="Caregiver access changed before this saved response could be returned")
-    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
-    require_caregiver_permission(db, person_id, caregiver_id, "view_conversations")
-    if replay_response is not None:
-        try:
-            require_caregiver_permission(db, person_id, caregiver_id, "view_documents")
-        except HTTPException as exc:
-            if exc.status_code != 403:
-                raise
-            if _companion_response_requires_document_permission(
-                db, person_id=person_id, response=replay_response,
-            ):
-                raise HTTPException(
-                    status_code=403,
-                    detail="Document access changed; this saved response cannot be replayed.",
-                ) from exc
-
-        # A retry is another disclosure of the persisted assistant answer.
-        # Revalidate the exact saved assistant row and its source records just
-        # as history reads do; do not replay content whose evidence was deleted.
-        assistant_message_id = replay_response.pop("_assistant_message_id", None)
-        assistant_row = db.query(ConversationMessage).filter(
-            ConversationMessage.id == str(assistant_message_id or ""),
-            ConversationMessage.session_id == str(replay_response.get("session_id") or ""),
-            ConversationMessage.role == "assistant",
-        ).with_for_update().first()
-        if assistant_row is None:
-            raise HTTPException(
-                status_code=503,
-                detail="SolenOS could not confirm the saved response before retrying. Please refresh the conversation.",
-            )
-        if _companion_history_source_restrictions(db, str(person_id), [assistant_row]):
-            restricted_text = "This earlier response is unavailable because one or more saved sources have changed or are no longer available."
-            replay_response.update({
-                "reply": restricted_text,
-                "guard_verdict": "access_restricted",
-                "safety_note": None,
-                "confidence": None,
-                "evidence_ids": [],
-                "source_event_ids": [],
-                "source_evidence_ids": [],
-                "source_document_analysis_ids": [],
-                "source_appointment_ids": [],
-                "source_assertion_ids": [],
-                "source_lcr_context_ids": [],
-                "source_freshness_assessment_ids": [],
-                "freshness_source_status": "restricted",
-                "source_record_refs": [],
-                "claim_provenance": {"coverage": "restricted", "claims": []},
-                "lcr_context_coverage": {"status": "restricted"},
-                "ai_generated": None,
-                "response_mode": "access_restricted",
-                "written_to_lcr": False,
-                "persistence": "conversation_only",
-                "care_update_candidates": [],
-            })
-            for message in replay_response.get("messages", []):
-                if isinstance(message, dict) and message.get("role") == "assistant":
-                    message.update({
-                        "text": restricted_text,
-                        "guard_verdict": "access_restricted",
-                        "safety_note": None,
-                        "ai_generated": None,
-                        "response_mode": "access_restricted",
-                        "claim_provenance": {"coverage": "restricted", "claims": []},
-                    })
-    bearer = db.query(AnonymousSession.id).filter(
-        AnonymousSession.id == str(bearer_session_id),
-        AnonymousSession.person_id == str(person_id),
-        AnonymousSession.caregiver_id == str(caregiver_id),
-        AnonymousSession.revoked_at.is_(None),
-        AnonymousSession.expires_at > datetime.now(timezone.utc),
-    ).with_for_update().first()
-    if bearer is None:
-        raise HTTPException(status_code=401, detail="Your SolenOS session expired or was revoked before this saved response could be returned")
 
 
 
@@ -10447,11 +10349,13 @@ async def companion_message(
         requested_session_id=payload.session_id,
     )
     if replay is not None:
-        _revalidate_companion_replay_access(
+        revalidate_companion_replay_access(
             db,
             person_id=person_id,
             caregiver_id=caregiver_id,
             bearer_session_id=authenticated_session_id,
+            response_requires_document_permission=_companion_response_requires_document_permission,
+            history_source_restrictions=_companion_history_source_restrictions,
             replay_response=replay,
         )
         return replay
@@ -10475,11 +10379,13 @@ async def companion_message(
             requested_session_id=payload.session_id,
         )
         if replay is not None:
-            _revalidate_companion_replay_access(
+            revalidate_companion_replay_access(
                 db,
                 person_id=person_id,
                 caregiver_id=caregiver_id,
                 bearer_session_id=authenticated_session_id,
+                response_requires_document_permission=_companion_response_requires_document_permission,
+                history_source_restrictions=_companion_history_source_restrictions,
                 replay_response=replay,
             )
             replay_message = db.query(ConversationMessage).filter(
@@ -13894,11 +13800,13 @@ async def companion_message(
             requested_session_id=payload.session_id,
         )
         if replay is not None:
-            _revalidate_companion_replay_access(
+            revalidate_companion_replay_access(
                 db,
                 person_id=person_id,
                 caregiver_id=caregiver_id,
                 bearer_session_id=authenticated_session_id,
+                response_requires_document_permission=_companion_response_requires_document_permission,
+                history_source_restrictions=_companion_history_source_restrictions,
                 replay_response=replay,
             )
             release_companion_turn_leases(db, request)
