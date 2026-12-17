@@ -49,7 +49,21 @@ def load_dialogue_state(raw: str | None) -> dict[str, Any]:
                 "ended_at": str(item.get("ended_at") or "")[:64] or None,
             })
     last_turn = value.get("last_turn")
-    if not isinstance(last_turn, dict):
+    if isinstance(last_turn, dict):
+        def bounded_text(name: str, limit: int = 64) -> str | None:
+            item = last_turn.get(name)
+            return item[:limit] if isinstance(item, str) and item else None
+        last_turn = {
+            "user_message_id": bounded_text("user_message_id"),
+            "assistant_message_id": bounded_text("assistant_message_id"),
+            "intent": bounded_text("intent"),
+            "intent_confidence": bounded_text("intent_confidence", 32),
+            "decision": bounded_text("decision"),
+            "occurred_at": bounded_text("occurred_at"),
+            "conversation_text_is_lcr_evidence": False,
+            "lcr_write_permitted": False,
+        }
+    else:
         last_turn = None
     return {"schema_version": 2, "active_topic_message_id": active_id,
             "active_topic_status": active_status, "active_topic_started_at": active_started_at,
@@ -82,14 +96,15 @@ def advance_dialogue_state(
         elif intent.category != "general":
             pending = {**pending, "status": "superseded"}
     if intent.category == "topic_resolution":
-        if active_topic_id:
+        if active_topic_id and active_topic_status != "resolved":
             topic_history.append({"message_id": active_topic_id, "status": "resolved", "started_at": active_topic_started_at, "ended_at": timestamp})
         active_topic_status = "resolved"
         active_topic_last_seen_at = timestamp
         pending = {**pending, "status": "resolved"} if pending else None
     elif track_topic and intent.category not in {"follow_up", "general"}:
         if active_topic_id and active_topic_id != user_message_id:
-            topic_history.append({"message_id": active_topic_id, "status": "superseded", "started_at": active_topic_started_at, "ended_at": timestamp})
+            prior_status = "resolved" if active_topic_status == "resolved" else "superseded"
+            topic_history.append({"message_id": active_topic_id, "status": prior_status, "started_at": active_topic_started_at, "ended_at": timestamp})
         active_topic_id = user_message_id
         active_topic_status = "active"
         active_topic_started_at = timestamp
