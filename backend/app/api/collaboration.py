@@ -10795,6 +10795,16 @@ async def companion_message(
     if session is None:
         raise HTTPException(status_code=409, detail="This conversation is no longer active. Start a new conversation to continue")
     dialogue_state = load_dialogue_state(session.dialogue_state_json)
+    pending_clarification_text = None
+    pending_clarification = dialogue_state.get("pending_clarification")
+    if isinstance(pending_clarification, dict) and pending_clarification.get("status") == "awaiting_response":
+        pending_message = db.query(ConversationMessage).filter(
+            ConversationMessage.id == pending_clarification.get("message_id"),
+            ConversationMessage.session_id == str(session.id),
+            ConversationMessage.role == "assistant",
+        ).first()
+        if pending_message is not None:
+            pending_clarification_text = (pending_message.content or "").strip()[:600]
 
     lowered = user_text.casefold()
     # Use the shared safety classifier rather than a narrower route-local list.
@@ -12526,6 +12536,17 @@ async def companion_message(
                 else "ask_one_only_if_an_essential_detail_is_missing"
             ),
             "preserve_uncertainty": dialogue_decision.preserve_uncertainty,
+            "active_topic_status": dialogue_state.get("active_topic_status"),
+            "pending_clarification_status": (
+                pending_clarification.get("status")
+                if isinstance(pending_clarification, dict) else "none"
+            ),
+            "pending_clarification_text": pending_clarification_text,
+            "do_not_repeat_pending_question": bool(
+                pending_clarification_text
+                and isinstance(pending_clarification, dict)
+                and pending_clarification.get("status") == "awaiting_response"
+            ),
             "lcr_write_permitted": False,
             "conversation_text_is_lcr_evidence": False,
         }
@@ -14175,6 +14196,7 @@ async def companion_message(
             created_at=turn_timestamp + timedelta(microseconds=1),
         )
         db.add(assistant_row)
+        db.flush()
         # Persist dialogue pointers atomically with the validated assistant turn.
         # The state stores message IDs and deterministic policy metadata only;
         # it does not duplicate message text or promote it into the LCR.
@@ -14187,6 +14209,11 @@ async def companion_message(
                 timestamp=turn_timestamp.isoformat(),
                 track_topic=not social_only,
                 pending_question_ids=pending_question_ids_for_state,
+                assistant_message_id=str(assistant_row.id),
+                assistant_asked_clarification=bool(
+                    reply and reply.rstrip().endswith("?")
+                    and dialogue_decision.action not in {"explain_conflict"}
+                ),
             ),
             ensure_ascii=False,
             separators=(",", ":"),
