@@ -721,3 +721,47 @@ def test_recent_dialogue_is_not_expired_by_the_idle_policy():
     )
     assert state["active_topic_message_id"] == "recent-topic"
     assert state["pending_clarification"]["status"] == "awaiting_response"
+
+
+
+def test_essential_clarification_detection_handles_a_short_preamble():
+    from app.services.conversation_dialogue_manager import is_essential_clarification_question
+
+    assert is_essential_clarification_question(
+        "I can help with that. Which day did you mean?"
+    )
+    assert not is_essential_clarification_question(
+        "I can help with that. How can I help?"
+    )
+    assert not is_essential_clarification_question(
+        "I can help with that. Would you like me to explain?"
+    )
+
+
+def test_dialogue_state_persists_only_the_explicitly_selected_clarification():
+    from app.services.conversation_dialogue_manager import advance_dialogue_state
+
+    intent = classify_turn_intent("What happened yesterday?")
+    decision = decide_dialogue(intent, evidence_count=0, retrieval_complete=False)
+    state = advance_dialogue_state(
+        {},
+        intent=intent,
+        decision=decision,
+        user_message_id="user-1",
+        assistant_message_id="assistant-1",
+        timestamp="2026-12-17T09:00:00+00:00",
+        assistant_asked_clarification=True,
+    )
+    assert state["pending_clarification"]["message_id"] == "assistant-1"
+    assert state["pending_clarification"]["status"] == "awaiting_response"
+
+    no_question_state = advance_dialogue_state(
+        {},
+        intent=intent,
+        decision=decision,
+        user_message_id="user-2",
+        assistant_message_id="assistant-2",
+        timestamp="2026-12-17T09:01:00+00:00",
+        assistant_asked_clarification=False,
+    )
+    assert no_question_state["pending_clarification"] is None
