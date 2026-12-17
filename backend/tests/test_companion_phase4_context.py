@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from app.services.companion_phase4 import (
     classify_companion_question_intent,
+    is_care_update_message,
+    build_longitudinal_care_context_line,
     extract_explicit_person_voice_records,
     build_companion_phase4_context_lines,
     phase4_intent_requires_historical_scan,
@@ -531,6 +533,118 @@ def test_caregiver_updates_trigger_longitudinal_retrieval_across_multi_day_chang
     for update in cases:
         assert classify_companion_question_intent(update) == "care_update", update
         assert phase4_intent_requires_historical_scan(update) is True, update
+
+
+def test_care_update_detection_wins_when_the_same_message_also_asks_about_a_doctor():
+    cases = [
+        "Mum has been much weaker this morning. Should I call her doctor?",
+        "Mom is off her food again and I want to ask the nurse about it.",
+        "She's been acting differently and sleeping all day.",
+        "Getting her dressed has become much harder this week.",
+    ]
+    for message in cases:
+        assert is_care_update_message(message), message
+        assert classify_companion_question_intent(message) == "care_update", message
+        assert phase4_intent_requires_historical_scan(message) is True, message
+
+
+def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
+    import json
+
+    shared = {
+        "retrieval_contract": {"person_scope": "person-1"},
+        "historical_understanding": {
+            "retrieval_status": "available",
+            "event_range": {"from": "2026-12-01", "to": "2026-12-03", "precision": "date_bounds_only_or_mixed"},
+            "coverage": {
+                "history_coverage": "complete",
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+                "truncated_sections": [],
+            },
+            "evidence": [{
+                "record_id": "assertion-sleep-1",
+                "source_type": "assertions",
+                "field": "sleep",
+                "content": "Sleeping more than usual.",
+                "event_time": "2026-12-01",
+                "event_time_precision": "date",
+                "recorded_at": "2026-12-01T18:00:00+00:00",
+                "epistemic_status": "reported",
+                "information_status": "reported",
+                "chronology_order": "date_group_only",
+            }],
+            "patterns": [{
+                "subject": "person",
+                "attribute": "sleep",
+                "value": "sleeping more than usual",
+                "occurrence_count": 3,
+                "event_dates": ["2026-12-01", "2026-12-02", "2026-12-03"],
+                "supporting_record_ids": ["assertion-sleep-1", "assertion-sleep-2", "assertion-sleep-3"],
+                "status": "documented_recurrence_candidate",
+                "interpretation_limit": "Repeated reports do not establish cause.",
+            }],
+            "changes": [{
+                "source_type": "observed_value_comparison",
+                "subject": "person",
+                "attribute": "appetite",
+                "earlier_record_ids": ["assertion-appetite-1"],
+                "later_record_ids": ["assertion-appetite-2"],
+                "event_dates": ["2026-12-01", "2026-12-03"],
+                "status": "documented_value_change_candidate",
+            }],
+            "conflicts": [],
+            "corrections": [],
+            "missing_information": [],
+            "interpretation_boundary": "Derived from linked LCR records only.",
+        },
+    }
+    line = build_longitudinal_care_context_line(person_id="person-1", shared_lcr_context=shared)
+    assert line is not None
+    payload = json.loads(line[line.index("{"):])
+    assert payload["source_type"] == "longitudinal_care_understanding"
+    record = payload["record"]
+    assert record["current_message_is_lcr_evidence"] is False
+    assert record["retrieved_historical_evidence"][0]["event_time"] == "2026-12-01"
+    assert record["retrieved_historical_evidence"][0]["recorded_at"].startswith("2026-12-01T18")
+    assert record["documented_recurrence_candidates"][0]["supporting_record_ids"] == [
+        "assertion-sleep-1", "assertion-sleep-2", "assertion-sleep-3"
+    ]
+    assert record["documented_value_change_candidates"][0]["earlier_record_ids"] == ["assertion-appetite-1"]
+    assert record["coverage"]["retrieval_scan_complete"] is True
+    assert "does not establish cause" in record["interpretation_rules"][2]
+    assert build_longitudinal_care_context_line(
+        person_id="another-person", shared_lcr_context=shared
+    ) is None
+
+
+def test_longitudinal_context_manifest_tracks_only_included_source_records():
+    import json
+    from app.services.companion_phase4 import build_companion_phase4_context_manifest
+
+    shared = {
+        "retrieval_contract": {"person_scope": "person-1"},
+        "historical_understanding": {
+            "retrieval_status": "insufficient",
+            "coverage": {"retrieval_scan_complete": False, "retrieval_projection_complete": False},
+            "evidence": [{"record_id": "source-1", "source_type": "assertions"}],
+            "patterns": [{
+                "supporting_record_ids": ["source-1", "source-2"],
+            }],
+            "changes": [],
+            "conflicts": [],
+            "corrections": [],
+            "missing_information": [],
+        },
+    }
+    line = build_longitudinal_care_context_line(person_id="person-1", shared_lcr_context=shared)
+    manifest = build_companion_phase4_context_manifest(
+        "Mum is not well today.", [line] if line else []
+    )
+    assert manifest["longitudinal_care_understanding"]["source_ids"] == ["source-1", "source-2"]
+    assert manifest["longitudinal_care_understanding"]["retrieval_coverage"]["projection_status"] == "insufficient"
+    assert manifest["longitudinal_care_understanding"]["retrieval_coverage"]["coverage"]["retrieval_scan_complete"] is False
 
 
 def test_ordinary_care_update_receives_current_lineage_checked_significance_context():
