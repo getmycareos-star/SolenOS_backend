@@ -545,6 +545,7 @@ def review_registered_action_dependency(
                 else "reviewed_rejected"
             ),
             review_rationale=payload.reason,
+            refresh_prerequisite_revision_vector=True,
         )
     except Exception as exc:
         raise HTTPException(
