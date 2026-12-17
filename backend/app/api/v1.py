@@ -3025,6 +3025,7 @@ def review_appointment_dependency(
                 "cancel": "reviewed_rejected",
             }[payload.outcome],
             review_rationale=payload.reason,
+            refresh_prerequisite_revision_vector=True,
         )
     except Exception as exc:
         db.rollback()
