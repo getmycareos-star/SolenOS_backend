@@ -681,6 +681,7 @@ def test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_return
     assert "no relevant earlier episode" in recurrence["if_no_relevant_history"]
     assert "retrieved history is incomplete" in recurrence["if_history_is_incomplete"]
     manifest = phase4.build_companion_phase4_context_manifest(question, lines)
+    assert manifest["manifest_version"] == "phase4-context-manifest-v2"
     assert manifest["care_intelligence_decisions"]["retrieval_coverage"]["status"] == "available"
     assert manifest["care_intelligence_decisions"]["retrieval_coverage"]["decision_count"] == 1
 
