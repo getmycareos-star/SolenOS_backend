@@ -1943,37 +1943,75 @@ def build_person_understanding_context_line(
 
     wellbeing = safe.get("wellbeing_intelligence") if isinstance(safe.get("wellbeing_intelligence"), dict) else {}
     wellbeing["observations"] = [
-        item for item in wellbeing.get("observations", [])[:5] if isinstance(item, dict)
+        {
+            key: (str(item.get(key) or "")[:140] if isinstance(item.get(key), str) else item.get(key))
+            for key in (
+                "record_id", "title", "domain", "attribute", "value", "occurred_at",
+                "reported_at", "recorded_at", "epistemic_status", "subject_label",
+                "evidence_ids", "negated", "hedge_marker",
+            )
+            if key in item
+        }
+        for item in wellbeing.get("observations", [])[:4]
+        if isinstance(item, dict)
     ]
     wellbeing["patterns"] = [
         {
-            **item,
+            key: (str(item.get(key) or "")[:140] if isinstance(item.get(key), str) else item.get(key))
+            for key in (
+                "title", "reason", "pattern_type", "wellbeing_domain",
+                "wellbeing_domains", "reported_states", "record_count",
+                "first_observed_at", "last_observed_at", "interpretation_limit",
+            )
+            if key in item
+        } | {
             "records": [
-                row for row in (item.get("records") or [])[:2] if isinstance(row, dict)
+                {
+                    key: (str(row.get(key) or "")[:120] if isinstance(row.get(key), str) else row.get(key))
+                    for key in ("record_id", "attribute", "value", "occurred_at", "epistemic_status")
+                    if key in row
+                }
+                for row in (item.get("records") or [])[:2] if isinstance(row, dict)
             ],
             "evidence_ids": list(item.get("evidence_ids") or [])[:4],
         }
-        for item in wellbeing.get("patterns", [])[:3]
+        for item in wellbeing.get("patterns", [])[:2]
         if isinstance(item, dict)
     ]
-    wellbeing["interpretation_limit"] = str(wellbeing.get("interpretation_limit") or "")[:200]
+    wellbeing["interpretation_limit"] = str(wellbeing.get("interpretation_limit") or "")[:160]
 
     functional = safe.get("functional_ability_intelligence") if isinstance(safe.get("functional_ability_intelligence"), dict) else {}
     functional_profiles = []
     supporting_source_ids: list[str] = []
-    for profile in (functional.get("profiles") or [])[:3]:
+    for profile in (functional.get("profiles") or [])[:2]:
         if not isinstance(profile, dict):
             continue
+        baseline = profile.get("baseline") if isinstance(profile.get("baseline"), dict) else {}
+        current = profile.get("current") if isinstance(profile.get("current"), dict) else {}
         compact = {
-            key: profile.get(key)
-            for key in (
-                "activity", "activity_label", "baseline", "current", "change",
-                "change_basis", "observations_compared", "preserved_ability_observed",
-                "potential_support_gap", "review_flags", "evidence_ids",
-            )
-            if key in profile
+            "activity": profile.get("activity"),
+            "activity_label": profile.get("activity_label"),
+            "baseline": {
+                key: baseline.get(key)
+                for key in ("label", "provisional", "qualification", "baseline_source", "documentation_bias_assessed")
+                if key in baseline
+            } if baseline else None,
+            "current": {
+                key: current.get(key)
+                for key in (
+                    "assistance_required_label", "demonstrated_ability_label",
+                    "assistance_received_label", "observed_at", "recorded_at",
+                )
+                if key in current
+            } if current else None,
+            "change": profile.get("change"),
+            "change_basis": profile.get("change_basis"),
+            "observations_compared": profile.get("observations_compared"),
+            "preserved_ability_observed": profile.get("preserved_ability_observed"),
+            "potential_support_gap": profile.get("potential_support_gap"),
+            "review_flags": list(profile.get("review_flags") or [])[:1],
+            "evidence_ids": list(profile.get("evidence_ids") or [])[:4],
         }
-        compact["evidence_ids"] = list(compact.get("evidence_ids") or [])[:4]
         functional_profiles.append(compact)
         for source_id in compact["evidence_ids"]:
             if str(source_id) not in supporting_source_ids:
@@ -1995,7 +2033,19 @@ def build_person_understanding_context_line(
             value = str(source_id)
             if value and value not in supporting_source_ids:
                 supporting_source_ids.append(value)
-    dimensions = safe.get("dimensions") if isinstance(safe.get("dimensions"), dict) else {}
+    raw_dimensions = safe.get("dimensions") if isinstance(safe.get("dimensions"), dict) else {}
+    dimensions = {}
+    for name, item in raw_dimensions.items():
+        if not isinstance(item, dict):
+            continue
+        activity = item.get("reporting_activity") if isinstance(item.get("reporting_activity"), dict) else {}
+        dimensions[str(name)] = {
+            "status": item.get("status", "unknown"),
+            "baseline_status": item.get("baseline_status", "unknown"),
+            "evidence_record_count": item.get("evidence_record_count", 0),
+            "distinct_event_days": activity.get("distinct_event_days", 0),
+            "interpretation_limit": str(item.get("interpretation_limit") or "")[:100],
+        }
     quality = safe.get("quality") if isinstance(safe.get("quality"), dict) else {}
     record = {
         "projection_status": safe.get("status"),
