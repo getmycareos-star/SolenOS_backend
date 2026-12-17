@@ -421,3 +421,33 @@ def release_companion_turn_leases(db: Any, request: Any) -> None:
     except Exception:
         db.rollback()
         logger.exception("Companion turn lease release deferred to request teardown")
+
+
+
+def resolve_anonymous_session_id(request: Any, db: Any, person_id: str, caregiver_id: str) -> str:
+    """Revalidate the bearer capability before a conversation read, write, or replay."""
+    import hashlib
+    from datetime import datetime, timezone
+
+    from fastapi import HTTPException
+    from app.models.auth import AnonymousSession
+
+    authorization = request.headers.get("authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(status_code=401, detail="A valid SolenOS anonymous session is required")
+    token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    session = db.query(AnonymousSession).filter(
+        AnonymousSession.token_hash == token_hash,
+        AnonymousSession.person_id == str(person_id),
+        AnonymousSession.caregiver_id == str(caregiver_id),
+        AnonymousSession.revoked_at.is_(None),
+        AnonymousSession.expires_at > datetime.now(timezone.utc),
+    ).first()
+    if session is None:
+        raise HTTPException(status_code=401, detail="Anonymous session is invalid or expired")
+    state_session_id = getattr(request.state, "anonymous_session_id", None)
+    if state_session_id and str(state_session_id) != str(session.id):
+        raise HTTPException(status_code=401, detail="The authenticated session changed during this request")
+    request.state.anonymous_session_id = str(session.id)
+    return str(session.id)
