@@ -5853,3 +5853,44 @@ def test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue
     assert _should_include_recent_conversation_context("Mum is not well today.") is True
     assert _should_include_recent_conversation_context("What have I told you about her sleep?") is False
     assert _should_include_recent_conversation_context("Hello there") is False
+
+
+
+def test_longitudinal_and_person_understanding_context_are_humanized_for_model_input():
+    import json
+    from app.api.collaboration import _humanize_model_context_line
+
+    longitudinal = "Longitudinal care understanding: " + json.dumps({
+        "source_type": "longitudinal_care_understanding",
+        "record": {
+            "projection_status": "available",
+            "retrieved_historical_evidence": [{
+                "record_id": "sleep-report", "content": "Mum slept much more than usual.",
+                "event_day": "2026-12-01",
+            }],
+            "multi_day_trajectory_candidates": [{
+                "distinct_attributes": ["sleep", "appetite"],
+                "status": "multi_domain_change_window_candidate",
+                "direction": "not_established",
+            }],
+            "interpretation_rules": ["Timing together does not establish causation."],
+        },
+    })
+    person_understanding = "Person Understanding projection: " + json.dumps({
+        "source_type": "person_understanding_context",
+        "record": {
+            "projection_status": "partial",
+            "dimensions": {"physical_condition": {"status": "partial", "baseline_status": "unknown"}},
+            "wellbeing_intelligence": {"observations": [{"attribute": "sleep", "value": "increased"}]},
+            "functional_ability_intelligence": {"profiles": [{"activity": "walking", "change": "unknown"}]},
+            "interpretation_limit": "Partial derived context only.",
+        },
+    })
+    longitudinal_rendered = _humanize_model_context_line(longitudinal)
+    person_rendered = _humanize_model_context_line(person_understanding)
+    assert "Mum slept much more than usual" in longitudinal_rendered
+    assert "multi-domain change window candidate" in longitudinal_rendered or "multi_domain_change_window_candidate" in longitudinal_rendered
+    assert "not_established" in longitudinal_rendered
+    assert "physical_condition" in person_rendered
+    assert "walking" in person_rendered
+    assert "Partial derived context only" in person_rendered
