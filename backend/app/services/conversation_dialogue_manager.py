@@ -261,7 +261,9 @@ _CLARIFICATION_OPENERS = (
 )
 _NON_CLARIFICATION_QUESTION_ENDINGS = (
     "does that help?", "would you like me to explain?", "anything else?",
-    "is there anything else?", "would that be helpful?",
+    "is there anything else?", "would that be helpful?", "how can i help?",
+    "what can i do for you?", "what would you like help with?",
+    "would you like to tell me more?",
 )
 
 
@@ -276,8 +278,9 @@ def is_essential_clarification_question(response_text: str) -> bool:
         return False
     if any(text.endswith(ending) for ending in _NON_CLARIFICATION_QUESTION_ENDINGS):
         return False
-    first_sentence = text.split("?", 1)[0].strip()
-    return any(first_sentence.startswith(opener) for opener in _CLARIFICATION_OPENERS)
+    question_prefix = text.split("?", 1)[0].strip()
+    question_sentence = question_prefix.rsplit(".", 1)[-1].strip()
+    return any(question_sentence.startswith(opener) for opener in _CLARIFICATION_OPENERS)
 
 
 def persist_dialogue_state(
