@@ -123,6 +123,9 @@ class QwenRequestBudgetMiddleware:
         request_started = time.monotonic()
         state = scope.setdefault("state", {})
         if isinstance(state, dict):
+            # Generic Companion timing key is consumed by SolenOS orchestration.
+            # Keep the legacy key for existing Qwen-only workflows and tests.
+            state["conversation_request_started"] = request_started
             state["qwen_request_started"] = request_started
         token = set_qwen_request_deadline(
             request_started + qwen_http_request_budget_seconds()
