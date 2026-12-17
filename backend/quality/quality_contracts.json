@@ -465,7 +465,8 @@
         "care_update_detection_precedes_secondary_question_intent",
         "longitudinal_context_is_person_scoped_and_provenance_preserving",
         "companion_context_manifest_includes_trajectory_source_ids",
-        "longitudinal_understanding_survives_prompt_budget_reduction"
+        "longitudinal_understanding_survives_prompt_budget_reduction",
+        "person_understanding_projection_is_included_with_status_and_source_provenance"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -556,6 +557,9 @@
         ],
         "longitudinal_understanding_survives_prompt_budget_reduction": [
           "backend/tests/test_companion_response_contract.py::test_longitudinal_understanding_has_prompt_priority_over_optional_derived_context"
+        ],
+        "person_understanding_projection_is_included_with_status_and_source_provenance": [
+          "backend/tests/test_companion_phase4_context.py::test_ordinary_care_update_receives_current_lineage_checked_significance_context"
         ]
       },
       "uncovered_failure_modes": []
