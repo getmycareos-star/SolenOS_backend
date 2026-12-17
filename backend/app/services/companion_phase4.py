@@ -2235,10 +2235,16 @@ def build_semantic_relationship_context_line(
             continue
         left_reporter = str(left.get("created_by_caregiver_id") or "")
         right_reporter = str(right.get("created_by_caregiver_id") or "")
+        left_source = str(left.get("source_label") or "")
+        right_source = str(right.get("source_label") or "")
         if left_reporter and left_reporter == right_reporter:
             left_label = right_label = "Same caregiver"
         elif left_reporter and right_reporter:
             left_label, right_label = "Caregiver 1", "Caregiver 2"
+        elif left_source and right_source and left_source != right_source:
+            left_label, right_label = "Source 1", "Source 2"
+        elif left_source and left_source == right_source:
+            left_label = right_label = left_source[:60]
         else:
             left_label = right_label = "Reporter not identified"
         candidates.append({
@@ -2258,11 +2264,11 @@ def build_semantic_relationship_context_line(
                 "There is not enough shared context to compare circumstances.",
             ),
             "reporter_comparison": (
-                "The reports came from different caregivers."
+                "The reports have different reporter or source attribution."
                 if candidate.get("reporter_relation") == "different_reporters"
-                else "The reports came from the same caregiver."
+                else "The reports have the same reporter or source attribution."
                 if candidate.get("reporter_relation") == "same_reporter"
-                else "The reporter could not be identified for both reports."
+                else "The reporter or source could not be identified for both reports."
             ),
             "review_status": review_labels.get(review_status, "Possible connection; not yet reviewed."),
             "uncertainty_present": bool(candidate.get("uncertainty_present")),
