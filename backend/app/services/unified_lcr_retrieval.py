@@ -515,6 +515,26 @@ def _merge_recent_and_relevant_conversation_context(
         dict(item) for item in (relevant.get("items") or [])
         if isinstance(item, dict) and item.get("id")
     ]
+    recent_caregiver_items = [
+        dict(item) for item in (
+            recent.get("caregiver_items")
+            if isinstance(recent.get("caregiver_items"), list)
+            else recent_items
+        )
+        if isinstance(item, dict)
+        and item.get("id")
+        and str(item.get("role") or "").casefold() == "user"
+    ]
+    relevant_caregiver_items = [
+        dict(item) for item in (
+            relevant.get("caregiver_items")
+            if isinstance(relevant.get("caregiver_items"), list)
+            else relevant_items
+        )
+        if isinstance(item, dict)
+        and item.get("id")
+        and str(item.get("role") or "").casefold() == "user"
+    ]
 
     selected: dict[str, dict[str, Any]] = {}
     # Reserve up to half of the bounded context for older lexical matches.
@@ -561,9 +581,51 @@ def _merge_recent_and_relevant_conversation_context(
         selected.values(),
         key=lambda item: (str(item.get("recorded_at") or ""), str(item.get("id") or "")),
     )
+
+    # Build the caregiver-memory lane independently of assistant responses.
+    # The recent and relevant queries each carry their own user-only result set,
+    # so assistant turns cannot displace older caregiver-authored statements.
+    selected_caregiver: dict[str, dict[str, Any]] = {}
+    ordered_relevant_caregiver = sorted(
+        relevant_caregiver_items,
+        key=lambda item: (str(item.get("recorded_at") or ""), str(item.get("id") or "")),
+        reverse=True,
+    )
+    for item in ordered_relevant_caregiver[:relevant_quota]:
+        item_id = str(item.get("id"))
+        item["retrieval_reasons"] = ["cross_session_lexical_match"]
+        selected_caregiver[item_id] = item
+    ordered_recent_caregiver = sorted(
+        recent_caregiver_items,
+        key=lambda item: (str(item.get("recorded_at") or ""), str(item.get("id") or "")),
+        reverse=True,
+    )
+    for item in ordered_recent_caregiver:
+        if len(selected_caregiver) >= bounded_limit:
+            break
+        item_id = str(item.get("id"))
+        if item_id in selected_caregiver:
+            selected_caregiver[item_id]["retrieval_reasons"] = [
+                "cross_session_lexical_match", "recent_same_caregiver_context",
+            ]
+            continue
+        item["retrieval_reasons"] = ["recent_same_caregiver_context"]
+        selected_caregiver[item_id] = item
+    caregiver_items = sorted(
+        selected_caregiver.values(),
+        key=lambda item: (str(item.get("recorded_at") or ""), str(item.get("id") or "")),
+    )
+
     recent_count = len(recent_items)
     relevant_count = len(relevant_items)
     relevant_scan_complete = relevant.get("candidate_scan_complete") is True
+    caregiver_scan_complete = relevant.get(
+        "caregiver_candidate_scan_complete", relevant_scan_complete
+    ) is True
+    caregiver_has_more = bool(
+        recent.get("caregiver_has_more", recent.get("has_more"))
+        or relevant.get("caregiver_has_more", relevant.get("has_more"))
+    )
     return {
         "status": "available" if items else "empty",
         "table": "conversation_messages",
@@ -574,6 +636,14 @@ def _merge_recent_and_relevant_conversation_context(
         "returned_count": len(items),
         "candidate_count": relevant.get("candidate_count", recent.get("candidate_count", 0)),
         "candidate_scan_complete": relevant_scan_complete,
+        "caregiver_items": caregiver_items,
+        "caregiver_returned_count": len(caregiver_items),
+        "caregiver_candidate_count": relevant.get(
+            "caregiver_candidate_count", relevant.get("candidate_count", 0)
+        ),
+        "caregiver_candidate_scan_complete": caregiver_scan_complete,
+        "caregiver_has_more": caregiver_has_more,
+        "caregiver_limit": bounded_limit,
         "has_more": bool(recent.get("has_more") or relevant.get("has_more")),
         "limit": bounded_limit,
         "retrieval_strategy": "recent_plus_relevant_cross_session_dialogue",
