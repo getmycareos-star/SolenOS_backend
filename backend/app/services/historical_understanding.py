@@ -262,7 +262,7 @@ def _build_personal_baseline_understanding(sources: dict[str, Any]) -> dict[str,
                 "candidate_status": classification,
                 "subject_type": row.get("subject_type"),
                 "subject_id": row.get("subject_id"),
-                "field": row.get("field") or row.get("attribute") or row.get("observation_type"),
+                "field": row.get("field") or row.get("attribute") or row.get("observation_type") or row.get("event_type") or row.get("claim_type"),
                 "content": _content(source_name, row),
                 "epistemic_state": row.get("epistemic_state") or row.get("epistemic_status"),
                 "recorded_by": (
