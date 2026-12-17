@@ -24,16 +24,25 @@ def backfill_daily_capture_evidence(
     if limit < 1 or limit > 100_000:
         raise ValueError("limit must be between 1 and 100000")
 
-    events = (
-        db.query(CareEvent)
-        .filter(CareEvent.event_type.in_(DAILY_CAPTURE_EVENT_TYPES))
-        .order_by(CareEvent.recorded_at.asc(), CareEvent.id.asc())
-        .limit(limit)
-        .all()
+    candidate_query = db.query(CareEvent).filter(
+        CareEvent.event_type.in_(DAILY_CAPTURE_EVENT_TYPES)
     )
+    candidate_count = candidate_query.count()
+    ordered_query = candidate_query.order_by(
+        CareEvent.recorded_at.asc(), CareEvent.id.asc()
+    ).limit(limit)
+    # The source event is the serialization point for this backfill. Two
+    # operators may safely run the command concurrently: only one can claim
+    # a given event while creating its deterministic Evidence ingestion key.
+    # Dry-run remains read-only and intentionally does not acquire row locks.
+    if apply:
+        ordered_query = ordered_query.with_for_update(skip_locked=True)
+    events = ordered_query.all()
     summary: dict[str, Any] = {
         "mode": "apply" if apply else "dry_run",
+        "candidate_count": candidate_count,
         "scanned": len(events),
+        "claimed_elsewhere": max(0, min(candidate_count, limit) - len(events)) if apply else 0,
         "would_create": 0,
         "created": 0,
         "already_linked": 0,
@@ -134,4 +143,9 @@ def backfill_daily_capture_evidence(
         db.rollback()
         raise
 
+    summary["status"] = (
+        "work_claimed_elsewhere"
+        if apply and summary["scanned"] == 0 and summary["claimed_elsewhere"] > 0
+        else "completed"
+    )
     return summary
