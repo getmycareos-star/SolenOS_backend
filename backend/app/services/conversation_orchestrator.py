@@ -204,6 +204,7 @@ def decide_dialogue(
 def execute_conversation_turn(
     *,
     messages: Sequence[Mapping[str, Any]],
+    requested_model: str | None = None,
     options: Mapping[str, Any] | None = None,
     audit_context: Mapping[str, Any] | None = None,
     timeout_seconds: float | None = None,
@@ -215,6 +216,7 @@ def execute_conversation_turn(
     started = time.perf_counter()
     request = ModelRequest(
         messages=tuple(messages),
+        requested_model=requested_model,
         timeout_seconds=timeout_seconds,
         queue_timeout_seconds=queue_timeout_seconds,
         response_format=response_format,
