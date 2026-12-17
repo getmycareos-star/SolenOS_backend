@@ -18,7 +18,7 @@ from app.core.personal_baseline_taxonomy import (
     monitoring_dimensions_for_subject,
 )
 
-ENGINE_VERSION = "person-understanding.v11-compact-trajectory-summary"
+ENGINE_VERSION = "person-understanding.v12-section-coverage"
 POLICY_VERSION = "person-understanding-policy.v1"
 
 
