@@ -2440,6 +2440,13 @@ def build_companion_phase4_context_lines(
         db, str(person_id), shared_lcr_context, question,
         limit=2 if intent in {"care_update", "care_journey"} else 5,
     )
+    # CIDE decisions are immutable advisory projections produced by the
+    # source-reconciliation pipeline. Reuse them as significance context; they
+    # are never observations or accepted LCR facts.
+    from app.services.cide_decision_engine import load_current_cide_decision_context
+    care_intelligence_decisions = load_current_cide_decision_context(
+        db, str(person_id), limit=3,
+    )
     longitudinal_context_line = build_longitudinal_care_context_line(
         person_id=str(person_id),
         shared_lcr_context=shared_lcr_context,
@@ -2471,6 +2478,10 @@ def build_companion_phase4_context_lines(
         *([longitudinal_context_line] if longitudinal_context_line else []),
         *([semantic_relationship_line] if semantic_relationship_line else []),
         *([person_understanding_line] if person_understanding_line else []),
+        "Care intelligence decision context (advisory; not an LCR fact or diagnosis): " + json.dumps({
+            "source_type": "care_intelligence_decisions",
+            "record": care_intelligence_decisions,
+        }, ensure_ascii=False, separators=(",", ":"), default=str),
         "Care journey communication rules: " + json.dumps({
             "source_type": "care_journey_communication_rules",
             "record": {
