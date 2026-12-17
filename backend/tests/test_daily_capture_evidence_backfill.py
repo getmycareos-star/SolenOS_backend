@@ -1,7 +1,15 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
+from datetime import datetime, timezone
+import os
+import uuid
+from urllib.parse import urlparse
 
-from app.models.care import CareEvent, Caregiver, Evidence
+import pytest
+from sqlalchemy import create_engine, delete, insert, inspect
+from sqlalchemy.orm import sessionmaker
+
+from app.models.care import CareEvent, Caregiver, Evidence, Person
 from app.services.daily_capture_evidence_backfill import backfill_daily_capture_evidence
 
 
@@ -109,3 +117,81 @@ def test_backfill_dry_run_never_locks_or_writes():
     db.add.assert_not_called()
     db.commit.assert_not_called()
     db.rollback.assert_called_once()
+
+def test_postgres_backfill_skips_locked_source_and_creates_one_evidence_after_release():
+    database_url = os.getenv("DATABASE_URL")
+    database_name = urlparse(database_url).path.rsplit("/", 1)[-1].lower() if database_url else ""
+    if not database_url or not any(token in database_name for token in ("test", "benchmark")):
+        pytest.skip("requires a disposable PostgreSQL test database")
+
+    engine = create_engine(database_url, pool_pre_ping=True)
+    if not inspect(engine).has_table("care_events") or not inspect(engine).has_table("evidence"):
+        engine.dispose()
+        pytest.skip("requires the migrated PostgreSQL care schema")
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id = f"backfill-person-{suffix}"
+    caregiver_id = f"backfill-caregiver-{suffix}"
+    event_id = f"backfill-event-{suffix}"
+    ingestion_key = f"legacy-daily-capture:{event_id}"[:128]
+
+    try:
+        with Session() as setup:
+            setup.execute(insert(Person.__table__).values(
+                id=person_id, name="Daily capture backfill test",
+            ))
+            setup.execute(insert(Caregiver.__table__).values(
+                id=caregiver_id, name="Backfill test caregiver",
+                relationship="family", person_id=person_id,
+                timezone="UTC", timezone_configured=False,
+            ))
+            setup.execute(insert(CareEvent.__table__).values(
+                id=event_id, person_id=person_id,
+                event_type="daily_care_entry", status="recorded",
+                occurred_at=datetime.now(timezone.utc),
+                time_provenance="server_recorded_at",
+                title="Legacy daily care entry",
+                description="Caregiver reported a completed morning routine.",
+                evidence_ids=[], created_by_caregiver_id=caregiver_id,
+            ))
+            setup.commit()
+
+        with Session() as locker, Session() as worker:
+            locked_event = locker.query(CareEvent).filter(
+                CareEvent.id == event_id,
+                CareEvent.person_id == person_id,
+            ).with_for_update().first()
+            assert locked_event is not None
+
+            skipped = backfill_daily_capture_evidence(
+                worker, apply=True, limit=10,
+            )
+            assert skipped["status"] == "work_claimed_elsewhere"
+            assert skipped["scanned"] == 0
+            assert skipped["claimed_elsewhere"] == 1
+            locker.rollback()
+
+        with Session() as worker:
+            completed = backfill_daily_capture_evidence(
+                worker, apply=True, limit=10,
+            )
+            assert completed["status"] == "completed"
+            assert completed["created"] == 1
+
+        with Session() as verify:
+            event = verify.query(CareEvent).filter(CareEvent.id == event_id).one()
+            assert len(event.evidence_ids or []) == 1
+            evidence_rows = verify.query(Evidence).filter(
+                Evidence.person_id == person_id,
+                Evidence.ingestion_key == ingestion_key,
+            ).all()
+            assert len(evidence_rows) == 1
+            assert evidence_rows[0].source_text == "Caregiver reported a completed morning routine."
+    finally:
+        with Session() as cleanup:
+            cleanup.execute(delete(Evidence.__table__).where(Evidence.person_id == person_id))
+            cleanup.execute(delete(CareEvent.__table__).where(CareEvent.id == event_id))
+            cleanup.execute(delete(Caregiver.__table__).where(Caregiver.id == caregiver_id))
+            cleanup.execute(delete(Person.__table__).where(Person.id == person_id))
+            cleanup.commit()
+        engine.dispose()
