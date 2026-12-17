@@ -858,10 +858,12 @@ def test_open_loop_dependency_review_supersedes_correction_invalidation_ledger()
     db = TestSessionLocal()
     try:
         loop = db.query(OpenLoopRecord).filter_by(id=loop_payload["id"]).one()
-        loop.status = "closed"
-        loop.outcome_status = "outcome_verified"
-        loop.closure_result = "verified"
-        loop.closed_at = datetime.now(timezone.utc)
+        # Correction review must work for active responsibilities too; the
+        # previous endpoint incorrectly allowed only closed completions.
+        loop.status = "open"
+        loop.outcome_status = "outcome_unknown"
+        loop.closure_result = None
+        loop.closed_at = None
         loop.dependency_review_required = True
         correction = Correction(
             id="correction-open-loop-ledger",
