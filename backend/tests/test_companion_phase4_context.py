@@ -619,6 +619,8 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
                 "retrieval_projection_complete": True,
                 "historical_projection_complete": True,
                 "truncated_sections": [],
+                "projection_counts": {"trajectory_candidates": 1},
+                "projection_limits": {"trajectory_candidates": 12},
             },
             "evidence": [{
                 "record_id": "assertion-sleep-1",
@@ -692,6 +694,9 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
     assert record["multi_day_trajectory_candidates"][0]["causation_established"] is False
     assert "maximum 90-day window" in record["interpretation_rules"][4]
     assert record["coverage"]["retrieval_scan_complete"] is True
+    assert record["coverage"]["trajectory_candidate_count"] == 1
+    assert record["coverage"]["trajectory_candidate_limit"] == 12
+    assert record["coverage"]["trajectory_candidates_truncated"] is False
     assert "does not establish cause" in record["interpretation_rules"][2]
     assert build_longitudinal_care_context_line(
         person_id="another-person", shared_lcr_context=shared
