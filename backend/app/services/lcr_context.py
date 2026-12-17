@@ -5200,6 +5200,51 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                         }
                     compact_personhood[key] = [compact_item]
                 person_payload["personhood"] = compact_personhood
+            trajectory_payload = person_payload.get("longitudinal_trajectory_understanding")
+            if isinstance(trajectory_payload, dict):
+                compact_trajectories = []
+                for candidate in trajectory_payload.get("candidates", [])[:2]:
+                    if not isinstance(candidate, dict):
+                        continue
+                    compact_support = []
+                    for source in candidate.get("supporting_records", [])[:1]:
+                        if not isinstance(source, dict):
+                            continue
+                        compact_support.append({
+                            key: (
+                                str(source.get(key) or "")[:80]
+                                if key == "content" else source.get(key)
+                            )
+                            for key in (
+                                "record_id", "source_type", "attribute", "content",
+                                "event_day", "epistemic_status", "reporter_attributed",
+                            )
+                            if key in source
+                        })
+                    compact_trajectories.append({
+                        key: candidate.get(key)
+                        for key in (
+                            "status", "direction", "start_event_day", "end_event_day",
+                            "event_day_span", "maximum_adjacent_gap_days",
+                            "maximum_window_span_days", "distinct_attributes",
+                            "relationship_established", "causation_established",
+                        )
+                        if key in candidate
+                    } | {
+                        "supporting_record_ids": list(candidate.get("supporting_record_ids") or [])[:5],
+                        "supporting_records": compact_support,
+                        "relationship_established": False,
+                        "causation_established": False,
+                    })
+                person_payload["longitudinal_trajectory_understanding"] = {
+                    "status": trajectory_payload.get("status", "unknown"),
+                    "history_complete": trajectory_payload.get("history_complete", False),
+                    "candidate_count": trajectory_payload.get("candidate_count", 0),
+                    "returned_candidate_count": trajectory_payload.get("returned_candidate_count", len(compact_trajectories)),
+                    "truncated": trajectory_payload.get("truncated", False),
+                    "candidates": compact_trajectories,
+                    "interpretation_limit": str(trajectory_payload.get("interpretation_limit") or "")[:220],
+                }
             relationships_payload = person_payload.get("relationships")
             person_payload["relationships"] = {
                 "suspected_context_association_count": (
