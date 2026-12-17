@@ -2476,4 +2476,20 @@ def test_semantic_relationship_context_connects_reports_without_promoting_them_t
         "assertion-left", "assertion-right",
     }
 
+    not_evaluated_line = build_semantic_relationship_context_line(
+        person_id="person-1",
+        shared_lcr_context={
+            "retrieval_contract": {"person_scope": "person-1"},
+            "semantic_relationship_evaluation": {
+                "status": "not_evaluated",
+                "candidate_count": 0,
+                "candidates": [],
+                "truncated": False,
+            },
+            "sources": {"assertions": {"items": []}},
+        },
+    )
+    not_evaluated = json.loads(not_evaluated_line[not_evaluated_line.index("{"):])
+    assert not_evaluated["record"]["scan_complete"] is False
+
 
