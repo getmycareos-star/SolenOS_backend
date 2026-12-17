@@ -4153,7 +4153,7 @@ def _humanize_model_context_line(line: str) -> str:
             ("interpretation_limit", "important limitation"),
         )
     elif source_type == "significance_assessments":
-        label = "Care Significance assessment (derived analysis, not a direct observation)"
+        label = "A review of care concerns that may need attention (not a diagnosis)"
         fields = (
             ("subject_type", "care area"),
             ("verdict", "assessment outcome"),
