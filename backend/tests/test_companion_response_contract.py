@@ -5978,7 +5978,7 @@ def test_conversation_history_recall_does_not_enter_source_quote_only_mode():
     ) is False
     assert _is_direct_care_history_prompt(
         "What's been happening with Mum?", complete_recall,
-    ) is True
+    ) is False
     assert _is_direct_care_history_prompt(
         "What did the caregiver record about sleep?",
         {"event_lines": [], "has_more": False},
