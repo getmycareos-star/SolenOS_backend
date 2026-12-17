@@ -92,3 +92,46 @@ def test_provider_envelope_rejects_mismatched_identity_and_invalid_usage():
     bad_usage = SimpleNamespace(**{**good.__dict__, "usage": {"input_tokens": True}})
     with pytest.raises(HTTPException):
         validate_provider_response_envelope(bad_usage, expected_provider="openai")
+
+
+
+def test_schema_validator_rejects_constraints_it_cannot_enforce():
+    unsupported_schemas = (
+        {"type": "string", "pattern": "^[A-Z]+$"},
+        {"type": "object", "oneOf": [{"required": ["a"]}, {"required": ["b"]}]},
+        {"type": "string", "format": "date-time"},
+    )
+    for schema in unsupported_schemas:
+        with pytest.raises(HTTPException):
+            validate_provider_output('"valid"', response_format=schema)
+
+
+def test_schema_validator_rejects_malformed_or_contradictory_schema_definitions():
+    invalid_schemas = (
+        {"type": ["string", "null"]},
+        {"type": "object", "required": "answer"},
+        {"type": "object", "required": ["answer", "answer"]},
+        {"type": "string", "minLength": 10, "maxLength": 2},
+        {"type": "array", "items": "string"},
+    )
+    for schema in invalid_schemas:
+        with pytest.raises(HTTPException):
+            validate_provider_output('"valid"', response_format=schema)
+
+
+def test_schema_validator_accepts_supported_constraints_and_annotations():
+    schema = {
+        "title": "Caregiver-facing answer",
+        "description": "A bounded response envelope.",
+        "type": "object",
+        "required": ["answer"],
+        "additionalProperties": False,
+        "properties": {
+            "answer": {"type": "string", "minLength": 1, "maxLength": 120},
+            "items": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+        },
+    }
+    assert validate_provider_output(
+        '{"answer":"We have not confirmed that yet.","items":[]}',
+        response_format=schema,
+    )
