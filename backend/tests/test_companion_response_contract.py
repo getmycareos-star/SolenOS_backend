@@ -495,6 +495,8 @@ def test_temporal_history_page_collector_merges_pages_and_marks_complete(monkeyp
     historical = merged["historical_understanding"]
     assert {item["record_id"] for item in historical["evidence"]} == {"event-1", "event-2", "event-3"}
     assert historical["patterns"][0]["occurrence_count"] == 3
+    assert merged["person_understanding"]["person_id"] == "person-1"
+    assert merged["person_understanding"]["historical_understanding_status"] == historical["retrieval_status"]
 
 
 def test_temporal_history_page_collector_fails_closed_at_page_ceiling(monkeypatch):
