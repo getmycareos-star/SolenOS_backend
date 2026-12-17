@@ -429,3 +429,52 @@ def test_orchestrator_rejects_provider_identity_mismatch(monkeypatch):
         execute_conversation_turn(messages=[{"role": "user", "content": "Question"}])
     assert error.value.status_code == 502
     assert error.value.detail["code"] == "conversation_invalid_provider_envelope"
+
+
+
+def test_follow_up_after_closed_topic_starts_a_new_topic():
+    from app.services.conversation_dialogue_manager import advance_dialogue_state
+
+    prior = {
+        "schema_version": 2,
+        "active_topic_message_id": "closed-topic",
+        "active_topic_status": "resolved",
+        "active_topic_started_at": "2026-12-16T09:00:00Z",
+    }
+    intent = classify_turn_intent("And what about the next appointment?")
+    assert intent.category == "follow_up"
+    state = advance_dialogue_state(
+        prior,
+        intent=intent,
+        decision=decide_dialogue(intent, evidence_count=0, retrieval_complete=False),
+        user_message_id="new-topic",
+        timestamp="2026-12-17T09:00:00Z",
+    )
+    assert state["active_topic_message_id"] == "new-topic"
+    assert state["active_topic_status"] == "active"
+    assert state["active_topic_started_at"] == "2026-12-17T09:00:00Z"
+
+
+def test_repeating_topic_closure_does_not_duplicate_resolved_history():
+    from app.services.conversation_dialogue_manager import advance_dialogue_state
+
+    prior = {
+        "schema_version": 2,
+        "active_topic_message_id": "closed-topic",
+        "active_topic_status": "resolved",
+        "topic_history": [{
+            "message_id": "closed-topic",
+            "status": "resolved",
+            "started_at": "2026-12-16T09:00:00Z",
+            "ended_at": "2026-12-16T09:10:00Z",
+        }],
+    }
+    intent = classify_turn_intent("That answers my question.")
+    state = advance_dialogue_state(
+        prior,
+        intent=intent,
+        decision=decide_dialogue(intent, evidence_count=0, retrieval_complete=True),
+        user_message_id="closure-again",
+        timestamp="2026-12-17T09:00:00Z",
+    )
+    assert len([item for item in state["topic_history"] if item["message_id"] == "closed-topic"]) == 1
