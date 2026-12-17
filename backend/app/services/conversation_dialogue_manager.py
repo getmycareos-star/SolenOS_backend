@@ -19,6 +19,8 @@ def load_dialogue_state(raw: str | None) -> dict[str, Any]:
     active_status = value.get("active_topic_status")
     if active_status not in {"active", "resolved"}:
         active_status = "active" if active_id else "none"
+    active_started_at = str(value.get("active_topic_started_at") or "")[:64]
+    active_last_seen_at = str(value.get("active_topic_last_seen_at") or "")[:64]
     pending_ids = value.get("pending_question_ids")
     if not isinstance(pending_ids, list):
         pending_ids = []
@@ -50,7 +52,8 @@ def load_dialogue_state(raw: str | None) -> dict[str, Any]:
     if not isinstance(last_turn, dict):
         last_turn = None
     return {"schema_version": 2, "active_topic_message_id": active_id,
-            "active_topic_status": active_status, "topic_history": normalized_history,
+            "active_topic_status": active_status, "active_topic_started_at": active_started_at,
+            "active_topic_last_seen_at": active_last_seen_at, "topic_history": normalized_history,
             "pending_clarification": pending, "pending_question_ids": pending_ids,
             "last_turn": last_turn}
 
@@ -65,6 +68,8 @@ def advance_dialogue_state(
     prior = load_dialogue_state(json.dumps(dict(current or {})))
     active_topic_id = prior.get("active_topic_message_id")
     active_topic_status = prior.get("active_topic_status", "none")
+    active_topic_started_at = prior.get("active_topic_started_at", "")
+    active_topic_last_seen_at = prior.get("active_topic_last_seen_at", "")
     topic_history = list(prior.get("topic_history", []))
     pending = prior.get("pending_clarification")
     if pending and pending.get("status") == "awaiting_response":
@@ -76,14 +81,24 @@ def advance_dialogue_state(
             pending = {**pending, "status": "response_received"}
     if intent.category == "topic_resolution":
         if active_topic_id:
-            topic_history.append({"message_id": active_topic_id, "status": "resolved", "started_at": "", "ended_at": timestamp})
+            topic_history.append({"message_id": active_topic_id, "status": "resolved", "started_at": active_topic_started_at, "ended_at": timestamp})
         active_topic_status = "resolved"
+        active_topic_last_seen_at = timestamp
         pending = {**pending, "status": "resolved"} if pending else None
     elif track_topic and intent.category not in {"follow_up", "general"}:
         if active_topic_id and active_topic_id != user_message_id:
-            topic_history.append({"message_id": active_topic_id, "status": "superseded", "started_at": "", "ended_at": timestamp})
+            topic_history.append({"message_id": active_topic_id, "status": "superseded", "started_at": active_topic_started_at, "ended_at": timestamp})
         active_topic_id = user_message_id
         active_topic_status = "active"
+        active_topic_started_at = timestamp
+        active_topic_last_seen_at = timestamp
+    elif track_topic and intent.category == "follow_up" and active_topic_status == "resolved":
+        active_topic_id = user_message_id
+        active_topic_status = "active"
+        active_topic_started_at = timestamp
+        active_topic_last_seen_at = timestamp
+    elif track_topic and intent.category == "follow_up":
+        active_topic_last_seen_at = timestamp
     if assistant_asked_clarification and assistant_message_id and active_topic_id:
         pending = {"message_id": assistant_message_id, "topic_message_id": active_topic_id,
                    "asked_at": timestamp, "status": "awaiting_response"}
@@ -92,7 +107,8 @@ def advance_dialogue_state(
         next_pending_ids = list(dict.fromkeys(item for item in pending_question_ids if isinstance(item, str) and 0 < len(item) <= 64))[:10]
     return {
         "schema_version": 2, "active_topic_message_id": active_topic_id,
-        "active_topic_status": active_topic_status, "topic_history": topic_history[-12:],
+        "active_topic_status": active_topic_status, "active_topic_started_at": active_topic_started_at,
+        "active_topic_last_seen_at": active_topic_last_seen_at, "topic_history": topic_history[-12:],
         "pending_clarification": pending, "pending_question_ids": next_pending_ids,
         "last_turn": {"user_message_id": user_message_id, "assistant_message_id": assistant_message_id,
                       "intent": intent.category, "intent_confidence": intent.confidence,
