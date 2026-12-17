@@ -2006,7 +2006,10 @@ def build_companion_phase4_context_lines(
         }, ensure_ascii=False, separators=(",", ":")),
     ]
     if not include_person_voice_context:
-        lines = lines[1:]
+        lines = [
+            line for line in lines
+            if not line.startswith("Companion question intent and Person's Voice retrieval boundary:")
+        ]
     for item in identity_context_records:
         lines.append(
             "Attributed identity and individuality context (caregiver/third-party report or historical person statement; source and currentness remain explicit): "
