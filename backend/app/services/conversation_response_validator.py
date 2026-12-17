@@ -82,6 +82,21 @@ def _validate_schema_definition(
         not isinstance(expected, str) or expected not in _SCHEMA_TYPES
     ):
         _fail("The requested response schema uses an unsupported type")
+    constraint_groups = (
+        ({"required", "properties", "additionalProperties", "minProperties", "maxProperties"}, "object"),
+        ({"items", "minItems", "maxItems"}, "array"),
+        ({"minLength", "maxLength"}, "string"),
+        ({"minimum", "maximum"}, "number"),
+    )
+    for keywords, required_type in constraint_groups:
+        if keywords.intersection(schema):
+            compatible = (
+                expected in {"number", "integer"}
+                if required_type == "number"
+                else expected == required_type
+            )
+            if not compatible:
+                _fail("The requested response schema applies a constraint to the wrong type")
     if "enum" in schema and (
         not isinstance(schema["enum"], list) or not schema["enum"]
     ):
