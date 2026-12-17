@@ -472,7 +472,7 @@ def _merge_recent_and_relevant_conversation_context(
     ordered_recent = sorted(
         recent_items,
         key=lambda item: (
-            str(item.get("role") or "").casefold() != "user",
+            str(item.get("role") or "").casefold() == "user",
             str(item.get("recorded_at") or ""),
             str(item.get("id") or ""),
         ),
