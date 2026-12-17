@@ -5812,6 +5812,17 @@ def test_support_assist_routes_both_model_attempts_through_disconnect_monitor():
 
 
 
+def test_vague_recurrence_uses_unfiltered_cross_session_dialogue_retrieval():
+    from app.api.collaboration import _companion_conversation_retrieval_query
+
+    assert _companion_conversation_retrieval_query(
+        "She's been having another difficult week."
+    ) is None
+    assert _companion_conversation_retrieval_query(
+        "What happened with her sleep?"
+    ) == "What happened with her sleep?"
+
+
 def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_context():
     from app.api.collaboration import (
         _LCR_CONTEXT_SOURCE_PRIORITY,
