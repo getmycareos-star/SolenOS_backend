@@ -77,8 +77,10 @@ def advance_dialogue_state(
             pending = {**pending, "status": "superseded"}
         elif intent.category == "topic_resolution":
             pending = {**pending, "status": "resolved"}
-        elif intent.category not in {"general"}:
+        elif intent.category in {"follow_up", "clarification", "correction"}:
             pending = {**pending, "status": "response_received"}
+        elif intent.category != "general":
+            pending = {**pending, "status": "superseded"}
     if intent.category == "topic_resolution":
         if active_topic_id:
             topic_history.append({"message_id": active_topic_id, "status": "resolved", "started_at": active_topic_started_at, "ended_at": timestamp})
@@ -123,7 +125,7 @@ def load_session_dialogue_state(db: Any, session: Any, *, person_id: str, caregi
 
     state = load_dialogue_state(session.dialogue_state_json)
     pending = state.get("pending_clarification")
-    if not isinstance(pending, dict) or pending.get("status") != "awaiting_response":
+    if not isinstance(pending, dict) or pending.get("status") not in {"awaiting_response", "response_received"}:
         return state, None
     row = db.query(ConversationMessage).join(
         ConversationSession, ConversationMessage.session_id == ConversationSession.id
@@ -157,7 +159,11 @@ def build_dialogue_policy_envelope(intent: Any, decision: Any, state: Mapping[st
         "pending_clarification_status": pending.get("status") if isinstance(pending, dict) else "none",
         "pending_clarification_text": pending_text,
         "do_not_repeat_pending_question": bool(
-            pending_text and isinstance(pending, dict) and pending.get("status") == "awaiting_response"
+            pending_text and isinstance(pending, dict)
+            and pending.get("status") in {"awaiting_response", "response_received"}
+        ),
+        "caregiver_has_responded_to_pending_question": bool(
+            isinstance(pending, dict) and pending.get("status") == "response_received"
         ),
         "lcr_write_permitted": False,
         "conversation_text_is_lcr_evidence": False,
