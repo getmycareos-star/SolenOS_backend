@@ -229,8 +229,51 @@ def _appointment_workspace_revision_dependency_edges(
             return edges, True
     if not isinstance(payload, dict):
         return edges, True
-    appointment_id = str(payload.get("appointmentId") or payload.get("appointment_id") or "").strip()
-    if appointment_id:
+    # Workspace payloads contain both top-level attachments and nested
+    # healthcare-interaction evidence (consultations, investigations,
+    # referrals, questions, recommendations and discharge instructions).
+    # Walk only explicit evidence/appointment reference fields: never infer
+    # lineage from arbitrary strings or human-readable narrative.
+    evidence_ids: set[str] = set()
+    appointment_ids: set[str] = set()
+    incomplete = False
+    evidence_keys = {
+        "attachedevidenceids", "attached_evidence_ids",
+        "evidenceids", "evidence_ids", "evidenceid", "evidence_id",
+        "sourcedocumentid", "source_document_id",
+        "sourcedocumentids", "source_document_ids",
+    }
+    appointment_keys = {"appointmentid", "appointment_id"}
+    stack = [payload]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, dict):
+            for raw_key, value in current.items():
+                key = str(raw_key).casefold()
+                if key in evidence_keys:
+                    values = value if isinstance(value, list) else [value]
+                    if value is None:
+                        values = []
+                    elif not isinstance(value, (str, list)):
+                        incomplete = True
+                    for candidate in values:
+                        if isinstance(candidate, str) and candidate.strip():
+                            evidence_ids.add(candidate.strip())
+                        else:
+                            incomplete = True
+                elif key in appointment_keys:
+                    if value is None:
+                        continue
+                    if isinstance(value, str) and value.strip():
+                        appointment_ids.add(value.strip())
+                    else:
+                        incomplete = True
+                if isinstance(value, (dict, list)):
+                    stack.append(value)
+        elif isinstance(current, list):
+            stack.extend(current)
+
+    for appointment_id in sorted(appointment_ids):
         edges.append(SimpleNamespace(
             id=f"appointment-workspace-revision-appointment:{revision_id}:{appointment_id}",
             source_type="appointment_workspace_revision",
@@ -239,24 +282,14 @@ def _appointment_workspace_revision_dependency_edges(
             target_type="appointment",
             target_id=appointment_id,
         ))
-    evidence_ids = payload.get("attachedEvidenceIds", payload.get("attached_evidence_ids", []))
-    if evidence_ids is None:
-        evidence_ids = []
-    if not isinstance(evidence_ids, list):
-        return edges, True
-    incomplete = False
-    for index, evidence_id in enumerate(evidence_ids):
-        if not isinstance(evidence_id, str) or not evidence_id.strip():
-            incomplete = True
-            continue
-        normalized_id = evidence_id.strip()
+    for evidence_id in sorted(evidence_ids):
         edges.append(SimpleNamespace(
-            id=f"appointment-workspace-revision-evidence:{revision_id}:{index}:{normalized_id}",
+            id=f"appointment-workspace-revision-evidence:{revision_id}:{evidence_id}",
             source_type="appointment_workspace_revision",
             source_id=revision_id,
             relationship_type="uses_as_evidence",
             target_type="evidence",
-            target_id=normalized_id,
+            target_id=evidence_id,
         ))
     return edges, incomplete
 
