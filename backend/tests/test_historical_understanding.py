@@ -1686,6 +1686,9 @@ def test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_s
     assert trajectory["maximum_adjacent_gap_days"] == 14
     assert trajectory["maximum_window_span_days"] == 90
     assert trajectory["distinct_attributes"] == ["appetite", "mobility", "sleep"]
+    first_support = trajectory["supporting_records"][0]
+    assert first_support["event_time"].startswith("2026-12-01T08:00")
+    assert first_support["recorded_at"].startswith("2026-12-01T09:00")
     assert trajectory["direction"] == "not_established"
     assert trajectory["relationship_established"] is False
     assert trajectory["causation_established"] is False
