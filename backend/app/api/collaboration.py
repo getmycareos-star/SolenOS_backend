@@ -3935,29 +3935,15 @@ def _humanize_model_context_line(line: str) -> str:
             if isinstance(item, dict)
         ]
         direction_descriptions = {
-            "explicitly_reported_improvement": (
-                "Reports explicitly describe improvement on more than one event day."
-            ),
-            "explicitly_reported_worsening": (
-                "Reports explicitly describe worsening on more than one event day."
-            ),
-            "mixed_or_uncertain": (
-                "The recorded direction is mixed or uncertain."
-            ),
-            "not_established": (
-                "The wording does not establish a direction of change."
-            ),
+            "explicitly_reported_improvement": "Improvement was explicitly reported on multiple days.",
+            "explicitly_reported_worsening": "Worsening was explicitly reported on multiple days.",
+            "mixed_or_uncertain": "The reported direction is mixed or uncertain.",
+            "not_established": "Direction is not established by explicit wording.",
         }
         direction_basis_descriptions = {
-            "same_explicit_direction_on_multiple_event_days": (
-                "The same direction was stated explicitly on multiple event days."
-            ),
-            "conflicting_explicit_direction_wording": (
-                "Different direction words were recorded; no single direction is selected."
-            ),
-            "insufficient_explicit_direction_evidence": (
-                "There is not enough explicit direction wording across separate days."
-            ),
+            "same_explicit_direction_on_multiple_event_days": "Same direction explicitly stated on multiple days.",
+            "conflicting_explicit_direction_wording": "Conflicting direction words; no single direction selected.",
+            "insufficient_explicit_direction_evidence": "Not enough explicit direction wording across days.",
         }
         for trajectory in record["multi_day_trajectory_candidates"]:
             direction = str(trajectory.get("direction") or "not_established")
@@ -3970,8 +3956,7 @@ def _humanize_model_context_line(line: str) -> str:
                     basis, "Direction is based only on explicit wording in dated reports."
                 )
             trajectory["status"] = (
-                "Observations from different care areas were recorded in the same bounded time window. "
-                "This grouping does not establish that they are related."
+                "Different care areas were recorded together; no relationship is established."
             )
         record["recorded_conflicts"] = _clean_rows(
             record.get("recorded_conflicts"),
