@@ -641,3 +641,83 @@ def test_standalone_courtesy_does_not_consume_pending_clarification_or_replace_t
 def test_courtesy_prefix_does_not_hide_a_real_topic_switch():
     result = classify_turn_intent("Thanks, I have a different question about the appointment.")
     assert result.category == "topic_switch"
+
+
+
+def test_stale_pending_clarification_expires_without_erasing_the_conversation():
+    from app.services.conversation_dialogue_manager import expire_stale_dialogue_state
+
+    state = expire_stale_dialogue_state(
+        {
+            "schema_version": 2,
+            "active_topic_message_id": "topic-1",
+            "active_topic_status": "active",
+            "active_topic_started_at": "2026-11-01T09:00:00+00:00",
+            "active_topic_last_seen_at": "2026-12-10T09:00:00+00:00",
+            "pending_clarification": {
+                "message_id": "assistant-question-1",
+                "topic_message_id": "topic-1",
+                "asked_at": "2026-11-01T09:00:00+00:00",
+                "status": "awaiting_response",
+            },
+        },
+        now="2026-12-17T09:00:00+00:00",
+    )
+    assert state["active_topic_message_id"] == "topic-1"
+    assert state["active_topic_status"] == "active"
+    assert state["pending_clarification"]["status"] == "expired"
+    assert state["pending_clarification"]["message_id"] == "assistant-question-1"
+
+
+def test_long_idle_topic_expires_and_a_later_follow_up_starts_fresh():
+    from app.services.conversation_dialogue_manager import advance_dialogue_state
+
+    previous = {
+        "schema_version": 2,
+        "active_topic_message_id": "old-topic",
+        "active_topic_status": "active",
+        "active_topic_started_at": "2026-10-01T09:00:00+00:00",
+        "active_topic_last_seen_at": "2026-10-01T09:00:00+00:00",
+        "pending_clarification": {
+            "message_id": "old-question",
+            "topic_message_id": "old-topic",
+            "asked_at": "2026-10-01T09:00:00+00:00",
+            "status": "awaiting_response",
+        },
+    }
+    intent = classify_turn_intent("And what about that?")
+    state = advance_dialogue_state(
+        previous,
+        intent=intent,
+        decision=decide_dialogue(intent, evidence_count=0, retrieval_complete=False),
+        user_message_id="new-follow-up",
+        timestamp="2026-12-17T09:00:00+00:00",
+    )
+    assert state["active_topic_message_id"] == "new-follow-up"
+    assert state["active_topic_status"] == "active"
+    assert state["topic_history"][-1]["message_id"] == "old-topic"
+    assert state["topic_history"][-1]["status"] == "expired"
+    assert state["pending_clarification"]["status"] == "expired"
+
+
+def test_recent_dialogue_is_not_expired_by_the_idle_policy():
+    from app.services.conversation_dialogue_manager import expire_stale_dialogue_state
+
+    state = expire_stale_dialogue_state(
+        {
+            "schema_version": 2,
+            "active_topic_message_id": "recent-topic",
+            "active_topic_status": "active",
+            "active_topic_started_at": "2026-12-16T09:00:00+00:00",
+            "active_topic_last_seen_at": "2026-12-16T09:00:00+00:00",
+            "pending_clarification": {
+                "message_id": "recent-question",
+                "topic_message_id": "recent-topic",
+                "asked_at": "2026-12-16T09:00:00+00:00",
+                "status": "awaiting_response",
+            },
+        },
+        now="2026-12-17T09:00:00+00:00",
+    )
+    assert state["active_topic_message_id"] == "recent-topic"
+    assert state["pending_clarification"]["status"] == "awaiting_response"
