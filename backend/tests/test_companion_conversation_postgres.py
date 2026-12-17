@@ -2787,7 +2787,7 @@ def test_pending_clarification_is_reused_in_next_turn_without_repeating_the_ques
     with Session() as db:
         session = db.query(ConversationSession).filter_by(id=session_id).one()
         state = json.loads(session.dialogue_state_json)
-        assert state["pending_clarification"]["status"] == "response_received"
+        assert state["pending_clarification"] is None
 
 
 
