@@ -1829,6 +1829,32 @@ def test_trajectory_direction_requires_explicit_wording_on_multiple_event_days()
     assert negated["direction"] == "not_established"
 
 
+def test_authenticated_trajectory_projection_excludes_other_people_before_candidate_limits():
+    rows = []
+    for subject_id, start_day in (("person-1", 1), ("person-2", 10)):
+        for day, domain in ((start_day, "sleep"), (start_day + 1, "appetite")):
+            rows.append({
+                "id": f"{subject_id}-{domain}", "event_type": domain,
+                "status": "recorded", "title": f"{domain} observation",
+                "subject_type": "person", "subject_id": subject_id,
+                "occurred_at": f"2026-12-{day:02d}T08:00:00+00:00",
+                "occurred_at_precision": "exact",
+                "recorded_at": f"2026-12-{day:02d}T09:00:00+00:00",
+            })
+    result = build_historical_understanding({
+        "retrieval_contract": {"person_scope": "person-1"},
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+    assert len(result["trajectory_candidates"]) == 1
+    assert result["trajectory_candidates"][0]["subject_type"] == "person"
+    assert result["trajectory_candidates"][0]["subject_id"] == "person-1"
+    assert result["coverage"]["projection_counts"]["trajectory_candidates"] == 1
+    assert result["coverage"]["truncated_sections"] == []
+
+
 def test_trajectory_candidates_prioritize_most_recent_windows():
     rows = []
     for subject_id, start_day in (("older-person", 1), ("current-person", 10)):
@@ -1842,7 +1868,6 @@ def test_trajectory_candidates_prioritize_most_recent_windows():
                 "recorded_at": f"2026-12-{day:02d}T09:00:00+00:00",
             })
     result = build_historical_understanding({
-        "retrieval_contract": {"person_scope": "authenticated-person"},
         "retrieval_scan_complete": True,
         "retrieval_projection_complete": True,
         "history_coverage": "complete",
