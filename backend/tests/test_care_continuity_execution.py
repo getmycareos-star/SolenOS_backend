@@ -2769,6 +2769,7 @@ def test_appointment_workspace_revision_tracks_parent_appointment_and_evidence()
                 "source_document_id": "evidence-3",
                 "investigations": [{"id": "lab-1", "evidence_ids": ["evidence-4"]}],
             },
+            "unrelatedMetadata": {"evidence_ids": ["evidence-not-a-source"]},
         },
     )
 
@@ -2786,6 +2787,7 @@ def test_appointment_workspace_revision_tracks_parent_appointment_and_evidence()
         ("appointment_workspace_revision", "workspace-revision-1", "uses_as_evidence", "evidence", "evidence-3"),
         ("appointment_workspace_revision", "workspace-revision-1", "uses_as_evidence", "evidence", "evidence-4"),
     }
+    assert not any(edge.target_id == "evidence-not-a-source" for edge in edges)
 
 
 def test_appointment_workspace_revision_malformed_sources_fail_closed():
