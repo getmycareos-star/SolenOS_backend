@@ -910,6 +910,8 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
                             "attribute": "sleep",
                             "content": "Sleeping much more than usual. " * 12,
                             "event_day": "2026-12-01",
+                            "event_time": "2026-12-01T08:00:00+00:00",
+                            "recorded_at": "2026-12-01T09:00:00+00:00",
                             "epistemic_status": "reported",
                             "reporter_attributed": True,
                         }],
@@ -953,6 +955,8 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
         "sleep-1", "appetite-2", "mobility-3",
     ]
     assert len(trajectory["candidates"][0]["supporting_records"][0]["content"]) <= 80
+    assert trajectory["candidates"][0]["supporting_records"][0]["event_time"] == "2026-12-01T08:00:00+00:00"
+    assert trajectory["candidates"][0]["supporting_records"][0]["recorded_at"] == "2026-12-01T09:00:00+00:00"
     assert trajectory["candidates"][0]["causation_established"] is False
     assert all(
         len(row.get("content") or "") <= 80
