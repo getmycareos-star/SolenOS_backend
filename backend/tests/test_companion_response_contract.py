@@ -5804,3 +5804,40 @@ def test_support_assist_routes_both_model_attempts_through_disconnect_monitor():
     assert source.count("await _await_companion_inference(request, qwen_chat,") == 1
     assert source.count("await _qwen_chat_with_bounded_context(") == 2
     assert source.count("request=request,") >= 2
+
+
+
+def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_context():
+    from app.api.collaboration import (
+        _LCR_CONTEXT_SOURCE_PRIORITY,
+        _fit_model_context_lines_across_sources,
+    )
+    import json
+
+    assert _LCR_CONTEXT_SOURCE_PRIORITY.index("longitudinal_care_understanding") < _LCR_CONTEXT_SOURCE_PRIORITY.index("person_voice_context")
+    assert _LCR_CONTEXT_SOURCE_PRIORITY.index("longitudinal_care_understanding") < _LCR_CONTEXT_SOURCE_PRIORITY.index("significance_assessments")
+
+    event_line = "Shared LCR context: " + json.dumps({
+        "source_type": "events", "source_id": "event-1",
+        "record": {"content": "event evidence " * 70},
+    })
+    longitudinal_line = "Longitudinal care understanding: " + json.dumps({
+        "source_type": "longitudinal_care_understanding", "source_id": "historical-projection",
+        "record": {"summary": "dated multi-day evidence " * 70},
+    })
+    voice_line = "Person's Voice: " + json.dumps({
+        "source_type": "person_voice_context", "source_id": "voice-1",
+        "record": {"summary": "optional preference context " * 70},
+    })
+    selected, _, _, truncated = _fit_model_context_lines_across_sources(
+        [event_line, longitudinal_line, voice_line],
+        max_chars=2200,
+    )
+    selected_types = []
+    for line in selected:
+        payload = json.loads(line[line.index("{"):])
+        selected_types.append(payload["source_type"])
+    assert "events" in selected_types
+    assert "longitudinal_care_understanding" in selected_types
+    assert "person_voice_context" not in selected_types
+    assert truncated is True
