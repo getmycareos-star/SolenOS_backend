@@ -1520,8 +1520,8 @@ def test_trajectory_candidates_are_bounded_and_report_presentation_truncation():
         {
             "id": f"event-{i}", "event_type": f"domain-{i % 2}", "status": "recorded",
             "title": f"Observation {i}", "subject_type": "person", "subject_id": "person-a",
-            "occurred_at": f"2026-12-0{i + 1}T08:00:00+00:00", "occurred_at_precision": "exact",
-            "recorded_at": f"2026-12-0{i + 1}T09:00:00+00:00",
+            "occurred_at": f"2026-12-{i + 1:02d}T08:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": f"2026-12-{i + 1:02d}T09:00:00+00:00",
         }
         for i in range(15)
     ]
