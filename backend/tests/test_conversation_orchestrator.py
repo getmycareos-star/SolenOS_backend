@@ -583,3 +583,23 @@ def test_answered_clarification_is_cleared_after_assistant_handles_the_answer():
     )
     assert replacement_state["pending_clarification"]["message_id"] == "assistant-follow-up-question"
     assert replacement_state["pending_clarification"]["status"] == "awaiting_response"
+
+
+def test_only_essential_information_questions_become_pending_clarifications():
+    from app.services.conversation_dialogue_manager import is_essential_clarification_question
+
+    assert is_essential_clarification_question(
+        "Which appointment do you mean—the one on Monday or Wednesday?"
+    )
+    assert is_essential_clarification_question(
+        "Could you tell me when she last had that appointment?"
+    )
+    assert not is_essential_clarification_question(
+        "Would you like me to explain anything else?"
+    )
+    assert not is_essential_clarification_question(
+        "That sounds difficult. Does that help?"
+    )
+    assert not is_essential_clarification_question(
+        "I can help with that."
+    )
