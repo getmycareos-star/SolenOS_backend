@@ -2635,7 +2635,9 @@ def test_person_understanding_marks_trajectory_projection_partial_when_history_i
                 "retrieval_scan_complete": False,
                 "retrieval_projection_complete": False,
                 "historical_projection_complete": True,
-                "truncated_sections": [],
+                "projection_counts": {"trajectory_candidates": 13},
+                "projection_limits": {"trajectory_candidates": 12},
+                "truncated_sections": ["trajectory_candidates"],
             },
             "trajectory_candidates": [{
                 "subject_type": "person", "subject_id": "person-1",
@@ -2652,7 +2654,9 @@ def test_person_understanding_marks_trajectory_projection_partial_when_history_i
     trajectory = projection["longitudinal_trajectory_understanding"]
     assert trajectory["status"] == "partial"
     assert trajectory["history_complete"] is False
-    assert trajectory["candidate_count"] == 1
+    assert trajectory["candidate_count"] == 13
+    assert trajectory["returned_candidate_count"] == 1
+    assert trajectory["truncated"] is True
     assert "incomplete retrieval" in trajectory["interpretation_limit"]
 
 
