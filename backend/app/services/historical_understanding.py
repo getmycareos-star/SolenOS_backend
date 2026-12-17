@@ -1020,6 +1020,8 @@ def _build_trajectory_candidates(
 
 def build_historical_understanding(context: dict[str, Any], query: str | None = None) -> dict[str, Any]:
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
+    retrieval_contract = context.get("retrieval_contract") if isinstance(context.get("retrieval_contract"), dict) else {}
+    person_scope = str(retrieval_contract.get("person_scope") or "").strip()
     evidence, preferences, changes, corrections, conflicts, missing = [], [], [], [], [], []
     document_sources: list[dict[str, Any]] = []
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
@@ -1124,8 +1126,12 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 "promoted_by_caregiver_id": row.get("promoted_by_caregiver_id"),
                 "field": row.get("field") or row.get("attribute") or row.get("observation_type") or row.get("event_type") or row.get("claim_type"),
                 "attribute": row.get("attribute"),
-                "subject_type": row.get("subject_type"),
-                "subject_id": row.get("subject_id"),
+                # CareEvent rows are stored under one person-scoped LCR and
+                # do not have separate subject columns. Their authenticated
+                # person scope is therefore the explicit subject identity;
+                # other source types must supply their own subject identity.
+                "subject_type": row.get("subject_type") or ("person" if name == "events" and person_scope else None),
+                "subject_id": row.get("subject_id") or (person_scope if name == "events" and person_scope else None),
                 "epistemic_status": row.get("epistemic_status") or row.get("epistemic_state"),
                 "information_status": row.get("information_status") or "source_record",
                 "interpretation_limit": str(row.get("interpretation_limit") or "")[:1000] or None,
