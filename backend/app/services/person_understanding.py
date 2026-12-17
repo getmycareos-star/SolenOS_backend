@@ -648,6 +648,16 @@ def build_person_understanding_projection(
     # dimensions: a multi-domain window does not prove that its observations
     # are related, worsening, improving, or clinically meaningful.
     historical_coverage = historical.get("coverage") if isinstance(historical.get("coverage"), dict) else {}
+    trajectory_projection_counts = (
+        historical_coverage.get("projection_counts")
+        if isinstance(historical_coverage.get("projection_counts"), dict) else {}
+    )
+    try:
+        trajectory_candidate_count = max(
+            0, int(trajectory_projection_counts.get("trajectory_candidates", 0))
+        )
+    except (TypeError, ValueError):
+        trajectory_candidate_count = 0
     trajectory_candidates = [
         row for row in _rows(historical.get("trajectory_candidates"))
         if str(row.get("subject_type") or "").casefold() == "person"
@@ -702,10 +712,10 @@ def build_person_understanding_projection(
             else "unknown"
         ),
         "history_complete": trajectory_projection_complete,
-        "candidate_count": len(trajectory_candidates),
+        "candidate_count": max(trajectory_candidate_count, len(trajectory_candidates)),
         "returned_candidate_count": len(trajectory_candidates_safe),
         "truncated": (
-            len(trajectory_candidates) > len(trajectory_candidates_safe)
+            max(trajectory_candidate_count, len(trajectory_candidates)) > len(trajectory_candidates_safe)
             or "trajectory_candidates" in (historical_coverage.get("truncated_sections") or [])
         ),
         "candidates": trajectory_candidates_safe,
