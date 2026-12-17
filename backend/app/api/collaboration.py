@@ -3355,8 +3355,8 @@ _LCR_CONTEXT_SOURCE_PRIORITY = (
     # The bounded longitudinal synthesis is a first-class Companion context
     # source. Place it after canonical evidence families but before optional
     # derived assessments so it survives source-balanced prompt reduction.
-    "longitudinal_care_understanding", "semantic_relationship_context",
-    "person_understanding_context",
+    "longitudinal_care_understanding", "care_journey_communication_rules",
+    "semantic_relationship_context", "person_understanding_context",
     "significance_assessments", "significance_assessment_coverage", "person_voice_context",
 )
 
@@ -4097,6 +4097,9 @@ def _humanize_model_context_line(line: str) -> str:
             ("interpretation_rules", "interpretation boundaries"),
             ("current_message_is_lcr_evidence", "whether this message is saved care evidence"),
         )
+    elif source_type == "care_journey_communication_rules":
+        label = "How to talk about the care journey"
+        fields = (("rules", "communication rules"),)
     elif source_type == "semantic_relationship_context":
         label = (
             "Possible connections between recorded reports (not confirmed facts; "
