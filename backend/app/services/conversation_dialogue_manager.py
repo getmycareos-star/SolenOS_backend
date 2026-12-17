@@ -101,7 +101,7 @@ def advance_dialogue_state(
         active_topic_status = "resolved"
         active_topic_last_seen_at = timestamp
         pending = {**pending, "status": "resolved"} if pending else None
-    elif track_topic and intent.category not in {"follow_up", "general"}:
+    elif track_topic and intent.category not in {"follow_up", "general", "courtesy"}:
         if active_topic_id and active_topic_id != user_message_id:
             prior_status = "resolved" if active_topic_status == "resolved" else "superseded"
             topic_history.append({"message_id": active_topic_id, "status": prior_status, "started_at": active_topic_started_at, "ended_at": timestamp})
