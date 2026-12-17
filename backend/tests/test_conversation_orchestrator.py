@@ -410,6 +410,7 @@ def test_orchestrator_rejects_provider_identity_mismatch(monkeypatch):
     from app.services import conversation_orchestrator as orchestrator
     from app.services.conversation_provider import ModelResponse
     import pytest
+    from fastapi import HTTPException
 
     class MismatchedProvider:
         provider_id = "openai"
@@ -424,5 +425,7 @@ def test_orchestrator_rejects_provider_identity_mismatch(monkeypatch):
             )
 
     monkeypatch.setattr(orchestrator, "get_conversation_provider", lambda: MismatchedProvider())
-    with pytest.raises(ValueError, match="identity"):
+    with pytest.raises(HTTPException) as error:
         execute_conversation_turn(messages=[{"role": "user", "content": "Question"}])
+    assert error.value.status_code == 502
+    assert error.value.detail["code"] == "conversation_invalid_provider_envelope"
