@@ -162,3 +162,49 @@ def validate_provider_output(content: Any, *, response_format: dict | str | None
             "message": "The response did not meet the format needed to answer safely. Please try again.",
         }) from exc
     return normalized
+
+
+
+def validate_provider_response_envelope(response: Any, *, expected_provider: str, response_format: dict | str | None = None) -> dict[str, Any]:
+    """Validate the normalized provider envelope before orchestration consumes it."""
+    provider = getattr(response, "provider", None)
+    model = getattr(response, "model", None)
+    usage = getattr(response, "usage", None)
+    finish_reason = getattr(response, "finish_reason", None)
+    if provider != expected_provider or not isinstance(model, str) or not model.strip() or len(model) > 256:
+        raise HTTPException(status_code=502, detail={
+            "code": "conversation_invalid_provider_envelope",
+            "message": "The response could not be prepared. Please try again.",
+        })
+    if not isinstance(usage, Mapping):
+        raise HTTPException(status_code=502, detail={
+            "code": "conversation_invalid_provider_envelope",
+            "message": "The response could not be prepared. Please try again.",
+        })
+    normalized_usage: dict[str, int] = {}
+    for key, value in usage.items():
+        if (
+            not isinstance(key, str) or not key or len(key) > 64
+            or not isinstance(value, int) or isinstance(value, bool) or value < 0
+        ):
+            raise HTTPException(status_code=502, detail={
+                "code": "conversation_invalid_provider_envelope",
+                "message": "The response could not be prepared. Please try again.",
+            })
+        normalized_usage[key] = value
+    if finish_reason is not None and (not isinstance(finish_reason, str) or len(finish_reason) > 128):
+        raise HTTPException(status_code=502, detail={
+            "code": "conversation_invalid_provider_envelope",
+            "message": "The response could not be prepared. Please try again.",
+        })
+    content = validate_provider_output(
+        getattr(response, "content", None),
+        response_format=response_format,
+    )
+    return {
+        "content": content,
+        "provider": provider,
+        "model": model.strip(),
+        "usage": normalized_usage,
+        "finish_reason": finish_reason,
+    }
