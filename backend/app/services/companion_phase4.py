@@ -32,6 +32,13 @@ _INTENT_PATTERNS = (
         r"\b(patterns?|recurring|repeated|repeatedly|persist(?:s|ent|ence)|trends?|"
         r"frequency|how often|keeps? happening|again and again|happens often)\b", re.I,
     )),
+    ("care_journey", re.compile(
+        r"\b(?:what(?:'s| is| has) been happening|what has been going on|"
+        r"what(?:'s| is) been going on|how has (?:mum|mom|mother|dad|father|she|he|they|the person) "
+        r"been(?: doing)?(?: lately| recently)?|overall care picture|care journey|"
+        r"how things have changed over time|what has happened over the past)\b",
+        re.I,
+    )),
     ("uncertainty", re.compile(
         r"\b(uncertain|uncertainty|unclear|not clear|how sure|conflict(?:ing)?|"
         r"contradict(?:ion|ory|s)?|not sure|unverified|not established|"
@@ -122,7 +129,7 @@ def classify_companion_question_intent(question: str) -> str:
 
 
 _PHASE4_HISTORICAL_INTENTS = frozenset({
-    "recent_changes", "recorded_patterns", "uncertainty", "missing_information",
+    "recent_changes", "recorded_patterns", "care_journey", "uncertainty", "missing_information",
     "person_preferences", "person_identity", "person_wishes", "caregiver_clarification",
     "professional_discussion", "care_update",
 })
