@@ -2089,6 +2089,17 @@ def build_person_understanding_context_line(
             value = str(source_id)
             if value and value not in supporting_source_ids:
                 supporting_source_ids.append(value)
+    trajectory_understanding = (
+        safe.get("longitudinal_trajectory_understanding")
+        if isinstance(safe.get("longitudinal_trajectory_understanding"), dict) else {}
+    )
+    for candidate in trajectory_understanding.get("candidates", [])[:4]:
+        if not isinstance(candidate, dict):
+            continue
+        for source_id in candidate.get("supporting_record_ids", [])[:8]:
+            value = str(source_id)
+            if value and value not in supporting_source_ids:
+                supporting_source_ids.append(value)
     raw_dimensions = safe.get("dimensions") if isinstance(safe.get("dimensions"), dict) else {}
     dimensions = {}
     for name, item in raw_dimensions.items():
@@ -2109,6 +2120,7 @@ def build_person_understanding_context_line(
         "policy_version": safe.get("policy_version"),
         "source_snapshot_sha256": safe.get("source_snapshot_sha256"),
         "dimensions": dimensions,
+        "longitudinal_trajectory_understanding": trajectory_understanding,
         "wellbeing_intelligence": wellbeing,
         "functional_ability_intelligence": functional,
         "relationships": safe.get("relationships") if isinstance(safe.get("relationships"), dict) else {},
