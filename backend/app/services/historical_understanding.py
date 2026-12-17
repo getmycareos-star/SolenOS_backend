@@ -941,71 +941,82 @@ def _build_trajectory_candidates(
             "reported_by": row.get("reported_by"),
         })
 
-    candidates: dict[tuple[str, str, tuple[str, ...]], dict[str, Any]] = {}
+    candidates: list[dict[str, Any]] = []
     for (subject_type, subject_id), rows in grouped.items():
         rows.sort(key=lambda item: (
             item["parsed_day"], item.get("recorded_at") or "", item["record_id"]
         ))
-        # Sliding windows retain distinct event days and at least two attributes.
-        for start in range(len(rows)):
-            window: list[dict[str, Any]] = []
-            for current in rows[start:]:
-                if (current["parsed_day"] - rows[start]["parsed_day"]).days > max_gap_days:
-                    break
-                window.append(current)
-                days = sorted({item["event_day"] for item in window})
-                attributes = sorted({item["attribute"] for item in window})
-                if len(days) < 2 or len(attributes) < 2:
-                    continue
-                unique = {item["record_id"]: item for item in window}
-                record_ids = tuple(sorted(unique))
-                if len(record_ids) < 2:
-                    continue
-                ordered = sorted(unique.values(), key=lambda item: (
-                    item["parsed_day"], item.get("recorded_at") or "", item["record_id"]
-                ))
-                key = (subject_type, subject_id, record_ids)
-                candidates[key] = {
-                    "subject_type": subject_type,
-                    "subject_id": subject_id,
-                    "start_event_day": days[0],
-                    "end_event_day": days[-1],
-                    "event_day_span": (
-                        date.fromisoformat(days[-1]) - date.fromisoformat(days[0])
-                    ).days,
-                    "distinct_event_days": len(days),
-                    "distinct_attributes": attributes,
-                    "supporting_record_ids": list(record_ids),
-                    "supporting_records": [{
-                        field: item.get(field)
-                        for field in (
-                            "record_id", "source_type", "attribute", "content",
-                            "event_day", "event_time_precision", "recorded_at",
-                            "epistemic_status", "information_status", "reported_by",
-                        )
-                    } for item in ordered[:12]],
-                    "status": "multi_domain_change_window_candidate",
-                    "direction": "not_established",
-                    "relationship_established": False,
-                    "causation_established": False,
-                    "interpretation_limit": (
-                        "These reports concern the same explicitly identified person and "
-                        "were recorded on multiple event days within a bounded window. "
-                        "They are brought together to help review the care journey; this "
-                        "does not establish that the observations are related, that the "
-                        "situation is worsening or improving, or that one event caused another."
-                    ),
-                }
+        # Split into non-overlapping, explicitly bounded event-time windows.
+        # This avoids quadratic all-pairs growth when a person has dense history.
+        windows: list[list[dict[str, Any]]] = []
+        current: list[dict[str, Any]] = []
+        window_start: date | None = None
+        for item in rows:
+            if (
+                current
+                and window_start is not None
+                and (item["parsed_day"] - window_start).days > max_gap_days
+            ):
+                windows.append(current)
+                current = []
+                window_start = None
+            if not current:
+                window_start = item["parsed_day"]
+            current.append(item)
+        if current:
+            windows.append(current)
 
-    ordered_candidates = sorted(
-        candidates.values(),
-        key=lambda item: (
-            item["start_event_day"], item["end_event_day"],
-            item["subject_type"], item["subject_id"],
-            tuple(item["supporting_record_ids"]),
-        ),
-    )
-    return ordered_candidates[:max_candidates]
+        for window in windows:
+            days = sorted({item["event_day"] for item in window})
+            attributes = sorted({item["attribute"] for item in window})
+            if len(days) < 2 or len(attributes) < 2:
+                continue
+            unique = {item["record_id"]: item for item in window}
+            if len(unique) < 2:
+                continue
+            ordered = sorted(unique.values(), key=lambda item: (
+                item["parsed_day"], item.get("recorded_at") or "", item["record_id"]
+            ))
+            candidates.append({
+                "subject_type": subject_type,
+                "subject_id": subject_id,
+                "start_event_day": days[0],
+                "end_event_day": days[-1],
+                "event_day_span": (
+                    date.fromisoformat(days[-1]) - date.fromisoformat(days[0])
+                ).days,
+                "distinct_event_days": len(days),
+                "distinct_attributes": attributes,
+                "supporting_record_ids": sorted(unique),
+                "supporting_records": [{
+                    field: item.get(field)
+                    for field in (
+                        "record_id", "source_type", "attribute", "content",
+                        "event_day", "event_time_precision", "recorded_at",
+                        "epistemic_status", "information_status", "reported_by",
+                    )
+                } for item in ordered[:12]],
+                "supporting_records_truncated": len(ordered) > 12,
+                "supporting_record_count": len(ordered),
+                "status": "multi_domain_change_window_candidate",
+                "direction": "not_established",
+                "relationship_established": False,
+                "causation_established": False,
+                "interpretation_limit": (
+                    "These reports concern the same explicitly identified person and "
+                    "were recorded on multiple event days within a bounded window. "
+                    "They are brought together to help review the care journey; this "
+                    "does not establish that the observations are related, that the "
+                    "situation is worsening or improving, or that one event caused another."
+                ),
+            })
+
+    candidates.sort(key=lambda item: (
+        item["start_event_day"], item["end_event_day"],
+        item["subject_type"], item["subject_id"],
+        tuple(item["supporting_record_ids"]),
+    ))
+    return candidates[:max_candidates]
 
 def build_historical_understanding(context: dict[str, Any], query: str | None = None) -> dict[str, Any]:
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
