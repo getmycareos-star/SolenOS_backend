@@ -1084,6 +1084,15 @@ def build_unified_lcr_context(
         context.get("sources", {}),
     )
     context["entity_resolution"] = entity_resolution
+    # Historical projections need the authenticated recipient identity before
+    # they run. CareEvent rows have no subject columns, so their only valid
+    # subject identity is the person scope already enforced by this retrieval.
+    # Setting this before projection prevents Daily Care events from silently
+    # disappearing from longitudinal grouping.
+    context["retrieval_contract"] = {
+        **(context.get("retrieval_contract") if isinstance(context.get("retrieval_contract"), dict) else {}),
+        "person_scope": str(person_id),
+    }
     from app.services.historical_understanding import build_historical_understanding
     context["historical_understanding"] = build_historical_understanding(context, query=query)
     conversation = _conversation_context(
