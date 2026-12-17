@@ -4009,6 +4009,19 @@ def _collect_full_lcr_context_pages(
     # silently reason from only the newest/relevance-ranked subset.
     from app.services.historical_understanding import build_historical_understanding
     merged["historical_understanding"] = build_historical_understanding(merged, query=query)
+    # Person Understanding depends on the historical projection as well as the
+    # bounded functional/wellbeing/behavioural views. Rebuild it after paging so
+    # its historical dimensions cannot silently describe only page one. Any
+    # still-partial dependency remains explicitly partial inside the projection.
+    from app.services.person_understanding import build_person_understanding_projection
+    merged["person_understanding"] = build_person_understanding_projection(
+        person_id=str(person_id),
+        historical_understanding=merged["historical_understanding"],
+        behavioral_intelligence=merged.get("behavioral_intelligence"),
+        functional_independence=merged.get("functional_independence"),
+        wellbeing_intelligence=merged.get("wellbeing_intelligence"),
+        caregiver_id=str(caregiver_id),
+    )
 
     merged["retrieval_contract"] = {
         **merged.get("retrieval_contract", {}),
