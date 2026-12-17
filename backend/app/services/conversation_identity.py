@@ -70,11 +70,10 @@ def companion_identity_direct_answer(user_text: str) -> str | None:
         return "No. I'm an AI assistant, not a person."
     if re.search(r"\bare you (?:a )?(?:doctor|nurse|therapist|medical professional|healthcare professional)$", normalized):
         return "No. I'm an AI assistant, not a healthcare professional or a replacement for professional medical judgment."
-    if re.search(r"\\bare you chatgpt$", normalized):
+    if re.search(r"\bare you chatgpt$", normalized):
         return "No. I'm the Care Assistant from SolenOS."
-    if re.search(r"\\bare you ai$", normalized):
+    if re.search(r"\bare you ai$", normalized):
         return "Yes. I'm an AI assistant from SolenOS."
-        return "I'm the Care Assistant from SolenOS."
     if re.search(r"\bdo you (?:remember|know) everything$", normalized):
         return "No. I can only use information made available to me for this conversation."
     if re.search(r"\bcan you make mistakes$", normalized):
