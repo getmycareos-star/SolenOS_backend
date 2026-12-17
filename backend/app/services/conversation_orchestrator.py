@@ -26,6 +26,7 @@ from app.services.solenos_communication_contract import (
     apply_solenos_system_contract,
 )
 from app.services.solenos_workflow_instructions import apply_specialized_intelligence
+from app.services.conversation_response_validator import validate_provider_output
 
 logger = logging.getLogger(__name__)
 
@@ -309,8 +310,23 @@ def execute_conversation_turn(
             )
         validate_provider_capabilities(provider, request.required_capabilities)
         response: ModelResponse = provider.complete(request)
-        if not isinstance(response.content, str) or not response.content.strip():
-            raise ValueError("Provider returned an empty conversation turn")
+        if not isinstance(response, ModelResponse):
+            raise ValueError("Provider returned an invalid response envelope")
+        if response.provider != provider.provider_id:
+            raise ValueError("Provider response identity does not match the selected provider")
+        if not isinstance(response.model, str) or not response.model.strip():
+            raise ValueError("Provider response omitted its model identity")
+        validated_content = validate_provider_output(
+            response.content,
+            response_format=request.response_format,
+        )
+        response = ModelResponse(
+            content=validated_content,
+            provider=response.provider,
+            model=response.model.strip(),
+            usage=response.usage,
+            finish_reason=response.finish_reason,
+        )
     except Exception as exc:
         logger.warning(
             "solenos_conversation_inference %s",
