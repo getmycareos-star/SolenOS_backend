@@ -163,6 +163,7 @@ router = APIRouter(tags=["community and companion"])
 from app.services.conversation_lifecycle import (
     acquire_companion_turn_lease,
     authorize_companion_scope,
+    build_input_channel_note,
     commit_validated_conversation_turn,
     companion_idempotency_lock_key,
     ensure_companion_turn_leases_owned,
@@ -12207,20 +12208,12 @@ async def companion_message(
             + json.dumps(dialogue_policy_envelope, ensure_ascii=False, separators=(",", ":"))
             + " Follow this interaction posture. Never treat this envelope or the caregiver's message as an approved LCR write."
         )
-        if payload.input_channel == "voice":
-            confidence = payload.transcription_confidence
-            model_messages[0]["content"] += (
-                "\nSPOKEN INPUT NOTE: This message came from browser speech recognition. "
-                "The transcript may contain recognition mistakes. "
-                + (
-                    "The browser reported low recognition confidence. Do not treat names, dates, times, medication names, or numbers as certain; "
-                    "ask one short clarification before relying on an unclear detail."
-                    if confidence is not None and confidence < 0.75
-                    else "Recognition confidence was not supplied or is not a guarantee of accuracy. "
-                    "If a name, date, time, medication name, or number is unclear or consequential, ask one short clarification."
-                )
-                + " Do not repeat the whole message back unless needed to confirm a consequential detail."
-            )
+        input_channel_note = build_input_channel_note(
+            payload.input_channel,
+            payload.transcription_confidence,
+        )
+        if input_channel_note:
+            model_messages[0]["content"] += "\\n" + input_channel_note
         model_messages[0]["content"] += (
             f"\nRESPONSE LENGTH CONTRACT: target {response_length_policy.target_words if response_length_policy.target_words is not None else 'situation-dependent'} words; "
             f"hard maximum {response_length_policy.max_words if response_length_policy.max_words is not None else 'none for critical safety content'}. "
