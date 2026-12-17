@@ -4241,8 +4241,9 @@ def _humanize_model_context_line(line: str) -> str:
             flags=re.IGNORECASE,
         )
         value_limit = (
-            220 if source_type == "longitudinal_care_understanding"
-            else 160 if source_type == "person_understanding_context"
+            220 if source_type in {
+                "longitudinal_care_understanding", "person_understanding_context",
+            }
             else 500
         )
         if len(value_text) > value_limit:
