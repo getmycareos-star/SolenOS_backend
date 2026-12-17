@@ -1075,11 +1075,10 @@ def _build_trajectory_candidates(
                 "relationship_established": False,
                 "causation_established": False,
                 "interpretation_limit": (
-                    "These reports concern the same explicitly identified person and "
-                    "were recorded on multiple event days within a bounded window. "
-                    "They are brought together to help review the care journey; this "
-                    "does not establish that the observations are related, that the "
-                    "situation is worsening or improving, or that one event caused another."
+                    "These notes are about the same person and were recorded on different "
+                    "days within two weeks. They are grouped to make the timeline easier "
+                    "to review. This does not show that the notes are connected or explain "
+                    "why anything happened."
                 ),
             })
 
