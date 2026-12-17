@@ -956,6 +956,8 @@ def _build_trajectory_candidates(
             continue
         subject_type = str(row.get("subject_type") or "").strip().casefold()
         subject_id = str(row.get("subject_id") or "").strip()
+        if subject_scope is not None and (subject_type, subject_id) != subject_scope:
+            continue
         record_id = str(row.get("record_id") or "").strip()
         event_day = str(row.get("event_day") or "").strip()
         attribute = str(
