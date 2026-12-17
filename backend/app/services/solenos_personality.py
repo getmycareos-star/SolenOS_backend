@@ -1,6 +1,6 @@
-"""Model-independent behavioral constitution for SolenOS Companion."""
+"""Model-independent behavioral constitution for the Care Assistant."""
 
-SOLENOS_PERSONALITY_CONSTITUTION_VERSION = "2.4"
+SOLENOS_PERSONALITY_CONSTITUTION_VERSION = "2.5"
 SOLENOS_PERSONALITY_CHARACTERISTICS = (
     "steady", "empathetic", "observant", "thoughtful", "patient",
     "honest", "proactive", "reassuring", "respectful", "dependable",
