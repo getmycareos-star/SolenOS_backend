@@ -961,7 +961,8 @@
         "trajectory_support_preserves_event_and_recorded_timestamps_separately",
         "same_day_trajectory_support_orders_exact_event_time_not_report_time",
         "lcr_prompt_metadata_preserves_trajectory_candidate_count_and_completeness",
-        "authenticated_trajectory_projection_excludes_other_people_before_presentation_limits"
+        "authenticated_trajectory_projection_excludes_other_people_before_presentation_limits",
+        "trajectory_section_completeness_is_independent_of_unrelated_evidence_presentation_truncation"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -1010,7 +1011,8 @@
         "backend/tests/test_historical_understanding.py::test_trajectory_candidate_limit_is_reported_as_incomplete_projection_coverage",
         "backend/tests/test_person_understanding.py::test_person_understanding_marks_trajectory_projection_partial_when_history_is_incomplete",
         "backend/tests/test_historical_understanding.py::test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time",
-        "backend/tests/test_historical_understanding.py::test_authenticated_trajectory_projection_excludes_other_people_before_candidate_limits"
+        "backend/tests/test_historical_understanding.py::test_authenticated_trajectory_projection_excludes_other_people_before_candidate_limits",
+        "backend/tests/test_person_understanding.py::test_trajectory_completeness_is_not_downgraded_by_unrelated_evidence_projection_truncation"
       ],
       "known_gaps": [
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
@@ -1096,6 +1098,9 @@
         ],
         "authenticated_trajectory_projection_excludes_other_people_before_presentation_limits": [
           "backend/tests/test_historical_understanding.py::test_authenticated_trajectory_projection_excludes_other_people_before_candidate_limits"
+        ],
+        "trajectory_section_completeness_is_independent_of_unrelated_evidence_presentation_truncation": [
+          "backend/tests/test_person_understanding.py::test_trajectory_completeness_is_not_downgraded_by_unrelated_evidence_projection_truncation"
         ]
       },
       "uncovered_failure_modes": []
