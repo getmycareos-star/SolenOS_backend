@@ -3490,6 +3490,11 @@ def _should_include_recent_conversation_context(question: str | None) -> bool:
     return phase4_intent_requires_historical_scan(str(question or ""))
 
 
+def _companion_conversation_retrieval_query(question: str) -> str | None:
+    """Avoid lexical filtering when a caregiver refers vaguely to a prior episode."""
+    return None if is_vague_longitudinal_recall_request(question) else question
+
+
 def _is_broad_temporal_history_request(text: str | None) -> bool:
     """Identify broad history questions whose explicit time window needs paging.
 
@@ -11123,10 +11128,7 @@ async def companion_message(
                 # Retrieve the bounded recent caregiver dialogue without
                 # applying "difficult week" as a lexical filter that would
                 # discard the earlier symptom-specific discussion.
-                conversation_query=(
-                    None if is_vague_longitudinal_recall_request(user_text)
-                    else user_text
-                ),
+                conversation_query=_companion_conversation_retrieval_query(user_text),
                 temporal_query=user_text,
                 include_all_history=care_journey_request,
                 conversation_limit=0 if social_only else MAX_CONVERSATION_CONTEXT_ITEMS,
