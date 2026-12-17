@@ -2292,12 +2292,16 @@ def build_semantic_relationship_context_line(
         ),
         reverse=True,
     )
+    evaluation_status = str(evaluation.get("status") or "unknown")
     record = {
-        "evaluation_status": str(evaluation.get("status") or "unknown"),
+        "evaluation_status": evaluation_status,
         "candidate_count": int(evaluation.get("candidate_count") or len(raw_candidates)),
         "available_candidate_count": len(candidates),
         "omitted_missing_or_retired_source_count": omitted_missing_source_count,
-        "scan_complete": not bool(evaluation.get("truncated")),
+        "scan_complete": (
+            evaluation_status == "candidate_evaluation_complete"
+            and not bool(evaluation.get("truncated"))
+        ),
         "review_candidates": candidates[:5],
         "supporting_source_ids": source_ids[:20],
         "interpretation_limit": (
