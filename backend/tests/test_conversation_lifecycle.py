@@ -192,3 +192,61 @@ def test_lease_fence_allows_a_turn_that_still_owns_its_lease():
     ))
     ensure_companion_turn_leases_owned(db, request)
     assert db.rollbacks == 0
+
+
+
+def test_session_revalidation_binds_the_live_bearer_to_the_authenticated_caregiver():
+    from types import SimpleNamespace
+
+    from app.services.conversation_lifecycle import resolve_anonymous_session_id
+
+    session = SimpleNamespace(id="session-1")
+
+    class Query:
+        def filter(self, *args, **kwargs):
+            return self
+
+        def first(self):
+            return session
+
+    class Database:
+        def query(self, *args, **kwargs):
+            return Query()
+
+    request = SimpleNamespace(
+        headers={"authorization": "Bearer caregiver-session-token"},
+        state=SimpleNamespace(anonymous_session_id="session-1"),
+    )
+    assert resolve_anonymous_session_id(
+        request, Database(), "person-1", "caregiver-1"
+    ) == "session-1"
+    assert request.state.anonymous_session_id == "session-1"
+
+
+def test_session_revalidation_rejects_a_changed_bearer_identity():
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.services.conversation_lifecycle import resolve_anonymous_session_id
+
+    session = SimpleNamespace(id="session-2")
+
+    class Query:
+        def filter(self, *args, **kwargs):
+            return self
+
+        def first(self):
+            return session
+
+    class Database:
+        def query(self, *args, **kwargs):
+            return Query()
+
+    request = SimpleNamespace(
+        headers={"authorization": "Bearer caregiver-session-token"},
+        state=SimpleNamespace(anonymous_session_id="session-1"),
+    )
+    with pytest.raises(HTTPException) as error:
+        resolve_anonymous_session_id(request, Database(), "person-1", "caregiver-1")
+    assert error.value.status_code == 401
