@@ -143,6 +143,13 @@ def decide_dialogue(
     required_question_pending: bool = False,
 ) -> DialogueDecision:
     """Choose a bounded dialogue posture from backend-observed evidence state."""
+    if intent.category == "topic_resolution":
+        return DialogueDecision(
+            "acknowledge_topic_closure",
+            "The caregiver explicitly closed the current conversational topic; do not reopen it or invent follow-up work.",
+            ask_saved_question=False,
+            preserve_uncertainty=True,
+        )
     if required_question_pending:
         return DialogueDecision(
             "ask_saved_question",
