@@ -7,11 +7,17 @@ from app.services import conversation_provider
 
 
 def test_registry_rejects_unknown_provider_without_fallback(monkeypatch):
-    monkeypatch.setenv("SOLENOS_CONVERSATION_PROVIDER", "anthropic")
+    monkeypatch.setenv("SOLENOS_CONVERSATION_PROVIDER", "unregistered-provider")
     with pytest.raises(HTTPException) as error:
         conversation_provider.get_conversation_provider()
     assert error.value.status_code == 503
     assert error.value.detail["code"] == "conversation_provider_unavailable"
+
+
+def test_registry_resolves_registered_anthropic_provider(monkeypatch):
+    monkeypatch.setenv("SOLENOS_CONVERSATION_PROVIDER", "anthropic")
+    provider = conversation_provider.get_conversation_provider()
+    assert isinstance(provider, conversation_provider.AnthropicConversationProvider)
 
 
 def test_provider_capability_mismatch_fails_closed():
