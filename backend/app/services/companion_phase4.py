@@ -2016,7 +2016,13 @@ def build_person_understanding_context_line(
         for item in wellbeing.get("patterns", [])[:2]
         if isinstance(item, dict)
     ]
-    wellbeing["interpretation_limit"] = str(wellbeing.get("interpretation_limit") or "")[:160]
+    wellbeing = {
+        "observations": wellbeing.get("observations", []),
+        "patterns": wellbeing.get("patterns", []),
+        "status": wellbeing.get("status", "unknown"),
+        "history_complete": wellbeing.get("history_complete", False),
+        "interpretation_limit": str(wellbeing.get("interpretation_limit") or "")[:160],
+    }
 
     functional = safe.get("functional_ability_intelligence") if isinstance(safe.get("functional_ability_intelligence"), dict) else {}
     functional_profiles = []
@@ -2055,12 +2061,12 @@ def build_person_understanding_context_line(
             if str(source_id) not in supporting_source_ids:
                 supporting_source_ids.append(str(source_id))
     functional = {
+        "profiles": functional_profiles,
         "status": functional.get("status", "unknown"),
         "retrieval_status": functional.get("retrieval_status", "unknown"),
         "history_complete": functional.get("history_complete", False),
         "history_truncated": functional.get("history_truncated", True),
         "currentness_check_complete": functional.get("currentness_check_complete", False),
-        "profiles": functional_profiles,
         "overall_interpretation": str(functional.get("overall_interpretation") or "")[:240],
         "unobserved_activities_are_unknown": functional.get("unobserved_activities_are_unknown", True),
         "causation_assessed": False,
