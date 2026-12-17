@@ -2758,7 +2758,7 @@ def test_recovery_stops_after_bounded_scan_budget_when_markers_are_unrecoverable
     assert result["recovered_count"] == 0
 
 
-def test_appointment_workspace_revision_tracks_parent_appointment_and_evidence():
+def test_appointment_workspace_revision_tracks_parent_and_validated_evidence():
     revision = SimpleNamespace(
         id="workspace-revision-1",
         record_id="workspace-1",
@@ -2794,6 +2794,11 @@ def test_appointment_workspace_revision_malformed_sources_fail_closed():
         record_id="workspace-2",
         payload={"attachedEvidenceIds": "not-a-list"},
     )
+    malformed_nested = SimpleNamespace(
+        id="workspace-revision-nested-malformed",
+        record_id="workspace-4",
+        payload={"healthcareInteraction": {"investigations": [{"evidence_ids": "not-a-list"}]}},
+    )
     missing_parent = SimpleNamespace(
         id="workspace-revision-3",
         record_id=None,
@@ -2801,10 +2806,13 @@ def test_appointment_workspace_revision_malformed_sources_fail_closed():
     )
 
     edges, incomplete = _appointment_workspace_revision_dependency_edges(malformed_payload)
+    nested_edges, nested_incomplete = _appointment_workspace_revision_dependency_edges(malformed_nested)
     missing_edges, missing_incomplete = _appointment_workspace_revision_dependency_edges(missing_parent)
 
     assert len(edges) == 1
     assert incomplete is True
+    assert len(nested_edges) == 1
+    assert nested_incomplete is True
     assert missing_edges == []
     assert missing_incomplete is True
 
