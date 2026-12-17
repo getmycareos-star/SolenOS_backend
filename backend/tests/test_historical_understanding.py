@@ -1689,6 +1689,50 @@ def test_trajectory_candidate_limit_is_reported_as_incomplete_projection_coverag
     assert result["coverage"]["historical_projection_complete"] is False
 
 
+def test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time():
+    rows = [
+        {
+            "id": "same-day-late-report", "event_type": "sleep", "status": "recorded",
+            "title": "Sleeping more", "description": "Caregiver report was entered later.",
+            "occurred_at": "2026-12-01T08:00:00+00:00",
+            "occurred_at_precision": "exact", "occurred_at_timezone": "UTC",
+            "recorded_at": "2026-12-01T15:00:00+00:00",
+        },
+        {
+            "id": "same-day-early-report", "event_type": "mobility", "status": "recorded",
+            "title": "Difficulty standing", "description": "Caregiver report was entered earlier.",
+            "occurred_at": "2026-12-01T17:00:00+00:00",
+            "occurred_at_precision": "exact", "occurred_at_timezone": "UTC",
+            "recorded_at": "2026-12-01T09:00:00+00:00",
+        },
+        {
+            "id": "next-day-appetite", "event_type": "appetite", "status": "recorded",
+            "title": "Ate very little", "description": "Reduced food intake.",
+            "occurred_at": "2026-12-02T09:00:00+00:00",
+            "occurred_at_precision": "exact", "occurred_at_timezone": "UTC",
+            "recorded_at": "2026-12-02T10:00:00+00:00",
+        },
+    ]
+    result = build_historical_understanding({
+        "retrieval_contract": {"person_scope": "authenticated-person-1"},
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+    assert len(result["trajectory_candidates"]) == 1
+    support = result["trajectory_candidates"][0]["supporting_records"]
+    same_day = [item for item in support if item["event_day"] == "2026-12-01"]
+    assert [item["record_id"] for item in same_day] == [
+        "same-day-late-report", "same-day-early-report",
+    ]
+    assert [item["chronology_order"] for item in same_day] == [
+        "exact_timestamp", "exact_timestamp",
+    ]
+    assert same_day[0]["event_time"] < same_day[1]["event_time"]
+    assert same_day[0]["recorded_at"] > same_day[1]["recorded_at"]
+
+
 def test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_span():
     rows = [
         {
