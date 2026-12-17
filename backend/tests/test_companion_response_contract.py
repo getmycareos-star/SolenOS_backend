@@ -5859,7 +5859,7 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
     })
     selected, _, _, truncated = _fit_model_context_lines_across_sources(
         [event_line, longitudinal_line, person_line, voice_line],
-        max_chars=1800,
+        max_chars=1300,
     )
     selected_types = []
     for line in selected:
