@@ -2230,7 +2230,23 @@ def build_semantic_relationship_context_line(
             continue
         left_status = str(left.get("assertion_status") or "").casefold()
         right_status = str(right.get("assertion_status") or "").casefold()
-        if left_status in retired_statuses or right_status in retired_statuses:
+        left_dependency = str(left.get("dependency_currentness") or "").casefold()
+        right_dependency = str(right.get("dependency_currentness") or "").casefold()
+        left_information = str(left.get("information_status") or "").casefold()
+        right_information = str(right.get("information_status") or "").casefold()
+        blocked_information = {
+            "dependent_assertion_not_current",
+            "assertion_dependency_currentness_unknown",
+            "historical_assertion",
+        }
+        if (
+            left_status in retired_statuses
+            or right_status in retired_statuses
+            or left_dependency in {"blocked", "unknown"}
+            or right_dependency in {"blocked", "unknown"}
+            or left_information in blocked_information
+            or right_information in blocked_information
+        ):
             omitted_missing_source_count += 1
             continue
         left_reporter = str(left.get("created_by_caregiver_id") or "")
