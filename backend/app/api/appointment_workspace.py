@@ -259,7 +259,7 @@ def _persist_workspace_dependency_links(
             value.strip() for value in raw_attached
             if isinstance(value, str) and value.strip()
         )
-    interaction = payload.get("healthcareInteraction", payload.get("healthcare_interaction"))
+    interaction = payload.get("healthcareInteraction")
     if isinstance(interaction, dict):
         source_document_id = interaction.get("source_document_id")
         if isinstance(source_document_id, str) and source_document_id.strip():
