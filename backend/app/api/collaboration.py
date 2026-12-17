@@ -66,7 +66,6 @@ from app.models.collaboration import (
     ConsentRecord,
     ConversationMessage,
     ConversationSession,
-    CompanionTurnLease,
     EvidenceUpload,
     ShareIntake,
 )
@@ -162,8 +161,12 @@ router = APIRouter(tags=["community and companion"])
 
 # Provider-neutral Companion inference limits and execution live in a service module.
 from app.services.conversation_lifecycle import (
+    acquire_companion_turn_lease,
     authorize_companion_scope,
     commit_validated_conversation_turn,
+    companion_idempotency_lock_key,
+    ensure_companion_turn_leases_owned,
+    release_companion_turn_leases,
     reload_active_conversation_with_dialogue,
     resolve_or_create_conversation_session,
     stage_validated_conversation_turn,
@@ -1313,114 +1316,6 @@ def _caregiver_preferences_scope(request: Request, db: Session) -> tuple[str, st
     return person_id, caregiver_id
 
 
-def _companion_idempotency_lock_key(person_id: str, caregiver_id: str, client_turn_id: str) -> str:
-    """Scope an idempotency lease to the authenticated recipient and caregiver.
-
-    Client-provided turn IDs are untrusted and are not globally unique. Including
-    both ownership dimensions prevents one care circle from serializing or
-    deliberately contending with another care circle by reusing a turn ID.
-    """
-    identity = "\\0".join((str(person_id), str(caregiver_id), str(client_turn_id)))
-    return "idempotency:" + hashlib.sha256(identity.encode("utf-8")).hexdigest()
-
-
-async def _acquire_companion_turn_lease(
-    db: Session,
-    request: Request,
-    lock_key: str,
-    *,
-    wait_timeout_seconds: float = 2.5,
-    request_started: float | None = None,
-) -> None:
-    """Acquire a durable PostgreSQL lease without holding a connection during inference.
-
-    The lease is request-owned, expires after the maximum bounded model window,
-    and is released by get_db() during request teardown. Expiry recovers workers
-    that terminate before teardown; owner-token matching prevents one request
-    from releasing another request's lease. Waiting is always short and, for
-    Companion HTTP requests, is clipped to the original request deadline.
-    """
-    try:
-        requested_wait = float(wait_timeout_seconds)
-    except (TypeError, ValueError):
-        requested_wait = 2.5
-    if not math.isfinite(requested_wait):
-        requested_wait = 2.5
-    wait_timeout_seconds = max(0.0, min(requested_wait, COMPANION_MAX_TURN_QUEUE_SECONDS))
-    if request_started is not None:
-        remaining = (
-            _companion_request_budget_seconds()
-            - max(0.0, _time.perf_counter() - request_started)
-            - COMPANION_RESPONSE_RESERVE_SECONDS
-        )
-        if remaining < 1.0:
-            raise HTTPException(
-                status_code=503,
-                detail={
-                    "code": "companion_request_budget_exhausted",
-                    "message": "The care record took too long to prepare a safe response. No care information was changed. Please try again.",
-                },
-            )
-        wait_timeout_seconds = min(wait_timeout_seconds, remaining)
-    if wait_timeout_seconds < 1.0:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "code": "companion_request_budget_exhausted",
-                "message": "The care record took too long to prepare a safe response. No care information was changed. Please try again.",
-            },
-        )
-    if db.get_bind().dialect.name != "postgresql":
-        raise HTTPException(
-            status_code=503,
-            detail="Companion conversation safety requires the PostgreSQL database. Please retry when it is available.",
-        )
-    if not lock_key or len(lock_key) > 160:
-        raise HTTPException(status_code=500, detail="Companion turn lock key is invalid")
-    owner_token = getattr(request.state, "companion_turn_lease_owner", None)
-    if not owner_token:
-        owner_token = str(uuid.uuid4())
-        request.state.companion_turn_lease_owner = owner_token
-        request.state.companion_turn_leases = []
-    deadline = _monotonic() + max(1.0, wait_timeout_seconds)
-    while True:
-        try:
-            acquired = db.execute(
-                text(
-                    "INSERT INTO companion_turn_leases "
-                    "(lock_key, owner_token, expires_at, updated_at) "
-                    "VALUES (:lock_key, :owner_token, "
-                    "now() + interval '360 seconds', now()) "
-                    "ON CONFLICT (lock_key) DO UPDATE SET "
-                    "owner_token = EXCLUDED.owner_token, "
-                    "expires_at = EXCLUDED.expires_at, "
-                    "updated_at = EXCLUDED.updated_at "
-                    "WHERE companion_turn_leases.expires_at <= now() "
-                    "RETURNING lock_key"
-                ),
-                {"lock_key": lock_key, "owner_token": owner_token},
-            ).first()
-            if acquired is not None:
-                db.commit()
-            else:
-                db.rollback()
-        except Exception:
-            db.rollback()
-            logger.exception("Companion turn lease acquisition failed")
-            raise HTTPException(
-                status_code=503,
-                detail="Companion is temporarily unable to reserve this conversation safely. Please retry.",
-            )
-        if acquired is not None:
-            request.state.companion_turn_leases.append(lock_key)
-            return
-        if _monotonic() >= deadline:
-            raise HTTPException(
-                status_code=409,
-                detail="Another Companion response is still being saved. Please retry this message.",
-            )
-        await asyncio.sleep(0.1)
-
 
 def _resolve_anonymous_session_id(request: Request, db: Session, person_id: str, caregiver_id: str) -> str:
     """Revalidate the bearer capability at the point a conversation write/replay uses it.
@@ -1623,28 +1518,6 @@ def _revalidate_companion_replay_access(
     if bearer is None:
         raise HTTPException(status_code=401, detail="Your SolenOS session expired or was revoked before this saved response could be returned")
 
-
-def _release_companion_turn_leases(db: Session, request: Request) -> None:
-    """Release only this request's leases after its committed turn pair is durable."""
-    leases = getattr(request.state, "companion_turn_leases", [])
-    owner_token = getattr(request.state, "companion_turn_lease_owner", None)
-    if not leases or not owner_token or db.get_bind().dialect.name != "postgresql":
-        return
-    try:
-        db.rollback()
-        for lock_key in reversed(leases):
-            db.execute(
-                text(
-                    "DELETE FROM companion_turn_leases "
-                    "WHERE lock_key = :lock_key AND owner_token = :owner_token"
-                ),
-                {"lock_key": lock_key, "owner_token": owner_token},
-            )
-        db.commit()
-        request.state.companion_turn_leases = []
-    except Exception:
-        db.rollback()
-        logger.exception("Companion turn lease release deferred to request teardown")
 
 
 def _companion_scope(request: Request, db: Session) -> tuple[str, str]:
@@ -10554,10 +10427,10 @@ async def companion_message(
     # Durable leases serialize retries across workers without retaining a
     # PostgreSQL connection during slow retrieval or model inference.
     if client_turn_id:
-        idempotency_key = _companion_idempotency_lock_key(
+        idempotency_key = companion_idempotency_lock_key(
             person_id, caregiver_id, client_turn_id,
         )
-        await _acquire_companion_turn_lease(
+        await acquire_companion_turn_lease(
             db, request, idempotency_key,
             request_started=companion_request_started,
         )
@@ -10582,7 +10455,7 @@ async def companion_message(
                 ConversationMessage.session_id == replay.get("session_id"),
                 ConversationMessage.role == "user",
             ).first()
-            _release_companion_turn_leases(db, request)
+            release_companion_turn_leases(db, request)
             return replay
         # Access may have changed while this request waited behind another turn.
         require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
@@ -10597,7 +10470,7 @@ async def companion_message(
     )
 
     conversation_lock_key = hashlib.sha256(str(session.id).encode("utf-8")).hexdigest()
-    await _acquire_companion_turn_lease(
+    await acquire_companion_turn_lease(
         db, request, f"conversation:{conversation_lock_key}",
         request_started=companion_request_started,
     )
@@ -13911,23 +13784,7 @@ async def companion_message(
     }
     # Lease ownership is a fencing token: a request whose lease expired
     # or was replaced must never commit a late response over a newer turn.
-    owned_lease_keys = getattr(request.state, "companion_turn_leases", [])
-    lease_owner_token = getattr(request.state, "companion_turn_lease_owner", None)
-    if owned_lease_keys:
-        still_owned = [
-            key for key in owned_lease_keys
-            if db.query(CompanionTurnLease.lock_key).filter(
-                CompanionTurnLease.lock_key == key,
-                CompanionTurnLease.owner_token == lease_owner_token,
-                CompanionTurnLease.expires_at > datetime.now(timezone.utc),
-            ).with_for_update().first() is not None
-        ]
-        if len(still_owned) != len(owned_lease_keys):
-            db.rollback()
-            raise HTTPException(
-                status_code=409,
-                detail="This Companion turn took too long to reserve safely. Please retry.",
-            )
+    ensure_companion_turn_leases_owned(db, request)
 
     # Inference and retrieval can take long enough for a caregiver grant, bearer
     # session, or conversation to be revoked/closed while this request is running.
@@ -14018,7 +13875,7 @@ async def companion_message(
                 bearer_session_id=authenticated_session_id,
                 replay_response=replay,
             )
-            _release_companion_turn_leases(db, request)
+            release_companion_turn_leases(db, request)
             return replay
         raise HTTPException(
             status_code=409 if client_turn_id else 503,
@@ -14040,7 +13897,7 @@ async def companion_message(
     # replay of the complete thread. Older messages are read through the
     # paginated history endpoint.
     history = [user_row, assistant_row]
-    _release_companion_turn_leases(db, request)
+    release_companion_turn_leases(db, request)
     return {
         "session_id": conversation_session_id,
         "person_id": person_id,
