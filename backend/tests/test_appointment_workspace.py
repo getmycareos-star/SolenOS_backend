@@ -4385,6 +4385,25 @@ def test_invalidated_appointment_workspace_requires_acknowledged_revision_and_cl
         )
         db.add(correction)
         db.flush()
+        # The source changed after the dependent workspace was invalidated.
+        # Rebuilding the workspace must refresh this prerequisite revision
+        # vector rather than reject the caregiver's corrected revision.
+        db.add_all([
+            CareStateRevision(
+                person_id=person_id,
+                target_type="care_events",
+                target_id="event-workspace-review",
+                revision_number=1,
+                change_kind="created",
+            ),
+            CareStateRevision(
+                person_id=person_id,
+                target_type="care_events",
+                target_id="event-workspace-review",
+                revision_number=2,
+                change_kind="corrected",
+            ),
+        ])
         db.add(CareDependencyReassessment(
             id="reassessment-workspace-review",
             person_id=person_id,
@@ -4398,7 +4417,13 @@ def test_invalidated_appointment_workspace_requires_acknowledged_revision_and_cl
                 {"record_type": "care_event", "record_id": "event-workspace-review"},
                 {"record_type": "appointment_workspace_record", "record_id": record_id},
             ],
-            prerequisite_revision_vector=[],
+            prerequisite_revision_vector=[{
+                "record_type": "care_event",
+                "record_id": "event-workspace-review",
+                "revision_table": "care_events",
+                "revision_number": 1,
+                "revision_status": "known",
+            }],
             outcome_status="review_required",
             reason_code="prerequisite_corrected",
         ))
@@ -4437,5 +4462,12 @@ def test_invalidated_appointment_workspace_requires_acknowledged_revision_and_cl
         ).one()
         assert review.supersedes_id == "reassessment-workspace-review"
         assert "rebuilt the appointment preparation" in review.review_rationale
+        assert review.prerequisite_revision_vector == [{
+            "record_type": "care_event",
+            "record_id": "event-workspace-review",
+            "revision_table": "care_events",
+            "revision_number": 2,
+            "revision_status": "known",
+        }]
     finally:
         db.close()
