@@ -182,7 +182,10 @@ def stage_validated_conversation_turn(
     from datetime import timedelta
 
     from app.models.collaboration import ConversationMessage
-    from app.services.conversation_dialogue_manager import persist_dialogue_state
+    from app.services.conversation_dialogue_manager import (
+        is_essential_clarification_question,
+        persist_dialogue_state,
+    )
 
     user_row = ConversationMessage(
         session_id=str(session.id),
@@ -224,9 +227,9 @@ def stage_validated_conversation_turn(
         timestamp=timestamp.isoformat(),
         track_topic=track_topic,
         pending_question_ids=pending_question_ids,
-        assistant_asked_clarification=bool(
-            assistant_text and assistant_text.rstrip().endswith("?")
-            and decision.action not in {"explain_conflict"}
+        assistant_asked_clarification=(
+            decision.action != "explain_conflict"
+            and is_essential_clarification_question(assistant_text)
         ),
     )
     return user_row, assistant_row
