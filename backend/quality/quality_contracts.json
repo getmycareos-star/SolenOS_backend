@@ -849,7 +849,7 @@
         "backend/tests/test_safety_vulnerability_intelligence.py::test_near_fall_phrase_does_not_count_as_an_actual_fall",
         "backend/tests/test_safety_vulnerability_intelligence.py::test_negated_near_fall_and_plural_no_falls_are_not_counted",
         "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_case_preserves_separate_falls_near_falls_reporters_and_event_time",
-        "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_groups_only_explicit_same_subject_records_and_keeps_direction_unknown",
+        "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_groups_same_subject_records_and_keeps_direction_unknown",
         "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_records",
         "backend/tests/test_historical_understanding.py::test_trajectory_candidates_are_bounded_and_report_presentation_truncation",
         "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits",
@@ -899,7 +899,7 @@
           "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_case_preserves_separate_falls_near_falls_reporters_and_event_time"
         ],
         "multi_day_trajectory_requires_same_subject_dated_evidence_and_preserves_uncertainty": [
-          "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_groups_only_explicit_same_subject_records_and_keeps_direction_unknown",
+          "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_groups_same_subject_records_and_keeps_direction_unknown",
           "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_records",
           "backend/tests/test_historical_understanding.py::test_trajectory_candidates_are_bounded_and_report_presentation_truncation",
           "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits",
