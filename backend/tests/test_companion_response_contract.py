@@ -5838,6 +5838,11 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
         _LCR_CONTEXT_SOURCE_PRIORITY.index("longitudinal_care_understanding")
         < _LCR_CONTEXT_SOURCE_PRIORITY.index("significance_assessments")
     )
+    assert (
+        _LCR_CONTEXT_SOURCE_PRIORITY.index("longitudinal_care_understanding")
+        < _LCR_CONTEXT_SOURCE_PRIORITY.index("care_intelligence_decisions")
+        < _LCR_CONTEXT_SOURCE_PRIORITY.index("person_voice_context")
+    )
 
     event_line = "Shared LCR context: " + json.dumps({
         "source_type": "events", "source_id": "event-1",
