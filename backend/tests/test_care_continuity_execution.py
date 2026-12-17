@@ -2157,6 +2157,16 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         evidence_links=[{"evidence_id": "evidence-c"}],
         created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
     )
+    workspace_record = SimpleNamespace(
+        id="workspace-record-dependent",
+        person_id="person-edge-loader",
+        appointment_id="appointment-dependent",
+        payload={
+            "healthcareInteraction": {
+                "source_document_id": "evidence-workspace-nested",
+            },
+        },
+    )
     workspace_revision = SimpleNamespace(
         id="workspace-revision-dependent",
         record_id="workspace-record-dependent",
@@ -2194,6 +2204,7 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
     )
     db = _session({
         CareRecordRelationship: [workspace_event_dependency],
+        AppointmentWorkspaceRecord: [workspace_record],
         CareAssertion: [assertion],
         EvidenceClaimDependency: [claim_dependency],
         EvidenceClaimAssessment: [assessment],
@@ -2251,6 +2262,14 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         "evidence", "evidence-workspace-nested-2",
     ) in pairs
     assert (
+        "appointment_workspace_record", "workspace-record-dependent", "uses_as_evidence",
+        "evidence", "evidence-workspace-nested",
+    ) in pairs
+    assert (
+        "appointment_workspace_record", "workspace-record-dependent", "depends_on",
+        "appointment", "appointment-dependent",
+    ) in pairs
+    assert (
         "open_loop_record", "follow-up-loop-dependent", "informed_by",
         "appointment_workspace_revision", "workspace-revision-dependent",
     ) in pairs
@@ -2277,6 +2296,18 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
     assert ("appointment_workspace_revision", "workspace-revision-dependent") in impacted_pairs
     assert ("open_loop_record", "follow-up-loop-dependent") in impacted_pairs
     assert impact["impact_complete"] is True
+
+    nested_evidence_impact = execution.build_typed_record_dependency_impact(
+        edges, "evidence", "evidence-workspace-nested",
+    )
+    nested_impacted_pairs = {
+        (item["record_type"], item["record_id"])
+        for item in nested_evidence_impact["impacted_records"]
+    }
+    assert ("appointment_workspace_record", "workspace-record-dependent") in nested_impacted_pairs
+    assert ("appointment_workspace_revision", "workspace-revision-dependent") in nested_impacted_pairs
+    assert ("open_loop_record", "follow-up-loop-dependent") in nested_impacted_pairs
+    assert nested_evidence_impact["impact_complete"] is True
 
 
 def test_completed_correction_reports_downstream_review_required_without_claiming_consumers_are_reassessed(monkeypatch):
