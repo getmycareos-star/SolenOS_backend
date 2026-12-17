@@ -3989,8 +3989,8 @@ def _humanize_model_context_line(line: str) -> str:
             ),
             3,
         )
-        record["information_gaps"] = _clean_rows(
-            record.get("information_gaps"),
+        record["missing_information"] = _clean_rows(
+            record.get("missing_information"),
             ("source_type", "status", "description"),
             3,
         )
