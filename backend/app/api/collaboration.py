@@ -12247,7 +12247,8 @@ async def companion_message(
         ]))
         care_history_direct_answer = None
         if (
-            _CARE_HISTORY_INTENT_PATTERN.search(user_text or "")
+            classify_companion_question_intent(user_text) != "conversation_history"
+            and _CARE_HISTORY_INTENT_PATTERN.search(user_text or "")
             and _care_history_requested_topics(user_text)
             and not emergency
         ):
