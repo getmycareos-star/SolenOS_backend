@@ -1064,6 +1064,23 @@ def test_correction_invalidated_registered_action_requires_explicit_review_befor
     )
     assert reviewed.status_code == 200, reviewed.text
     assert reviewed.json()["dependency_reassessment_status"] == "no_pending_reassessment"
+    db = TestSessionLocal()
+    try:
+        review = db.query(CareDependencyReassessment).filter_by(
+            person_id=session["person"]["id"],
+            dependent_type="action",
+            dependent_id=action["id"],
+            outcome_status="reviewed_current",
+        ).one()
+        assert review.prerequisite_revision_vector == [{
+            "record_type": "care_event",
+            "record_id": "event-action-review",
+            "revision_table": "care_events",
+            "revision_number": 2,
+            "revision_status": "known",
+        }]
+    finally:
+        db.close()
 
     transitioned = client.patch(
         f"/api/v1/registered-actions/{action['id']}/status",
