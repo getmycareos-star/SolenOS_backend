@@ -244,3 +244,20 @@ def test_model_request_rejects_non_positive_or_non_finite_timeouts():
             messages=[{"role": "user", "content": "Question"}],
             queue_timeout_seconds=float("inf"),
         )
+
+
+
+def test_model_request_enforces_message_count_content_and_model_label_bounds():
+    with pytest.raises(ValueError, match="100 messages"):
+        conversation_provider.ModelRequest(
+            messages=[{"role": "user", "content": "x"}] * 101
+        )
+    with pytest.raises(ValueError, match="content size"):
+        conversation_provider.ModelRequest(
+            messages=[{"role": "user", "content": "x" * 64_001}]
+        )
+    with pytest.raises(ValueError, match="model label"):
+        conversation_provider.ModelRequest(
+            messages=[{"role": "user", "content": "x"}],
+            requested_model="m" * 257,
+        )
