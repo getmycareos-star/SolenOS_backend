@@ -4121,7 +4121,10 @@ def _humanize_model_context_line(line: str) -> str:
             ("interpretation_limit", "important limitation"),
         )
     elif source_type == "longitudinal_care_understanding":
-        label = "Longitudinal care understanding (dated LCR evidence; relationships and direction remain qualified)"
+        label = (
+            "Longitudinal care understanding (dated LCR evidence; relationships and direction "
+            "remain qualified)"
+        )
         fields = (
             ("projection_status", "history retrieval status"),
             ("event_range", "event date range"),
@@ -11230,7 +11233,9 @@ async def companion_message(
                 temporal_query=user_text,
                 include_all_history=care_journey_request,
                 conversation_limit=0 if social_only else MAX_CONVERSATION_CONTEXT_ITEMS,
-                include_recent_conversation_context=_should_include_recent_conversation_context(user_text),
+                include_recent_conversation_context=(
+                    _should_include_recent_conversation_context(user_text)
+                ),
                 only_sources=set() if social_only else None,
                 can_view_documents=can_view_documents,
             )
