@@ -4370,7 +4370,7 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
                 key: (str(source.get(key) or "")[:180] if key == "content" else source.get(key))
                 for key in (
                     "record_id", "source_type", "attribute", "content",
-                    "event_day", "event_time_precision", "epistemic_status",
+                    "event_day", "event_time", "event_time_precision", "recorded_at", "epistemic_status",
                     "information_status", "reporter_attributed", "reporter_label",
                 )
                 if key in source
@@ -5217,7 +5217,7 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                             )
                             for key in (
                                 "record_id", "source_type", "attribute", "content",
-                                "event_day", "epistemic_status", "reporter_attributed",
+                                "event_day", "event_time", "recorded_at", "epistemic_status", "reporter_attributed",
                             )
                             if key in source
                         })
