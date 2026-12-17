@@ -2101,10 +2101,9 @@ def build_person_understanding_context_line(
             if isinstance(raw.get("dependency_manifest"), dict) else "unknown"
         ),
         "interpretation_limit": (
-            "This is SolenOS's derived summary of the person-scoped care record. "
-            "Use the dated source records as the evidence. A partial or unknown dimension "
-            "does not mean the person is stable or has no needs. Functional and wellbeing "
-            "patterns are not diagnoses, predictions or proof of causation."
+            "This is only a summary of what has been recorded. Check the dated notes before "
+            "explaining. If information is missing or unclear, say so. Do not diagnose, "
+            "predict, or say that one thing caused another."
         ),
     }
     return (
