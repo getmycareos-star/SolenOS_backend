@@ -35,15 +35,18 @@ def expire_stale_dialogue_state(
     cutoff = now_value - timedelta(days=DIALOGUE_TOPIC_IDLE_DAYS)
     active_id = state.get("active_topic_message_id")
     active_status = state.get("active_topic_status")
-    last_seen = _parse_dialogue_timestamp(state.get("active_topic_last_seen_at"))
+    last_seen = (
+        _parse_dialogue_timestamp(state.get("active_topic_last_seen_at"))
+        or _parse_dialogue_timestamp(state.get("active_topic_started_at"))
+    )
     topic_expired = bool(
-        active_id and active_status == "active" and last_seen is not None and last_seen < cutoff
+        active_id and active_status == "active" and (last_seen is None or last_seen < cutoff)
     )
     pending = state.get("pending_clarification")
     pending_expired = False
     if isinstance(pending, dict) and pending.get("status") in {"awaiting_response", "response_received"}:
         asked_at = _parse_dialogue_timestamp(pending.get("asked_at"))
-        pending_expired = bool(asked_at is not None and asked_at < cutoff)
+        pending_expired = asked_at is None or asked_at < cutoff
     if topic_expired:
         state["topic_history"] = [
             *state.get("topic_history", []),
@@ -154,6 +157,8 @@ def advance_dialogue_state(
             pending = {**pending, "status": "resolved"}
         elif intent.category in {"follow_up", "clarification", "correction"} or (intent.category == "general" and track_topic):
             pending = {**pending, "status": "response_received"}
+            if active_topic_id and active_topic_status == "active":
+                active_topic_last_seen_at = timestamp
         elif intent.category not in {"general", "courtesy"}:
             pending = {**pending, "status": "superseded"}
     if intent.category == "topic_resolution":
