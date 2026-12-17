@@ -1685,7 +1685,7 @@ def reopen_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
         if latest_lifecycle_event is not None and isinstance(latest_lifecycle_event.after_state, dict)
         else {}
     )
-    if (
+    if loop.dependency_review_required or (
         latest_lifecycle_event is not None
         and latest_lifecycle_event.event_type == "cancelled"
         and isinstance(latest_event_context, dict)
