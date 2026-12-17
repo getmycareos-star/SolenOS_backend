@@ -130,7 +130,7 @@ def is_care_update_message(question: str) -> bool:
 
 
 _VAGUE_LONGITUDINAL_RECALL_PATTERN = re.compile(
-    r"\b(?:another|one more|a) (?:difficult|hard|rough|tough) (?:day|week|period)|"
+    r"\b(?:(?:another|one more|a) (?:difficult|hard|rough|tough) (?:day|week|period)|"
     r"(?:difficult|hard|rough|tough) (?:day|week|period) again|"
     r"(?:the )?(?:same|similar) (?:problem|issue|situation|difficulty)"
     r"(?: is happening| has returned| happened)? again|"
