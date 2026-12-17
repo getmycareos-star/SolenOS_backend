@@ -959,7 +959,8 @@
         "same_person_unrelated_events_remain_cooccurrence_only",
         "person_understanding_does_not_promote_truncated_trajectory_projection_to_complete",
         "trajectory_support_preserves_event_and_recorded_timestamps_separately",
-        "same_day_trajectory_support_orders_exact_event_time_not_report_time"
+        "same_day_trajectory_support_orders_exact_event_time_not_report_time",
+        "lcr_prompt_metadata_preserves_trajectory_candidate_count_and_completeness"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -1087,6 +1088,9 @@
         ],
         "same_day_trajectory_support_orders_exact_event_time_not_report_time": [
           "backend/tests/test_historical_understanding.py::test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time"
+        ],
+        "lcr_prompt_metadata_preserves_trajectory_candidate_count_and_completeness": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates"
         ]
       },
       "uncovered_failure_modes": []
