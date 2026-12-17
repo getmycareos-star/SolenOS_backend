@@ -339,6 +339,12 @@ def _conversation_context(
             "status": "not_requested",
             "items": [],
             "returned_count": 0,
+            "caregiver_items": [],
+            "caregiver_returned_count": 0,
+            "caregiver_candidate_count": 0,
+            "caregiver_candidate_scan_complete": False,
+            "caregiver_has_more": False,
+            "caregiver_limit": 0,
             "has_more": False,
             "limit": 0,
         }
@@ -383,7 +389,9 @@ def _conversation_context(
     )
     expanded_only = [term for term in terms if term not in direct_terms]
     ranked_items: list[tuple[int, str, str, dict[str, Any]]] = []
+    ranked_caregiver_items: list[tuple[int, str, str, dict[str, Any]]] = []
     candidate_count = 0
+    caregiver_candidate_count = 0
     for message, conversation in rows:
         candidate_count += 1
         item = {
@@ -413,8 +421,52 @@ def _conversation_context(
         if len(ranked_items) > bounded_limit:
             ranked_items.sort(key=lambda entry: (entry[0], entry[1], entry[2]), reverse=True)
             ranked_items.pop()
+        # Assistant replies must not consume the slots used to assemble
+        # caregiver-authored cross-session memory.
+        if str(message.role or "").casefold() == "user":
+            caregiver_candidate_count += 1
+            ranked_caregiver_items.append((score, item.get("recorded_at") or "", item["id"], item))
+            if len(ranked_caregiver_items) > bounded_limit:
+                ranked_caregiver_items.sort(
+                    key=lambda entry: (entry[0], entry[1], entry[2]), reverse=True
+                )
+                ranked_caregiver_items.pop()
+
+    # Unfiltered recent context is bounded independently by role. The general
+    # preview can contain assistant turns, but the caregiver-memory path must
+    # still retrieve the latest N user messages rather than only those that
+    # happened to fit inside N total dialogue messages.
+    if not terms and not temporal_window:
+        caregiver_rows = (
+            statement.filter(ConversationMessage.role == "user")
+            .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
+            .limit(bounded_limit + 1)
+            .all()
+        )
+        caregiver_candidate_count = len(caregiver_rows)
+        ranked_caregiver_items = []
+        for message, conversation in caregiver_rows[:bounded_limit]:
+            caregiver_item = {
+                "id": str(message.id),
+                "session_id": str(conversation.id),
+                "role": str(message.role or "unknown"),
+                "content": (message.content or "")[:MAX_CONVERSATION_MESSAGE_CHARS],
+                "event_time": None,
+                "recorded_at": message.created_at.isoformat() if message.created_at else None,
+                "information_status": "conversation_context_only",
+                "interpretation_limit": "Dialogue is not independent care evidence or an accepted LCR assertion.",
+                "is_lcr_assertion": False,
+                "is_care_evidence": False,
+                "source_attribution": "caregiver_companion_message",
+            }
+            ranked_caregiver_items.append((
+                0, caregiver_item.get("recorded_at") or "", caregiver_item["id"], caregiver_item
+            ))
+
     items = [entry[3] for entry in ranked_items]
     items.sort(key=lambda item: (item.get("recorded_at") or "", item["id"]))
+    caregiver_items = [entry[3] for entry in ranked_caregiver_items]
+    caregiver_items.sort(key=lambda item: (item.get("recorded_at") or "", item["id"]))
     return {
         "status": "available" if items else "empty",
         "table": "conversation_messages",
@@ -425,6 +477,12 @@ def _conversation_context(
         "returned_count": len(items),
         "candidate_count": candidate_count,
         "candidate_scan_complete": bool(terms or temporal_window),
+        "caregiver_items": caregiver_items,
+        "caregiver_returned_count": len(caregiver_items),
+        "caregiver_candidate_count": caregiver_candidate_count,
+        "caregiver_candidate_scan_complete": bool(terms or temporal_window),
+        "caregiver_has_more": caregiver_candidate_count > len(caregiver_items),
+        "caregiver_limit": bounded_limit,
         "has_more": candidate_count > len(items),
         "limit": bounded_limit,
         "interpretation_limit": (
