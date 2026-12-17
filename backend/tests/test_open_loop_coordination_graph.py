@@ -922,7 +922,7 @@ def test_open_loop_dependency_review_supersedes_correction_invalidation_ledger()
             event_type="dependency_review_confirmed",
         ).one()
         assert review_event.after_state["dependency_review_required"] is False
-        assert review_event.event_context["caregiver_confirmed_open_responsibility_remains_valid"] is True
+        assert review_event.after_state["event_context"]["caregiver_confirmed_open_responsibility_remains_valid"] is True
         invalidation = db.query(CareDependencyReassessment).filter_by(
             id="reassessment-open-loop-ledger",
         ).one()
