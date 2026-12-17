@@ -2679,6 +2679,7 @@ def build_companion_phase4_context_manifest(
     semantic_relationship_status: str = "not_included"
     semantic_relationship_scan_complete: bool | None = None
     semantic_relationship_candidate_count = 0
+    semantic_relationship_excluded_reviewed_count = 0
     semantic_relationship_source_ids: list[str] = []
     person_understanding_status: str | None = None
     person_understanding_source_ids: list[str] = []
@@ -2698,6 +2699,9 @@ def build_companion_phase4_context_manifest(
             semantic_relationship_status = str(record.get("evaluation_status") or "unknown")
             semantic_relationship_scan_complete = bool(record.get("scan_complete"))
             semantic_relationship_candidate_count = int(record.get("candidate_count") or 0)
+            semantic_relationship_excluded_reviewed_count = int(
+                record.get("excluded_reviewed_candidate_count") or 0
+            )
             for source_id in record.get("supporting_source_ids", []) or []:
                 value = str(source_id)
                 if value and value not in semantic_relationship_source_ids:
@@ -2808,6 +2812,7 @@ def build_companion_phase4_context_manifest(
         "semantic_relationships": {
             "evaluation_status": semantic_relationship_status,
             "candidate_count": semantic_relationship_candidate_count,
+            "excluded_reviewed_candidate_count": semantic_relationship_excluded_reviewed_count,
             "scan_complete": semantic_relationship_scan_complete,
             "source_ids": semantic_relationship_source_ids[:20],
             "interpretation_limit": (
