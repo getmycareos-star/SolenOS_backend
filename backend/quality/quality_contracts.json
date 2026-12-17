@@ -487,7 +487,8 @@
         "semantic_relationship_candidates_reach_ordinary_care_update_companion_context",
         "companion_manifest_preserves_trajectory_candidate_counts_and_truncation",
         "vague_recurrence_retrieves_prior_episode_without_assuming_same_problem_returned",
-        "voice_and_text_turns_share_identical_person_scoped_longitudinal_lcr_evidence"
+        "voice_and_text_turns_share_identical_person_scoped_longitudinal_lcr_evidence",
+        "longitudinal_context_is_provider_neutral_across_openai_and_anthropic"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -537,7 +538,9 @@
         "backend/tests/test_companion_phase4_context.py::test_person_understanding_companion_context_carries_trajectory_provenance",
         "backend/tests/test_person_understanding.py::test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_status",
         "backend/tests/test_companion_phase4_context.py::test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_returned",
-        "backend/tests/test_companion_conversation_postgres.py::test_voice_and_text_companion_turns_share_the_same_longitudinal_lcr_context"
+        "backend/tests/test_companion_conversation_postgres.py::test_voice_and_text_companion_turns_share_the_same_longitudinal_lcr_context",
+        "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write",
+        "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_write"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -665,6 +668,10 @@
         ],
         "voice_and_text_turns_share_identical_person_scoped_longitudinal_lcr_evidence": [
           "backend/tests/test_companion_conversation_postgres.py::test_voice_and_text_companion_turns_share_the_same_longitudinal_lcr_context"
+        ],
+        "longitudinal_context_is_provider_neutral_across_openai_and_anthropic": [
+          "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write",
+          "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_write"
         ]
       },
       "uncovered_failure_modes": []
