@@ -5,6 +5,67 @@ import json
 from typing import Any, Mapping, Sequence
 
 
+DIALOGUE_TOPIC_IDLE_DAYS = 30
+
+
+def _parse_dialogue_timestamp(value: Any):
+    from datetime import datetime, timezone
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def expire_stale_dialogue_state(
+    current: Mapping[str, Any] | None, *, now: str | None = None,
+) -> dict[str, Any]:
+    """Close abandoned topics and clarifications without deleting conversation history."""
+    from datetime import datetime, timedelta, timezone
+
+    state = load_dialogue_state(json.dumps(dict(current or {})))
+    now_value = _parse_dialogue_timestamp(now) if now else datetime.now(timezone.utc)
+    if now_value is None:
+        return state
+    cutoff = now_value - timedelta(days=DIALOGUE_TOPIC_IDLE_DAYS)
+    active_id = state.get("active_topic_message_id")
+    active_status = state.get("active_topic_status")
+    last_seen = _parse_dialogue_timestamp(state.get("active_topic_last_seen_at"))
+    topic_expired = bool(
+        active_id and active_status == "active" and last_seen is not None and last_seen < cutoff
+    )
+    pending = state.get("pending_clarification")
+    pending_expired = False
+    if isinstance(pending, dict) and pending.get("status") in {"awaiting_response", "response_received"}:
+        asked_at = _parse_dialogue_timestamp(pending.get("asked_at"))
+        pending_expired = bool(asked_at is not None and asked_at < cutoff)
+    if topic_expired:
+        state["topic_history"] = [
+            *state.get("topic_history", []),
+            {
+                "message_id": active_id,
+                "status": "expired",
+                "started_at": state.get("active_topic_started_at", ""),
+                "ended_at": now_value.isoformat(),
+            },
+        ][-12:]
+        state["active_topic_message_id"] = None
+        state["active_topic_status"] = "expired"
+        state["active_topic_started_at"] = ""
+        state["active_topic_last_seen_at"] = ""
+        if isinstance(pending, dict) and pending.get("status") in {"awaiting_response", "response_received"}:
+            pending = {**pending, "status": "expired"}
+    elif pending_expired and isinstance(pending, dict):
+        pending = {**pending, "status": "expired"}
+    state["pending_clarification"] = pending
+    return state
+
+
 def load_dialogue_state(raw: str | None) -> dict[str, Any]:
     """Load and normalize durable dialogue state, including legacy v1 sessions."""
     try:
@@ -17,7 +78,7 @@ def load_dialogue_state(raw: str | None) -> dict[str, Any]:
     if not isinstance(active_id, str) or not 0 < len(active_id) <= 64:
         active_id = None
     active_status = value.get("active_topic_status")
-    if active_status not in {"active", "resolved"}:
+    if active_status not in {"active", "resolved", "expired"}:
         active_status = "active" if active_id else "none"
     active_started_at = str(value.get("active_topic_started_at") or "")[:64]
     active_last_seen_at = str(value.get("active_topic_last_seen_at") or "")[:64]
@@ -32,7 +93,7 @@ def load_dialogue_state(raw: str | None) -> dict[str, Any]:
         message_id, topic_id, status = pending.get("message_id"), pending.get("topic_message_id"), pending.get("status")
         if (not isinstance(message_id, str) or not 0 < len(message_id) <= 64
             or not isinstance(topic_id, str) or not 0 < len(topic_id) <= 64
-            or status not in {"awaiting_response", "response_received", "superseded", "resolved"}):
+            or status not in {"awaiting_response", "response_received", "superseded", "resolved", "expired"}):
             pending = None
         else:
             pending = {"message_id": message_id, "topic_message_id": topic_id,
@@ -42,7 +103,7 @@ def load_dialogue_state(raw: str | None) -> dict[str, Any]:
         history = []
     normalized_history = []
     for item in history[-12:]:
-        if isinstance(item, dict) and isinstance(item.get("message_id"), str) and item.get("status") in {"active", "resolved", "superseded"}:
+        if isinstance(item, dict) and isinstance(item.get("message_id"), str) and item.get("status") in {"active", "resolved", "superseded", "expired"}:
             normalized_history.append({
                 "message_id": item["message_id"][:64], "status": item["status"],
                 "started_at": str(item.get("started_at") or "")[:64],
@@ -79,7 +140,7 @@ def advance_dialogue_state(
     assistant_asked_clarification: bool = False,
 ) -> dict[str, Any]:
     """Advance topic and clarification pointers without copying care facts."""
-    prior = load_dialogue_state(json.dumps(dict(current or {})))
+    prior = expire_stale_dialogue_state(load_dialogue_state(json.dumps(dict(current or {}))), now=timestamp)
     active_topic_id = prior.get("active_topic_message_id")
     active_topic_status = prior.get("active_topic_status", "none")
     active_topic_started_at = prior.get("active_topic_started_at", "")
@@ -109,7 +170,7 @@ def advance_dialogue_state(
         active_topic_status = "active"
         active_topic_started_at = timestamp
         active_topic_last_seen_at = timestamp
-    elif track_topic and intent.category == "follow_up" and active_topic_status == "resolved":
+    elif track_topic and intent.category == "follow_up" and active_topic_status in {"resolved", "expired", "none"}:
         active_topic_id = user_message_id
         active_topic_status = "active"
         active_topic_started_at = timestamp
@@ -143,7 +204,8 @@ def load_session_dialogue_state(db: Any, session: Any, *, person_id: str, caregi
     """Load state and its pending question only inside the authenticated session scope."""
     from app.models.collaboration import ConversationMessage, ConversationSession
 
-    state = load_dialogue_state(session.dialogue_state_json)
+    state = expire_stale_dialogue_state(load_dialogue_state(session.dialogue_state_json))
+    session.dialogue_state_json = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
     pending = state.get("pending_clarification")
     if not isinstance(pending, dict) or pending.get("status") not in {"awaiting_response", "response_received"}:
         return state, None
