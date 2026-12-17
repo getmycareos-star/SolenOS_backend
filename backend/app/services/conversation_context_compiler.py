@@ -44,6 +44,10 @@ def compile_conversation_context(
             if isinstance(coverage.get("source_limits"), (dict, list)) else {}
         ),
         "sources": coverage.get("sources") if isinstance(coverage.get("sources"), dict) else {},
+        "conversation_history": (
+            coverage.get("conversation_history")
+            if isinstance(coverage.get("conversation_history"), dict) else {}
+        ),
     }
     receipt_text = json.dumps(receipt, ensure_ascii=False, separators=(",", ":"), default=str)
     header = (
@@ -63,6 +67,7 @@ def compile_conversation_context(
             "context_truncated_before_compilation": receipt["context_truncated_before_compilation"],
             "missing_required_sources": receipt["missing_required_sources"][:8],
             "failed_sources": receipt["failed_sources"][:8],
+            "conversation_history": receipt["conversation_history"],
         }
         receipt_text = json.dumps(compact_receipt, ensure_ascii=False, separators=(",", ":"), default=str)
         header = (
@@ -120,5 +125,6 @@ def compile_conversation_context(
         "failed_sources": receipt["failed_sources"],
         "more_available_sources": receipt["more_available_sources"],
         "selection_truncated_sources": receipt["selection_truncated_sources"],
+        "conversation_history": receipt["conversation_history"],
     }
     return CompiledConversationContext(rendered_text=rendered, manifest=manifest)
