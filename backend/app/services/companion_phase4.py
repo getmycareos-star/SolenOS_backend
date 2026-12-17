@@ -1834,7 +1834,7 @@ def build_longitudinal_care_context_line(
     conflicts = compact_rows(
         historical.get("conflicts"), 3,
         (
-            "reports", "attribute", "event_date", "status", "source_type",
+            "reports", "record_id", "attribute", "event_date", "status", "source_type",
             "subject", "field", "attention_status", "description",
             "resolution_notes", "resolution_scope", "unresolved_remainder",
             "resolved_at", "interpretation_limit",
@@ -1854,6 +1854,7 @@ def build_longitudinal_care_context_line(
                 if reporter_id and reporter_id not in reporter_labels:
                     reporter_labels[reporter_id] = f"Caregiver {len(reporter_labels) + 1}"
                 compact_reports.append({
+                    "record_id": report.get("record_id"),
                     "value": report.get("value"),
                     "event_time_precision": report.get("event_time_precision"),
                     "recorded_at": report.get("recorded_at"),
@@ -1866,7 +1867,7 @@ def build_longitudinal_care_context_line(
     corrections = compact_rows(
         historical.get("corrections"), 3,
         (
-            "source_type", "target_type", "status", "original_text",
+            "record_id", "source_type", "target_type", "status", "original_text",
             "corrected_text", "reason", "recorded_at", "processed_at",
             "interpretation_limit",
         ),
