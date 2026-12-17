@@ -4879,8 +4879,8 @@ def test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates()
                 ),
             ])
             db.commit()
-            context = build_lcr_context(
-                db, person.id, caregiver_id=caregiver.id, include_all_history=True,
+            context = build_unified_lcr_context(
+                db, person.id, caregiver.id, include_all_history=True,
             )
         trajectories = context["historical_understanding"]["trajectory_candidates"]
         assert len(trajectories) == 1
