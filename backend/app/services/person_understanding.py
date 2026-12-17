@@ -18,7 +18,7 @@ from app.core.personal_baseline_taxonomy import (
     monitoring_dimensions_for_subject,
 )
 
-ENGINE_VERSION = "person-understanding.v6-personhood-provenance-fingerprints"
+ENGINE_VERSION = "person-understanding.v7-longitudinal-trajectories"
 POLICY_VERSION = "person-understanding-policy.v1"
 
 
@@ -642,6 +642,81 @@ def build_person_understanding_projection(
         and behavioural_retrieval_complete
         else "partial"
     )
+
+    # A trajectory projection is a source-backed navigation layer over dated
+    # observations. It is intentionally kept separate from the seven domain
+    # dimensions: a multi-domain window does not prove that its observations
+    # are related, worsening, improving, or clinically meaningful.
+    historical_coverage = historical.get("coverage") if isinstance(historical.get("coverage"), dict) else {}
+    trajectory_candidates = [
+        row for row in _rows(historical.get("trajectory_candidates"))
+        if str(row.get("subject_type") or "").casefold() == "person"
+        and str(row.get("subject_id") or "") == str(person_id)
+    ]
+    trajectory_projection_complete = (
+        historical.get("retrieval_status") == "available"
+        and historical_coverage.get("history_coverage") == "complete"
+        and historical_coverage.get("retrieval_scan_complete") is True
+        and historical_coverage.get("retrieval_projection_complete") is True
+        and historical_coverage.get("historical_projection_complete") is True
+        and "trajectory_candidates" not in (historical_coverage.get("truncated_sections") or [])
+    )
+    trajectory_candidates_safe = []
+    for candidate in trajectory_candidates[:8]:
+        support = []
+        for source in (candidate.get("supporting_records") or [])[:4]:
+            if not isinstance(source, dict):
+                continue
+            support.append({
+                key: source.get(key)
+                for key in (
+                    "record_id", "source_type", "attribute", "content",
+                    "event_day", "event_time_precision", "epistemic_status",
+                    "information_status", "reporter_attributed", "reporter_label",
+                )
+                if key in source
+            })
+        trajectory_candidates_safe.append({
+            key: candidate.get(key)
+            for key in (
+                "status", "direction", "direction_basis",
+                "directional_event_day_count", "direction_evidence_record_count",
+                "start_event_day", "end_event_day", "event_day_span",
+                "maximum_adjacent_gap_days", "maximum_window_span_days",
+                "distinct_event_days", "distinct_attributes",
+                "supporting_record_ids", "supporting_record_count",
+                "supporting_records_truncated",
+            )
+            if key in candidate
+        } | {
+            "supporting_record_ids": list(candidate.get("supporting_record_ids") or [])[:8],
+            "supporting_records": support,
+            "relationship_established": False,
+            "causation_established": False,
+        })
+    trajectory_understanding = {
+        "status": (
+            "available" if trajectory_candidates_safe and trajectory_projection_complete
+            else "partial" if trajectory_candidates_safe
+            else "no_candidate_in_complete_retrieval" if trajectory_projection_complete
+            else "unknown"
+        ),
+        "history_complete": trajectory_projection_complete,
+        "candidate_count": len(trajectory_candidates),
+        "returned_candidate_count": len(trajectory_candidates_safe),
+        "truncated": (
+            len(trajectory_candidates) > len(trajectory_candidates_safe)
+            or "trajectory_candidates" in (historical_coverage.get("truncated_sections") or [])
+        ),
+        "candidates": trajectory_candidates_safe,
+        "interpretation_limit": (
+            "These are same-person, dated multi-domain windows assembled to help review the care journey. "
+            "Temporal grouping does not establish that observations are related, that one caused another, "
+            "or that the person is worsening or recovering. Direction is included only when repeated "
+            "explicit source wording supports it. An incomplete retrieval cannot establish that no "
+            "additional trajectory candidate exists."
+        ),
+    }
     return {
         "engine_version": ENGINE_VERSION,
         "improvement_intelligence": build_improvement_intelligence(person_understanding={
@@ -675,6 +750,7 @@ def build_person_understanding_projection(
         },
         "historical_understanding_status": historical.get("retrieval_status", "unavailable"),
         "behavioural_understanding_status": behavioural.get("status", "unavailable"),
+        "longitudinal_trajectory_understanding": trajectory_understanding,
         "dimensions": dimensions,
         "wellbeing_intelligence": {
             "status": wellbeing.get("status", "unavailable"),
