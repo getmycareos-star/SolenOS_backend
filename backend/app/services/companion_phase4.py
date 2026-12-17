@@ -84,6 +84,7 @@ _INTENT_PATTERNS = (
         r"still (?:very )?weak|(?:seems?|looks?) (?:a little )?(?:better|worse)|"
         r"getting (?:up|out of bed|around) (?:is|has become|seems) harder|"
         r"getting (?:her|him|them|the person) to (?:walk|move|get up|bathe).{0,50}\b(?:difficult|hard|harder|a struggle)\b|"
+        r"getting (?:her|him|them) (?:dressed|washed|bathed) (?:has become|is|seems) (?:much )?(?:harder|difficult)|"
         r"struggling to (?:walk|eat|drink|get up|bathe|dress|wash)|"
         r"(?:needs?|requiring) more help (?:to|with) (?:walk|get up|dress|bathe|eat)|"
         r"finding it harder to (?:walk|move|get up|stand|eat|drink|dress|bathe)|"
