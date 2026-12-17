@@ -5830,6 +5830,17 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
             "retrieved_historical_evidence": [{"content": "dated multi-day evidence " * 25}],
         },
     })
+    person_line = "Person Understanding projection: " + json.dumps({
+        "source_type": "person_understanding_context", "source_id": "person-understanding",
+        "record": {
+            "projection_status": "partial",
+            "dimensions": {"physical_condition": {"status": "partial", "baseline_status": "unknown"}},
+            "wellbeing_intelligence": {"status": "partial", "observations": [{"attribute": "sleep"}]},
+            "functional_ability_intelligence": {"status": "partial", "profiles": [{"activity": "walking"}]},
+            "quality": {"retrieval_complete": False},
+            "interpretation_limit": "Derived partial context only.",
+        },
+    })
     voice_line = "Person's Voice: " + json.dumps({
         "source_type": "person_voice_context", "source_id": "voice-1",
         "record": {
@@ -5838,8 +5849,8 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
         },
     })
     selected, _, _, truncated = _fit_model_context_lines_across_sources(
-        [event_line, longitudinal_line, voice_line],
-        max_chars=1300,
+        [event_line, longitudinal_line, person_line, voice_line],
+        max_chars=1800,
     )
     selected_types = []
     for line in selected:
@@ -5847,6 +5858,7 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
         selected_types.append(payload["source_type"])
     assert "events" in selected_types
     assert "longitudinal_care_understanding" in selected_types
+    assert "person_understanding_context" in selected_types
     assert "person_voice_context" not in selected_types
     assert truncated is True
 
