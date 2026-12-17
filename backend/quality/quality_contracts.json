@@ -848,7 +848,8 @@
         "fall_and_near_fall_collapsed_into_one_event_type",
         "safety_projection_drops_source_report_time_or_linked_evidence_lineage",
         "multi_day_trajectory_requires_same_subject_dated_evidence_and_preserves_uncertainty",
-        "trajectory_direction_requires_repeated_explicit_non_negated_source_language"
+        "trajectory_direction_requires_repeated_explicit_non_negated_source_language",
+        "multi_week_trajectory_continues_across_adjacent_event_gaps_without_unbounded_windows"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -888,7 +889,8 @@
         "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates",
         "backend/tests/test_companion_response_contract.py::test_temporal_history_page_collector_merges_pages_and_marks_complete",
         "backend/tests/test_historical_understanding.py::test_trajectory_candidates_prioritize_most_recent_windows",
-        "backend/tests/test_historical_understanding.py::test_trajectory_direction_requires_explicit_wording_on_multiple_event_days"
+        "backend/tests/test_historical_understanding.py::test_trajectory_direction_requires_explicit_wording_on_multiple_event_days",
+        "backend/tests/test_historical_understanding.py::test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_span"
       ],
       "known_gaps": [
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
@@ -941,6 +943,9 @@
         ],
         "trajectory_direction_requires_repeated_explicit_non_negated_source_language": [
           "backend/tests/test_historical_understanding.py::test_trajectory_direction_requires_explicit_wording_on_multiple_event_days"
+        ],
+        "multi_week_trajectory_continues_across_adjacent_event_gaps_without_unbounded_windows": [
+          "backend/tests/test_historical_understanding.py::test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_span"
         ]
       },
       "uncovered_failure_modes": []
