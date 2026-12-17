@@ -192,3 +192,5 @@ This is a material extraction, but it is not the full requested extraction. The 
 
 - Deterministic caregiver identity and privacy answers have been extracted from collaboration.py into conversation_identity.py. The route delegates those questions to a provider-independent service; regression tests now import the service directly.
 - Response-schema validation also rejects numeric bounds that overflow the validator's finite-number check, with a dedicated regression case.
+
+- Persisted-response replay authorization now runs through conversation_lifecycle.py. It rechecks active membership, conversation/LCR/document permissions, the exact saved assistant message, current source availability, and the live bearer session before replay. The route supplies source-resolution callbacks because the source registry still belongs to the retrieval/history layer.
