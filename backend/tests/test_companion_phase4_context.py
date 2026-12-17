@@ -721,6 +721,72 @@ def test_ordinary_care_update_receives_current_lineage_checked_significance_cont
             "patterns": [], "changes": [], "conflicts": [],
             "corrections": [], "missing_information": [],
         },
+        "person_understanding": {
+            "person_id": "person-1",
+            "status": "partial",
+            "engine_version": "person-understanding-test",
+            "policy_version": "policy-test",
+            "source_snapshot_sha256": "projection-fingerprint",
+            "dependency_manifest": {"status": "partial"},
+            "dimensions": {
+                "physical_condition": {
+                    "status": "partial",
+                    "baseline_status": "unknown",
+                    "evidence_record_count": 1,
+                    "reporting_activity": {
+                        "record_count": 1, "distinct_event_days": 1,
+                        "distinct_reporters": 1,
+                    },
+                    "interpretation_limit": "Only part of the available history was retrieved.",
+                },
+            },
+            "wellbeing_intelligence": {
+                "status": "partial",
+                "history_complete": False,
+                "eligible_observations_count": 1,
+                "observations": [{
+                    "record_id": "wellbeing-sleep",
+                    "title": "Sleeping more",
+                    "domain": "sleep",
+                    "attribute": "sleep",
+                    "value": "increased",
+                    "occurred_at": "2026-12-01",
+                    "evidence_ids": ["evidence-sleep"],
+                }],
+                "patterns": [],
+                "interpretation_limit": "The observation history is incomplete.",
+            },
+            "functional_ability_intelligence": {
+                "status": "partial",
+                "retrieval_status": "partial",
+                "history_complete": False,
+                "history_truncated": True,
+                "currentness_check_complete": False,
+                "profiles": [{
+                    "activity": "walking",
+                    "activity_label": "Walking",
+                    "change": "unknown",
+                    "evidence_ids": ["evidence-walking"],
+                    "baseline": None,
+                    "current": None,
+                    "measure_profiles": {},
+                }],
+                "caregiver_follow_up_candidates": [],
+                "overall_interpretation": "The available activity records are incomplete.",
+                "unobserved_activities_are_unknown": True,
+                "causation_assessed": False,
+            },
+            "relationships": {"source_relationship_count": 0, "suspected_context_association_count": 0},
+            "quality": {
+                "retrieval_complete": False,
+                "baseline_retrieval_complete": False,
+                "behavioural_retrieval_complete": False,
+                "history_coverage": "partial_source_history",
+                "baseline_status": "unknown",
+            },
+            "personhood": {},
+            "interpretation_boundary": "Partial projection only.",
+        },
         "sources": {"assertions": {"items": [{
             "id": "assertion-care-update",
             "record_status": "accepted",
@@ -745,7 +811,18 @@ def test_ordinary_care_update_receives_current_lineage_checked_significance_cont
     assert "Care Significance assessment retrieval coverage" in joined
     assert "Longitudinal care understanding from retrieved Living Care Record history" in joined
     assert "assertion-prior-sleep" in joined
+    assert "Person Understanding projection" in joined
+    assert "person_understanding_context" in joined
+    assert "projection_status" in joined
+    assert "evidence-sleep" in joined
+    assert "evidence-walking" in joined
     assert "Person's Voice retrieval boundary" not in joined
+    from app.services.companion_phase4 import build_companion_phase4_context_manifest
+    manifest = build_companion_phase4_context_manifest("Mum is not well today.", lines)
+    assert manifest["person_understanding"]["projection_status"] == "partial"
+    assert set(manifest["person_understanding"]["supporting_source_ids"]) == {
+        "evidence-sleep", "evidence-walking",
+    }
 
 
 def test_phase4_claim_provenance_maps_statements_to_explicit_sections_without_upgrading_support():
