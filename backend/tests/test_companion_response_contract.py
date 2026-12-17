@@ -5839,6 +5839,21 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
             "retrieved_historical_evidence": [{"content": "dated multi-day evidence " * 25}],
         },
     })
+    semantic_line = "Possible report connections: " + json.dumps({
+        "source_type": "semantic_relationship_context", "source_id": "semantic-projection",
+        "record": {
+            "evaluation_status": "candidate_evaluation_complete",
+            "candidate_count": 1,
+            "available_candidate_count": 1,
+            "scan_complete": True,
+            "review_candidates": [{
+                "candidate_relation": "These two reports may disagree.",
+                "left_report": {"report": "Mum ate half the meal."},
+                "right_report": {"report": "Mum did not eat any of the meal."},
+            }],
+            "interpretation_limit": "Possible connections only.",
+        },
+    })
     person_line = "Person Understanding projection: " + json.dumps({
         "source_type": "person_understanding_context", "source_id": "person-understanding",
         "record": {
@@ -5858,8 +5873,8 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
         },
     })
     selected, _, _, truncated = _fit_model_context_lines_across_sources(
-        [event_line, longitudinal_line, person_line, voice_line],
-        max_chars=1300,
+        [event_line, longitudinal_line, semantic_line, person_line, voice_line],
+        max_chars=1900,
     )
     selected_types = []
     for line in selected:
@@ -5867,6 +5882,7 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
         selected_types.append(payload["source_type"])
     assert "events" in selected_types
     assert "longitudinal_care_understanding" in selected_types
+    assert "semantic_relationship_context" in selected_types
     assert "person_understanding_context" in selected_types
     assert "person_voice_context" not in selected_types
     assert truncated is True
