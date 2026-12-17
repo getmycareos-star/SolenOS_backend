@@ -2135,6 +2135,182 @@ def build_person_understanding_context_line(
     )
 
 
+
+def build_semantic_relationship_context_line(
+    *,
+    person_id: str,
+    shared_lcr_context: dict[str, Any] | None,
+) -> str | None:
+    """Expose bounded, person-scoped relationship candidates with their source reports."""
+    context = shared_lcr_context if isinstance(shared_lcr_context, dict) else {}
+    retrieval_contract = context.get("retrieval_contract")
+    if (
+        not isinstance(retrieval_contract, dict)
+        or str(retrieval_contract.get("person_scope") or "") != str(person_id)
+    ):
+        return None
+    evaluation = context.get("semantic_relationship_evaluation")
+    if not isinstance(evaluation, dict):
+        return None
+    sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
+    assertion_source = sources.get("assertions") if isinstance(sources.get("assertions"), dict) else {}
+    assertion_items = assertion_source.get("items") if isinstance(assertion_source.get("items"), list) else []
+    assertions_by_id = {
+        str(item.get("id")): item
+        for item in assertion_items
+        if isinstance(item, dict) and item.get("id")
+        and str(item.get("person_id") or person_id) == str(person_id)
+    }
+    retired_statuses = {
+        "deleted", "withdrawn", "rejected", "retracted", "superseded", "invalidated",
+    }
+
+    def _report(assertion: dict[str, Any], reporter_label: str) -> dict[str, Any]:
+        value = assertion.get("source_text") or assertion.get("asserted_value") or ""
+        if not isinstance(value, str):
+            value = json.dumps(value, ensure_ascii=False, default=str)
+        return {
+            "report": value[:200],
+            "field": str(assertion.get("field") or "")[:80],
+            "source_label": str(assertion.get("source_label") or "")[:80],
+            "event_time_text": str(assertion.get("event_time_text") or "")[:100],
+            "observed_at": str(assertion.get("observed_at") or "")[:50],
+            "recorded_at": str(assertion.get("recorded_at") or "")[:50],
+            "epistemic_state": str(assertion.get("epistemic_state") or "unknown")[:40],
+            "assertion_status": str(assertion.get("assertion_status") or "unknown")[:40],
+            "reporter_label": reporter_label,
+        }
+
+    relation_labels = {
+        "possible_contradiction": "These two reports may disagree.",
+        "possible_temporal_recurrence_or_change": (
+            "These reports may describe a recurring issue or a change over time."
+        ),
+        "possible_contextual_difference": (
+            "These reports may differ because the recorded circumstances differ."
+        ),
+        "possible_same_topic_or_duplicate_report": (
+            "These reports may describe the same topic or repeat the same information."
+        ),
+        "possible_related_reports": "These reports may be related; the connection is not confirmed.",
+    }
+    temporal_labels = {
+        "event_time_unresolved": "The event timing is unclear.",
+        "overlapping_observation_windows": "The observation periods overlap.",
+        "within_observation_window": "The event times fall within the same two-week review window.",
+        "different_observation_windows": "The event times fall in separate review windows.",
+    }
+    context_labels = {
+        "context_agrees_on_shared_fields": "The recorded circumstances agree where they overlap.",
+        "context_differs": "The recorded circumstances differ.",
+        "context_not_comparable": "There is not enough shared context to compare circumstances.",
+    }
+    review_labels = {
+        "review_candidate": "Possible connection; not yet reviewed.",
+        "correction_review_required": "Needs review after a correction.",
+        "reviewed_current": "A caregiver reviewed this candidate and kept it current.",
+    }
+
+    candidates = []
+    source_ids: list[str] = []
+    omitted_missing_source_count = 0
+    raw_candidates = evaluation.get("candidates") if isinstance(evaluation.get("candidates"), list) else []
+    for candidate in raw_candidates:
+        if not isinstance(candidate, dict):
+            continue
+        review_status = str(candidate.get("correction_review_status") or "review_candidate")
+        if review_status in {"reviewed_rejected", "reviewed_corrected"}:
+            continue
+        left_id = str(candidate.get("left_assertion_id") or "")
+        right_id = str(candidate.get("right_assertion_id") or "")
+        left = assertions_by_id.get(left_id)
+        right = assertions_by_id.get(right_id)
+        if not left or not right:
+            omitted_missing_source_count += 1
+            continue
+        left_status = str(left.get("assertion_status") or "").casefold()
+        right_status = str(right.get("assertion_status") or "").casefold()
+        if left_status in retired_statuses or right_status in retired_statuses:
+            omitted_missing_source_count += 1
+            continue
+        left_reporter = str(left.get("created_by_caregiver_id") or "")
+        right_reporter = str(right.get("created_by_caregiver_id") or "")
+        if left_reporter and left_reporter == right_reporter:
+            left_label = right_label = "Same caregiver"
+        elif left_reporter and right_reporter:
+            left_label, right_label = "Caregiver 1", "Caregiver 2"
+        else:
+            left_label = right_label = "Reporter not identified"
+        candidates.append({
+            "candidate_id": str(candidate.get("candidate_id") or ""),
+            "left_assertion_id": left_id,
+            "right_assertion_id": right_id,
+            "candidate_relation": relation_labels.get(
+                str(candidate.get("candidate_relation") or ""),
+                "These reports may be related; the connection is not confirmed.",
+            ),
+            "temporal_context": temporal_labels.get(
+                str(candidate.get("temporal_status") or ""),
+                "The event timing needs review.",
+            ),
+            "context_comparison": context_labels.get(
+                str(candidate.get("context_status") or ""),
+                "There is not enough shared context to compare circumstances.",
+            ),
+            "reporter_comparison": (
+                "The reports came from different caregivers."
+                if candidate.get("reporter_relation") == "different_reporters"
+                else "The reports came from the same caregiver."
+                if candidate.get("reporter_relation") == "same_reporter"
+                else "The reporter could not be identified for both reports."
+            ),
+            "review_status": review_labels.get(review_status, "Possible connection; not yet reviewed."),
+            "uncertainty_present": bool(candidate.get("uncertainty_present")),
+            "negation_mismatch": bool(candidate.get("negation_mismatch")),
+            "matched_concepts": list(candidate.get("matched_concepts") or [])[:8],
+            "left_report": _report(left, left_label),
+            "right_report": _report(right, right_label),
+            "requires_human_review": True,
+            "does_not_establish_truth_or_causation": True,
+        })
+        for source_id in (left_id, right_id):
+            if source_id and source_id not in source_ids:
+                source_ids.append(source_id)
+
+    candidates.sort(
+        key=lambda item: max(
+            str(item["left_report"].get("observed_at") or ""),
+            str(item["right_report"].get("observed_at") or ""),
+            str(item["left_report"].get("recorded_at") or ""),
+            str(item["right_report"].get("recorded_at") or ""),
+        ),
+        reverse=True,
+    )
+    record = {
+        "evaluation_status": str(evaluation.get("status") or "unknown"),
+        "candidate_count": int(evaluation.get("candidate_count") or len(raw_candidates)),
+        "available_candidate_count": len(candidates),
+        "omitted_missing_or_retired_source_count": omitted_missing_source_count,
+        "scan_complete": not bool(evaluation.get("truncated")),
+        "review_candidates": candidates[:5],
+        "supporting_source_ids": source_ids[:20],
+        "interpretation_limit": (
+            "These are possible connections between recorded reports, not established facts. "
+            "They may help identify repetition, disagreement or context differences. "
+            "Do not merge reports, upgrade certainty, diagnose, or say one event caused another. "
+            "A missing candidate or incomplete scan does not prove that no relationship exists."
+        ),
+    }
+    return (
+        "Possible relationships between recorded reports (all candidates still need careful interpretation): "
+        + json.dumps({
+            "source_type": "semantic_relationship_context",
+            "source_id": "semantic-relationship-projection",
+            "record": record,
+        }, ensure_ascii=False, separators=(",", ":"), default=str)
+    )
+
+
 def build_companion_phase4_context_lines(
     *,
     db: Any,
