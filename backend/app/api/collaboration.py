@@ -8501,6 +8501,20 @@ _CARE_HISTORY_STOPWORDS = {
 }
 
 
+
+def _is_direct_care_history_prompt(
+    question: str,
+    recall_context: dict[str, Any] | None,
+) -> bool:
+    """Reserve source-quote-only mode for record lookups, not dialogue recall."""
+    context = recall_context if isinstance(recall_context, dict) else {}
+    return bool(
+        context.get("event_lines")
+        and not context.get("has_more")
+        and classify_companion_question_intent(question) != "conversation_history"
+    )
+
+
 def _care_history_requested_topics(user_text: str) -> list[tuple[str, set[str]]]:
     tokens = set(re.findall(r"[\w']{3,}", (user_text or "").casefold(), flags=re.UNICODE))
     requested = [
@@ -11772,10 +11786,8 @@ async def companion_message(
                 if row.role in {"user", "assistant"}
             )
 
-        direct_care_history_prompt = bool(
-            isinstance(care_history_recall_context, dict)
-            and care_history_recall_context.get("event_lines")
-            and not care_history_recall_context.get("has_more")
+        direct_care_history_prompt = _is_direct_care_history_prompt(
+            user_text, care_history_recall_context,
         )
         if direct_care_history_prompt:
             # For a bounded "what was recorded about X?" question, use the
