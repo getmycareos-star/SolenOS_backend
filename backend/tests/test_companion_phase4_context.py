@@ -661,6 +661,14 @@ def test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_return
     assert "prior-sleep-change" in joined
     assert "Care intelligence decision context (advisory; not an LCR fact or diagnosis)" in joined
     assert "Repeated changes need review" in joined
+    cide_line = next(
+        line for line in lines
+        if line.startswith("Care intelligence decision context")
+    )
+    cide_payload = json.loads(cide_line[cide_line.index("{"):])["record"]
+    assert "source_snapshot" not in str(cide_payload)
+    assert "decision_id" not in str(cide_payload)
+    assert len(cide_payload["decisions"][0]["finding"]) <= 280
     communication_line = next(
         line for line in lines if line.startswith("Care journey communication rules:")
     )
