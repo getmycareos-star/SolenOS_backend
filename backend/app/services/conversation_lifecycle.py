@@ -430,7 +430,7 @@ def resolve_anonymous_session_id(request: Any, db: Any, person_id: str, caregive
     from datetime import datetime, timezone
 
     from fastapi import HTTPException
-    from app.models.auth import AnonymousSession
+    from app.models.anonymous_session import AnonymousSession
 
     authorization = request.headers.get("authorization", "")
     scheme, _, token = authorization.partition(" ")
