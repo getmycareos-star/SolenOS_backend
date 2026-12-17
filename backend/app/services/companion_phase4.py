@@ -1824,9 +1824,9 @@ def build_longitudinal_care_context_line(
     conflicts = compact_rows(
         historical.get("conflicts"), 3,
         (
-            "record_id", "source_type", "subject", "attribute", "field",
-            "event_date", "status", "attention_status", "description",
-            "reports", "resolution_notes", "resolution_scope", "unresolved_remainder",
+            "source_type", "attribute", "event_date", "status", "reports",
+            "subject", "field", "attention_status", "description",
+            "resolution_notes", "resolution_scope", "unresolved_remainder",
             "resolved_at", "interpretation_limit",
         ),
     )
