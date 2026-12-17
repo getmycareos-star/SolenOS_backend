@@ -5999,3 +5999,55 @@ def test_conversation_history_recall_does_not_enter_source_quote_only_mode():
         "What did the caregiver record about sleep?",
         {"event_lines": [], "has_more": False},
     ) is False
+
+
+
+def test_semantic_relationship_context_is_humanized_without_internal_identifiers():
+    import json
+    from app.api.collaboration import _humanize_model_context_line
+
+    line = "Possible report connections: " + json.dumps({
+        "source_type": "semantic_relationship_context",
+        "source_id": "semantic-projection",
+        "record": {
+            "evaluation_status": "candidate_evaluation_complete",
+            "candidate_count": 1,
+            "available_candidate_count": 1,
+            "omitted_missing_or_retired_source_count": 0,
+            "scan_complete": True,
+            "supporting_source_ids": ["assertion-left", "assertion-right"],
+            "review_candidates": [{
+                "candidate_id": "candidate-private-hash",
+                "left_assertion_id": "assertion-left",
+                "right_assertion_id": "assertion-right",
+                "candidate_relation": "These two reports may disagree.",
+                "temporal_context": "The observation periods overlap.",
+                "context_comparison": "The recorded circumstances differ.",
+                "reporter_comparison": "The reports came from different caregivers.",
+                "review_status": "Possible connection; not yet reviewed.",
+                "uncertainty_present": True,
+                "negation_mismatch": True,
+                "matched_concepts": ["eating", "meal"],
+                "left_report": {
+                    "report": "Mum ate half the meal.",
+                    "field": "appetite",
+                    "reporter_label": "Caregiver 1",
+                },
+                "right_report": {
+                    "report": "Mum did not eat any of the meal.",
+                    "field": "appetite",
+                    "reporter_label": "Caregiver 2",
+                },
+            }],
+            "interpretation_limit": "Possible connections only.",
+        },
+    })
+    rendered = _humanize_model_context_line(line)
+    assert "These two reports may disagree" in rendered
+    assert "Mum ate half the meal" in rendered
+    assert "Mum did not eat any of the meal" in rendered
+    assert "Caregiver 1" in rendered and "Caregiver 2" in rendered
+    assert "assertion-left" not in rendered
+    assert "assertion-right" not in rendered
+    assert "candidate-private-hash" not in rendered
+    assert "semantic-projection" not in rendered
