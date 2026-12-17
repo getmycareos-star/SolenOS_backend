@@ -267,3 +267,121 @@ def test_text_and_voice_share_one_conversation_path_with_voice_only_transcript_c
     for note in (low_confidence, high_confidence, missing_confidence):
         assert "medication names" in note
         assert "one short question" in note
+
+
+
+def test_replay_access_revalidation_rechecks_membership_documents_sources_and_bearer(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.services import conversation_lifecycle
+
+    assistant_row = SimpleNamespace(id="assistant-1")
+
+    class Query:
+        def __init__(self, value):
+            self.value = value
+
+        def filter(self, *args, **kwargs):
+            return self
+
+        def populate_existing(self):
+            return self
+
+        def with_for_update(self):
+            return self
+
+        def first(self):
+            return self.value
+
+    class Database:
+        def __init__(self):
+            self.values = [object(), assistant_row, object()]
+            self.index = 0
+
+        def query(self, *args, **kwargs):
+            value = self.values[self.index]
+            self.index += 1
+            return Query(value)
+
+    checked_permissions = []
+
+    def permission_check(db, person_id, caregiver_id, permission):
+        checked_permissions.append(permission)
+        if permission == "view_documents":
+            raise HTTPException(status_code=403, detail="No document access")
+
+    monkeypatch.setattr(conversation_lifecycle, "require_caregiver_permission", permission_check)
+    document_checks = []
+    history_checks = []
+    replay = {
+        "session_id": "session-1",
+        "_assistant_message_id": "assistant-1",
+        "reply": "The appointment was moved to Tuesday.",
+        "source_document_analysis_ids": [],
+        "source_record_refs": [],
+        "source_evidence_ids": [],
+        "evidence_ids": [],
+    }
+
+    conversation_lifecycle.revalidate_companion_replay_access(
+        Database(),
+        person_id="person-1",
+        caregiver_id="caregiver-1",
+        bearer_session_id="bearer-1",
+        response_requires_document_permission=lambda db, **kwargs: document_checks.append(kwargs) or False,
+        history_source_restrictions=lambda db, person_id, rows: history_checks.append((person_id, rows)) or set(),
+        replay_response=replay,
+    )
+
+    assert checked_permissions == ["view_lcr", "view_conversations", "view_documents"]
+    assert len(document_checks) == 1
+    assert history_checks == [("person-1", [assistant_row])]
+    assert "_assistant_message_id" not in replay
+    assert replay["reply"] == "The appointment was moved to Tuesday."
+
+
+def test_replay_access_revalidation_blocks_saved_document_content_without_document_permission(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.services import conversation_lifecycle
+
+    class Query:
+        def filter(self, *args, **kwargs):
+            return self
+
+        def populate_existing(self):
+            return self
+
+        def with_for_update(self):
+            return self
+
+        def first(self):
+            return object()
+
+    class Database:
+        def query(self, *args, **kwargs):
+            return Query()
+
+    def permission_check(db, person_id, caregiver_id, permission):
+        if permission == "view_documents":
+            raise HTTPException(status_code=403, detail="No document access")
+
+    monkeypatch.setattr(conversation_lifecycle, "require_caregiver_permission", permission_check)
+    with pytest.raises(HTTPException) as error:
+        conversation_lifecycle.revalidate_companion_replay_access(
+            Database(),
+            person_id="person-1",
+            caregiver_id="caregiver-1",
+            bearer_session_id="bearer-1",
+            response_requires_document_permission=lambda db, **kwargs: True,
+            history_source_restrictions=lambda db, person_id, rows: set(),
+            replay_response={
+                "session_id": "session-1",
+                "source_document_analysis_ids": ["document-1"],
+            },
+        )
+    assert error.value.status_code == 403
