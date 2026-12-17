@@ -467,7 +467,8 @@
         "companion_context_manifest_includes_trajectory_source_ids",
         "longitudinal_understanding_survives_prompt_budget_reduction",
         "person_understanding_projection_is_included_with_status_and_source_provenance",
-        "broad_care_journey_questions_trigger_longitudinal_retrieval"
+        "broad_care_journey_questions_trigger_longitudinal_retrieval",
+        "broad_care_journey_recall_includes_same_caregiver_cross_session_dialogue"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -499,7 +500,8 @@
         "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits",
         "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records",
         "backend/tests/test_companion_response_contract.py::test_longitudinal_understanding_has_prompt_priority_over_optional_derived_context",
-        "backend/tests/test_companion_phase4_context.py::test_broad_care_journey_questions_trigger_historical_projection"
+        "backend/tests/test_companion_phase4_context.py::test_broad_care_journey_questions_trigger_historical_projection",
+        "backend/tests/test_companion_response_contract.py::test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -565,6 +567,9 @@
         ],
         "broad_care_journey_questions_trigger_longitudinal_retrieval": [
           "backend/tests/test_companion_phase4_context.py::test_broad_care_journey_questions_trigger_historical_projection"
+        ],
+        "broad_care_journey_recall_includes_same_caregiver_cross_session_dialogue": [
+          "backend/tests/test_companion_response_contract.py::test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue"
         ]
       },
       "uncovered_failure_modes": []
