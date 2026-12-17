@@ -105,6 +105,15 @@ def test_backfill_reports_when_all_candidate_events_are_locked_elsewhere():
     db.commit.assert_called_once()
 
 
+def test_backfill_does_not_guess_lock_contention_from_a_partial_limited_page():
+    db = _db([_event()], candidate_count=15)
+
+    result = backfill_daily_capture_evidence(db, apply=True, limit=10)
+
+    assert result["scanned"] == 1
+    assert result["claimed_elsewhere"] is None
+
+
 def test_backfill_dry_run_never_locks_or_writes():
     db = _db([_event()])
 
