@@ -761,6 +761,22 @@ def test_ordinary_care_update_receives_current_lineage_checked_significance_cont
     )
     shared_context = {
         "retrieval_contract": {"person_scope": "person-1"},
+        "semantic_relationship_evaluation": {
+            "status": "candidate_evaluation_complete",
+            "candidate_count": 1,
+            "truncated": False,
+            "candidates": [{
+                "candidate_id": "possible-appetite-link",
+                "left_assertion_id": "assertion-left",
+                "right_assertion_id": "assertion-right",
+                "candidate_relation": "possible_related_reports",
+                "temporal_status": "within_observation_window",
+                "reporter_relation": "different_reporters",
+                "context_status": "context_not_comparable",
+                "requires_human_review": True,
+                "does_not_establish_truth_or_causation": True,
+            }],
+        },
         "historical_understanding": {
             "retrieval_status": "available",
             "event_range": {"from": "2026-12-01", "to": "2026-12-02", "precision": "date_bounds_only_or_mixed"},
@@ -859,10 +875,31 @@ def test_ordinary_care_update_receives_current_lineage_checked_significance_cont
             "personhood": {},
             "interpretation_boundary": "Partial projection only.",
         },
-        "sources": {"assertions": {"items": [{
-            "id": "assertion-care-update",
-            "record_status": "accepted",
-        }]}}
+        "sources": {"assertions": {"items": [
+            {
+                "id": "assertion-care-update",
+                "person_id": "person-1",
+                "record_status": "accepted",
+            },
+            {
+                "id": "assertion-left",
+                "person_id": "person-1",
+                "field": "appetite",
+                "source_text": "Mum ate half her lunch.",
+                "assertion_status": "accepted",
+                "epistemic_state": "reported",
+                "created_by_caregiver_id": "caregiver-one",
+            },
+            {
+                "id": "assertion-right",
+                "person_id": "person-1",
+                "field": "appetite",
+                "source_text": "Mum barely ate lunch.",
+                "assertion_status": "accepted",
+                "epistemic_state": "reported",
+                "created_by_caregiver_id": "caregiver-two",
+            },
+        ]}}
     }
 
     class _CareUpdateDB(_SignificanceDB):
@@ -885,6 +922,8 @@ def test_ordinary_care_update_receives_current_lineage_checked_significance_cont
     assert "assertion-prior-sleep" in joined
     assert "Person Understanding projection" in joined
     assert "person_understanding_context" in joined
+    assert "Possible relationships between recorded reports" in joined
+    assert "possible-appetite-link" in joined
     assert "projection_status" in joined
     assert "evidence-sleep" in joined
     assert "evidence-walking" in joined
@@ -894,6 +933,10 @@ def test_ordinary_care_update_receives_current_lineage_checked_significance_cont
     assert manifest["person_understanding"]["projection_status"] == "partial"
     assert set(manifest["person_understanding"]["supporting_source_ids"]) == {
         "evidence-sleep", "evidence-walking",
+    }
+    assert manifest["semantic_relationships"]["evaluation_status"] == "candidate_evaluation_complete"
+    assert set(manifest["semantic_relationships"]["source_ids"]) == {
+        "assertion-left", "assertion-right",
     }
 
 
