@@ -236,6 +236,8 @@ def test_hosted_provider_receives_solenos_workflow_specialist_instructions(monke
     assert "ACTIVE SOLENOS SPECIALIST RESPONSIBILITIES" in system_prompt
     assert "SPECIALIST: LCR RETRIEVAL AND CONTEXT INTELLIGENCE" in system_prompt
     assert "SPECIALIST: CAREGIVER COMPANION" in system_prompt
+    assert "HOW SOLENOS SPEAKS" in system_prompt
+    assert "Never say LCR or Living Care Record to caregivers" in system_prompt
 
 
 def test_dialogue_state_preserves_open_question_pointers_until_backend_confirms_resolution():
