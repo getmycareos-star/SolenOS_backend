@@ -2397,6 +2397,67 @@ def build_semantic_relationship_context_line(
     )
 
 
+def _compact_care_intelligence_decisions(value: dict[str, Any] | None) -> dict[str, Any]:
+    """Keep CIDE advisory context bounded and omit internal source snapshots."""
+    value = value if isinstance(value, dict) else {}
+    decisions = []
+    for item in value.get("decisions", [])[:3] if isinstance(value.get("decisions"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        baseline = item.get("baseline_comparison") if isinstance(item.get("baseline_comparison"), dict) else {}
+        temporal = item.get("temporal_assessment") if isinstance(item.get("temporal_assessment"), dict) else {}
+        lifecycle = item.get("lifecycle") if isinstance(item.get("lifecycle"), dict) else {}
+        lifecycle_history = lifecycle.get("history") if isinstance(lifecycle.get("history"), list) else []
+        last_lifecycle_event = lifecycle_history[-1] if lifecycle_history and isinstance(lifecycle_history[-1], dict) else {}
+        decisions.append({
+            "classification": str(item.get("classification") or "")[:80],
+            "urgency": str(item.get("urgency") or "")[:40],
+            "title": str(item.get("title") or "")[:160],
+            "finding": str(item.get("finding") or "")[:280],
+            "recommended_action": str(item.get("recommended_action") or "")[:240],
+            "escalation_reason": str(item.get("escalation_reason") or "")[:180],
+            "known_information": [str(value)[:160] for value in (item.get("known_information") or [])[:2]],
+            "missing_information": [str(value)[:160] for value in (item.get("missing_information") or [])[:2]],
+            "conflicting_information": [str(value)[:160] for value in (item.get("conflicting_information") or [])[:2]],
+            "baseline_comparison": {
+                key: baseline.get(key)
+                for key in ("previous_state", "current_state", "direction", "comparison_status")
+                if key in baseline
+            },
+            "temporal_assessment": {
+                key: temporal.get(key)
+                for key in ("persistence_days", "first_observed_at", "last_observed_at", "trend_status", "coverage_status")
+                if key in temporal
+            },
+            "supporting_source_count": item.get("supporting_source_count", 0),
+            "source_scan_truncated": item.get("source_scan_truncated", False),
+            "created_at": item.get("created_at"),
+            "outcomes": [{
+                "event_type": outcome.get("event_type"),
+                "status": outcome.get("status"),
+                "description": str(outcome.get("description") or "")[:160],
+                "observed_at": outcome.get("observed_at"),
+                "recorded_at": outcome.get("recorded_at"),
+            } for outcome in (item.get("outcomes") or [])[:2] if isinstance(outcome, dict)],
+            "lifecycle": {
+                "state": lifecycle.get("state"),
+                "event_count": len(lifecycle_history),
+                "last_event": {
+                    key: last_lifecycle_event.get(key)
+                    for key in ("event_type", "outcome_status", "description", "observed_at", "recorded_at")
+                    if key in last_lifecycle_event
+                } if last_lifecycle_event else None,
+            },
+        })
+    return {
+        "status": str(value.get("status") or "unavailable"),
+        "decisions": decisions,
+        "review_required_decision_count": value.get("review_required_decision_count", 0),
+        "source_scan_truncated": value.get("source_scan_truncated", False),
+        "interpretation_limit": str(value.get("interpretation_limit") or "")[:400],
+    }
+
+
 def build_companion_phase4_context_lines(
     *,
     db: Any,
@@ -2444,8 +2505,8 @@ def build_companion_phase4_context_lines(
     # source-reconciliation pipeline. Reuse them as significance context; they
     # are never observations or accepted LCR facts.
     from app.services.cide_decision_engine import load_current_cide_decision_context
-    care_intelligence_decisions = load_current_cide_decision_context(
-        db, str(person_id), limit=3,
+    care_intelligence_decisions = _compact_care_intelligence_decisions(
+        load_current_cide_decision_context(db, str(person_id), limit=3)
     )
     longitudinal_context_line = build_longitudinal_care_context_line(
         person_id=str(person_id),
