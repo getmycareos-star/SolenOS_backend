@@ -938,7 +938,15 @@ def _build_trajectory_candidates(
             "recorded_at": row.get("recorded_at"),
             "epistemic_status": row.get("epistemic_status") or "unspecified",
             "information_status": row.get("information_status") or "source_record",
-            "reported_by": row.get("reported_by"),
+            "reporter_attributed": bool(
+                row.get("reported_by") or row.get("recorded_by")
+                or row.get("reported_by_caregiver_id") or row.get("caregiver_id")
+                or row.get("created_by_caregiver_id")
+            ),
+            "reporter_label": (
+                row.get("reported_by_label") or row.get("observer_label")
+                or row.get("source_label")
+            ),
         })
 
     candidates: list[dict[str, Any]] = []
@@ -993,7 +1001,8 @@ def _build_trajectory_candidates(
                     for field in (
                         "record_id", "source_type", "attribute", "content",
                         "event_day", "event_time_precision", "recorded_at",
-                        "epistemic_status", "information_status", "reported_by",
+                        "epistemic_status", "information_status",
+                        "reporter_attributed", "reporter_label",
                     )
                 } for item in ordered[:12]],
                 "supporting_records_truncated": len(ordered) > 12,
