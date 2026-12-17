@@ -5884,7 +5884,24 @@ def test_longitudinal_and_person_understanding_context_are_humanized_for_model_i
             "projection_status": "available",
             "retrieved_historical_evidence": [{
                 "record_id": "sleep-report", "content": "Mum slept much more than usual.",
-                "event_day": "2026-12-01",
+                "event_day": "2026-12-01", "reported_by": "private-caregiver-account-id",
+            }],
+            "recorded_conflicts": [{
+                "source_type": "same_day_caregiver_report_disagreement",
+                "attribute": "appetite",
+                "event_date": "2026-12-02",
+                "status": "unresolved_report_disagreement",
+                "reports": [
+                    {"value": "ate half the meal", "reported_by": "private-caregiver-account-id"},
+                    {"value": "ate none of the meal", "recorded_by": "private-caregiver-account-id"},
+                ],
+            }],
+            "correction_history": [{
+                "source_type": "corrections",
+                "status": "processed",
+                "original_text": "ate most of lunch",
+                "corrected_text": "ate only a few bites",
+                "reason": "caregiver corrected the earlier entry",
             }],
             "multi_day_trajectory_candidates": [{
                 "distinct_attributes": ["sleep", "appetite"],
@@ -5910,6 +5927,10 @@ def test_longitudinal_and_person_understanding_context_are_humanized_for_model_i
     assert "multi-domain change window candidate" in longitudinal_rendered or "multi_domain_change_window_candidate" in longitudinal_rendered
     assert "[truncated]" in longitudinal_rendered
     assert "not_established" in longitudinal_rendered
+    assert "ate half the meal" in longitudinal_rendered
+    assert "ate none of the meal" in longitudinal_rendered
+    assert "ate only a few bites" in longitudinal_rendered
+    assert "private-caregiver-account-id" not in longitudinal_rendered
     assert "physical_condition" in person_rendered
     assert "walking" in person_rendered
     assert "Partial derived context only" in person_rendered
