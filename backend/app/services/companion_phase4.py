@@ -1783,7 +1783,7 @@ def build_longitudinal_care_context_line(
 
     coverage = historical.get("coverage") if isinstance(historical.get("coverage"), dict) else {}
     evidence = compact_rows(
-        historical.get("evidence"), 12,
+        historical.get("evidence"), 6,
         (
             "record_id", "source_type", "field", "attribute", "content",
             "event_time", "event_day", "event_time_precision", "event_timezone",
@@ -1793,12 +1793,12 @@ def build_longitudinal_care_context_line(
     )
     for item in evidence:
         if isinstance(item.get("content"), str):
-            item["content"] = item["content"][:360]
+            item["content"] = item["content"][:220]
         if isinstance(item.get("interpretation_limit"), str):
-            item["interpretation_limit"] = item["interpretation_limit"][:260]
+            item["interpretation_limit"] = item["interpretation_limit"][:180]
 
     patterns = compact_rows(
-        historical.get("patterns"), 8,
+        historical.get("patterns"), 4,
         (
             "subject", "attribute", "value", "occurrence_count", "event_dates",
             "supporting_record_ids", "supporting_record_count",
@@ -1807,7 +1807,7 @@ def build_longitudinal_care_context_line(
         ),
     )
     changes = compact_rows(
-        historical.get("changes"), 8,
+        historical.get("changes"), 4,
         (
             "source_type", "subject", "attribute", "earlier_record_ids",
             "later_record_ids", "ordering_basis", "event_dates", "status",
@@ -1815,14 +1815,14 @@ def build_longitudinal_care_context_line(
         ),
     )
     conflicts = compact_rows(
-        historical.get("conflicts"), 6,
+        historical.get("conflicts"), 3,
         (
             "record_id", "source_type", "subject", "attribute", "status",
             "attention_status", "interpretation_limit",
         ),
     )
     corrections = compact_rows(
-        historical.get("corrections"), 6,
+        historical.get("corrections"), 3,
         (
             "record_id", "source_type", "target_type", "target_id", "status",
             "correction_refs", "recorded_at", "processed_at",
@@ -1830,11 +1830,11 @@ def build_longitudinal_care_context_line(
         ),
     )
     missing = compact_rows(
-        historical.get("missing_information"), 6,
+        historical.get("missing_information"), 3,
         ("record_id", "source_type", "status", "description"),
     )
     trajectories = compact_rows(
-        historical.get("trajectory_candidates"), 8,
+        historical.get("trajectory_candidates"), 3,
         (
             "subject_type", "subject_id", "start_event_day", "end_event_day",
             "event_day_span", "distinct_event_days", "distinct_attributes",
@@ -1842,6 +1842,22 @@ def build_longitudinal_care_context_line(
             "relationship_established", "causation_established", "interpretation_limit",
         ),
     )
+    for item in trajectories:
+        supporting = item.get("supporting_records")
+        if isinstance(supporting, list):
+            item["supporting_records"] = [
+                {
+                    key: (value[:160] if key == "content" and isinstance(value, str) else value)
+                    for key, value in row.items()
+                    if key in {
+                        "record_id", "source_type", "attribute", "content",
+                        "event_day", "event_time_precision", "epistemic_status",
+                        "information_status", "reported_by",
+                    }
+                }
+                for row in supporting[:3] if isinstance(row, dict)
+            ]
+        item["supporting_record_ids"] = list(item.get("supporting_record_ids") or [])[:8]
     event_range = historical.get("event_range") if isinstance(historical.get("event_range"), dict) else {}
     record = {
         "person_scope": str(person_id),
