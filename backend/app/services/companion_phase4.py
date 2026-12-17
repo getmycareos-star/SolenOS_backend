@@ -2411,6 +2411,12 @@ def build_companion_phase4_context_lines(
         *([longitudinal_context_line] if longitudinal_context_line else []),
         *([semantic_relationship_line] if semantic_relationship_line else []),
         *([person_understanding_line] if person_understanding_line else []),
+        (
+            "How to talk about the care journey: Use everyday language. Bring dated notes together "
+            "without claiming they share a cause. Keep conflicting reports distinct and say who "
+            "reported what when that information is available. Do not mention internal system names, "
+            "codes or database details. If an important detail is missing, ask one clear question."
+        ),
         "Companion question intent and Person's Voice retrieval boundary: " + json.dumps({
             "source_type": "person_voice_context",
             "record": {
