@@ -2480,6 +2480,27 @@ def build_companion_phase4_context_lines(
                     "information is available. Do not mention internal system names, codes or database "
                     "details. If an important detail is missing, ask one clear question."
                 ),
+                "vague_recurrence_handling": {
+                    "triggered": is_vague_longitudinal_recall_request(question),
+                    "when_triggered": (
+                        "Retrieve relevant prior care episodes before asking the caregiver to repeat "
+                        "the history. Briefly identify what was previously recorded, with its dates "
+                        "and source attribution where available. Ask whether the current difficult "
+                        "period is similar or different. Never assume that the same problem has returned."
+                    ),
+                    "if_no_relevant_history": (
+                        "Say that no relevant earlier episode was found in the retrieved record; "
+                        "do not invent a prior event or imply that none ever occurred."
+                    ),
+                    "if_history_is_incomplete": (
+                        "State that the retrieved history is incomplete and avoid presenting the "
+                        "prior episode as the whole picture."
+                    ),
+                    "currentness_boundary": (
+                        "Historical observations remain historical. Do not describe them as current "
+                        "unless a current source record supports that."
+                    ),
+                },
             },
         }, ensure_ascii=False, separators=(",", ":")),
         "Companion question intent and Person's Voice retrieval boundary: " + json.dumps({
