@@ -783,7 +783,8 @@
         "correction_invalidates_later_delta_replay",
         "server_recorded_time_not_promoted_to_event_time",
         "fall_and_near_fall_collapsed_into_one_event_type",
-        "safety_projection_drops_source_report_time_or_linked_evidence_lineage"
+        "safety_projection_drops_source_report_time_or_linked_evidence_lineage",
+        "multi_day_trajectory_requires_same_subject_dated_evidence_and_preserves_uncertainty"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -794,7 +795,8 @@
         "backend/tests/test_messy_care_1000_api_postgres.py",
         "backend/tests/test_unified_lcr_retrieval.py",
         "backend/tests/test_safety_vulnerability_intelligence.py",
-        "backend/tests/test_safety_vulnerability_intelligence_postgres.py"
+        "backend/tests/test_safety_vulnerability_intelligence_postgres.py",
+        "backend/tests/test_companion_phase4_context.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -811,7 +813,12 @@
         "backend/tests/test_safety_vulnerability_intelligence.py::test_actual_falls_and_near_falls_remain_distinguishable",
         "backend/tests/test_safety_vulnerability_intelligence.py::test_near_fall_phrase_does_not_count_as_an_actual_fall",
         "backend/tests/test_safety_vulnerability_intelligence.py::test_negated_near_fall_and_plural_no_falls_are_not_counted",
-        "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time"
+        "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time",
+        "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_groups_only_explicit_same_subject_records_and_keeps_direction_unknown",
+        "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_records",
+        "backend/tests/test_historical_understanding.py::test_trajectory_candidates_are_bounded_and_report_presentation_truncation",
+        "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits",
+        "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records"
       ],
       "known_gaps": [
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
@@ -850,6 +857,13 @@
         ],
         "safety_projection_drops_source_report_time_or_linked_evidence_lineage": [
           "backend/tests/test_safety_vulnerability_intelligence_postgres.py::test_eleanor_longitudinal_safety_case_preserves_separate_falls_near_falls_reporters_and_event_time"
+        ],
+        "multi_day_trajectory_requires_same_subject_dated_evidence_and_preserves_uncertainty": [
+          "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_groups_only_explicit_same_subject_records_and_keeps_direction_unknown",
+          "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_records",
+          "backend/tests/test_historical_understanding.py::test_trajectory_candidates_are_bounded_and_report_presentation_truncation",
+          "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits",
+          "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records"
         ]
       },
       "uncovered_failure_modes": []
