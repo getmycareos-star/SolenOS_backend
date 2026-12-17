@@ -2623,7 +2623,7 @@ def recover_pending_situation_captures(
     skipped = 0
     scanned = 0
     visited_marker_ids: set[str] = set()
-    batch_size = min(bounded_limit, 100)
+    batch_size = 100
     # A recovery pass must be bounded even when every queued marker is malformed
     # or points to a source that has since been removed. Otherwise a large
     # unprocessable backlog can monopolize a request indefinitely.
