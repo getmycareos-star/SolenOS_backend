@@ -3941,9 +3941,15 @@ def _humanize_model_context_line(line: str) -> str:
             "not_established": "Direction is not established by explicit wording.",
         }
         direction_basis_descriptions = {
-            "same_explicit_direction_on_multiple_event_days": "Same direction explicitly stated on multiple days.",
-            "conflicting_explicit_direction_wording": "Conflicting direction words; no single direction selected.",
-            "insufficient_explicit_direction_evidence": "Not enough explicit direction wording across days.",
+            "same_explicit_direction_on_multiple_event_days": (
+                "Same direction explicitly stated on multiple days."
+            ),
+            "conflicting_explicit_direction_wording": (
+                "Conflicting direction words; no single direction selected."
+            ),
+            "insufficient_explicit_direction_evidence": (
+                "Not enough explicit direction wording across days."
+            ),
         }
         for trajectory in record["multi_day_trajectory_candidates"]:
             direction = str(trajectory.get("direction") or "not_established")
