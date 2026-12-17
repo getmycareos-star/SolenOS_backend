@@ -2513,6 +2513,19 @@ def build_companion_phase4_context_manifest(
                     value = str(item["record_id"])
                     if value not in longitudinal_source_ids:
                         longitudinal_source_ids.append(value)
+            for item in record.get("recorded_conflicts", []) or []:
+                if not isinstance(item, dict):
+                    continue
+                candidate_ids = [item.get("record_id")]
+                candidate_ids.extend(
+                    report.get("record_id")
+                    for report in item.get("reports", []) or []
+                    if isinstance(report, dict)
+                )
+                for source_id in candidate_ids:
+                    value = str(source_id or "").strip()
+                    if value and value not in longitudinal_source_ids:
+                        longitudinal_source_ids.append(value)
         elif source_type == "person_voice_context":
             voice_status = str(record.get("status") or "unknown")
             for item in record.get("records", []) or []:
