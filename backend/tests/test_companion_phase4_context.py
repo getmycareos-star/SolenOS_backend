@@ -724,6 +724,18 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
                 "maximum_window_span_days": 90,
                 "distinct_attributes": ["appetite", "sleep"],
                 "supporting_record_ids": ["assertion-sleep-1", "assertion-appetite-1"],
+                "supporting_records": [{
+                    "record_id": "assertion-sleep-1",
+                    "source_type": "assertions",
+                    "attribute": "sleep",
+                    "content": "Sleeping more than usual.",
+                    "event_day": "2026-12-01",
+                    "event_time": "2026-12-01T08:00:00+00:00",
+                    "event_time_precision": "exact",
+                    "recorded_at": "2026-12-01T18:00:00+00:00",
+                    "epistemic_status": "reported",
+                    "information_status": "reported",
+                }],
                 "status": "multi_domain_change_window_candidate",
                 "direction": "not_established",
                 "relationship_established": False,
@@ -752,6 +764,9 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
     assert record["multi_day_trajectory_candidates"][0]["event_day_span"] == 2
     assert record["multi_day_trajectory_candidates"][0]["maximum_adjacent_gap_days"] == 14
     assert record["multi_day_trajectory_candidates"][0]["maximum_window_span_days"] == 90
+    trajectory_support = record["multi_day_trajectory_candidates"][0]["supporting_records"][0]
+    assert trajectory_support["event_time"] == "2026-12-01T08:00:00+00:00"
+    assert trajectory_support["recorded_at"] == "2026-12-01T18:00:00+00:00"
     assert record["multi_day_trajectory_candidates"][0]["causation_established"] is False
     assert "maximum 90-day window" in record["interpretation_rules"][4]
     assert record["coverage"]["retrieval_scan_complete"] is True
