@@ -11208,6 +11208,7 @@ async def companion_message(
             lcr_context_coverage = {"status": "not_retrieved_for_greeting"}
         else:
             trend_request = bool(_TREND_INTENT_RE.search(user_text))
+            care_update_intent = classify_companion_question_intent(user_text) == "care_update"
             care_journey_request = (
                 trend_request
                 or phase4_intent_requires_historical_scan(user_text)
@@ -11242,6 +11243,7 @@ async def companion_message(
                 temporal_query=user_text,
                 include_all_history=care_journey_request,
                 conversation_limit=0 if social_only else MAX_CONVERSATION_CONTEXT_ITEMS,
+                include_recent_conversation_context=care_update_intent,
                 only_sources=set() if social_only else None,
                 can_view_documents=can_view_documents,
             )
