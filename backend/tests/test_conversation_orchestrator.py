@@ -404,3 +404,25 @@ def test_explicit_topic_closure_takes_priority_over_saved_question_queue():
     assert decision.action == "acknowledge_topic_closure"
     assert decision.ask_saved_question is False
     assert decision.lcr_write_permitted is False
+
+
+def test_orchestrator_rejects_provider_identity_mismatch(monkeypatch):
+    from app.services import conversation_orchestrator as orchestrator
+    from app.services.conversation_provider import ModelResponse
+    import pytest
+
+    class MismatchedProvider:
+        provider_id = "openai"
+        solenos_policy_handling = "orchestrator"
+        capabilities = orchestrator.get_conversation_provider().capabilities
+
+        def complete(self, request):
+            return ModelResponse(
+                content="A response",
+                provider="anthropic",
+                model="claude-model",
+            )
+
+    monkeypatch.setattr(orchestrator, "get_conversation_provider", lambda: MismatchedProvider())
+    with pytest.raises(ValueError, match="identity"):
+        execute_conversation_turn(messages=[{"role": "user", "content": "Question"}])
