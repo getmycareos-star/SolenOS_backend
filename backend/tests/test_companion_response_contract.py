@@ -5960,3 +5960,26 @@ def test_longitudinal_and_person_understanding_context_are_humanized_for_model_i
     assert "functional-private-id" not in person_rendered
     assert "baseline-private-id" not in person_rendered
     assert "current-private-id" not in person_rendered
+
+
+
+def test_conversation_history_recall_does_not_enter_source_quote_only_mode():
+    from app.api.collaboration import _is_direct_care_history_prompt
+
+    complete_recall = {
+        "event_lines": ["authorized care event"],
+        "has_more": False,
+    }
+    assert _is_direct_care_history_prompt(
+        "What did the caregiver record about sleep?", complete_recall,
+    ) is True
+    assert _is_direct_care_history_prompt(
+        "What have I told you about her sleep?", complete_recall,
+    ) is False
+    assert _is_direct_care_history_prompt(
+        "What's been happening with Mum?", complete_recall,
+    ) is True
+    assert _is_direct_care_history_prompt(
+        "What did the caregiver record about sleep?",
+        {"event_lines": [], "has_more": False},
+    ) is False
