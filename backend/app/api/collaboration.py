@@ -9607,7 +9607,7 @@ def _companion_identity_direct_answer(user_text: str) -> str | None:
         if re.search(r"\bwho are you$", normalized):
             return "I'm the Care Assistant from SolenOS."
         return (
-            "I'm the Care Assistant from SolenOS, an AI assistant designed to help family caregivers. "
+            "I'm the Care Assistant from SolenOS, created to help family caregivers make sense of care information. "
             "SolenOS was founded by David Abuchi to help family caregivers maintain "
             "continuity throughout the care journey."
         )
@@ -9624,7 +9624,7 @@ def _companion_identity_direct_answer(user_text: str) -> str | None:
     if re.search(r"\bare you (?:chatgpt|ai)$", normalized):
         return "I'm the Care Assistant from SolenOS."
     if re.search(r"\bdo you (?:remember|know) everything$", normalized):
-        return "No. I use only information available through the current authorized SolenOS context."
+        return "No. I can only use information that has been made available to me for this conversation."
     if re.search(r"\bcan you make mistakes$", normalized):
         return "Yes. I can misunderstand information or make mistakes. Check important care information against its source and with a qualified professional when appropriate."
     if re.search(r"\bcan i trust everything you say$", normalized):
@@ -9689,7 +9689,7 @@ def _companion_identity_direct_answer(user_text: str) -> str | None:
             "scoped information to this request. I cannot assume access."
         )
     if re.search(r"\bcan you see who viewed my records$", normalized):
-        return "Only if an authorized audit feature supplies that information for this request. I cannot see a view history by default."
+        return "I can't see who has viewed your information unless the app makes that activity history available."
     if re.search(r"\bwhat do you do with the information i share$", normalized):
         return (
             "I use information supplied for the current request to answer it and, when a workflow "
@@ -9712,7 +9712,7 @@ def _companion_identity_direct_answer(user_text: str) -> str | None:
             "verified security documentation. Check the current SolenOS security and privacy information."
         )
     if re.search(r"\bhow long is my information kept$", normalized):
-        return "I do not know the retention period from this conversation. Check the current SolenOS privacy notice or account controls."
+        return "I don't know how long your information is kept. Please check SolenOS's current privacy information."
     if re.search(r"\bcan you delete my information$", normalized):
         return (
             "I cannot delete information or verify deletion. Use the supported SolenOS account or privacy "
