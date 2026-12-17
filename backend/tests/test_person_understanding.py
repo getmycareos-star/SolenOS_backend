@@ -888,6 +888,36 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
                 "status": "available",
                 "dimensions": dimensions,
                 "personhood": personhood,
+                "longitudinal_trajectory_understanding": {
+                    "status": "partial",
+                    "history_complete": False,
+                    "candidate_count": 1,
+                    "returned_candidate_count": 1,
+                    "truncated": False,
+                    "candidates": [{
+                        "status": "multi_domain_change_window_candidate",
+                        "direction": "not_established",
+                        "start_event_day": "2026-12-01",
+                        "end_event_day": "2026-12-21",
+                        "event_day_span": 20,
+                        "maximum_adjacent_gap_days": 14,
+                        "maximum_window_span_days": 90,
+                        "distinct_attributes": ["appetite", "mobility", "sleep"],
+                        "supporting_record_ids": ["sleep-1", "appetite-2", "mobility-3"],
+                        "supporting_records": [{
+                            "record_id": "sleep-1",
+                            "source_type": "events",
+                            "attribute": "sleep",
+                            "content": "Sleeping much more than usual.",
+                            "event_day": "2026-12-01",
+                            "epistemic_status": "reported",
+                            "reporter_attributed": True,
+                        }],
+                        "relationship_established": False,
+                        "causation_established": False,
+                    }],
+                    "interpretation_limit": "Temporal grouping does not establish cause.",
+                },
                 "relationships": {
                     "suspected_context_association_count": 2,
                     "causation_established": False,
@@ -913,6 +943,13 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
     assert compacted["dimensions"]["mobility"]["status"] == "available"
     assert compacted["dimensions"]["mobility"]["baseline_status"] == "established"
     assert compacted["relationships"]["causation_established"] is False
+    trajectory = compacted["longitudinal_trajectory_understanding"]
+    assert trajectory["status"] == "partial"
+    assert trajectory["history_complete"] is False
+    assert trajectory["candidates"][0]["event_day_span"] == 20
+    assert trajectory["candidates"][0]["maximum_window_span_days"] == 90
+    assert trajectory["candidates"][0]["relationship_established"] is False
+    assert trajectory["candidates"][0]["supporting_records"][0]["content"] == "Sleeping much more than usual."
     assert all(
         len(row.get("content") or "") <= 80
         for rows in compacted["personhood"].values()
