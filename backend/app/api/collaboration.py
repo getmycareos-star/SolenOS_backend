@@ -166,7 +166,6 @@ router = APIRouter(tags=["community and companion"])
 from app.services.conversation_inference import (
     COMPANION_MAX_TURN_QUEUE_SECONDS,
     COMPANION_RESPONSE_RESERVE_SECONDS,
-    _companion_inference_timeout_seconds,
     _companion_request_budget_seconds,
     _companion_inference_deadlines,
     run_companion_model,
