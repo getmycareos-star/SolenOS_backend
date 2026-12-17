@@ -664,11 +664,10 @@ def build_person_understanding_projection(
         and str(row.get("subject_id") or "") == str(person_id)
     ]
     trajectory_projection_complete = (
-        historical.get("retrieval_status") == "available"
-        and historical_coverage.get("history_coverage") == "complete"
+        historical_coverage.get("history_coverage") == "complete"
         and historical_coverage.get("retrieval_scan_complete") is True
         and historical_coverage.get("retrieval_projection_complete") is True
-        and historical_coverage.get("historical_projection_complete") is True
+        and not (historical_coverage.get("missing_required_sources") or [])
         and "trajectory_candidates" not in (historical_coverage.get("truncated_sections") or [])
     )
     trajectory_candidates_safe = []
