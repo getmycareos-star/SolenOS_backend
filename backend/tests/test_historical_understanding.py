@@ -1452,6 +1452,7 @@ def test_multi_day_trajectory_groups_only_explicit_same_subject_records_and_keep
             "subject_type": "person", "subject_id": "person-a",
             "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
             "recorded_at": "2026-12-01T09:00:00+00:00",
+            "reported_by": "private-caregiver-account-id",
         },
         {
             "id": "appetite-day-2", "event_type": "appetite", "status": "recorded",
@@ -1485,6 +1486,8 @@ def test_multi_day_trajectory_groups_only_explicit_same_subject_records_and_keep
     assert trajectory["direction"] == "not_established"
     assert trajectory["relationship_established"] is False
     assert trajectory["causation_established"] is False
+    assert trajectory["supporting_records"][0]["reporter_attributed"] is True
+    assert "private-caregiver-account-id" not in str(trajectory)
 
 
 def test_daily_care_events_use_authenticated_lcr_person_scope_when_event_schema_has_no_subject_columns():
