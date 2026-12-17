@@ -570,16 +570,6 @@ def create_appointment_workspace(payload: AppointmentWorkspaceCreate, request: R
             workspace_revision_id=revision.id, workspace_revision_number=revision.revision_number,
         )
         db.flush()
-        if pending_dependency_review:
-            record_care_dependency_reassessment_review(
-                db,
-                person_id=person_id,
-                dependent_type="appointment_workspace_record",
-                dependent_id=row.id,
-                caregiver_id=caregiver_id,
-                review_outcome="reviewed_corrected",
-                review_rationale=payload.change_reason,
-            )
         execute_care_continuity_reconciliation(
             db, person_id, workflow="appointment_workspace_saved",
             source_caregiver_id=caregiver_id,
@@ -3091,6 +3081,17 @@ def update_appointment_workspace(record_id: str, payload: AppointmentWorkspaceUp
             workspace_revision_id=revision.id, workspace_revision_number=next_version,
         )
         db.flush()
+        if pending_dependency_review:
+            record_care_dependency_reassessment_review(
+                db,
+                person_id=person_id,
+                dependent_type="appointment_workspace_record",
+                dependent_id=row.id,
+                caregiver_id=caregiver_id,
+                review_outcome="reviewed_corrected",
+                review_rationale=payload.change_reason,
+                refresh_prerequisite_revision_vector=True,
+            )
         execute_care_continuity_reconciliation(
             db, person_id, workflow="appointment_workspace_saved",
             source_caregiver_id=caregiver_id,
