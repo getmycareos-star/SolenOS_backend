@@ -2132,7 +2132,7 @@ def build_companion_phase4_context_lines(
     if intent == "general_care_context":
         return []
     care_update = is_care_update_message(question)
-    include_person_voice_context = not care_update
+    include_person_voice_context = not care_update and intent != "conversation_history"
     include_identity_context = intent in {
         "person_identity", "person_preferences", "person_wishes", "caregiver_clarification",
     }
