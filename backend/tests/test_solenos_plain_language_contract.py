@@ -1,6 +1,7 @@
 from app.services.solenos_communication_contract import (
     SOLENOS_CORE_SYSTEM_PROMPT,
     SOLENOS_NON_OVERRIDABLE_ENFORCEMENT,
+    apply_solenos_system_contract,
 )
 
 
@@ -23,3 +24,11 @@ def test_final_enforcement_still_blocks_internal_implementation_language():
     enforcement = SOLENOS_NON_OVERRIDABLE_ENFORCEMENT.casefold()
     assert "never expose internal service names" in enforcement
     assert "never expose internal implementation details" in enforcement
+
+
+def test_qwen_contract_injection_includes_the_same_natural_language_rules():
+    messages = apply_solenos_system_contract([{"role": "user", "content": "What is known?"}])
+    system_text = messages[0]["content"]
+    assert "HOW SOLENOS SPEAKS" in system_text
+    assert "Never say LCR or Living Care Record to caregivers" in system_text
+    assert "Do not expose technical language" in system_text
