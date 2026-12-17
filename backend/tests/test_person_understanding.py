@@ -908,7 +908,7 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
                             "record_id": "sleep-1",
                             "source_type": "events",
                             "attribute": "sleep",
-                            "content": "Sleeping much more than usual.",
+                            "content": "Sleeping much more than usual. " * 12,
                             "event_day": "2026-12-01",
                             "epistemic_status": "reported",
                             "reporter_attributed": True,
@@ -949,7 +949,11 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
     assert trajectory["candidates"][0]["event_day_span"] == 20
     assert trajectory["candidates"][0]["maximum_window_span_days"] == 90
     assert trajectory["candidates"][0]["relationship_established"] is False
-    assert trajectory["candidates"][0]["supporting_records"][0]["content"] == "Sleeping much more than usual."
+    assert trajectory["candidates"][0]["supporting_record_ids"] == [
+        "sleep-1", "appetite-2", "mobility-3",
+    ]
+    assert len(trajectory["candidates"][0]["supporting_records"][0]["content"]) <= 80
+    assert trajectory["candidates"][0]["causation_established"] is False
     assert all(
         len(row.get("content") or "") <= 80
         for rows in compacted["personhood"].values()
