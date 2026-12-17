@@ -1933,6 +1933,24 @@ def build_longitudinal_care_context_line(
             ]
         item["supporting_record_ids"] = list(item.get("supporting_record_ids") or [])[:8]
     event_range = historical.get("event_range") if isinstance(historical.get("event_range"), dict) else {}
+    projection_counts = coverage.get("projection_counts") if isinstance(coverage.get("projection_counts"), dict) else {}
+    projection_limits = coverage.get("projection_limits") if isinstance(coverage.get("projection_limits"), dict) else {}
+    try:
+        trajectory_candidate_count = max(
+            0, int(projection_counts.get("trajectory_candidates", len(trajectories)))
+        )
+    except (TypeError, ValueError):
+        trajectory_candidate_count = len(trajectories)
+    try:
+        trajectory_candidate_limit = max(
+            0, int(projection_limits.get("trajectory_candidates", 12))
+        )
+    except (TypeError, ValueError):
+        trajectory_candidate_limit = 12
+    trajectory_candidates_truncated = (
+        "trajectory_candidates" in (coverage.get("truncated_sections") or [])
+        or trajectory_candidate_count > len(trajectories)
+    )
     record = {
         "person_scope": str(person_id),
         "projection_status": historical.get("retrieval_status", "unknown"),
@@ -1946,6 +1964,9 @@ def build_longitudinal_care_context_line(
             "retrieval_scan_complete": coverage.get("retrieval_scan_complete") is True,
             "retrieval_projection_complete": coverage.get("retrieval_projection_complete") is True,
             "historical_projection_complete": coverage.get("historical_projection_complete") is True,
+            "trajectory_candidate_count": trajectory_candidate_count,
+            "trajectory_candidate_limit": trajectory_candidate_limit,
+            "trajectory_candidates_truncated": trajectory_candidates_truncated,
             "truncated_sections": list(coverage.get("truncated_sections") or [])[:8],
         },
         "retrieved_historical_evidence": evidence,
