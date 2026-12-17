@@ -9880,6 +9880,10 @@ def _build_retrieval_receipt(
         "pages_fetched": coverage.get("pages_fetched"),
         "temporal_window": coverage.get("temporal_window"),
         "sources": source_receipts,
+        "conversation_history": (
+            coverage.get("conversation_history")
+            if isinstance(coverage.get("conversation_history"), dict) else {}
+        ),
         "prompt_context": {
             "status": "truncated" if context_truncated else "complete_for_selected_package",
             "selected_line_count": len(included_context_lines),
@@ -11296,12 +11300,7 @@ async def companion_message(
                 "has_more": conversation_source.get(
                     "caregiver_has_more", conversation_source.get("has_more", False)
                 ),
-                "selected_for_answer": len(conversation_context_lines),
-                "selection_truncated": (
-                    len(conversation_context_lines)
-                    < int(conversation_source.get("caregiver_returned_count") or len(conversation_items))
-                    or bool(conversation_source.get("caregiver_has_more"))
-                ),
+                "selected_for_context_assembly": len(conversation_context_lines),
                 "limit": conversation_source.get("caregiver_limit", conversation_source.get("limit")),
                 "interpretation_limit": "Caregiver dialogue is contextual memory only, not care evidence or an accepted LCR assertion.",
             }
@@ -11917,6 +11916,23 @@ async def companion_message(
             context_chars,
             context_truncated,
         ) = _fit_model_context_lines_across_sources(model_context_lines, COMPANION_PROMPT_CONTEXT_BUDGET_CHARS)
+        # Report caregiver dialogue only when it survived the final prompt-budget
+        # selection. Retrieval alone does not mean the model actually received it.
+        included_model_context_set = set(included_model_context_lines)
+        included_conversation_count = sum(
+            1 for line in conversation_context_lines if line in included_model_context_set
+        )
+        conversation_history_coverage = lcr_context_coverage.get("conversation_history")
+        if isinstance(conversation_history_coverage, dict):
+            conversation_history_coverage["selected_for_answer"] = included_conversation_count
+            conversation_history_coverage["selection_truncated"] = (
+                included_conversation_count
+                < int(conversation_history_coverage.get("retrieved_count") or 0)
+                or bool(conversation_history_coverage.get("has_more"))
+            )
+            conversation_history_coverage["context_budget_excluded"] = (
+                len(conversation_context_lines) > included_conversation_count
+            )
         trend_assessment = _apply_trend_retrieval_guard(
             trend_assessment,
             lcr_context_coverage,
