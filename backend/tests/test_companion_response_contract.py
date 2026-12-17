@@ -5839,6 +5839,10 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
             "retrieved_historical_evidence": [{"content": "dated multi-day evidence " * 25}],
         },
     })
+    communication_rules_line = "Care journey communication rules: " + json.dumps({
+        "source_type": "care_journey_communication_rules",
+        "record": {"rules": "Use everyday language. Keep conflicting reports distinct."},
+    })
     semantic_line = "Possible report connections: " + json.dumps({
         "source_type": "semantic_relationship_context", "source_id": "semantic-projection",
         "record": {
@@ -5873,8 +5877,11 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
         },
     })
     selected, _, _, truncated = _fit_model_context_lines_across_sources(
-        [event_line, longitudinal_line, semantic_line, person_line, voice_line],
-        max_chars=1900,
+        [
+            event_line, longitudinal_line, communication_rules_line,
+            semantic_line, person_line, voice_line,
+        ],
+        max_chars=2100,
     )
     selected_types = []
     for line in selected:
@@ -5882,6 +5889,7 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
         selected_types.append(payload["source_type"])
     assert "events" in selected_types
     assert "longitudinal_care_understanding" in selected_types
+    assert "care_journey_communication_rules" in selected_types
     assert "semantic_relationship_context" in selected_types
     assert "person_understanding_context" in selected_types
     assert "person_voice_context" not in selected_types
