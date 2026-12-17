@@ -2678,6 +2678,104 @@ def test_persisted_dialogue_topic_survives_recent_history_window(monkeypatch):
         assert persisted_metadata["context_compiler"]["status"] == "not_applicable" or persisted_metadata["context_compiler"]["selected_line_count"] >= 0
 
 
+def test_voice_and_text_companion_turns_share_the_same_longitudinal_lcr_context(monkeypatch):
+    suffix = uuid.uuid4().hex[:10]
+    client = TestClient(app)
+    created = _new_anonymous(client, f"Voice trajectory parity {suffix}")
+    person_id = created["person"]["id"]
+    caregiver_id = created["caregiver"]["id"]
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    now = datetime.now(timezone.utc)
+
+    with Session() as db:
+        db.add_all([
+            CareEvent(
+                id=f"voice-trajectory-sleep-{suffix}",
+                person_id=person_id,
+                event_type="sleep",
+                status="recorded",
+                occurred_at=now - timedelta(days=2),
+                occurred_at_precision="exact",
+                occurred_at_timezone="UTC",
+                title="Sleeping much more",
+                description="Caregiver recorded unusual tiredness.",
+                evidence_ids=[],
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareEvent(
+                id=f"voice-trajectory-appetite-{suffix}",
+                person_id=person_id,
+                event_type="appetite",
+                status="recorded",
+                occurred_at=now - timedelta(days=1),
+                occurred_at_precision="exact",
+                occurred_at_timezone="UTC",
+                title="Ate very little",
+                description="Caregiver recorded reduced food intake.",
+                evidence_ids=[],
+                created_by_caregiver_id=caregiver_id,
+            ),
+        ])
+        db.commit()
+        before_assertions = db.query(CareAssertion).filter_by(person_id=person_id).count()
+
+    captured = []
+
+    def fake_qwen(base, model, messages, options=None, audit_context=None):
+        captured.append(messages)
+        return "I can bring the earlier notes together, but they do not establish a cause."
+
+    monkeypatch.setenv("SOLENOS_CONVERSATION_PROVIDER", "qwen")
+    monkeypatch.setattr(collaboration, "_ollama_url", lambda: ("http://qwen.test", "qwen-test"))
+    monkeypatch.setattr(collaboration, "_ollama_chat", fake_qwen)
+
+    text_response = client.post(
+        "/api/v1/conversation/message",
+        headers=headers,
+        json={
+            "person_id": person_id,
+            "text": "Mum hasn't been feeling well today. She's unusually tired.",
+            "input_channel": "text",
+        },
+    )
+    assert text_response.status_code == 200, text_response.text
+    session_id = text_response.json()["session_id"]
+
+    voice_response = client.post(
+        "/api/v1/conversation/message",
+        headers=headers,
+        json={
+            "person_id": person_id,
+            "session_id": session_id,
+            "text": "Mum hasn't been feeling well today. She's unusually tired.",
+            "input_channel": "voice",
+            "transcription_confidence": 0.42,
+        },
+    )
+    assert voice_response.status_code == 200, voice_response.text
+    assert voice_response.json()["session_id"] == session_id
+    assert len(captured) == 2
+
+    def system_prompt(messages):
+        return next(message["content"] for message in messages if message["role"] == "system")
+
+    text_system = system_prompt(captured[0])
+    voice_system = system_prompt(captured[1])
+    for prompt in (text_system, voice_system):
+        assert "Longitudinal care understanding from retrieved Living Care Record history" in prompt
+        assert f"voice-trajectory-sleep-{suffix}" in prompt
+        assert f"voice-trajectory-appetite-{suffix}" in prompt
+        assert "relationship_established" in prompt
+        assert "causation_established" in prompt
+    assert "SPOKEN INPUT NOTE" not in text_system
+    assert "SPOKEN INPUT NOTE" in voice_system
+    assert "may contain mistakes" in voice_system
+
+    with Session() as db:
+        after_assertions = db.query(CareAssertion).filter_by(person_id=person_id).count()
+    assert after_assertions == before_assertions
+
+
 def test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write(monkeypatch):
     from app.services import conversation_provider
     from app.services.conversation_provider import ModelResponse
