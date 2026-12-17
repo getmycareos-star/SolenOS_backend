@@ -1294,6 +1294,17 @@ def test_cancellation_of_correction_invalidated_responsibility_clears_review_and
     assert cancelled.status_code == 200, cancelled.text
     assert cancelled.json()["loop"]["status"] == "cancelled"
     assert cancelled.json()["loop"]["dependency_review_required"] is False
+    reopened = client.post(
+        f"/api/v1/open-loops/{prerequisite['id']}/reopen",
+        headers=headers,
+        json={
+            "text": "Try the same responsibility again.",
+            "evidence": [],
+            "expected_version": current_loop_version(client, headers, prerequisite["id"]),
+        },
+    )
+    assert reopened.status_code == 409, reopened.text
+    assert "Create a new responsibility" in reopened.json()["detail"]
 
     db = TestSessionLocal()
     try:
