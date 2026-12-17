@@ -248,12 +248,51 @@ def _persist_workspace_dependency_links(
     candidates = []
     if appointment_id:
         candidates.append(("appointment", str(appointment_id), "depends_on"))
-    raw_evidence_ids = payload.get("attachedEvidenceIds", payload.get("attached_evidence_ids", []))
-    if isinstance(raw_evidence_ids, list):
-        candidates.extend(
-            ("evidence", str(value), "uses_as_evidence")
-            for value in raw_evidence_ids if value
-        )
+
+    # Evidence can be attached at the workspace root or inside structured
+    # healthcare items. Persist both forms against the mutable workspace
+    # record; revision-level lineage is recorded separately by the correction
+    # dependency loader. Never infer evidence links from narrative text.
+    evidence_list_keys = {
+        "attachedevidenceids", "attached_evidence_ids",
+        "evidenceids", "evidence_ids",
+        "sourcedocumentids", "source_document_ids",
+    }
+    evidence_single_keys = {"evidenceid", "evidence_id", "sourcedocumentid", "source_document_id"}
+    evidence_ids: set[str] = set()
+    stack = [payload]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, dict):
+            for raw_key, value in current.items():
+                key = str(raw_key).casefold()
+                if key in evidence_list_keys:
+                    if value is None:
+                        values = []
+                    elif isinstance(value, list):
+                        values = value
+                    else:
+                        # Request validation rejects malformed reference shapes.
+                        # Do not turn malformed values into guessed relationships.
+                        values = []
+                    evidence_ids.update(
+                        item.strip() for item in values
+                        if isinstance(item, str) and item.strip()
+                    )
+                elif key in evidence_single_keys:
+                    values = value if isinstance(value, list) else [value]
+                    evidence_ids.update(
+                        item.strip() for item in values
+                        if isinstance(item, str) and item.strip()
+                    )
+                if isinstance(value, (dict, list)):
+                    stack.append(value)
+        elif isinstance(current, list):
+            stack.extend(current)
+    candidates.extend(
+        ("evidence", evidence_id, "uses_as_evidence")
+        for evidence_id in sorted(evidence_ids)
+    )
     added = 0
     for target_type, target_id, relationship_type in candidates:
         existing = db.query(CareRecordRelationship.id).filter(
