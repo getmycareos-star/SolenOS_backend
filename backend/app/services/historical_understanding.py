@@ -944,7 +944,7 @@ def _build_trajectory_candidates(
     candidates: list[dict[str, Any]] = []
     for (subject_type, subject_id), rows in grouped.items():
         rows.sort(key=lambda item: (
-            item["parsed_day"], item.get("recorded_at") or "", item["record_id"]
+            item["parsed_day"], str(item.get("recorded_at") or ""), item["record_id"]
         ))
         # Split into non-overlapping, explicitly bounded event-time windows.
         # This avoids quadratic all-pairs growth when a person has dense history.
@@ -975,7 +975,7 @@ def _build_trajectory_candidates(
             if len(unique) < 2:
                 continue
             ordered = sorted(unique.values(), key=lambda item: (
-                item["parsed_day"], item.get("recorded_at") or "", item["record_id"]
+                item["parsed_day"], str(item.get("recorded_at") or ""), item["record_id"]
             ))
             candidates.append({
                 "subject_type": subject_type,
