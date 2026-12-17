@@ -496,7 +496,10 @@ def test_temporal_history_page_collector_merges_pages_and_marks_complete(monkeyp
     assert {item["record_id"] for item in historical["evidence"]} == {"event-1", "event-2", "event-3"}
     assert historical["patterns"][0]["occurrence_count"] == 3
     assert merged["person_understanding"]["person_id"] == "person-1"
-    assert merged["person_understanding"]["historical_understanding_status"] == historical["retrieval_status"]
+    assert (
+        merged["person_understanding"]["historical_understanding_status"]
+        == historical["retrieval_status"]
+    )
 
 
 def test_temporal_history_page_collector_fails_closed_at_page_ceiling(monkeypatch):
@@ -5816,8 +5819,14 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
     )
     import json
 
-    assert _LCR_CONTEXT_SOURCE_PRIORITY.index("longitudinal_care_understanding") < _LCR_CONTEXT_SOURCE_PRIORITY.index("person_voice_context")
-    assert _LCR_CONTEXT_SOURCE_PRIORITY.index("longitudinal_care_understanding") < _LCR_CONTEXT_SOURCE_PRIORITY.index("significance_assessments")
+    assert (
+        _LCR_CONTEXT_SOURCE_PRIORITY.index("longitudinal_care_understanding")
+        < _LCR_CONTEXT_SOURCE_PRIORITY.index("person_voice_context")
+    )
+    assert (
+        _LCR_CONTEXT_SOURCE_PRIORITY.index("longitudinal_care_understanding")
+        < _LCR_CONTEXT_SOURCE_PRIORITY.index("significance_assessments")
+    )
 
     event_line = "Shared LCR context: " + json.dumps({
         "source_type": "events", "source_id": "event-1",
@@ -5869,7 +5878,10 @@ def test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue
 
     assert _should_include_recent_conversation_context("What's been happening with Mum?") is True
     assert _should_include_recent_conversation_context("Mum is not well today.") is True
-    assert _should_include_recent_conversation_context("What have I told you about her sleep?") is False
+    assert (
+        _should_include_recent_conversation_context("What have I told you about her sleep?")
+        is False
+    )
     assert _should_include_recent_conversation_context("Hello there") is False
 
 
@@ -5924,7 +5936,10 @@ def test_longitudinal_and_person_understanding_context_are_humanized_for_model_i
     longitudinal_rendered = _humanize_model_context_line(longitudinal)
     person_rendered = _humanize_model_context_line(person_understanding)
     assert "Mum slept much more than usual" in longitudinal_rendered
-    assert "multi-domain change window candidate" in longitudinal_rendered or "multi_domain_change_window_candidate" in longitudinal_rendered
+    assert (
+        "multi-domain change window candidate" in longitudinal_rendered
+        or "multi_domain_change_window_candidate" in longitudinal_rendered
+    )
     assert "[truncated]" in longitudinal_rendered
     assert "not_established" in longitudinal_rendered
     assert "ate half the meal" in longitudinal_rendered
