@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 import hashlib
 import json
+import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
 from app.services.epistemic_contract import assertion_is_current_for_intelligence
