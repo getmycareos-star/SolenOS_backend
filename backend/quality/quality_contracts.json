@@ -497,7 +497,8 @@
         "vague_recurrence_retrieves_prior_dialogue_without_irrelevant_lexical_filtering",
         "companion_receives_current_cide_decisions_as_advisory_significance_context",
         "cide_significance_context_has_prompt_priority_over_optional_person_voice_context",
-        "cide_companion_context_is_bounded_and_excludes_raw_internal_snapshots"
+        "cide_companion_context_is_bounded_and_excludes_raw_internal_snapshots",
+        "provider_and_input_channel_changes_never_bypass_lcr_approval_boundary"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -712,6 +713,11 @@
         ],
         "cide_companion_context_is_bounded_and_excludes_raw_internal_snapshots": [
           "backend/tests/test_companion_phase4_context.py::test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_returned"
+        ],
+        "provider_and_input_channel_changes_never_bypass_lcr_approval_boundary": [
+          "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write",
+          "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_write",
+          "backend/tests/test_companion_conversation_postgres.py::test_voice_and_text_companion_turns_share_the_same_longitudinal_lcr_context"
         ]
       },
       "uncovered_failure_modes": []
