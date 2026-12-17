@@ -162,6 +162,7 @@ from app.services.care_continuity import (
 router = APIRouter(tags=["community and companion"])
 
 # Provider-neutral Companion inference limits and execution live in a service module.
+from app.services.conversation_lifecycle import authorize_companion_scope
 from app.services.conversation_inference import (
     COMPANION_MAX_TURN_QUEUE_SECONDS,
     COMPANION_RESPONSE_RESERVE_SECONDS,
@@ -10158,16 +10159,13 @@ async def companion_message(
     )
     companion_request_id = getattr(getattr(request, "state", None), "request_id", None)
     person_id, caregiver_id = _companion_scope(request, db)
-    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
-    can_view_documents = True
-    try:
-        require_caregiver_permission(db, person_id, caregiver_id, "view_documents")
-    except HTTPException as exc:
-        if exc.status_code != 403:
-            raise
-        can_view_documents = False
-    if payload.person_id != person_id:
-        raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
+    access_scope = authorize_companion_scope(
+        db,
+        person_id=person_id,
+        caregiver_id=caregiver_id,
+        requested_person_id=payload.person_id,
+    )
+    can_view_documents = access_scope.can_view_documents
 
     user_text = payload.text.strip()
     dementia_knowledge_items: list[dict] = []
@@ -10191,16 +10189,9 @@ async def companion_message(
     social_only = greeting_only or acknowledgement_only
     turn_intent = classify_turn_intent(user_text)
 
-    person = db.query(Person).filter_by(id=person_id).first()
-    caregiver = db.query(Caregiver).filter_by(id=caregiver_id, person_id=person_id).first()
-    access_grant = db.query(CaregiverAccessGrant).filter(
-        CaregiverAccessGrant.person_id == person_id,
-        CaregiverAccessGrant.caregiver_id == caregiver_id,
-        CaregiverAccessGrant.status == "active",
-        CaregiverAccessGrant.revoked_at.is_(None),
-    ).first()
-    if not person or not caregiver or access_grant is None:
-        raise HTTPException(status_code=403, detail="Care record session is invalid")
+    person = access_scope.person
+    caregiver = access_scope.caregiver
+    access_grant = access_scope.access_grant
     # Notification settings are included as delivery preferences only;
     # their timezone is never used for Companion local-time resolution.
     notification_preference = db.query(CareNotificationPreference).filter_by(
