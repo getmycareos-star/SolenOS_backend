@@ -4014,6 +4014,34 @@ def _humanize_model_context_line(line: str) -> str:
             ("lineage_query_truncated", "whether source retrieval was truncated"),
             ("interpretation_limit", "important limitation"),
         )
+    elif source_type == "longitudinal_care_understanding":
+        label = "Longitudinal care understanding (dated LCR evidence; relationships and direction remain qualified)"
+        fields = (
+            ("projection_status", "history retrieval status"),
+            ("event_range", "event date range"),
+            ("coverage", "history coverage and limits"),
+            ("retrieved_historical_evidence", "dated historical observations"),
+            ("documented_recurrence_candidates", "repeated observations"),
+            ("documented_value_change_candidates", "dated value changes"),
+            ("multi_day_trajectory_candidates", "multi-day care journey windows"),
+            ("recorded_conflicts", "conflicting reports"),
+            ("correction_history", "correction history"),
+            ("missing_information", "missing information"),
+            ("interpretation_rules", "interpretation boundaries"),
+            ("current_message_is_lcr_evidence", "whether this message is saved care evidence"),
+        )
+    elif source_type == "person_understanding_context":
+        label = "Person Understanding (derived summary; source records remain authoritative)"
+        fields = (
+            ("projection_status", "overall person-understanding status"),
+            ("dependency_manifest_status", "dependency coverage status"),
+            ("dimensions", "care dimensions and baseline coverage"),
+            ("wellbeing_intelligence", "wellbeing observations and patterns"),
+            ("functional_ability_intelligence", "functional ability and support changes"),
+            ("relationships", "recorded relationship context"),
+            ("quality", "retrieval and evidence quality"),
+            ("interpretation_limit", "important limitation"),
+        )
     elif source_type == "significance_assessments":
         label = "Care Significance assessment (derived analysis, not a direct observation)"
         fields = (
