@@ -812,7 +812,9 @@ def _build_temporal_cooccurrence_candidates(
             "event_day": parsed_day.isoformat(),
             "event_time": row.get("event_time"),
             "event_time_precision": row.get("event_time_precision") or "unknown",
+            "event_timezone": row.get("event_timezone"),
             "recorded_at": row.get("recorded_at"),
+            "chronology_order": row.get("chronology_order"),
             "epistemic_status": row.get("epistemic_status") or "unspecified",
             "information_status": row.get("information_status") or "source_record",
             "reported_by": row.get("reported_by"),
@@ -1028,9 +1030,49 @@ def _build_trajectory_candidates(
             unique = {item["record_id"]: item for item in window}
             if len(unique) < 2:
                 continue
-            ordered = sorted(unique.values(), key=lambda item: (
-                item["parsed_day"], str(item.get("recorded_at") or ""), item["record_id"]
-            ))
+            # Preserve event-time order within a day only when every record
+            # has an exact timestamp with an explicit timezone. Otherwise use
+            # recording time solely as a stable display order and label that
+            # limitation; never let report order masquerade as event chronology.
+            ordered: list[dict[str, Any]] = []
+            for event_day in days:
+                day_rows = [
+                    item for item in unique.values()
+                    if item["event_day"] == event_day
+                ]
+                day_instants = {
+                    item["record_id"]: _event_instant(
+                        item.get("event_time"), item.get("event_timezone")
+                    )
+                    for item in day_rows
+                }
+                all_exact_and_zoned = all(
+                    item.get("event_time_precision") == "exact"
+                    and day_instants.get(item["record_id"]) is not None
+                    for item in day_rows
+                )
+                all_exact = all(
+                    item.get("event_time_precision") == "exact"
+                    for item in day_rows
+                )
+                if all_exact_and_zoned:
+                    day_rows.sort(key=lambda item: (
+                        day_instants[item["record_id"]],
+                        str(item.get("recorded_at") or ""),
+                        item["record_id"],
+                    ))
+                    chronology_order = "exact_timestamp"
+                else:
+                    day_rows.sort(key=lambda item: (
+                        str(item.get("recorded_at") or ""), item["record_id"]
+                    ))
+                    chronology_order = (
+                        "exact_clock_timezone_unknown" if all_exact
+                        else "date_group_only"
+                    )
+                for item in day_rows:
+                    item["chronology_order"] = chronology_order
+                ordered.extend(day_rows)
             direction_by_day: dict[str, set[str]] = defaultdict(set)
             direction_record_ids: list[str] = []
             for item in ordered:
@@ -1074,7 +1116,8 @@ def _build_trajectory_candidates(
                     field: item.get(field)
                     for field in (
                         "record_id", "source_type", "attribute", "content",
-                        "event_day", "event_time", "event_time_precision", "recorded_at",
+                        "event_day", "event_time", "event_time_precision",
+                        "event_timezone", "recorded_at", "chronology_order",
                         "epistemic_status", "information_status",
                         "reporter_attributed", "reporter_label",
                     )
