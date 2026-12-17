@@ -1251,7 +1251,11 @@ def build_unified_lcr_context(
     }
     from app.services.historical_understanding import build_historical_understanding
     context["historical_understanding"] = build_historical_understanding(context, query=query)
-    if include_recent_conversation_context and conversation_query:
+    if (
+        include_recent_conversation_context
+        and conversation_query
+        and int(conversation_limit or 0) > 0
+    ):
         recent_dialogue = _conversation_context(
             db,
             person_id=str(person_id),
