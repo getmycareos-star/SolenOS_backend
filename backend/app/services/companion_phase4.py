@@ -961,7 +961,7 @@ def _assessment_relevance(assessment: SignificanceAssessment, question: str, int
     # newest assessments whose complete live source lineage is independently
     # revalidated below. This is contextual recall, not a claim that the
     # assessment explains the new message.
-    if intent == "care_update":
+    if intent in {"care_update", "care_journey"}:
         return 1
     haystack = " ".join([
         str(getattr(assessment, "subject_type", "") or ""),
@@ -2153,7 +2153,7 @@ def build_companion_phase4_context_lines(
     voice_expression_summary = summarize_person_voice_expressions(voice_records)
     assessments, assessment_coverage = load_relevant_significance_assessments_with_coverage(
         db, str(person_id), shared_lcr_context, question,
-        limit=2 if care_update else 5,
+        limit=2 if intent in {"care_update", "care_journey"} else 5,
     )
     longitudinal_context_line = build_longitudinal_care_context_line(
         person_id=str(person_id),
