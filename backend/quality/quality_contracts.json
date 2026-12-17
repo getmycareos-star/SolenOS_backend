@@ -596,7 +596,8 @@
           "backend/tests/test_companion_phase4_context.py::test_broad_care_journey_questions_trigger_historical_projection"
         ],
         "vague_recurrence_retrieves_unfiltered_person_history": [
-          "backend/tests/test_companion_phase4_context.py::test_question_intents_cover_phase_four_questions"
+          "backend/tests/test_companion_phase4_context.py::test_question_intents_cover_phase_four_questions",
+          "backend/tests/test_companion_response_contract.py::test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue"
         ],
         "cross_session_recall_uses_expanded_bounded_message_window": [
           "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_keeps_a_bounded_24_message_window"
