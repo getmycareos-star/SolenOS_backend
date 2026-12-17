@@ -68,7 +68,7 @@ def classify_turn_intent(text: str) -> TurnIntent:
         return TurnIntent("unknown", "none", "empty_message")
     rules: tuple[tuple[str, str, str, bool, bool], ...] = (
         ("courtesy", r"^(?:thanks|thank you|thanks so much|got it|okay|ok|alright|understood|that helps)[.! ]*$", "standalone_courtesy", False, False),
-        ("topic_switch", r"\b(?:new topic|different question|separate question|unrelated question|on another topic|switching topics|changing the subject|something else)\b", "explicit_topic_switch", False, False),
+        ("topic_switch", r"\b(?:new topic|different question|separate question|unrelated question|on another topic|on a separate note|by the way|moving on to|let'?s move on|let'?s switch topics|switching topics|changing the subject|another topic|something else)\b", "explicit_topic_switch", False, False),
         ("topic_resolution", r"\b(?:that answers my question|that's resolved|that is resolved|we've settled that|no need to discuss this further|let's leave that|we can close this)\b", "explicit_topic_resolution", False, False),
         ("correction", r"\b(?:i need to correct|correction:|that's not right|that is not right|that\s+is\s+wrong|i meant|i said .* not|please change what i said|you got that wrong)\b", "explicit_correction", True, True),
         ("uncertain_report", r"\b(?:i'm not sure whether|i am not sure whether|i don't know if|i do not know if|might have|may have|possibly|perhaps|can't remember exactly|cannot remember exactly|not certain whether)\b", "uncertainty_language", True, False),
