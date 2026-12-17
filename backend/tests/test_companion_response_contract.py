@@ -5843,3 +5843,13 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
     assert "longitudinal_care_understanding" in selected_types
     assert "person_voice_context" not in selected_types
     assert truncated is True
+
+
+
+def test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue():
+    from app.api.collaboration import _should_include_recent_conversation_context
+
+    assert _should_include_recent_conversation_context("What's been happening with Mum?") is True
+    assert _should_include_recent_conversation_context("Mum is not well today.") is True
+    assert _should_include_recent_conversation_context("What have I told you about her sleep?") is False
+    assert _should_include_recent_conversation_context("Hello there") is False
