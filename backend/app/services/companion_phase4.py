@@ -1833,6 +1833,15 @@ def build_longitudinal_care_context_line(
         historical.get("missing_information"), 6,
         ("record_id", "source_type", "status", "description"),
     )
+    trajectories = compact_rows(
+        historical.get("trajectory_candidates"), 8,
+        (
+            "subject_type", "subject_id", "start_event_day", "end_event_day",
+            "event_day_span", "distinct_event_days", "distinct_attributes",
+            "supporting_record_ids", "supporting_records", "status", "direction",
+            "relationship_established", "causation_established", "interpretation_limit",
+        ),
+    )
     event_range = historical.get("event_range") if isinstance(historical.get("event_range"), dict) else {}
     record = {
         "person_scope": str(person_id),
@@ -1852,6 +1861,7 @@ def build_longitudinal_care_context_line(
         "retrieved_historical_evidence": evidence,
         "documented_recurrence_candidates": patterns,
         "documented_value_change_candidates": changes,
+        "multi_day_trajectory_candidates": trajectories,
         "recorded_conflicts": conflicts,
         "correction_history": corrections,
         "information_gaps": missing,
