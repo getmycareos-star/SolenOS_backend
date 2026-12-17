@@ -4847,3 +4847,51 @@ def test_eleanor_cross_caregiver_lcr_history_is_shared_but_conversation_memory_i
 
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
+
+
+
+def test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates():
+    engine, connection, schema = _postgres_conversation_db()
+    try:
+        now = datetime(2026, 12, 17, 12, tzinfo=UTC)
+        with Session(bind=connection) as db:
+            person = Person(id="trajectory-person", name="Care recipient")
+            caregiver = Caregiver(
+                id="trajectory-caregiver", name="Caregiver",
+                relationship="family", person_id=person.id,
+            )
+            db.add_all([person, caregiver])
+            db.flush()
+            db.add_all([
+                CareEvent(
+                    id="trajectory-sleep", person_id=person.id, event_type="sleep",
+                    status="recorded", occurred_at=now - timedelta(days=2),
+                    occurred_at_precision="exact", occurred_at_timezone="UTC",
+                    title="Sleeping much more", description="Caregiver recorded unusual tiredness.",
+                    evidence_ids=[], created_by_caregiver_id=caregiver.id,
+                ),
+                CareEvent(
+                    id="trajectory-appetite", person_id=person.id, event_type="appetite",
+                    status="recorded", occurred_at=now - timedelta(days=1),
+                    occurred_at_precision="exact", occurred_at_timezone="UTC",
+                    title="Ate very little", description="Caregiver recorded reduced food intake.",
+                    evidence_ids=[], created_by_caregiver_id=caregiver.id,
+                ),
+            ])
+            db.commit()
+            context = build_lcr_context(
+                db, person.id, caregiver_id=caregiver.id, include_all_history=True,
+            )
+        trajectories = context["historical_understanding"]["trajectory_candidates"]
+        assert len(trajectories) == 1
+        assert trajectories[0]["subject_id"] == "trajectory-person"
+        assert set(trajectories[0]["supporting_record_ids"]) == {
+            "trajectory-sleep", "trajectory-appetite",
+        }
+        prompt = format_lcr_context_for_prompt(context, max_chars=20000)
+        assert "trajectory_candidates" in prompt
+        assert "trajectory-sleep" in prompt
+        assert "trajectory-appetite" in prompt
+    finally:
+        _close_postgres_conversation_db(engine, connection, schema)
+
