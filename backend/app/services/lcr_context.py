@@ -4102,6 +4102,14 @@ def build_lcr_context(
     else:
         from app.services.behavioral_cide import evaluate_behavioral_intelligence
         result["behavioral_intelligence"]["cide_assessment"] = evaluate_behavioral_intelligence(behavioural_projection)
+    # Historical projection runs before the unified retrieval wrapper is
+    # assembled. Seed only the server-authenticated person scope here so
+    # person-scoped CareEvent rows (which have no subject columns) can be
+    # attributed to the care recipient without guessing across people.
+    result["retrieval_contract"] = {
+        **(result.get("retrieval_contract") if isinstance(result.get("retrieval_contract"), dict) else {}),
+        "person_scope": str(person_id),
+    }
     from app.services.historical_understanding import build_historical_understanding
     result["historical_understanding"] = build_historical_understanding(result, query=query)
 
