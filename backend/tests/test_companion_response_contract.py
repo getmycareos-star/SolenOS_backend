@@ -5947,3 +5947,5 @@ def test_longitudinal_and_person_understanding_context_are_humanized_for_model_i
     assert "physical_condition" in person_rendered
     assert "walking" in person_rendered
     assert "Partial derived context only" in person_rendered
+    assert "evidence-sleep" not in person_rendered
+    assert "evidence-walking" not in person_rendered
