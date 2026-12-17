@@ -2631,6 +2631,42 @@ def test_person_understanding_integrates_same_person_longitudinal_trajectory_can
     assert "another-person" not in str(trajectory)
 
 
+def test_trajectory_completeness_is_not_downgraded_by_unrelated_evidence_projection_truncation():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "insufficient",
+            "coverage": {
+                "history_coverage": "complete",
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": False,
+                "missing_required_sources": [],
+                "projection_counts": {"trajectory_candidates": 1},
+                "truncated_sections": ["evidence"],
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [],
+            "trajectory_candidates": [{
+                "subject_type": "person",
+                "subject_id": "person-1",
+                "status": "multi_domain_change_window_candidate",
+                "direction": "not_established",
+                "supporting_record_ids": ["sleep-1", "appetite-2"],
+                "distinct_attributes": ["appetite", "sleep"],
+                "relationship_established": False,
+                "causation_established": False,
+            }],
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    trajectory = projection["longitudinal_trajectory_understanding"]
+    assert trajectory["status"] == "available"
+    assert trajectory["history_complete"] is True
+    assert trajectory["truncated"] is False
+    assert trajectory["candidate_count"] == 1
+
+
 def test_person_understanding_marks_trajectory_projection_partial_when_history_is_incomplete():
     projection = build_person_understanding_projection(
         person_id="person-1",
