@@ -552,6 +552,13 @@ def test_broad_care_journey_questions_trigger_historical_projection():
         assert classify_companion_question_intent(question) == "care_journey", question
         assert phase4_intent_requires_historical_scan(question) is True, question
 
+    for question in (
+        "What have I told you about her sleep?",
+        "What did we discuss about Mum's appetite?",
+    ):
+        assert classify_companion_question_intent(question) == "conversation_history"
+        assert phase4_intent_requires_historical_scan(question) is True
+
 
 def test_caregiver_updates_trigger_longitudinal_retrieval_across_multi_day_changes():
     cases = [
