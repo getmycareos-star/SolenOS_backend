@@ -1444,7 +1444,7 @@ def test_has_more_overrides_inconsistent_complete_flags_for_decision_history():
 
 
 
-def test_multi_day_trajectory_groups_only_explicit_same_subject_records_and_keeps_direction_unknown():
+def test_multi_day_trajectory_groups_same_subject_records_and_keeps_direction_unknown():
     rows = [
         {
             "id": "sleep-day-1", "event_type": "sleep", "status": "recorded",
