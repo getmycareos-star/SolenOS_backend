@@ -2323,3 +2323,47 @@ def test_person_understanding_context_rejects_mismatched_recipient_scope():
         },
     ) is None
 
+
+
+
+def test_longitudinal_conflicts_preserve_distinct_reporters_without_account_ids():
+    import json
+    from app.services.companion_phase4 import build_longitudinal_care_context_line
+
+    line = build_longitudinal_care_context_line(
+        person_id="person-1",
+        shared_lcr_context={
+            "retrieval_contract": {"person_scope": "person-1"},
+            "historical_understanding": {
+                "retrieval_status": "available",
+                "coverage": {"history_complete": True},
+                "conflicts": [{
+                    "source_type": "same_day_caregiver_report_disagreement",
+                    "attribute": "appetite",
+                    "event_date": "2026-12-02",
+                    "status": "unresolved_report_disagreement",
+                    "reports": [
+                        {
+                            "value": "ate half the meal",
+                            "reported_by": "caregiver-account-one",
+                            "event_time_precision": "exact",
+                        },
+                        {
+                            "value": "ate none of the meal",
+                            "reported_by": "caregiver-account-two",
+                            "event_time_precision": "exact",
+                        },
+                    ],
+                }],
+            },
+        },
+    )
+    payload = json.loads(line[line.index("{"):])
+    reports = payload["record"]["recorded_conflicts"][0]["reports"]
+    assert [item["reporter_label"] for item in reports] == [
+        "Caregiver 1", "Caregiver 2",
+    ]
+    assert "caregiver-account-one" not in line
+    assert "caregiver-account-two" not in line
+
+
