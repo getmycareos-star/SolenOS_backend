@@ -1662,23 +1662,29 @@ def review_dependency_completion(
     if replay is not None:
         return {"reviewed": True, "loop": replay}
     _require_expected_version(loop, payload.expected_version)
-    if loop.status != "closed" or not loop.dependency_review_required:
-        raise HTTPException(status_code=409, detail="This completed matter is not waiting for dependency review.")
+    if not loop.dependency_review_required:
+        raise HTTPException(status_code=409, detail="This care responsibility is not waiting for dependency review.")
+    if loop.status in TERMINAL_STATES and loop.status != "closed":
+        raise HTTPException(status_code=409, detail="A cancelled responsibility does not need completion review.")
     if not payload.text.strip():
-        raise HTTPException(status_code=422, detail="Describe what you checked before confirming this completion.")
-    mandatory_edges = db.query(OpenLoopDependency).filter(
-        OpenLoopDependency.person_id == person_id,
-        OpenLoopDependency.dependent_id == loop.id,
-        OpenLoopDependency.removed_at.is_(None),
-        OpenLoopDependency.mandatory.is_(True),
-    ).all()
-    for edge in mandatory_edges:
-        prerequisite = _get_person_scoped(db, person_id, edge.prerequisite_id)
-        if prerequisite.status != "closed" or prerequisite.dependency_review_required:
-            raise HTTPException(
-                status_code=409,
-                detail="A prerequisite is still open or needs review. Resolve it before confirming this completion.",
-            )
+        raise HTTPException(status_code=422, detail="Describe what you checked before confirming this care responsibility.")
+    # A closed item must still prove that every mandatory prerequisite is
+    # verified closed. An open/blocked/deferred item is reviewed as an active
+    # responsibility; it must not be forced through completion-only rules.
+    if loop.status == "closed":
+        mandatory_edges = db.query(OpenLoopDependency).filter(
+            OpenLoopDependency.person_id == person_id,
+            OpenLoopDependency.dependent_id == loop.id,
+            OpenLoopDependency.removed_at.is_(None),
+            OpenLoopDependency.mandatory.is_(True),
+        ).all()
+        for edge in mandatory_edges:
+            prerequisite = _get_person_scoped(db, person_id, edge.prerequisite_id)
+            if prerequisite.status != "closed" or prerequisite.dependency_review_required:
+                raise HTTPException(
+                    status_code=409,
+                    detail="A prerequisite is still open or needs review. Resolve it before confirming this completion.",
+                )
     _validate_source_evidence_references(db, person_id, payload.evidence)
     if has_unresolved_care_dependency_reassessment(
         db,
@@ -1695,6 +1701,7 @@ def review_dependency_completion(
                 caregiver_id=caregiver_id,
                 review_outcome="reviewed_current",
                 review_rationale=payload.text,
+                refresh_prerequisite_revision_vector=True,
             )
         except Exception as exc:
             raise HTTPException(
@@ -1713,7 +1720,11 @@ def review_dependency_completion(
     _audit(
         db, loop, "dependency_review_confirmed", before, review_evidence,
         payload.idempotency_key,
-        event_context={"dependency_review_required": False, "caregiver_confirmed_completion_remains_valid": True},
+        event_context={
+            "dependency_review_required": False,
+            "caregiver_confirmed_completion_remains_valid": loop.status == "closed",
+            "caregiver_confirmed_open_responsibility_remains_valid": loop.status != "closed",
+        },
     )
     _reconcile_dependency_descendants(db, person_id, caregiver_id, loop.id)
     db.commit()
