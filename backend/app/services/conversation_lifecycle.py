@@ -228,7 +228,7 @@ def stage_validated_conversation_turn(
         track_topic=track_topic,
         pending_question_ids=pending_question_ids,
         assistant_asked_clarification=(
-            decision.action != "explain_conflict"
+            decision.action in {"answer_or_clarify", "qualified_answer", "ask_saved_question", "state_not_found"}
             and is_essential_clarification_question(assistant_text)
         ),
     )
