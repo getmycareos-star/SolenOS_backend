@@ -164,9 +164,9 @@ def test_non_identity_care_question_has_no_product_identity_answer():
 
 
 
-def test_caregiver_orientation_preserves_the_global_solenos_companion_identity():
+def test_caregiver_orientation_uses_the_care_assistant_identity():
     source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
-    assert "You are SolenOS Companion in the caregiver-orientation workflow" in source
+    assert "You are the Care Assistant from SolenOS in the caregiver-orientation workflow" in source
     assert "You are not a general chatbot, therapist, medical professional, or AI Companion." not in source
     assert "Never invent a recipient, relationship, event, prior conversation, emotion" in source
     assert "do not surface patient-specific details" in source
