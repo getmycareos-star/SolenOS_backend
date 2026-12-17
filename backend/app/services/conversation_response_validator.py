@@ -66,6 +66,13 @@ _SCHEMA_ANNOTATION_KEYWORDS = frozenset({"title", "description", "default", "exa
 _SCHEMA_TYPES = frozenset({"object", "array", "string", "number", "integer", "boolean", "null"})
 
 
+def _finite_schema_number(value: Any) -> bool:
+    try:
+        return math.isfinite(float(value))
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
 def _validate_schema_definition(
     schema: Mapping[str, Any], path: str = "$schema", *, depth: int = 0,
 ) -> None:
@@ -135,7 +142,7 @@ def _validate_schema_definition(
         value = schema.get(name)
         if name in schema and (
             not isinstance(value, (int, float)) or isinstance(value, bool)
-            or not math.isfinite(float(value))
+            or not _finite_schema_number(value)
         ):
             _fail("The requested response schema has an invalid numeric limit")
     for lower, upper in (
