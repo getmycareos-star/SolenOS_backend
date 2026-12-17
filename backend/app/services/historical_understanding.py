@@ -973,6 +973,7 @@ def _build_trajectory_candidates(
             "event_day": parsed_day.isoformat(),
             "event_time": row.get("event_time"),
             "event_time_precision": row.get("event_time_precision") or "unknown",
+            "event_timezone": row.get("event_timezone"),
             "recorded_at": row.get("recorded_at"),
             "epistemic_status": row.get("epistemic_status") or "unspecified",
             "information_status": row.get("information_status") or "source_record",
