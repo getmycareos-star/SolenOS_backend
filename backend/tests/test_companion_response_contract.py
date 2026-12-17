@@ -5902,6 +5902,8 @@ def test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue
 
     assert _should_include_recent_conversation_context("What's been happening with Mum?") is True
     assert _should_include_recent_conversation_context("Mum is not well today.") is True
+    assert _should_include_recent_conversation_context("She's been having another difficult week.") is True
+    assert _should_include_recent_conversation_context("The same problem is happening again.") is True
     assert (
         _should_include_recent_conversation_context("What have I told you about her sleep?")
         is True
