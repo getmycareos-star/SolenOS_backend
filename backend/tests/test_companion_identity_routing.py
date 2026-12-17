@@ -134,6 +134,12 @@ def test_identity_answers_use_the_care_assistant_name_and_provider_neutral_expla
     assert companion_identity_direct_answer("Who are you?") == (
         "I'm the Care Assistant from SolenOS."
     )
+    assert companion_identity_direct_answer("Are you ChatGPT?") == (
+        "No. I'm the Care Assistant from SolenOS."
+    )
+    assert companion_identity_direct_answer("Are you AI?") == (
+        "Yes. I'm an AI assistant from SolenOS."
+    )
     assert companion_identity_direct_answer("Which model powers you?") == (
         "I'm the Care Assistant from SolenOS. The AI technology behind me can change, "
         "but my role and the way I handle your care information stay the same."
