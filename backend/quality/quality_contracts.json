@@ -835,7 +835,7 @@
         "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records",
         "backend/tests/test_historical_understanding.py::test_daily_care_events_use_authenticated_lcr_person_scope_when_event_schema_has_no_subject_columns",
         "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates",
-        "backend/tests/test_companion_response_contract.py::test_history_page_collector_merges_every_source_before_rebuilding_historical_understanding"
+        "backend/tests/test_companion_response_contract.py::test_temporal_history_page_collector_merges_pages_and_marks_complete"
       ],
       "known_gaps": [
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
@@ -883,7 +883,7 @@
           "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_manifest_tracks_only_included_source_records",
           "backend/tests/test_historical_understanding.py::test_daily_care_events_use_authenticated_lcr_person_scope_when_event_schema_has_no_subject_columns",
           "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates",
-          "backend/tests/test_companion_response_contract.py::test_history_page_collector_merges_every_source_before_rebuilding_historical_understanding"
+          "backend/tests/test_companion_response_contract.py::test_temporal_history_page_collector_merges_pages_and_marks_complete"
         ]
       },
       "uncovered_failure_modes": []
