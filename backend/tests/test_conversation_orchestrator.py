@@ -485,14 +485,14 @@ def test_repeating_topic_closure_does_not_duplicate_resolved_history():
 
 def test_anthropic_and_openai_receive_the_same_solenos_owned_system_contract(monkeypatch):
     from app.services import conversation_orchestrator as orchestrator
-    from app.services.conversation_provider import ModelResponse
+    from app.services.conversation_provider import ModelResponse, ProviderCapabilities
 
     for provider_id in ("openai", "anthropic"):
         observed = {}
 
         class HostedProvider:
             solenos_policy_handling = "orchestrator"
-            capabilities = orchestrator.get_conversation_provider().capabilities
+            capabilities = ProviderCapabilities()
 
             def __init__(self, selected_provider_id):
                 self.provider_id = selected_provider_id
