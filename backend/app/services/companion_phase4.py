@@ -39,7 +39,7 @@ _INTENT_PATTERNS = (
         r"how things have changed over time|what has happened over the past|"
         r"(?:another|one more|a) (?:difficult|hard|rough|tough) (?:day|week|period)|"
         r"(?:difficult|hard|rough|tough) (?:day|week|period) again|"
-        r"(?:the )?(?:same|similar) (?:problem|issue|situation|difficulty) again|"
+        r"(?:the )?(?:same|similar) (?:problem|issue|situation|difficulty)(?: is happening| has returned| happened)? again|"
         r"back to (?:the )?(?:same|usual|previous) (?:problem|issue|situation)|"
         r"(?:has|have) (?:it|this|that) happened again|similar to (?:last|the previous) time)\b",
         re.I,
