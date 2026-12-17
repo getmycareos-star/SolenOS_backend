@@ -12370,7 +12370,7 @@ async def companion_message(
             conversation_stage = caregiver_context.get("conversation_stage")
             if conversation_stage == "first_time":
                 model_messages[0]["content"] += (
-                    "\nThis is the caregiver's first persisted Companion conversation. Briefly introduce yourself as SolenOS Companion, "
+                    "\nThis is the caregiver's first conversation with the Care Assistant. Briefly introduce yourself as the Care Assistant, "
                     "then respond naturally to the greeting. Do not introduce a care assessment or imply that care history exists. "
                 )
             elif conversation_stage == "returning":
