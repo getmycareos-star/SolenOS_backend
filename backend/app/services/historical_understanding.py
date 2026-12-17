@@ -768,6 +768,129 @@ def _build_caregiver_perspective_understanding(sources: dict[str, Any]) -> dict[
         ),
     }
 
+def _build_temporal_cooccurrence_candidates(
+    evidence: list[dict[str, Any]],
+    *,
+    max_gap_days: int = 7,
+    max_candidates: int = 8,
+) -> list[dict[str, Any]]:
+    """Find same-subject observations recorded within a bounded event-time window.
+
+    These are deliberately labelled temporal co-occurrences, not semantic
+    relationships. Different domains appearing close together may be unrelated;
+    this projection only gives Companion enough dated evidence to ask or explain
+    without inventing a causal connection.
+    """
+    if max_gap_days < 0 or max_candidates < 1:
+        raise ValueError("Temporal co-occurrence bounds must be non-negative and positive")
+
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in evidence:
+        if not isinstance(row, dict):
+            continue
+        subject_type = str(row.get("subject_type") or "").strip().casefold()
+        subject_id = str(row.get("subject_id") or "").strip()
+        record_id = str(row.get("record_id") or "").strip()
+        event_day = str(row.get("event_day") or "").strip()
+        attribute = str(
+            row.get("field") or row.get("attribute") or row.get("claim_type") or ""
+        ).strip().casefold()
+        if not all((subject_type, subject_id, record_id, event_day, attribute)):
+            continue
+        try:
+            parsed_day = date.fromisoformat(event_day[:10])
+        except ValueError:
+            continue
+        grouped[(subject_type, subject_id)].append({
+            "parsed_day": parsed_day,
+            "record_id": record_id,
+            "source_type": row.get("source_type"),
+            "attribute": attribute,
+            "content": str(row.get("content") or "")[:240],
+            "event_day": parsed_day.isoformat(),
+            "event_time": row.get("event_time"),
+            "event_time_precision": row.get("event_time_precision") or "unknown",
+            "recorded_at": row.get("recorded_at"),
+            "epistemic_status": row.get("epistemic_status") or "unspecified",
+            "information_status": row.get("information_status") or "source_record",
+            "reported_by": row.get("reported_by"),
+            "interpretation_limit": row.get("interpretation_limit"),
+        })
+
+    candidates: dict[tuple[str, str, tuple[str, ...]], dict[str, Any]] = {}
+    for (subject_type, subject_id), rows in grouped.items():
+        rows.sort(key=lambda item: (
+            item["parsed_day"], item["recorded_at"] or "", item["record_id"],
+        ))
+        for anchor_index, anchor in enumerate(rows):
+            end_day = anchor["parsed_day"].toordinal() + max_gap_days
+            window = [
+                item for item in rows[anchor_index:]
+                if item["parsed_day"].toordinal() <= end_day
+            ]
+            distinct_days = sorted({item["event_day"] for item in window})
+            distinct_attributes = sorted({item["attribute"] for item in window})
+            if len(distinct_days) < 2 or len(distinct_attributes) < 2:
+                continue
+            unique_records: dict[str, dict[str, Any]] = {}
+            for item in window:
+                unique_records[item["record_id"]] = item
+            record_ids = tuple(sorted(unique_records))
+            if len(record_ids) < 2:
+                continue
+            key = (subject_type, subject_id, record_ids)
+            candidates[key] = {
+                "subject_type": subject_type,
+                "subject_id": subject_id,
+                "start_event_day": distinct_days[0],
+                "end_event_day": distinct_days[-1],
+                "event_day_span": (
+                    date.fromisoformat(distinct_days[-1])
+                    - date.fromisoformat(distinct_days[0])
+                ).days,
+                "distinct_event_days": len(distinct_days),
+                "distinct_attributes": distinct_attributes,
+                "supporting_record_ids": list(record_ids),
+                "supporting_records": [
+                    {
+                        key: item.get(key)
+                        for key in (
+                            "record_id", "source_type", "attribute", "content",
+                            "event_day", "event_time", "event_time_precision",
+                            "recorded_at", "epistemic_status", "information_status",
+                            "reported_by",
+                        )
+                    }
+                    for item in sorted(
+                        unique_records.values(),
+                        key=lambda value: (
+                            value["parsed_day"], value["recorded_at"] or "",
+                            value["record_id"],
+                        ),
+                    )[:12]
+                ],
+                "status": "temporal_cooccurrence_candidate",
+                "relationship_established": False,
+                "causation_established": False,
+                "interpretation_limit": (
+                    "These observations concern the same explicitly identified subject "
+                    "and fall within the same bounded event-time window. This establishes "
+                    "timing proximity only. It does not establish that the observations "
+                    "are related, that one caused another, or that a clinical pattern exists."
+                ),
+            }
+
+    ordered = sorted(
+        candidates.values(),
+        key=lambda item: (
+            item["start_event_day"], item["end_event_day"],
+            item["subject_type"], item["subject_id"],
+            tuple(item["supporting_record_ids"]),
+        ),
+    )
+    return ordered[:max_candidates]
+
+
 def build_historical_understanding(context: dict[str, Any], query: str | None = None) -> dict[str, Any]:
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
     evidence, preferences, changes, corrections, conflicts, missing = [], [], [], [], [], []
@@ -1282,10 +1405,12 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     if not scan or not complete: limits.append("The available history was not completely retrieved; absence conclusions are not supported.")
     if len(set(event_days)) < 2: limits.append("There is insufficient dated history across multiple event days to establish a change over time.")
     if any(x.get("event_time_precision") in {"unknown", "legacy_unverified"} for x in evidence): limits.append("Some records have unknown or unverified event timing and cannot be placed precisely in event chronology.")
+    temporal_cooccurrence_candidates = _build_temporal_cooccurrence_candidates(evidence)
     projection_limits = {
         "evidence": 40,
         "document_sources": 20,
         "patterns": 12,
+        "temporal_cooccurrence_candidates": 8,
         "preferences": 20,
         "changes": 20,
         "conflicts": 20,
@@ -1296,6 +1421,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         "evidence": len(evidence),
         "document_sources": len(document_sources),
         "patterns": len(patterns),
+        "temporal_cooccurrence_candidates": len(temporal_cooccurrence_candidates),
         "preferences": len(preferences),
         "changes": len(changes),
         "conflicts": len(conflicts),
@@ -1331,6 +1457,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         "evidence": evidence[:projection_limits["evidence"]],
         "document_sources": document_sources[:projection_limits["document_sources"]],
         "patterns": patterns[:projection_limits["patterns"]],
+        "temporal_cooccurrence_candidates": temporal_cooccurrence_candidates[:projection_limits["temporal_cooccurrence_candidates"]],
         "preferences": preferences[:projection_limits["preferences"]],
         "personal_baseline_understanding": _build_personal_baseline_understanding(sources),
         "relationships": _build_relationship_understanding(sources),
