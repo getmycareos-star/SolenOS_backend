@@ -2738,3 +2738,53 @@ def test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write
     assert metadata["model_provider"] == "openai"
     assert metadata["model"] == "gpt-test-model"
     assert after_assertions == before_assertions
+
+
+
+def test_pending_clarification_is_reused_in_next_turn_without_repeating_the_question(monkeypatch):
+    suffix = uuid.uuid4().hex[:10]
+    client = TestClient(app)
+    created = _new_anonymous(client, f"Clarification recipient {suffix}")
+    person_id = created["person"]["id"]
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    captured = []
+    replies = iter([
+        "Which appointment do you mean—the one on Monday or Wednesday?",
+        "Thanks. I understand you mean the Monday appointment.",
+    ])
+
+    def fake_qwen(base, model, messages, options=None, audit_context=None):
+        captured.append(messages)
+        return next(replies)
+
+    monkeypatch.setattr(collaboration, "_ollama_url", lambda: ("http://qwen.test", "qwen-test"))
+    monkeypatch.setattr(collaboration, "_ollama_chat", fake_qwen)
+
+    first = client.post(
+        "/api/v1/conversation/message",
+        headers=headers,
+        json={"person_id": person_id, "text": "I need help remembering the appointment."},
+    )
+    assert first.status_code == 200, first.text
+    session_id = first.json()["session_id"]
+
+    with Session() as db:
+        session = db.query(ConversationSession).filter_by(id=session_id).one()
+        state = json.loads(session.dialogue_state_json)
+        assert state["pending_clarification"]["status"] == "awaiting_response"
+        assert state["pending_clarification"]["message_id"] == state["last_turn"]["assistant_message_id"]
+
+    second = client.post(
+        "/api/v1/conversation/message",
+        headers=headers,
+        json={"person_id": person_id, "session_id": session_id, "text": "The Monday appointment."},
+    )
+    assert second.status_code == 200, second.text
+    second_system = next(message["content"] for message in captured[-1] if message["role"] == "system")
+    assert "Which appointment do you mean—the one on Monday or Wednesday?" in second_system
+    assert '"do_not_repeat_pending_question":true' in second_system
+
+    with Session() as db:
+        session = db.query(ConversationSession).filter_by(id=session_id).one()
+        state = json.loads(session.dialogue_state_json)
+        assert state["pending_clarification"]["status"] == "response_received"
