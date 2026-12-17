@@ -1607,6 +1607,9 @@ def cancel_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
     _require_expected_version(loop, payload.expected_version)
     if loop.status in TERMINAL_STATES:
         raise HTTPException(status_code=409, detail="Loop is already terminal")
+    if not payload.text.strip():
+        raise HTTPException(status_code=422, detail="A cancellation reason is required")
+    _validate_source_evidence_references(db, person_id, payload.evidence)
     had_dependency_review = loop.dependency_review_required
     dependency_review_cleared = False
     if had_dependency_review and has_unresolved_care_dependency_reassessment(
