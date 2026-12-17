@@ -310,3 +310,87 @@ def test_intent_classifier_distinguishes_uncertain_reports_from_caregiver_prefer
     decision = decide_dialogue(caregiver_preference, evidence_count=0, retrieval_complete=False)
     assert decision.action == "conversational_acknowledgement"
     assert decision.lcr_write_permitted is False
+
+
+
+def test_explicit_topic_switch_supersedes_previous_topic_and_closes_pending_question():
+    from app.services.conversation_orchestrator import advance_dialogue_state
+
+    state = {
+        "schema_version": 2,
+        "active_topic_message_id": "topic-old",
+        "active_topic_status": "active",
+        "pending_clarification": {
+            "message_id": "assistant-question",
+            "topic_message_id": "topic-old",
+            "asked_at": "2026-12-16T09:00:00Z",
+            "status": "awaiting_response",
+        },
+    }
+    intent = classify_turn_intent("I have a different question about the appointment.")
+    assert intent.category == "topic_switch"
+    next_state = advance_dialogue_state(
+        state,
+        intent=intent,
+        decision=decide_dialogue(intent, evidence_count=0, retrieval_complete=False),
+        user_message_id="topic-new",
+        timestamp="2026-12-16T10:00:00Z",
+    )
+    assert next_state["active_topic_message_id"] == "topic-new"
+    assert next_state["active_topic_status"] == "active"
+    assert next_state["topic_history"][-1]["message_id"] == "topic-old"
+    assert next_state["topic_history"][-1]["status"] == "superseded"
+    assert next_state["pending_clarification"]["status"] == "superseded"
+
+
+def test_clarification_pointer_is_persisted_and_marked_after_user_responds():
+    from app.services.conversation_orchestrator import advance_dialogue_state, load_dialogue_state
+
+    intent = classify_turn_intent("What happened after the appointment?")
+    first = advance_dialogue_state(
+        None,
+        intent=intent,
+        decision=decide_dialogue(intent, evidence_count=0, retrieval_complete=True),
+        user_message_id="user-1",
+        timestamp="2026-12-16T09:00:00Z",
+        assistant_message_id="assistant-1",
+        assistant_asked_clarification=True,
+    )
+    persisted = load_dialogue_state(__import__("json").dumps(first))
+    assert persisted["pending_clarification"] == {
+        "message_id": "assistant-1",
+        "topic_message_id": "user-1",
+        "asked_at": "2026-12-16T09:00:00Z",
+        "status": "awaiting_response",
+    }
+
+    follow_up = classify_turn_intent("It was the appointment on Monday.")
+    second = advance_dialogue_state(
+        persisted,
+        intent=follow_up,
+        decision=decide_dialogue(follow_up, evidence_count=0, retrieval_complete=False),
+        user_message_id="user-2",
+        timestamp="2026-12-16T09:05:00Z",
+        assistant_message_id="assistant-2",
+        assistant_asked_clarification=False,
+    )
+    assert second["active_topic_message_id"] == "user-1"
+    assert second["pending_clarification"]["status"] == "response_received"
+
+
+def test_explicit_topic_resolution_closes_active_topic_without_lcr_write():
+    from app.services.conversation_orchestrator import advance_dialogue_state
+
+    intent = classify_turn_intent("That answers my question; we can close this.")
+    assert intent.category == "topic_resolution"
+    state = advance_dialogue_state(
+        {"schema_version": 2, "active_topic_message_id": "topic-1", "active_topic_status": "active"},
+        intent=intent,
+        decision=decide_dialogue(intent, evidence_count=0, retrieval_complete=True),
+        user_message_id="resolution-message",
+        timestamp="2026-12-16T11:00:00Z",
+    )
+    assert state["active_topic_message_id"] == "topic-1"
+    assert state["active_topic_status"] == "resolved"
+    assert state["topic_history"][-1]["status"] == "resolved"
+    assert state["last_turn"]["lcr_write_permitted"] is False
