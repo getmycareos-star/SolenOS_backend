@@ -16,7 +16,7 @@ RETIRED = {"historical_event", "historical_observation", "historical_evidence", 
 WITHDRAWN = {"withdrawn", "retracted", "superseded", "deleted", "deleted_by_caregiver", "rejected"}
 UNACCEPTED_REVIEW_STATES = {"pending", "pending_review", "proposed", "draft", "unreviewed", "awaiting_review", "declined"}
 DECISION_CLOSED_STATES = {"completed", "closed", "resolved", "cancelled", "canceled"}
-HISTORICAL_UNDERSTANDING_ALGORITHM_VERSION = "historical-understanding.v3-person-voice-attribution"
+HISTORICAL_UNDERSTANDING_ALGORITHM_VERSION = "historical-understanding.v4-longitudinal-trajectories"
 
 
 def _canonical_json(value: Any) -> str:
@@ -891,6 +891,121 @@ def _build_temporal_cooccurrence_candidates(
     return ordered[:max_candidates]
 
 
+
+def _build_trajectory_candidates(
+    evidence: list[dict[str, Any]],
+    *,
+    max_gap_days: int = 14,
+    max_candidates: int = 12,
+) -> list[dict[str, Any]]:
+    """Build dated, same-subject multi-domain care-journey windows.
+
+    A trajectory candidate is an evidence-navigation aid, not a clinical
+    trajectory, causal graph, severity score, or prediction. It requires an
+    explicit subject identity and event-day dates. Different attributes are
+    displayed together only because they were documented in the same bounded
+    time window; their relationship and direction remain unestablished.
+    """
+    if max_gap_days < 0 or max_candidates < 1:
+        raise ValueError("trajectory bounds must be non-negative and positive")
+
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in evidence:
+        if not isinstance(row, dict):
+            continue
+        subject_type = str(row.get("subject_type") or "").strip().casefold()
+        subject_id = str(row.get("subject_id") or "").strip()
+        record_id = str(row.get("record_id") or "").strip()
+        event_day = str(row.get("event_day") or "").strip()
+        attribute = str(
+            row.get("field") or row.get("attribute") or row.get("claim_type") or ""
+        ).strip().casefold()
+        if not all((subject_type, subject_id, record_id, event_day, attribute)):
+            continue
+        try:
+            parsed_day = date.fromisoformat(event_day[:10])
+        except ValueError:
+            continue
+        grouped[(subject_type, subject_id)].append({
+            "parsed_day": parsed_day,
+            "record_id": record_id,
+            "source_type": row.get("source_type"),
+            "attribute": attribute,
+            "content": str(row.get("content") or "")[:240],
+            "event_day": parsed_day.isoformat(),
+            "event_time_precision": row.get("event_time_precision") or "unknown",
+            "recorded_at": row.get("recorded_at"),
+            "epistemic_status": row.get("epistemic_status") or "unspecified",
+            "information_status": row.get("information_status") or "source_record",
+            "reported_by": row.get("reported_by"),
+        })
+
+    candidates: dict[tuple[str, str, tuple[str, ...]], dict[str, Any]] = {}
+    for (subject_type, subject_id), rows in grouped.items():
+        rows.sort(key=lambda item: (
+            item["parsed_day"], item.get("recorded_at") or "", item["record_id"]
+        ))
+        # Sliding windows retain distinct event days and at least two attributes.
+        for start in range(len(rows)):
+            window: list[dict[str, Any]] = []
+            for current in rows[start:]:
+                if (current["parsed_day"] - rows[start]["parsed_day"]).days > max_gap_days:
+                    break
+                window.append(current)
+                days = sorted({item["event_day"] for item in window})
+                attributes = sorted({item["attribute"] for item in window})
+                if len(days) < 2 or len(attributes) < 2:
+                    continue
+                unique = {item["record_id"]: item for item in window}
+                record_ids = tuple(sorted(unique))
+                if len(record_ids) < 2:
+                    continue
+                ordered = sorted(unique.values(), key=lambda item: (
+                    item["parsed_day"], item.get("recorded_at") or "", item["record_id"]
+                ))
+                key = (subject_type, subject_id, record_ids)
+                candidates[key] = {
+                    "subject_type": subject_type,
+                    "subject_id": subject_id,
+                    "start_event_day": days[0],
+                    "end_event_day": days[-1],
+                    "event_day_span": (
+                        date.fromisoformat(days[-1]) - date.fromisoformat(days[0])
+                    ).days,
+                    "distinct_event_days": len(days),
+                    "distinct_attributes": attributes,
+                    "supporting_record_ids": list(record_ids),
+                    "supporting_records": [{
+                        field: item.get(field)
+                        for field in (
+                            "record_id", "source_type", "attribute", "content",
+                            "event_day", "event_time_precision", "recorded_at",
+                            "epistemic_status", "information_status", "reported_by",
+                        )
+                    } for item in ordered[:12]],
+                    "status": "multi_domain_change_window_candidate",
+                    "direction": "not_established",
+                    "relationship_established": False,
+                    "causation_established": False,
+                    "interpretation_limit": (
+                        "These reports concern the same explicitly identified person and "
+                        "were recorded on multiple event days within a bounded window. "
+                        "They are brought together to help review the care journey; this "
+                        "does not establish that the observations are related, that the "
+                        "situation is worsening or improving, or that one event caused another."
+                    ),
+                }
+
+    ordered_candidates = sorted(
+        candidates.values(),
+        key=lambda item: (
+            item["start_event_day"], item["end_event_day"],
+            item["subject_type"], item["subject_id"],
+            tuple(item["supporting_record_ids"]),
+        ),
+    )
+    return ordered_candidates[:max_candidates]
+
 def build_historical_understanding(context: dict[str, Any], query: str | None = None) -> dict[str, Any]:
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
     evidence, preferences, changes, corrections, conflicts, missing = [], [], [], [], [], []
@@ -1406,11 +1521,13 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     if len(set(event_days)) < 2: limits.append("There is insufficient dated history across multiple event days to establish a change over time.")
     if any(x.get("event_time_precision") in {"unknown", "legacy_unverified"} for x in evidence): limits.append("Some records have unknown or unverified event timing and cannot be placed precisely in event chronology.")
     temporal_cooccurrence_candidates = _build_temporal_cooccurrence_candidates(evidence)
+    trajectory_candidates = _build_trajectory_candidates(evidence)
     projection_limits = {
         "evidence": 40,
         "document_sources": 20,
         "patterns": 12,
         "temporal_cooccurrence_candidates": 8,
+        "trajectory_candidates": 12,
         "preferences": 20,
         "changes": 20,
         "conflicts": 20,
@@ -1422,6 +1539,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         "document_sources": len(document_sources),
         "patterns": len(patterns),
         "temporal_cooccurrence_candidates": len(temporal_cooccurrence_candidates),
+        "trajectory_candidates": len(trajectory_candidates),
         "preferences": len(preferences),
         "changes": len(changes),
         "conflicts": len(conflicts),
@@ -1458,6 +1576,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         "document_sources": document_sources[:projection_limits["document_sources"]],
         "patterns": patterns[:projection_limits["patterns"]],
         "temporal_cooccurrence_candidates": temporal_cooccurrence_candidates[:projection_limits["temporal_cooccurrence_candidates"]],
+        "trajectory_candidates": trajectory_candidates[:projection_limits["trajectory_candidates"]],
         "preferences": preferences[:projection_limits["preferences"]],
         "personal_baseline_understanding": _build_personal_baseline_understanding(sources),
         "relationships": _build_relationship_understanding(sources),
