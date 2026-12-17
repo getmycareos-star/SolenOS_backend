@@ -4066,6 +4066,20 @@ def test_structured_healthcare_item_evidence_must_belong_to_authenticated_person
         }},
     })
     assert own.status_code == 201, own.text
+    workspace_id = own.json()["id"]
+    with TestSessionLocal() as db:
+        nested_evidence_links = db.query(CareRecordRelationship).filter(
+            CareRecordRelationship.person_id == owner["person"]["id"],
+            CareRecordRelationship.source_type == "appointment_workspace_record",
+            CareRecordRelationship.source_id == workspace_id,
+            CareRecordRelationship.relationship_type == "uses_as_evidence",
+            CareRecordRelationship.target_type == "evidence",
+            CareRecordRelationship.target_id == own_id,
+        ).all()
+        assert len(nested_evidence_links) == 1, (
+            "nested healthcareInteraction evidence must be linked to the workspace record "
+            "so a source correction can invalidate the visible workspace, not only its revision"
+        )
 
 
 def test_structured_healthcare_items_reject_duplicate_ids_and_invalid_timezones():
