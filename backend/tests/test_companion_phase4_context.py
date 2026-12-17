@@ -607,6 +607,23 @@ def test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_return
         phase4, "load_relevant_significance_assessments_with_coverage",
         lambda *args, **kwargs: ([], {"status": "not_assessed"}),
     )
+    import app.services.cide_decision_engine as cide
+    monkeypatch.setattr(
+        cide, "load_current_cide_decision_context",
+        lambda *args, **kwargs: {
+            "status": "available",
+            "decisions": [{
+                "classification": "attention_candidate",
+                "urgency": "prompt",
+                "title": "Repeated changes need review",
+                "finding": "Several dated observations are present.",
+                "recommended_action": "Review the observations with the care team.",
+            }],
+            "review_required_decision_count": 0,
+            "source_scan_truncated": False,
+            "interpretation_limit": "Advisory only; not a diagnosis or accepted LCR fact.",
+        },
+    )
     shared = {
         "retrieval_contract": {"person_scope": "person-1"},
         "historical_understanding": {
@@ -642,6 +659,8 @@ def test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_return
     )
     joined = "\n".join(lines)
     assert "prior-sleep-change" in joined
+    assert "Care intelligence decision context (advisory; not an LCR fact or diagnosis)" in joined
+    assert "Repeated changes need review" in joined
     communication_line = next(
         line for line in lines if line.startswith("Care journey communication rules:")
     )
@@ -653,6 +672,9 @@ def test_vague_recurrence_retrieves_prior_episode_without_assuming_it_has_return
     assert "Never assume that the same problem has returned." in recurrence["when_triggered"]
     assert "no relevant earlier episode" in recurrence["if_no_relevant_history"]
     assert "retrieved history is incomplete" in recurrence["if_history_is_incomplete"]
+    manifest = phase4.build_companion_phase4_context_manifest(question, lines)
+    assert manifest["care_intelligence_decisions"]["retrieval_coverage"]["status"] == "available"
+    assert manifest["care_intelligence_decisions"]["retrieval_coverage"]["decision_count"] == 1
 
 
 def test_care_update_detection_wins_when_the_same_message_also_asks_about_a_doctor():
