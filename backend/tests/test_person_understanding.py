@@ -956,11 +956,9 @@ def test_companion_prompt_budget_compacts_personhood_without_dropping_dimension_
     assert trajectory["candidates"][0]["supporting_record_ids"] == [
         "sleep-1", "appetite-2", "mobility-3",
     ]
-    assert len(trajectory["candidates"][0]["supporting_records"][0]["content"]) <= 80
-    assert trajectory["candidates"][0]["supporting_records"][0]["event_time"] == "2026-12-01T08:00:00+00:00"
-    assert trajectory["candidates"][0]["supporting_records"][0]["recorded_at"] == "2026-12-01T09:00:00+00:00"
-    assert trajectory["candidates"][0]["supporting_records"][0]["event_timezone"] == "UTC"
-    assert trajectory["candidates"][0]["supporting_records"][0]["chronology_order"] == "exact_timestamp"
+    assert "supporting_records" not in trajectory["candidates"][0]
+    assert trajectory["candidates"][0]["event_day_span"] == 20
+    assert trajectory["candidates"][0]["maximum_window_span_days"] == 90
     assert trajectory["candidates"][0]["causation_established"] is False
     assert all(
         len(row.get("content") or "") <= 80
