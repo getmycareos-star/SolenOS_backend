@@ -1767,9 +1767,9 @@ def test_person_understanding_dependency_version_vector_is_deterministic_and_con
     first = build_person_understanding_projection(**kwargs)
     second = build_person_understanding_projection(**kwargs)
     first_manifest = first["dependency_manifest"]
-    assert first["engine_version"] == "person-understanding.v6-personhood-provenance-fingerprints"
+    assert first["engine_version"] == "person-understanding.v7-longitudinal-trajectories"
     assert first["policy_version"] == "person-understanding-policy.v1"
-    assert first_manifest["version_vector"]["person_understanding_engine"] == "person-understanding.v6-personhood-provenance-fingerprints"
+    assert first_manifest["version_vector"]["person_understanding_engine"] == "person-understanding.v7-longitudinal-trajectories"
     assert first_manifest["version_vector"]["person_understanding_policy"] == "person-understanding-policy.v1"
     assert first_manifest["version_vector"]["personal_monitoring_taxonomy"] == "personal-monitoring-taxonomy.v4-personhood-namespaced-fields"
     assert first_manifest["snapshot_kind"] == "ephemeral_retrieval_version_vector"
@@ -2517,3 +2517,101 @@ def test_companion_prompt_preserves_functional_currentness_gap_separately_from_h
     assert '"history_truncated":false' in prompt
     assert '"currentness_check_complete":false' in prompt
     assert "could not be checked for correction/currentness" in prompt
+
+
+
+def test_person_understanding_integrates_same_person_longitudinal_trajectory_candidates():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "available",
+            "coverage": {
+                "history_coverage": "complete",
+                "retrieval_scan_complete": True,
+                "retrieval_projection_complete": True,
+                "historical_projection_complete": True,
+                "truncated_sections": [],
+            },
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [{
+                "record_id": "sleep-day-1", "source_type": "events",
+                "subject_type": "person", "subject_id": "person-1",
+                "field": "sleep", "content": "Sleeping much more than usual.",
+                "event_time": "2026-12-01", "event_time_precision": "date",
+                "epistemic_status": "reported",
+            }],
+            "trajectory_candidates": [
+                {
+                    "subject_type": "person", "subject_id": "person-1",
+                    "status": "multi_domain_change_window_candidate",
+                    "direction": "not_established",
+                    "direction_basis": "insufficient_explicit_direction_evidence",
+                    "start_event_day": "2026-12-01", "end_event_day": "2026-12-21",
+                    "event_day_span": 20, "maximum_adjacent_gap_days": 14,
+                    "maximum_window_span_days": 90,
+                    "distinct_event_days": 3,
+                    "distinct_attributes": ["appetite", "mobility", "sleep"],
+                    "supporting_record_ids": ["sleep-day-1", "appetite-day-2", "mobility-day-3"],
+                    "supporting_records": [{
+                        "record_id": "sleep-day-1", "source_type": "events",
+                        "attribute": "sleep", "content": "Sleeping much more than usual.",
+                        "event_day": "2026-12-01", "event_time_precision": "date",
+                        "epistemic_status": "reported", "information_status": "reported",
+                        "reporter_attributed": True,
+                    }],
+                    "relationship_established": False,
+                    "causation_established": False,
+                },
+                {
+                    "subject_type": "person", "subject_id": "another-person",
+                    "status": "multi_domain_change_window_candidate",
+                    "supporting_record_ids": ["wrong-person-source"],
+                },
+            ],
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    trajectory = projection["longitudinal_trajectory_understanding"]
+    assert trajectory["status"] == "available"
+    assert trajectory["history_complete"] is True
+    assert trajectory["candidate_count"] == 1
+    assert trajectory["candidates"][0]["supporting_record_ids"] == [
+        "sleep-day-1", "appetite-day-2", "mobility-day-3",
+    ]
+    assert trajectory["candidates"][0]["direction"] == "not_established"
+    assert trajectory["candidates"][0]["relationship_established"] is False
+    assert trajectory["candidates"][0]["causation_established"] is False
+    assert "another-person" not in str(trajectory)
+
+
+def test_person_understanding_marks_trajectory_projection_partial_when_history_is_incomplete():
+    projection = build_person_understanding_projection(
+        person_id="person-1",
+        historical_understanding={
+            "retrieval_status": "insufficient",
+            "coverage": {
+                "history_coverage": "partial",
+                "retrieval_scan_complete": False,
+                "retrieval_projection_complete": False,
+                "historical_projection_complete": True,
+                "truncated_sections": [],
+            },
+            "trajectory_candidates": [{
+                "subject_type": "person", "subject_id": "person-1",
+                "status": "multi_domain_change_window_candidate",
+                "direction": "not_established",
+                "supporting_record_ids": ["record-1", "record-2"],
+                "supporting_records": [],
+            }],
+            "personal_baseline_understanding": {"status": "unknown"},
+            "evidence": [],
+        },
+        wellbeing_intelligence={"status": "available", "history_complete": True},
+    )
+    trajectory = projection["longitudinal_trajectory_understanding"]
+    assert trajectory["status"] == "partial"
+    assert trajectory["history_complete"] is False
+    assert trajectory["candidate_count"] == 1
+    assert "incomplete retrieval" in trajectory["interpretation_limit"]
+
+
