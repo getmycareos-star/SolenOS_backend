@@ -1651,6 +1651,7 @@ def cancel_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
         db, loop, "cancelled", before, payload.evidence, payload.idempotency_key,
         event_context={
             "cancelled_not_resolved": True,
+            "dependency_review_was_required": had_dependency_review,
             "dependency_review_cleared": dependency_review_cleared,
         },
     )
@@ -1672,6 +1673,28 @@ def reopen_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
     _require_expected_version(loop, payload.expected_version)
     if loop.status not in TERMINAL_STATES:
         raise HTTPException(status_code=409, detail="Only closed or cancelled loops can be reopened")
+    latest_lifecycle_event = db.query(OpenLoopEvent).filter(
+        OpenLoopEvent.person_id == person_id,
+        OpenLoopEvent.loop_id == loop.id,
+    ).order_by(
+        OpenLoopEvent.created_at.desc(),
+        OpenLoopEvent.id.desc(),
+    ).first()
+    latest_event_context = (
+        latest_lifecycle_event.after_state.get("event_context", {})
+        if latest_lifecycle_event is not None and isinstance(latest_lifecycle_event.after_state, dict)
+        else {}
+    )
+    if (
+        latest_lifecycle_event is not None
+        and latest_lifecycle_event.event_type == "cancelled"
+        and isinstance(latest_event_context, dict)
+        and latest_event_context.get("dependency_review_was_required") is True
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="This responsibility was cancelled after its care information changed. Create a new responsibility from the current care record instead of reopening the outdated one.",
+        )
     before = _snapshot(loop)
     loop.status = "open"
     loop.dependency_blocked = False
