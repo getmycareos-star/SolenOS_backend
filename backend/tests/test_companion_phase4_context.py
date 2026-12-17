@@ -2476,6 +2476,10 @@ def test_semantic_relationship_context_connects_reports_without_promoting_them_t
         person_id="person-1",
         shared_lcr_context=shared,
     )
+    assert build_semantic_relationship_context_line(
+        person_id="person-2",
+        shared_lcr_context=shared,
+    ) is None
     assert line is not None
     payload = json.loads(line[line.index("{"):])
     candidate = payload["record"]["review_candidates"][0]
