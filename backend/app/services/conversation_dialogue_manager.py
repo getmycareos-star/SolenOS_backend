@@ -93,7 +93,7 @@ def advance_dialogue_state(
             pending = {**pending, "status": "resolved"}
         elif intent.category in {"follow_up", "clarification", "correction"} or (intent.category == "general" and track_topic):
             pending = {**pending, "status": "response_received"}
-        elif intent.category != "general":
+        elif intent.category not in {"general", "courtesy"}:
             pending = {**pending, "status": "superseded"}
     if intent.category == "topic_resolution":
         if active_topic_id and active_topic_status != "resolved":
