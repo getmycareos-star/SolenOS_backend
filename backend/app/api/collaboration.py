@@ -11176,7 +11176,7 @@ async def companion_message(
                 and str(item.get("role") or "").casefold() == "user"
                 and isinstance(item.get("content"), str)
                 and item["content"].strip()
-            ][-6:]
+            ][-24:]
             conversation_context_lines = [
                 "Prior caregiver message from another Companion session "
                 "(conversation context only; not care evidence or an LCR record): "
