@@ -2153,7 +2153,13 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         record_id="workspace-record-dependent",
         person_id="person-edge-loader",
         changed_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
-        payload={"attachedEvidenceIds": ["evidence-workspace"]},
+        payload={
+            "attachedEvidenceIds": ["evidence-workspace"],
+            "healthcareInteraction": {
+                "source_document_id": "evidence-workspace-nested",
+                "investigations": [{"id": "lab-1", "evidence_ids": ["evidence-workspace-nested-2"]}],
+            },
+        },
     )
     follow_up_loop = SimpleNamespace(
         id="follow-up-loop-dependent",
@@ -2226,6 +2232,14 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
     assert (
         "appointment_workspace_revision", "workspace-revision-dependent", "uses_as_evidence",
         "evidence", "evidence-workspace",
+    ) in pairs
+    assert (
+        "appointment_workspace_revision", "workspace-revision-dependent", "uses_as_evidence",
+        "evidence", "evidence-workspace-nested",
+    ) in pairs
+    assert (
+        "appointment_workspace_revision", "workspace-revision-dependent", "uses_as_evidence",
+        "evidence", "evidence-workspace-nested-2",
     ) in pairs
     assert (
         "open_loop_record", "follow-up-loop-dependent", "informed_by",
