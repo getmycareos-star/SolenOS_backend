@@ -42,7 +42,14 @@ def backfill_daily_capture_evidence(
         "mode": "apply" if apply else "dry_run",
         "candidate_count": candidate_count,
         "scanned": len(events),
-        "claimed_elsewhere": max(0, min(candidate_count, limit) - len(events)) if apply else 0,
+        # A non-empty SKIP LOCKED page does not reveal how many rows were
+        # skipped versus merely beyond LIMIT. Report an exact count only when
+        # no row was claimable and every candidate is therefore locked.
+        "claimed_elsewhere": (
+            candidate_count if apply and candidate_count > 0 and not events
+            else 0 if not apply or candidate_count == 0
+            else None
+        ),
         "would_create": 0,
         "created": 0,
         "already_linked": 0,
