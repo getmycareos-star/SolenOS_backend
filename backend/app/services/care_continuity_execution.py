@@ -1650,9 +1650,11 @@ def record_care_dependency_reassessment_review(
 ) -> dict[str, Any]:
     """Append caregiver review events for current dependent outputs.
 
-    A review event can supersede a review-required event only when every
-    prerequisite revision (excluding the dependent output being reviewed)
-    still matches the vector captured when the correction was processed.
+    By default, every prerequisite revision (excluding the dependent output)
+    must still match the vector captured when the correction was processed.
+    Callers may opt into refreshing that vector only after independently
+    verifying or rebuilding the dependent output against the latest sources.
+    The refreshed vector is persisted with the review event for auditability.
     """
     if review_outcome not in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}:
         raise CareContinuityExecutionError("Unsupported dependent reassessment review outcome")
