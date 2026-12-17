@@ -451,3 +451,26 @@ def resolve_anonymous_session_id(request: Any, db: Any, person_id: str, caregive
         raise HTTPException(status_code=401, detail="The authenticated session changed during this request")
     request.state.anonymous_session_id = str(session.id)
     return str(session.id)
+
+
+
+def build_input_channel_note(channel: str, transcription_confidence: float | None = None) -> str:
+    """Apply voice-transcript caution without creating a separate conversation path."""
+    if channel == "text":
+        return ""
+    if channel != "voice":
+        raise ValueError("Unsupported conversation input channel")
+    if transcription_confidence is not None and transcription_confidence < 0.75:
+        return (
+            "SPOKEN INPUT NOTE: This message came from speech recognition and may contain mistakes. "
+            "Do not treat names, dates, times, medication names, or numbers as certain. "
+            "Ask one short question before relying on an unclear or consequential detail. "
+            "Do not repeat the whole message unless needed to confirm an important detail."
+        )
+    return (
+        "SPOKEN INPUT NOTE: This message came from speech recognition. "
+        "Recognition confidence is not a guarantee of accuracy. "
+        "If a name, date, time, medication name, or number is unclear or consequential, "
+        "ask one short question before relying on it. "
+        "Do not repeat the whole message unless needed to confirm an important detail."
+    )
