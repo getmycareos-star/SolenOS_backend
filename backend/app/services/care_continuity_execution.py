@@ -2621,9 +2621,14 @@ def recover_pending_situation_captures(
 
     recovered: list[dict[str, Any]] = []
     skipped = 0
+    scanned = 0
     visited_marker_ids: set[str] = set()
     batch_size = min(bounded_limit, 100)
-    while len(recovered) < bounded_limit:
+    # A recovery pass must be bounded even when every queued marker is malformed
+    # or points to a source that has since been removed. Otherwise a large
+    # unprocessable backlog can monopolize a request indefinitely.
+    scan_limit = min(max(100, bounded_limit * 5), 2500)
+    while len(recovered) < bounded_limit and scanned < scan_limit:
         # Process bounded pages. Excluding already inspected append-only markers
         # prevents one malformed or permanently missing source from pinning the
         # oldest page and starving later recoverable captures.
@@ -2640,7 +2645,7 @@ def recover_pending_situation_captures(
                 CareContinuityExecutionReceipt.created_at.asc(),
                 CareContinuityExecutionReceipt.id.asc(),
             )
-            .limit(batch_size)
+            .limit(min(batch_size, scan_limit - scanned))
             .with_for_update(skip_locked=True)
             .all()
         )
@@ -2658,6 +2663,7 @@ def recover_pending_situation_captures(
             if marker_id in visited_marker_ids:
                 continue
             visited_marker_ids.add(marker_id)
+            scanned += 1
             if len(recovered) >= bounded_limit:
                 break
             refs = marker.source_refs if isinstance(marker.source_refs, dict) else {}
@@ -2704,14 +2710,18 @@ def recover_pending_situation_captures(
                 "lifecycle_status": result.get("lifecycle_status"),
             })
 
+    more_pending = len(visited_marker_ids) < pending_count
     status = (
         "completed" if recovered
-        else "work_claimed_elsewhere" if len(visited_marker_ids) < pending_count
+        else "scan_limit_reached" if more_pending and scanned >= scan_limit
+        else "work_claimed_elsewhere" if more_pending
         else "no_recoverable_work"
     )
     return {
         "status": status,
         "pending_count": pending_count,
+        "scanned_count": scanned,
+        "scan_limit": scan_limit,
         "recovered_count": len(recovered),
         "skipped_count": skipped,
         "items": recovered,
