@@ -233,16 +233,7 @@ def _appointment_workspace_revision_dependency_edges(
     # declared by root attachments or the structured healthcareInteraction
     # fields validated at save time; arbitrary metadata is not a source link.
     evidence_ids: set[str] = set()
-    appointment_ids: set[str] = set()
     incomplete = False
-    for key in ("appointmentId", "appointment_id"):
-        value = payload.get(key)
-        if value is None:
-            continue
-        if isinstance(value, str) and value.strip():
-            appointment_ids.add(value.strip())
-        else:
-            incomplete = True
 
     raw_attached = payload.get("attachedEvidenceIds", payload.get("attached_evidence_ids", []))
     if raw_attached is not None:
@@ -255,18 +246,10 @@ def _appointment_workspace_revision_dependency_edges(
                 else:
                     incomplete = True
 
-    interaction = payload.get("healthcareInteraction", payload.get("healthcare_interaction"))
+    interaction = payload.get("healthcareInteraction")
     if interaction is not None and not isinstance(interaction, dict):
         incomplete = True
     if isinstance(interaction, dict):
-        for key in ("appointmentId", "appointment_id"):
-            value = interaction.get(key)
-            if value is None:
-                continue
-            if isinstance(value, str) and value.strip():
-                appointment_ids.add(value.strip())
-            else:
-                incomplete = True
         source_document_id = interaction.get("source_document_id")
         if source_document_id is not None:
             if isinstance(source_document_id, str) and source_document_id.strip():
@@ -302,15 +285,6 @@ def _appointment_workspace_revision_dependency_edges(
                     else:
                         incomplete = True
 
-    for appointment_id in sorted(appointment_ids):
-        edges.append(SimpleNamespace(
-            id=f"appointment-workspace-revision-appointment:{revision_id}:{appointment_id}",
-            source_type="appointment_workspace_revision",
-            source_id=revision_id,
-            relationship_type="depends_on",
-            target_type="appointment",
-            target_id=appointment_id,
-        ))
     for evidence_id in sorted(evidence_ids):
         edges.append(SimpleNamespace(
             id=f"appointment-workspace-revision-evidence:{revision_id}:{evidence_id}",
