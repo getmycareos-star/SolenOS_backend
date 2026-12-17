@@ -162,7 +162,10 @@ from app.services.care_continuity import (
 router = APIRouter(tags=["community and companion"])
 
 # Provider-neutral Companion inference limits and execution live in a service module.
-from app.services.conversation_lifecycle import authorize_companion_scope
+from app.services.conversation_lifecycle import (
+    authorize_companion_scope,
+    resolve_or_create_conversation_session,
+)
 from app.services.conversation_inference import (
     COMPANION_MAX_TURN_QUEUE_SECONDS,
     COMPANION_RESPONSE_RESERVE_SECONDS,
@@ -10608,33 +10611,14 @@ async def companion_message(
         # Access may have changed while this request waited behind another turn.
         require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
 
-    if payload.session_id:
-        session = db.query(ConversationSession).filter_by(
-            id=payload.session_id, person_id=person_id, caregiver_id=caregiver_id, status="active"
-        ).first()
-        if not session:
-            raise HTTPException(status_code=404, detail="Active conversation not found for this care record")
-    else:
-        session = ConversationSession(person_id=person_id, caregiver_id=caregiver_id, title=user_text[:80])
-        db.add(session)
-        db.flush()
-        db.refresh(session)
-        request.state.companion_new_session_id = str(session.id)
-        try:
-            # The session must survive the read-transaction release below. The
-            # idempotency lease, not an open transaction, protects first-turn retries.
-            if await request.is_disconnected():
-                db.rollback()
-                raise asyncio.CancelledError
-            db.commit()
-            db.refresh(session)
-        except Exception as exc:
-            db.rollback()
-            logger.exception("Companion conversation session failed to persist")
-            raise HTTPException(
-                status_code=503,
-                detail="Companion conversation could not be confirmed as persisted. No saved response is confirmed; please retry.",
-            ) from exc
+    session = await resolve_or_create_conversation_session(
+        db,
+        request,
+        person_id=person_id,
+        caregiver_id=caregiver_id,
+        requested_session_id=payload.session_id,
+        first_message=user_text,
+    )
 
     conversation_lock_key = hashlib.sha256(str(session.id).encode("utf-8")).hexdigest()
     await _acquire_companion_turn_lease(
