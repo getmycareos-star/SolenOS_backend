@@ -11181,8 +11181,12 @@ async def companion_message(
             conversation_source = shared_lcr_context.get("sources", {}).get(
                 "companion_conversation", {}
             )
+            caregiver_history = conversation_source.get("caregiver_items")
+            if not isinstance(caregiver_history, list):
+                # Compatibility for older retrieval adapters during rollout.
+                caregiver_history = conversation_source.get("items", [])
             conversation_items = [
-                item for item in conversation_source.get("items", [])
+                item for item in caregiver_history
                 if isinstance(item, dict)
                 and str(item.get("role") or "").casefold() == "user"
                 and isinstance(item.get("content"), str)
@@ -11277,12 +11281,30 @@ async def companion_message(
                     if name != "companion_conversation"
                 },
             }
-            conversation_coverage = lcr_context_coverage.get("sources", {}).get("companion_conversation")
-            if isinstance(conversation_coverage, dict):
-                conversation_coverage["selected_for_answer"] = len(conversation_context_lines)
-                conversation_coverage["selection_truncated"] = (
-                    len(conversation_context_lines) < int(conversation_coverage.get("returned_count") or 0)
-                )
+            lcr_context_coverage["conversation_history"] = {
+                "status": conversation_source.get("status", "unknown"),
+                "candidate_count": conversation_source.get(
+                    "caregiver_candidate_count", conversation_source.get("candidate_count")
+                ),
+                "retrieved_count": conversation_source.get(
+                    "caregiver_returned_count", len(conversation_items)
+                ),
+                "candidate_scan_complete": conversation_source.get(
+                    "caregiver_candidate_scan_complete",
+                    conversation_source.get("candidate_scan_complete", False),
+                ),
+                "has_more": conversation_source.get(
+                    "caregiver_has_more", conversation_source.get("has_more", False)
+                ),
+                "selected_for_answer": len(conversation_context_lines),
+                "selection_truncated": (
+                    len(conversation_context_lines)
+                    < int(conversation_source.get("caregiver_returned_count") or len(conversation_items))
+                    or bool(conversation_source.get("caregiver_has_more"))
+                ),
+                "limit": conversation_source.get("caregiver_limit", conversation_source.get("limit")),
+                "interpretation_limit": "Caregiver dialogue is contextual memory only, not care evidence or an accepted LCR assertion.",
+            }
             lcr_context_coverage["prior_caregiver_messages_included"] = len(conversation_context_lines)
 
         # Select context by the current question and, for referential follow-ups,
