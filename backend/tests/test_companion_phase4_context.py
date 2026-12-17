@@ -41,6 +41,16 @@ def test_question_intents_cover_phase_four_questions():
         assert classify_companion_question_intent(question) == expected
         assert phase4_intent_requires_historical_scan(question) is True
     assert phase4_intent_requires_historical_scan("Hello there") is False
+    # Vague recurrence language is still a care-journey reference. It must
+    # retrieve history rather than treating the caregiver as a first-time reporter.
+    for question in (
+        "She's been having another difficult week.",
+        "The same problem is happening again.",
+        "It is similar to last time.",
+        "She's back to the previous situation.",
+    ):
+        assert classify_companion_question_intent(question) == "care_journey"
+        assert phase4_intent_requires_historical_scan(question) is True
 
 
 def test_person_voice_requires_explicit_person_speaker_not_caregiver_creator():
