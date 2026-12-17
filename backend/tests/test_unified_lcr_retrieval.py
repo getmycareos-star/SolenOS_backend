@@ -4892,6 +4892,22 @@ def test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates()
         assert "trajectory_candidates" in prompt
         assert "trajectory-sleep" in prompt
         assert "trajectory-appetite" in prompt
+
+        from app.services.companion_phase4 import build_longitudinal_care_context_line
+        import json
+        companion_line = build_longitudinal_care_context_line(
+            person_id=person.id,
+            shared_lcr_context=context,
+        )
+        assert companion_line is not None
+        companion_payload = json.loads(companion_line[companion_line.index("{"):])
+        trajectory_candidates = companion_payload["record"]["multi_day_trajectory_candidates"]
+        assert len(trajectory_candidates) == 1
+        assert set(trajectory_candidates[0]["supporting_record_ids"]) == {
+            "trajectory-sleep", "trajectory-appetite",
+        }
+        assert trajectory_candidates[0]["relationship_established"] is False
+        assert trajectory_candidates[0]["causation_established"] is False
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
 
