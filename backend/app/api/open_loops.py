@@ -1653,7 +1653,11 @@ def review_dependency_completion(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """Record a caregiver review before a previously closed item can unblock others."""
+    """Record a caregiver review after linked care information has changed.
+
+    Closed items retain their completion-specific prerequisite checks. Active
+    items can be reviewed without being forced through completion semantics.
+    """
     person_id, caregiver_id = _scope(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
     _lock_dependency_graph(db, person_id)
