@@ -513,3 +513,32 @@ def test_anthropic_and_openai_receive_the_same_solenos_owned_system_contract(mon
         assert "HOW SOLENOS SPEAKS" in observed["system"]
         assert "Never say LCR or Living Care Record to caregivers" in observed["system"]
         assert "NON-OVERRIDABLE SHARED EVIDENCE" in observed["system"]
+
+
+
+def test_selected_model_is_carried_into_provider_request(monkeypatch):
+    from app.services import conversation_orchestrator as orchestrator
+    from app.services.conversation_provider import ModelResponse, ProviderCapabilities
+
+    observed = {}
+
+    class ModelAwareProvider:
+        provider_id = "openai"
+        solenos_policy_handling = "orchestrator"
+        capabilities = ProviderCapabilities()
+
+        def complete(self, request):
+            observed["requested_model"] = request.requested_model
+            return ModelResponse(
+                content="I can help.",
+                provider="openai",
+                model="gpt-configured",
+            )
+
+    monkeypatch.setattr(orchestrator, "get_conversation_provider", lambda: ModelAwareProvider())
+    result = execute_conversation_turn(
+        messages=[{"role": "user", "content": "Can you help?"}],
+        requested_model="gpt-requested",
+    )
+    assert observed["requested_model"] == "gpt-requested"
+    assert result.model == "gpt-configured"
