@@ -36,6 +36,8 @@ def _json_depth_and_nodes(value: Any, *, depth: int = 0, counter: list[int] | No
             _json_depth_and_nodes(child, depth=depth + 1, counter=counter)
     elif isinstance(value, float) and not math.isfinite(value):
         _fail("Structured output contains a non-finite number")
+    elif isinstance(value, int) and not isinstance(value, bool) and value.bit_length() > 1024:
+        _fail("Structured output contains an oversized integer")
 
 
 def _matches_type(value: Any, expected: str) -> bool:
@@ -43,7 +45,11 @@ def _matches_type(value: Any, expected: str) -> bool:
         "object": isinstance(value, dict),
         "array": isinstance(value, list),
         "string": isinstance(value, str),
-        "number": isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value)),
+        "number": (
+            isinstance(value, int) and not isinstance(value, bool) and value.bit_length() <= 1024
+        ) or (
+            isinstance(value, float) and math.isfinite(value)
+        ),
         "integer": isinstance(value, int) and not isinstance(value, bool),
         "boolean": isinstance(value, bool),
         "null": value is None,
@@ -95,6 +101,19 @@ def _validate_schema(value: Any, schema: Mapping[str, Any], path: str = "$") -> 
             _fail(f"{path} is above the allowed maximum")
 
 
+def _reject_duplicate_object_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            _fail("Structured output contains a duplicate object key")
+        result[key] = value
+    return result
+
+
+def _reject_nonstandard_constant(value: str) -> None:
+    _fail("Structured output contains a non-standard JSON number")
+
+
 def _requested_schema(response_format: dict | str | None) -> Mapping[str, Any] | None:
     if not isinstance(response_format, Mapping):
         return None
@@ -121,7 +140,11 @@ def validate_provider_output(content: Any, *, response_format: dict | str | None
     if response_format is None:
         return normalized
     try:
-        parsed = json.loads(normalized)
+        parsed = json.loads(
+            normalized,
+            object_pairs_hook=_reject_duplicate_object_keys,
+            parse_constant=_reject_nonstandard_constant,
+        )
         _json_depth_and_nodes(parsed)
         if isinstance(response_format, str) and response_format.casefold() in {"json_object", "json"}:
             if not isinstance(parsed, dict):
