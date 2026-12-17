@@ -4356,11 +4356,57 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
         })
     functional_interpretation = functional.get("overall_interpretation")
     functional_interpretation = functional_interpretation if isinstance(functional_interpretation, dict) else {}
+    raw_trajectory = value.get("longitudinal_trajectory_understanding")
+    raw_trajectory = raw_trajectory if isinstance(raw_trajectory, dict) else {}
+    trajectory_candidates = []
+    for candidate in raw_trajectory.get("candidates", [])[:4] if isinstance(raw_trajectory.get("candidates"), list) else []:
+        if not isinstance(candidate, dict):
+            continue
+        support = []
+        for source in candidate.get("supporting_records", [])[:3] if isinstance(candidate.get("supporting_records"), list) else []:
+            if not isinstance(source, dict):
+                continue
+            support.append({
+                key: (str(source.get(key) or "")[:180] if key == "content" else source.get(key))
+                for key in (
+                    "record_id", "source_type", "attribute", "content",
+                    "event_day", "event_time_precision", "epistemic_status",
+                    "information_status", "reporter_attributed", "reporter_label",
+                )
+                if key in source
+            })
+        trajectory_candidates.append({
+            key: candidate.get(key)
+            for key in (
+                "status", "direction", "direction_basis",
+                "directional_event_day_count", "direction_evidence_record_count",
+                "start_event_day", "end_event_day", "event_day_span",
+                "maximum_adjacent_gap_days", "maximum_window_span_days",
+                "distinct_event_days", "distinct_attributes",
+                "supporting_record_count", "supporting_records_truncated",
+            )
+            if key in candidate
+        } | {
+            "supporting_record_ids": list(candidate.get("supporting_record_ids") or [])[:8],
+            "supporting_records": support,
+            "relationship_established": False,
+            "causation_established": False,
+        })
+    trajectory_understanding = {
+        "status": raw_trajectory.get("status", "unknown"),
+        "history_complete": raw_trajectory.get("history_complete", False),
+        "candidate_count": raw_trajectory.get("candidate_count", 0),
+        "returned_candidate_count": raw_trajectory.get("returned_candidate_count", len(trajectory_candidates)),
+        "truncated": raw_trajectory.get("truncated", False),
+        "candidates": trajectory_candidates,
+        "interpretation_limit": str(raw_trajectory.get("interpretation_limit") or "")[:500],
+    }
     return {
         "engine_version": value.get("engine_version"),
         "policy_version": value.get("policy_version"),
         "status": value.get("status", "unknown"),
         "source_snapshot_sha256": value.get("source_snapshot_sha256"),
+        "longitudinal_trajectory_understanding": trajectory_understanding,
         "dimensions": dimensions,
         "wellbeing_intelligence": {
             "status": (value.get("wellbeing_intelligence") or {}).get("status", "unavailable")
