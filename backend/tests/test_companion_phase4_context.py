@@ -2400,7 +2400,7 @@ def test_semantic_relationship_context_connects_reports_without_promoting_them_t
         "retrieval_contract": {"person_scope": "person-1"},
         "semantic_relationship_evaluation": {
             "status": "candidate_evaluation_complete",
-            "candidate_count": 1,
+            "candidate_count": 2,
             "truncated": False,
             "candidates": [{
                 "candidate_id": "candidate-hash",
@@ -2415,6 +2415,14 @@ def test_semantic_relationship_context_connects_reports_without_promoting_them_t
                 "matched_concepts": ["eating", "meal"],
                 "requires_human_review": True,
                 "does_not_establish_truth_or_causation": True,
+            }, {
+                "candidate_id": "candidate-blocked",
+                "left_assertion_id": "assertion-left",
+                "right_assertion_id": "assertion-blocked",
+                "candidate_relation": "possible_related_reports",
+                "temporal_status": "within_observation_window",
+                "reporter_relation": "different_reporters",
+                "context_status": "context_agrees_on_shared_fields",
             }],
         },
         "sources": {
@@ -2432,6 +2440,20 @@ def test_semantic_relationship_context_connects_reports_without_promoting_them_t
                         "epistemic_state": "reported",
                         "assertion_status": "accepted",
                         "created_by_caregiver_id": "caregiver-account-one",
+                    },
+                    {
+                        "id": "assertion-blocked",
+                        "person_id": "person-1",
+                        "field": "appetite",
+                        "asserted_value": "ate most of the meal",
+                        "source_text": "Mum ate most of the meal.",
+                        "source_label": "Daily Care",
+                        "observed_at": "2026-12-01T13:00:00+00:00",
+                        "recorded_at": "2026-12-02T11:00:00+00:00",
+                        "epistemic_state": "reported",
+                        "assertion_status": "accepted",
+                        "dependency_currentness": "blocked",
+                        "created_by_caregiver_id": "caregiver-account-three",
                     },
                     {
                         "id": "assertion-right",
@@ -2464,6 +2486,9 @@ def test_semantic_relationship_context_connects_reports_without_promoting_them_t
     assert candidate["left_report"]["observed_at"] != candidate["left_report"]["recorded_at"]
     assert candidate["requires_human_review"] is True
     assert candidate["does_not_establish_truth_or_causation"] is True
+    assert payload["record"]["candidate_count"] == 2
+    assert payload["record"]["available_candidate_count"] == 1
+    assert payload["record"]["omitted_missing_or_retired_source_count"] == 1
     assert "caregiver-account-one" not in line
     assert "caregiver-account-two" not in line
 
