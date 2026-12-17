@@ -5825,11 +5825,17 @@ def test_longitudinal_understanding_has_prompt_priority_over_optional_derived_co
     })
     longitudinal_line = "Longitudinal care understanding: " + json.dumps({
         "source_type": "longitudinal_care_understanding", "source_id": "historical-projection",
-        "record": {"summary": "dated multi-day evidence " * 25},
+        "record": {
+            "projection_status": "available",
+            "retrieved_historical_evidence": [{"content": "dated multi-day evidence " * 25}],
+        },
     })
     voice_line = "Person's Voice: " + json.dumps({
         "source_type": "person_voice_context", "source_id": "voice-1",
-        "record": {"summary": "optional preference context " * 120},
+        "record": {
+            "status": "available",
+            "interpretation_limit": "optional preference context " * 120,
+        },
     })
     selected, _, _, truncated = _fit_model_context_lines_across_sources(
         [event_line, longitudinal_line, voice_line],
