@@ -2458,7 +2458,7 @@ def test_semantic_relationship_context_connects_reports_without_promoting_them_t
     payload = json.loads(line[line.index("{"):])
     candidate = payload["record"]["review_candidates"][0]
     assert candidate["candidate_relation"] == "These two reports may disagree."
-    assert candidate["reporter_comparison"] == "The reports came from different caregivers."
+    assert candidate["reporter_comparison"] == "The reports have different reporter or source attribution."
     assert candidate["left_report"]["reporter_label"] == "Caregiver 1"
     assert candidate["right_report"]["reporter_label"] == "Caregiver 2"
     assert candidate["left_report"]["observed_at"] != candidate["left_report"]["recorded_at"]
