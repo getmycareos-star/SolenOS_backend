@@ -58,6 +58,7 @@ def backfill_daily_capture_evidence(
         "skipped_missing_source_text": 0,
         "skipped_unlinked_caregiver": 0,
         "skipped_invalid_existing_links": 0,
+        "skipped_existing_key_conflict": 0,
         "event_ids": [],
     }
 
@@ -107,6 +108,17 @@ def backfill_daily_capture_evidence(
                 .first()
             )
             if existing_evidence is not None:
+                # A deterministic key is an idempotency locator, not proof
+                # that the located row is the correct source. Refuse to link
+                # a row whose immutable text or uploader differs from the
+                # legacy event we are repairing.
+                if (
+                    existing_evidence.source_text != original_source_text
+                    or str(existing_evidence.uploaded_by_caregiver_id)
+                    != str(event.created_by_caregiver_id)
+                ):
+                    summary["skipped_existing_key_conflict"] += 1
+                    continue
                 summary["would_relink_existing"] += 1
                 if apply:
                     event.evidence_ids = [existing_evidence.id]
