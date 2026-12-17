@@ -681,7 +681,7 @@ def build_person_understanding_projection(
                 key: source.get(key)
                 for key in (
                     "record_id", "source_type", "attribute", "content",
-                    "event_day", "event_time_precision", "epistemic_status",
+                    "event_day", "event_time", "event_time_precision", "recorded_at", "epistemic_status",
                     "information_status", "reporter_attributed", "reporter_label",
                 )
                 if key in source
