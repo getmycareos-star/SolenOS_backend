@@ -38,6 +38,15 @@ class ModelRequest:
     def __post_init__(self) -> None:
         if not self.messages:
             raise ValueError("A model request requires at least one message")
+        if len(self.messages) > 100:
+            raise ValueError("A model request cannot contain more than 100 messages")
+        if self.requested_model is not None and (
+            not isinstance(self.requested_model, str)
+            or not self.requested_model.strip()
+            or len(self.requested_model) > 256
+        ):
+            raise ValueError("requested_model must be a non-empty model label of at most 256 characters")
+        total_message_chars = 0
         for label, value in (
             ("timeout_seconds", self.timeout_seconds),
             ("queue_timeout_seconds", self.queue_timeout_seconds),
@@ -53,8 +62,14 @@ class ModelRequest:
                 raise ValueError("Model messages must be mappings")
             if message.get("role") not in {"system", "user", "assistant", "tool"}:
                 raise ValueError("Model message role is not supported")
-            if not isinstance(message.get("content"), str):
+            content = message.get("content")
+            if not isinstance(content, str):
                 raise ValueError("Model message content must be text")
+            if len(content) > 64_000:
+                raise ValueError("A model message exceeds the allowed content size")
+            total_message_chars += len(content)
+            if total_message_chars > 200_000:
+                raise ValueError("A model request exceeds the allowed total content size")
         inferred = set(self.required_capabilities)
         if any(message.get("role") == "tool" for message in self.messages):
             inferred.add("tool_calling")
