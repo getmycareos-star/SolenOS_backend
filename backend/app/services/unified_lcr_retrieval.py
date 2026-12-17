@@ -1013,6 +1013,7 @@ def build_unified_lcr_context(
     *,
     limit_per_source: int = 20,
     query: str | None = None,
+    conversation_query: str | None = None,
     temporal_query: str | None = None,
     reference_time: datetime | None = None,
     conversation_limit: int = MAX_CONVERSATION_CONTEXT_ITEMS,
@@ -1102,7 +1103,15 @@ def build_unified_lcr_context(
         # For a newly reported care change, retrieve the recent same-caregiver
         # dialogue even when the wording differs from earlier updates. These
         # messages remain conversational context only, never care evidence.
-        query=None if include_recent_conversation_context else query,
+        # Keep the dialogue search query independent from the LCR scan query.
+        # Broad longitudinal recall intentionally removes lexical filters from
+        # the LCR scan; reusing that None here would silently fall back to the
+        # newest dialogue window and hide older matching caregiver statements.
+        query=(
+            None
+            if include_recent_conversation_context
+            else conversation_query if conversation_query is not None else query
+        ),
         limit=conversation_limit,
         temporal_window=temporal_window if not include_recent_conversation_context else None,
     )
