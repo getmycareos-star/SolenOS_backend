@@ -1,5 +1,6 @@
 from app.services.solenos_communication_contract import (
     SOLENOS_CORE_SYSTEM_PROMPT,
+    SOLENOS_IDENTITY_CONSTITUTION,
     SOLENOS_NON_OVERRIDABLE_ENFORCEMENT,
     apply_solenos_system_contract,
     apply_solenos_compact_system_contract,
@@ -79,3 +80,12 @@ def test_compact_contract_reasserts_caregiver_language_after_workflow_instructio
     assert "chat is not a care-record write" in final_rules
     assert "\\n\\n# WORKFLOW-SPECIFIC" not in system_text
     assert "You are SolenOS Companion" not in system_text
+
+
+
+def test_identity_answers_avoid_internal_product_and_implementation_terms():
+    start = SOLENOS_IDENTITY_CONSTITUTION.index("## STANDARD IDENTITY ANSWERS")
+    end = SOLENOS_IDENTITY_CONSTITUTION.index("For every answer in this section, distinguish:", start)
+    caregiver_answers = SOLENOS_IDENTITY_CONSTITUTION[start:end].casefold()
+    for term in ("living care record", " lcr", "workflow", "authorized scope", "provider configuration", "database", "schema", "persistence", "retrieval pipeline"):
+        assert term not in caregiver_answers
