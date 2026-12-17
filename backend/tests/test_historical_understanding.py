@@ -1582,6 +1582,45 @@ def test_daily_care_events_use_authenticated_lcr_person_scope_when_event_schema_
     assert set(trajectory["supporting_record_ids"]) == {"daily-sleep", "daily-appetite"}
 
 
+
+def test_same_person_unrelated_events_remain_cooccurrence_only_not_a_relationship():
+    rows = [
+        {
+            "id": "headache-monday", "event_type": "headache", "status": "recorded",
+            "title": "Reported a headache", "description": "Mother mentioned a headache.",
+            "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
+        },
+        {
+            "id": "glasses-tuesday", "event_type": "personal_item", "status": "recorded",
+            "title": "Glasses misplaced", "description": "Her glasses could not be found.",
+            "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": "2026-12-02T08:00:00+00:00", "occurred_at_precision": "exact",
+        },
+        {
+            "id": "lunch-wednesday", "event_type": "appetite", "status": "recorded",
+            "title": "Refused lunch", "description": "She did not want lunch.",
+            "subject_type": "person", "subject_id": "person-a",
+            "occurred_at": "2026-12-03T12:00:00+00:00", "occurred_at_precision": "exact",
+        },
+    ]
+    result = build_historical_understanding({
+        "retrieval_contract": {"person_scope": "person-a"},
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+
+    assert len(result["trajectory_candidates"]) == 1
+    candidate = result["trajectory_candidates"][0]
+    assert set(candidate["supporting_record_ids"]) == {
+        "headache-monday", "glasses-tuesday", "lunch-wednesday",
+    }
+    assert candidate["relationship_established"] is False
+    assert candidate["causation_established"] is False
+    assert "does not show that the notes are connected" in candidate["interpretation_limit"]
+
 def test_multi_day_trajectory_does_not_invent_links_for_same_day_or_undated_records():
     rows = [
         {
