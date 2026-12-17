@@ -1887,7 +1887,8 @@ def build_longitudinal_care_context_line(
         (
             "status", "direction", "direction_basis", "directional_event_day_count",
             "direction_evidence_record_count", "start_event_day", "end_event_day",
-            "event_day_span", "distinct_event_days", "distinct_attributes",
+            "event_day_span", "maximum_adjacent_gap_days", "maximum_window_span_days",
+            "distinct_event_days", "distinct_attributes",
             "relationship_established", "causation_established",
             "supporting_record_ids", "supporting_records", "subject_type",
             "subject_id", "interpretation_limit",
@@ -1939,8 +1940,9 @@ def build_longitudinal_care_context_line(
             "A value-change candidate is a difference between dated records, not proof of a continuous worsening or recovery trajectory.",
             (
                 "A multi-day trajectory candidate groups different recorded attributes for the "
-                "same explicitly identified person within a bounded event-time window; direction "
-                "and relationships remain unestablished unless separately supported."
+                "same explicitly identified person when adjacent event days are no more than 14 "
+                "days apart, within a maximum 90-day window. Direction and relationships remain "
+                "unestablished unless separately supported."
             ),
             "Keep contradictory reports and corrections visible. A retired or corrected version is history, not current accepted truth.",
             "If coverage is partial, truncated, or event timing is unknown, state that limitation. Missing documentation is not evidence that nothing happened.",
