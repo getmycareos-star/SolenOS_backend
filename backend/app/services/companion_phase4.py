@@ -2636,6 +2636,10 @@ def build_companion_phase4_context_manifest(
     coverage: dict[str, Any] | None = None
     longitudinal_coverage: dict[str, Any] | None = None
     longitudinal_source_ids: list[str] = []
+    semantic_relationship_status: str = "not_included"
+    semantic_relationship_scan_complete: bool | None = None
+    semantic_relationship_candidate_count = 0
+    semantic_relationship_source_ids: list[str] = []
     person_understanding_status: str | None = None
     person_understanding_source_ids: list[str] = []
     for line in context_lines or []:
@@ -2650,7 +2654,15 @@ def build_companion_phase4_context_manifest(
             continue
         source_type = str(payload.get("source_type") or "")
         record = payload.get("record") if isinstance(payload.get("record"), dict) else {}
-        if source_type == "person_understanding_context":
+        if source_type == "semantic_relationship_context":
+            semantic_relationship_status = str(record.get("evaluation_status") or "unknown")
+            semantic_relationship_scan_complete = bool(record.get("scan_complete"))
+            semantic_relationship_candidate_count = int(record.get("candidate_count") or 0)
+            for source_id in record.get("supporting_source_ids", []) or []:
+                value = str(source_id)
+                if value and value not in semantic_relationship_source_ids:
+                    semantic_relationship_source_ids.append(value)
+        elif source_type == "person_understanding_context":
             person_understanding_status = str(record.get("projection_status") or "unknown")
             for source_id in record.get("supporting_source_ids", []) or []:
                 value = str(source_id)
@@ -2751,6 +2763,16 @@ def build_companion_phase4_context_manifest(
             "interpretation_limit": (
                 "Only explicit person-speaker attribution is eligible. Caregiver-reported expressions remain "
                 "caregiver-reported; missing records do not prove absence of a preference or wish."
+            ),
+        },
+        "semantic_relationships": {
+            "evaluation_status": semantic_relationship_status,
+            "candidate_count": semantic_relationship_candidate_count,
+            "scan_complete": semantic_relationship_scan_complete,
+            "source_ids": semantic_relationship_source_ids[:20],
+            "interpretation_limit": (
+                "Relationship candidates are review prompts, not established facts. "
+                "Their source IDs identify the two reports considered, not a validated relationship."
             ),
         },
         "person_understanding": {
