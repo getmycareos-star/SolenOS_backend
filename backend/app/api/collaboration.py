@@ -10150,10 +10150,11 @@ async def companion_message(
     db: Session = Depends(get_db),
 ):
     """Generate a context-grounded Companion response; ordinary chat never writes care facts."""
+    request_state = getattr(request, "state", None)
     companion_request_started = getattr(
-        getattr(request, "state", None),
-        "qwen_request_started",
-        _time.perf_counter(),
+        request_state,
+        "conversation_request_started",
+        getattr(request_state, "qwen_request_started", _time.perf_counter()),
     )
     companion_request_id = getattr(getattr(request, "state", None), "request_id", None)
     person_id, caregiver_id = _companion_scope(request, db)
