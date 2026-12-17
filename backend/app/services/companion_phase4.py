@@ -2443,7 +2443,10 @@ def _compact_care_intelligence_decisions(value: dict[str, Any] | None) -> dict[s
                 "state": lifecycle.get("state"),
                 "event_count": len(lifecycle_history),
                 "last_event": {
-                    key: last_lifecycle_event.get(key)
+                    key: (
+                        str(last_lifecycle_event.get(key) or "")[:160]
+                        if key == "description" else last_lifecycle_event.get(key)
+                    )
                     for key in ("event_type", "outcome_status", "description", "observed_at", "recorded_at")
                     if key in last_lifecycle_event
                 } if last_lifecycle_event else None,
