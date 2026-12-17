@@ -70,17 +70,21 @@ _INTENT_PATTERNS = (
     )),
 
     ("care_update", re.compile(
-        r"\\b(?:not well|unwell|not herself|not himself|not themselves|not quite right|"
+        r"\b(?:not well|unwell|hasn't been feeling well|not herself|not himself|not themselves|not quite right|"
         r"something(?:'s| is) (?:wrong|off)|hasn't been herself|hasn't been himself|"
         r"unusually (?:tired|sleepy|weak|confused)|more (?:tired|sleepy|weak|confused|unsteady|restless)|"
         r"less (?:active|mobile|steady|alert)|not eating|not drinking|not sleeping|"
         r"not finishing (?:meals|food)|eating less|drinking less|sleeping more|"
+        r"barely (?:ate|eats|eating|drank|drinks|drinking)|ate very little|"
+        r"spent most of (?:the )?(?:day|afternoon|morning) sleeping|"
+        r"(?:didn't|doesn't|won't|wouldn't) (?:want to )?get out of bed|"
+        r"still (?:very )?weak|(?:seems?|looks?) (?:a little )?(?:better|worse)|"
         r"getting (?:up|out of bed|around) (?:is|has become|seems) harder|"
         r"struggling to (?:walk|eat|drink|get up|bathe)|"
         r"(?:refus(?:ed|ing)|fell|falling|near[- ]fall)|"
-        r"(?:appetite|sleep|mobility|balance|energy|strength|confusion) (?:has |have |is |are |was |were )?(?:changed|worse|better|declining|reduced|increased))\\b",
+        r"(?:appetite|sleep|mobility|balance|energy|strength|confusion) (?:has |have |is |are |was |were )?(?:changed|worse|better|declining|reduced|increased))\b",
         re.I,
-    )),
+    )),,
 )
 
 
