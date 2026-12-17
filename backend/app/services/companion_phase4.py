@@ -36,7 +36,12 @@ _INTENT_PATTERNS = (
         r"\b(?:what(?:'s| is| has) been happening|what has been going on|"
         r"what(?:'s| is) been going on|how has (?:mum|mom|mother|dad|father|she|he|they|the person) "
         r"been(?: doing)?(?: lately| recently)?|overall care picture|care journey|"
-        r"how things have changed over time|what has happened over the past)\b",
+        r"how things have changed over time|what has happened over the past|"
+        r"(?:another|one more|a) (?:difficult|hard|rough|tough) (?:day|week|period)|"
+        r"(?:difficult|hard|rough|tough) (?:day|week|period) again|"
+        r"(?:the )?(?:same|similar) (?:problem|issue|situation|difficulty) again|"
+        r"back to (?:the )?(?:same|usual|previous) (?:problem|issue|situation)|"
+        r"(?:has|have) (?:it|this|that) happened again|similar to (?:last|the previous) time)\b",
         re.I,
     )),
     ("conversation_history", re.compile(
