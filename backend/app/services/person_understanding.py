@@ -18,7 +18,7 @@ from app.core.personal_baseline_taxonomy import (
     monitoring_dimensions_for_subject,
 )
 
-ENGINE_VERSION = "person-understanding.v10-same-day-event-order"
+ENGINE_VERSION = "person-understanding.v11-compact-trajectory-summary"
 POLICY_VERSION = "person-understanding-policy.v1"
 
 
