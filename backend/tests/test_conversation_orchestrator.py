@@ -394,3 +394,13 @@ def test_explicit_topic_resolution_closes_active_topic_without_lcr_write():
     assert state["active_topic_status"] == "resolved"
     assert state["topic_history"][-1]["status"] == "resolved"
     assert state["last_turn"]["lcr_write_permitted"] is False
+
+
+def test_explicit_topic_closure_takes_priority_over_saved_question_queue():
+    intent = classify_turn_intent("That answers my question; we can close this.")
+    decision = decide_dialogue(
+        intent, evidence_count=0, retrieval_complete=False, required_question_pending=True
+    )
+    assert decision.action == "acknowledge_topic_closure"
+    assert decision.ask_saved_question is False
+    assert decision.lcr_write_permitted is False
