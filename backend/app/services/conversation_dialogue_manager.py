@@ -1,0 +1,166 @@
+"""SolenOS-owned persistent dialogue lifecycle, separate from the Living Care Record."""
+from __future__ import annotations
+
+import json
+from typing import Any, Mapping, Sequence
+
+
+def load_dialogue_state(raw: str | None) -> dict[str, Any]:
+    """Load and normalize durable dialogue state, including legacy v1 sessions."""
+    try:
+        value = json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        value = {}
+    if not isinstance(value, dict) or value.get("schema_version") not in {1, 2}:
+        value = {}
+    active_id = value.get("active_topic_message_id")
+    if not isinstance(active_id, str) or not 0 < len(active_id) <= 64:
+        active_id = None
+    active_status = value.get("active_topic_status")
+    if active_status not in {"active", "resolved"}:
+        active_status = "active" if active_id else "none"
+    pending_ids = value.get("pending_question_ids")
+    if not isinstance(pending_ids, list):
+        pending_ids = []
+    pending_ids = [item for item in pending_ids if isinstance(item, str) and 0 < len(item) <= 64][:10]
+    pending = value.get("pending_clarification")
+    if not isinstance(pending, dict):
+        pending = None
+    if pending is not None:
+        message_id, topic_id, status = pending.get("message_id"), pending.get("topic_message_id"), pending.get("status")
+        if (not isinstance(message_id, str) or not 0 < len(message_id) <= 64
+            or not isinstance(topic_id, str) or not 0 < len(topic_id) <= 64
+            or status not in {"awaiting_response", "response_received", "superseded", "resolved"}):
+            pending = None
+        else:
+            pending = {"message_id": message_id, "topic_message_id": topic_id,
+                       "asked_at": str(pending.get("asked_at") or "")[:64], "status": status}
+    history = value.get("topic_history")
+    if not isinstance(history, list):
+        history = []
+    normalized_history = []
+    for item in history[-12:]:
+        if isinstance(item, dict) and isinstance(item.get("message_id"), str) and item.get("status") in {"active", "resolved", "superseded"}:
+            normalized_history.append({
+                "message_id": item["message_id"][:64], "status": item["status"],
+                "started_at": str(item.get("started_at") or "")[:64],
+                "ended_at": str(item.get("ended_at") or "")[:64] or None,
+            })
+    last_turn = value.get("last_turn")
+    if not isinstance(last_turn, dict):
+        last_turn = None
+    return {"schema_version": 2, "active_topic_message_id": active_id,
+            "active_topic_status": active_status, "topic_history": normalized_history,
+            "pending_clarification": pending, "pending_question_ids": pending_ids,
+            "last_turn": last_turn}
+
+
+def advance_dialogue_state(
+    current: Mapping[str, Any] | None, *, intent: Any, decision: Any,
+    user_message_id: str, timestamp: str, track_topic: bool = True,
+    pending_question_ids: Sequence[str] | None = None, assistant_message_id: str | None = None,
+    assistant_asked_clarification: bool = False,
+) -> dict[str, Any]:
+    """Advance topic and clarification pointers without copying care facts."""
+    prior = load_dialogue_state(json.dumps(dict(current or {})))
+    active_topic_id = prior.get("active_topic_message_id")
+    active_topic_status = prior.get("active_topic_status", "none")
+    topic_history = list(prior.get("topic_history", []))
+    pending = prior.get("pending_clarification")
+    if pending and pending.get("status") == "awaiting_response":
+        if intent.category == "topic_switch":
+            pending = {**pending, "status": "superseded"}
+        elif intent.category == "topic_resolution":
+            pending = {**pending, "status": "resolved"}
+        elif intent.category not in {"general"}:
+            pending = {**pending, "status": "response_received"}
+    if intent.category == "topic_resolution":
+        if active_topic_id:
+            topic_history.append({"message_id": active_topic_id, "status": "resolved", "started_at": "", "ended_at": timestamp})
+        active_topic_status = "resolved"
+        pending = {**pending, "status": "resolved"} if pending else None
+    elif track_topic and intent.category not in {"follow_up", "general"}:
+        if active_topic_id and active_topic_id != user_message_id:
+            topic_history.append({"message_id": active_topic_id, "status": "superseded", "started_at": "", "ended_at": timestamp})
+        active_topic_id = user_message_id
+        active_topic_status = "active"
+    if assistant_asked_clarification and assistant_message_id and active_topic_id:
+        pending = {"message_id": assistant_message_id, "topic_message_id": active_topic_id,
+                   "asked_at": timestamp, "status": "awaiting_response"}
+    next_pending_ids = prior.get("pending_question_ids", [])
+    if pending_question_ids is not None:
+        next_pending_ids = list(dict.fromkeys(item for item in pending_question_ids if isinstance(item, str) and 0 < len(item) <= 64))[:10]
+    return {
+        "schema_version": 2, "active_topic_message_id": active_topic_id,
+        "active_topic_status": active_topic_status, "topic_history": topic_history[-12:],
+        "pending_clarification": pending, "pending_question_ids": next_pending_ids,
+        "last_turn": {"user_message_id": user_message_id, "assistant_message_id": assistant_message_id,
+                      "intent": intent.category, "intent_confidence": intent.confidence,
+                      "decision": decision.action, "occurred_at": timestamp,
+                      "conversation_text_is_lcr_evidence": False, "lcr_write_permitted": False},
+    }
+
+
+def load_session_dialogue_state(db: Any, session: Any, *, person_id: str, caregiver_id: str) -> tuple[dict[str, Any], str | None]:
+    """Load state and its pending question only inside the authenticated session scope."""
+    from app.models.collaboration import ConversationMessage, ConversationSession
+
+    state = load_dialogue_state(session.dialogue_state_json)
+    pending = state.get("pending_clarification")
+    if not isinstance(pending, dict) or pending.get("status") != "awaiting_response":
+        return state, None
+    row = db.query(ConversationMessage).join(
+        ConversationSession, ConversationMessage.session_id == ConversationSession.id
+    ).filter(
+        ConversationMessage.id == pending.get("message_id"),
+        ConversationMessage.role == "assistant",
+        ConversationSession.id == str(session.id),
+        ConversationSession.person_id == str(person_id),
+        ConversationSession.caregiver_id == str(caregiver_id),
+    ).first()
+    return state, (row.content or "").strip()[:600] if row is not None else None
+
+
+def build_dialogue_policy_envelope(intent: Any, decision: Any, state: Mapping[str, Any], pending_text: str | None) -> dict[str, Any]:
+    """Build the provider-neutral turn instruction from backend-owned state."""
+    pending = state.get("pending_clarification")
+    return {
+        "intent": intent.category,
+        "intent_confidence": intent.confidence,
+        "intent_rule": intent.matched_rule,
+        "decision": decision.action,
+        "decision_rationale": decision.rationale,
+        "ask_saved_question": decision.ask_saved_question,
+        "clarification_policy": (
+            "ask_one_backend_approved_question"
+            if decision.ask_saved_question
+            else "ask_one_only_if_an_essential_detail_is_missing"
+        ),
+        "preserve_uncertainty": decision.preserve_uncertainty,
+        "active_topic_status": state.get("active_topic_status"),
+        "pending_clarification_status": pending.get("status") if isinstance(pending, dict) else "none",
+        "pending_clarification_text": pending_text,
+        "do_not_repeat_pending_question": bool(
+            pending_text and isinstance(pending, dict) and pending.get("status") == "awaiting_response"
+        ),
+        "lcr_write_permitted": False,
+        "conversation_text_is_lcr_evidence": False,
+    }
+
+
+def persist_dialogue_state(
+    session: Any, *, intent: Any, decision: Any, user_message_id: str,
+    assistant_message_id: str, timestamp: str, track_topic: bool,
+    pending_question_ids: Sequence[str] | None, assistant_asked_clarification: bool,
+) -> dict[str, Any]:
+    """Stage state in the caller's transaction; caller owns commit and rollback."""
+    state = advance_dialogue_state(
+        load_dialogue_state(session.dialogue_state_json),
+        intent=intent, decision=decision, user_message_id=user_message_id,
+        timestamp=timestamp, track_topic=track_topic,
+        pending_question_ids=pending_question_ids,
+        assistant_message_id=assistant_message_id,
+        assistant_asked_clarification=assistant_asked_clarification,
+    )
+    session.dialogue_state_json = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
+    return state
