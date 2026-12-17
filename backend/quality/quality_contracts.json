@@ -476,7 +476,8 @@
         "longitudinal_conflicts_preserve_reporter_distinction_without_account_identifiers",
         "semantic_relationship_candidates_are_source_backed_review_prompts_not_established_facts",
         "semantic_relationship_context_excludes_dependency_blocked_or_retired_sources",
-        "semantic_relationship_context_requires_authenticated_person_scope"
+        "semantic_relationship_context_requires_authenticated_person_scope",
+        "multi_week_trajectory_bounds_are_preserved_in_companion_context"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -610,6 +611,9 @@
         ],
         "semantic_relationship_context_requires_authenticated_person_scope": [
           "backend/tests/test_companion_phase4_context.py::test_semantic_relationship_context_connects_reports_without_promoting_them_to_facts"
+        ],
+        "multi_week_trajectory_bounds_are_preserved_in_companion_context": [
+          "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits"
         ]
       },
       "uncovered_failure_modes": []
