@@ -2788,3 +2788,49 @@ def test_pending_clarification_is_reused_in_next_turn_without_repeating_the_ques
         session = db.query(ConversationSession).filter_by(id=session_id).one()
         state = json.loads(session.dialogue_state_json)
         assert state["pending_clarification"]["status"] == "response_received"
+
+
+
+def test_explicit_topic_switch_persists_superseded_topic_history(monkeypatch):
+    suffix = uuid.uuid4().hex[:10]
+    client = TestClient(app)
+    created = _new_anonymous(client, f"Topic switch recipient {suffix}")
+    person_id = created["person"]["id"]
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    captured = []
+
+    def fake_qwen(base, model, messages, options=None, audit_context=None):
+        captured.append(messages)
+        return "I can help with that."
+
+    monkeypatch.setattr(collaboration, "_ollama_url", lambda: ("http://qwen.test", "qwen-test"))
+    monkeypatch.setattr(collaboration, "_ollama_chat", fake_qwen)
+
+    first = client.post(
+        "/api/v1/conversation/message",
+        headers=headers,
+        json={"person_id": person_id, "text": "I noticed she was unsteady this morning."},
+    )
+    assert first.status_code == 200, first.text
+    session_id = first.json()["session_id"]
+    with Session() as db:
+        session = db.query(ConversationSession).filter_by(id=session_id).one()
+        first_state = json.loads(session.dialogue_state_json)
+        first_topic_id = first_state["active_topic_message_id"]
+
+    second = client.post(
+        "/api/v1/conversation/message",
+        headers=headers,
+        json={
+            "person_id": person_id,
+            "session_id": session_id,
+            "text": "I have a different question about her meals.",
+        },
+    )
+    assert second.status_code == 200, second.text
+    with Session() as db:
+        session = db.query(ConversationSession).filter_by(id=session_id).one()
+        state = json.loads(session.dialogue_state_json)
+        assert state["active_topic_message_id"] != first_topic_id
+        assert state["topic_history"][-1]["message_id"] == first_topic_id
+        assert state["topic_history"][-1]["status"] == "superseded"
