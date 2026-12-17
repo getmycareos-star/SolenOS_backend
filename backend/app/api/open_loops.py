@@ -1608,6 +1608,7 @@ def cancel_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
     if loop.status in TERMINAL_STATES:
         raise HTTPException(status_code=409, detail="Loop is already terminal")
     had_dependency_review = loop.dependency_review_required
+    dependency_review_cleared = False
     if had_dependency_review and has_unresolved_care_dependency_reassessment(
         db,
         person_id=person_id,
@@ -1618,7 +1619,7 @@ def cancel_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
             # Cancellation is an explicit rejection of this still-active
             # responsibility after its source changed. Supersede the stale
             # consumer review so it cannot remain in the caregiver's open view.
-            record_care_dependency_reassessment_review(
+            review_result = record_care_dependency_reassessment_review(
                 db,
                 person_id=person_id,
                 dependent_type="open_loop_record",
@@ -1628,6 +1629,7 @@ def cancel_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
                 review_rationale=payload.text,
                 refresh_prerequisite_revision_vector=True,
             )
+            dependency_review_cleared = review_result.get("status") != "no_pending_reassessment"
         except Exception as exc:
             raise HTTPException(
                 status_code=409,
@@ -1646,7 +1648,7 @@ def cancel_loop(loop_id: str, payload: EvidenceAction, request: Request, db: Ses
         db, loop, "cancelled", before, payload.evidence, payload.idempotency_key,
         event_context={
             "cancelled_not_resolved": True,
-            "dependency_review_cleared": had_dependency_review,
+            "dependency_review_cleared": dependency_review_cleared,
         },
     )
     _reconcile_dependency_descendants(db, person_id, caregiver_id, loop.id)
