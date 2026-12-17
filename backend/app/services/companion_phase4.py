@@ -1908,6 +1908,120 @@ def build_longitudinal_care_context_line(
     )
 
 
+
+def build_person_understanding_context_line(
+    *,
+    person_id: str,
+    shared_lcr_context: dict[str, Any] | None,
+) -> str | None:
+    """Serialize the existing Person Understanding projection for Companion.
+
+    This is a derived, read-only orientation layer. Its status and evidence
+    coverage travel with it; it never replaces source records or the LCR.
+    """
+    context = shared_lcr_context if isinstance(shared_lcr_context, dict) else {}
+    retrieval_contract = context.get("retrieval_contract")
+    if not isinstance(retrieval_contract, dict) or str(retrieval_contract.get("person_scope") or "") != str(person_id):
+        return None
+    raw = context.get("person_understanding")
+    if not isinstance(raw, dict) or str(raw.get("person_id") or "") != str(person_id):
+        return None
+    try:
+        from app.services.lcr_context import _prompt_safe_person_understanding
+        safe = _prompt_safe_person_understanding(raw)
+    except (ImportError, AttributeError, TypeError, ValueError):
+        return None
+    if not isinstance(safe, dict) or safe.get("status") in {None, "unknown", "unavailable"}:
+        return None
+
+    wellbeing = safe.get("wellbeing_intelligence") if isinstance(safe.get("wellbeing_intelligence"), dict) else {}
+    wellbeing["observations"] = [
+        item for item in wellbeing.get("observations", [])[:5] if isinstance(item, dict)
+    ]
+    wellbeing["patterns"] = [
+        {
+            **item,
+            "records": [
+                row for row in (item.get("records") or [])[:2] if isinstance(row, dict)
+            ],
+            "evidence_ids": list(item.get("evidence_ids") or [])[:4],
+        }
+        for item in wellbeing.get("patterns", [])[:3]
+        if isinstance(item, dict)
+    ]
+    wellbeing["interpretation_limit"] = str(wellbeing.get("interpretation_limit") or "")[:200]
+
+    functional = safe.get("functional_ability_intelligence") if isinstance(safe.get("functional_ability_intelligence"), dict) else {}
+    functional_profiles = []
+    supporting_source_ids: list[str] = []
+    for profile in (functional.get("profiles") or [])[:3]:
+        if not isinstance(profile, dict):
+            continue
+        compact = {
+            key: profile.get(key)
+            for key in (
+                "activity", "activity_label", "baseline", "current", "change",
+                "change_basis", "observations_compared", "preserved_ability_observed",
+                "potential_support_gap", "review_flags", "evidence_ids",
+            )
+            if key in profile
+        }
+        compact["evidence_ids"] = list(compact.get("evidence_ids") or [])[:4]
+        functional_profiles.append(compact)
+        for source_id in compact["evidence_ids"]:
+            if str(source_id) not in supporting_source_ids:
+                supporting_source_ids.append(str(source_id))
+    functional = {
+        "status": functional.get("status", "unknown"),
+        "retrieval_status": functional.get("retrieval_status", "unknown"),
+        "history_complete": functional.get("history_complete", False),
+        "history_truncated": functional.get("history_truncated", True),
+        "currentness_check_complete": functional.get("currentness_check_complete", False),
+        "profiles": functional_profiles,
+        "overall_interpretation": str(functional.get("overall_interpretation") or "")[:240],
+        "unobserved_activities_are_unknown": functional.get("unobserved_activities_are_unknown", True),
+        "causation_assessed": False,
+    }
+
+    for observation in wellbeing.get("observations", []):
+        for source_id in (observation.get("evidence_ids") or []):
+            value = str(source_id)
+            if value and value not in supporting_source_ids:
+                supporting_source_ids.append(value)
+    dimensions = safe.get("dimensions") if isinstance(safe.get("dimensions"), dict) else {}
+    quality = safe.get("quality") if isinstance(safe.get("quality"), dict) else {}
+    record = {
+        "projection_status": safe.get("status"),
+        "engine_version": safe.get("engine_version"),
+        "policy_version": safe.get("policy_version"),
+        "source_snapshot_sha256": safe.get("source_snapshot_sha256"),
+        "dimensions": dimensions,
+        "wellbeing_intelligence": wellbeing,
+        "functional_ability_intelligence": functional,
+        "relationships": safe.get("relationships") if isinstance(safe.get("relationships"), dict) else {},
+        "quality": quality,
+        "supporting_source_ids": supporting_source_ids[:20],
+        "dependency_manifest_status": (
+            (raw.get("dependency_manifest") or {}).get("status")
+            if isinstance(raw.get("dependency_manifest"), dict) else "unknown"
+        ),
+        "interpretation_limit": (
+            "This is SolenOS's derived summary of the person-scoped care record. "
+            "Use the dated source records as the evidence. A partial or unknown dimension "
+            "does not mean the person is stable or has no needs. Functional and wellbeing "
+            "patterns are not diagnoses, predictions or proof of causation."
+        ),
+    }
+    return (
+        "Person Understanding projection (derived context; canonical LCR records remain authoritative): "
+        + json.dumps({
+            "source_type": "person_understanding_context",
+            "source_id": "person-understanding-projection",
+            "record": record,
+        }, ensure_ascii=False, separators=(",", ":"), default=str)
+    )
+
+
 def build_companion_phase4_context_lines(
     *,
     db: Any,
@@ -1955,6 +2069,10 @@ def build_companion_phase4_context_lines(
         person_id=str(person_id),
         shared_lcr_context=shared_lcr_context,
     )
+    person_understanding_line = build_person_understanding_context_line(
+        person_id=str(person_id),
+        shared_lcr_context=shared_lcr_context,
+    )
     voice_status = (
         "explicit_person_attributed_records_found" if voice_records
         else "no_explicit_person_attributed_preference_or_wish_found_in_retrieved_context"
@@ -1972,6 +2090,7 @@ def build_companion_phase4_context_lines(
     )
     lines = [
         *([longitudinal_context_line] if longitudinal_context_line else []),
+        *([person_understanding_line] if person_understanding_line else []),
         "Companion question intent and Person's Voice retrieval boundary: " + json.dumps({
             "source_type": "person_voice_context",
             "record": {
