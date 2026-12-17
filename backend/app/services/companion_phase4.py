@@ -1825,7 +1825,7 @@ def build_longitudinal_care_context_line(
             "record_id", "source_type", "field", "attribute", "content",
             "event_time", "event_day", "event_time_precision", "event_timezone",
             "recorded_at", "reporter_attributed", "epistemic_status", "information_status",
-            "chronology_order", "interpretation_limit",
+            "source_status", "confidence", "chronology_order", "interpretation_limit",
         ),
     )
     for item in evidence:
@@ -1925,8 +1925,10 @@ def build_longitudinal_care_context_line(
                     for key, value in row.items()
                     if key in {
                         "record_id", "source_type", "attribute", "content",
-                        "event_day", "event_time", "event_time_precision", "event_timezone", "recorded_at", "chronology_order", "epistemic_status",
-                        "information_status", "reporter_attributed", "reporter_label",
+                        "event_day", "event_time", "event_time_precision", "event_timezone",
+                        "recorded_at", "chronology_order", "epistemic_status",
+                        "information_status", "source_status", "confidence",
+                        "interpretation_limit", "reporter_attributed", "reporter_label",
                     }
                 }
                 for row in supporting[:3] if isinstance(row, dict)
