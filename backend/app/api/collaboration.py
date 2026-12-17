@@ -4032,6 +4032,45 @@ def _humanize_model_context_line(line: str) -> str:
             for item in (record.get("multi_day_trajectory_candidates") or [])[:3]
             if isinstance(item, dict)
         ]
+        direction_descriptions = {
+            "explicitly_reported_improvement": (
+                "Reports explicitly describe improvement on more than one event day."
+            ),
+            "explicitly_reported_worsening": (
+                "Reports explicitly describe worsening on more than one event day."
+            ),
+            "mixed_or_uncertain": (
+                "The recorded direction is mixed or uncertain."
+            ),
+            "not_established": (
+                "The wording does not establish a direction of change."
+            ),
+        }
+        direction_basis_descriptions = {
+            "same_explicit_direction_on_multiple_event_days": (
+                "The same direction was stated explicitly on multiple event days."
+            ),
+            "conflicting_explicit_direction_wording": (
+                "Different direction words were recorded; no single direction is selected."
+            ),
+            "insufficient_explicit_direction_evidence": (
+                "There is not enough explicit direction wording across separate days."
+            ),
+        }
+        for trajectory in record["multi_day_trajectory_candidates"]:
+            direction = str(trajectory.get("direction") or "not_established")
+            trajectory["direction"] = direction_descriptions.get(
+                direction, direction_descriptions["not_established"]
+            )
+            basis = str(trajectory.get("direction_basis") or "")
+            if basis:
+                trajectory["direction_basis"] = direction_basis_descriptions.get(
+                    basis, "Direction is based only on explicit wording in dated reports."
+                )
+            trajectory["status"] = (
+                "Observations from different care areas were recorded in the same bounded time window. "
+                "This grouping does not establish that they are related."
+            )
         record["recorded_conflicts"] = _clean_rows(
             record.get("recorded_conflicts"),
             (
