@@ -11,7 +11,7 @@ import app.main as main_module
 from app.core.database import Base, SessionLocal as DefaultSessionLocal, get_db
 from app.main import app
 from app.models.care import Evidence, Correction
-from app.models.care_continuity import CareDependencyReassessment
+from app.models.care_continuity import CareDependencyReassessment, CareStateRevision
 from app.models.open_loop import OpenLoopRecord
 from app.models.open_loop_intelligence import OpenLoopIntelligence
 
@@ -1002,6 +1002,22 @@ def test_correction_invalidated_registered_action_requires_explicit_review_befor
         )
         db.add(correction)
         db.flush()
+        db.add_all([
+            CareStateRevision(
+                person_id=session["person"]["id"],
+                target_type="care_events",
+                target_id="event-action-review",
+                revision_number=1,
+                change_kind="created",
+            ),
+            CareStateRevision(
+                person_id=session["person"]["id"],
+                target_type="care_events",
+                target_id="event-action-review",
+                revision_number=2,
+                change_kind="corrected",
+            ),
+        ])
         db.add(CareDependencyReassessment(
             id="reassessment-action-review",
             person_id=session["person"]["id"],
@@ -1015,7 +1031,13 @@ def test_correction_invalidated_registered_action_requires_explicit_review_befor
                 {"record_type": "care_event", "record_id": "event-action-review"},
                 {"record_type": "action", "record_id": action["id"]},
             ],
-            prerequisite_revision_vector=[],
+            prerequisite_revision_vector=[{
+                "record_type": "care_event",
+                "record_id": "event-action-review",
+                "revision_table": "care_events",
+                "revision_number": 1,
+                "revision_status": "known",
+            }],
             outcome_status="review_required",
             reason_code="prerequisite_corrected",
         ))
