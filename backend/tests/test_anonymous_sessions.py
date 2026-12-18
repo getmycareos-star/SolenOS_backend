@@ -1000,17 +1000,11 @@ def test_revoking_anonymous_session_is_durable_audited_and_preserves_care_record
 
 
 
-def test_consent_survives_database_engine_restart_and_is_visible_to_another_instance(tmp_path):
-    """Exercise durable consent across independent engines on PostgreSQL in CI.
-
-    Local runs use a file-backed SQLite database. TEST_POSTGRES_URL switches the
-    exact same acceptance, preference, withdrawal, and audit assertions to PostgreSQL.
-    """
+def test_consent_survives_database_engine_restart_and_is_visible_to_another_instance():
+    """Exercise durable consent across independent engines in an isolated PostgreSQL schema."""
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
     from app.models.collaboration import ConsentRecord
-
-    import os
 
     # Reuse this module's isolated PostgreSQL schema across independent
     # engines so the restart assertion never creates or drops public tables.
