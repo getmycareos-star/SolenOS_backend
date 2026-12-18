@@ -11,7 +11,6 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, get_db
 from app.models.collaboration import CommunityPost, ConversationMessage, EvidenceUpload
@@ -24,15 +23,17 @@ from app.models.ai_output_governance import AISafetyCheck
 main_module = importlib.import_module("app.main")
 app = main_module.app
 _test_postgres_url = os.environ.get("TEST_POSTGRES_URL")
-engine = (
-    create_engine(_test_postgres_url, pool_pre_ping=True)
-    if _test_postgres_url
-    else create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
+if not _test_postgres_url:
+    raise RuntimeError(
+        "TEST_POSTGRES_URL is required for frontend contract integration tests; "
+        "SQLite fallback is intentionally disabled."
     )
-)
+if not _test_postgres_url.startswith(("postgresql://", "postgresql+")):
+    raise RuntimeError(
+        "Frontend contract integration tests require PostgreSQL via TEST_POSTGRES_URL."
+    )
+
+engine = create_engine(_test_postgres_url, pool_pre_ping=True)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
