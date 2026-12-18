@@ -6,7 +6,6 @@ import importlib
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 from app.core.database import Base, get_db
 from app.models.ai_output_governance import AIOutputLCRDecision, AIOutputLCRProposal
 from app.models.care_continuity import CareAssertion
@@ -20,11 +19,9 @@ collaboration = importlib.import_module("app.api.collaboration")
 care_updates = importlib.import_module("app.services.companion_care_updates")
 app = main_module.app
 _test_postgres_url = os.environ.get("TEST_POSTGRES_URL")
-engine = (
-    create_engine(_test_postgres_url, pool_pre_ping=True)
-    if _test_postgres_url
-    else create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-)
+if not _test_postgres_url or not _test_postgres_url.startswith(("postgresql://", "postgresql+")):
+    raise RuntimeError("Companion care-update integration tests require PostgreSQL via TEST_POSTGRES_URL.")
+engine = create_engine(_test_postgres_url, pool_pre_ping=True)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

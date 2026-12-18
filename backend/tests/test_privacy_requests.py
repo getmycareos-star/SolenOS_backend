@@ -5,33 +5,26 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import app.main as main_module
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
 
 TEST_POSTGRES_URL = os.getenv("TEST_POSTGRES_URL")
-if TEST_POSTGRES_URL:
-    # Use a module-owned schema, never DROP public: the full backend suite
-    # shares one migrated PostgreSQL service with other integration modules.
-    TEST_SCHEMA = "privacy_requests_" + uuid.uuid4().hex[:12]
-    admin_engine = create_engine(TEST_POSTGRES_URL, pool_pre_ping=True)
-    with admin_engine.begin() as connection:
-        connection.exec_driver_sql(f'CREATE SCHEMA "{TEST_SCHEMA}"')
-    engine = create_engine(
-        TEST_POSTGRES_URL,
-        pool_pre_ping=True,
-        connect_args={"options": f"-csearch_path={TEST_SCHEMA},public"},
-    )
-else:
-    TEST_SCHEMA = None
-    admin_engine = None
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
+if not TEST_POSTGRES_URL or not TEST_POSTGRES_URL.startswith(("postgresql://", "postgresql+")):
+    raise RuntimeError("Privacy request integration tests require PostgreSQL via TEST_POSTGRES_URL.")
+
+# Use a module-owned schema, never DROP public: the full backend suite
+# shares one migrated PostgreSQL service with other integration modules.
+TEST_SCHEMA = "privacy_requests_" + uuid.uuid4().hex[:12]
+admin_engine = create_engine(TEST_POSTGRES_URL, pool_pre_ping=True)
+with admin_engine.begin() as connection:
+    connection.exec_driver_sql(f'CREATE SCHEMA "{TEST_SCHEMA}"')
+engine = create_engine(
+    TEST_POSTGRES_URL,
+    pool_pre_ping=True,
+    connect_args={"options": f"-csearch_path={TEST_SCHEMA},public"},
+)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

@@ -6,7 +6,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import app.main as main_module
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
@@ -14,17 +13,10 @@ from app.main import app
 
 pytestmark = pytest.mark.session_security
 
-# CI can run the session-security fixture against PostgreSQL. Local runs
-# retain in-memory SQLite unless TEST_POSTGRES_URL is explicitly set.
 _test_database_url = os.environ.get("TEST_POSTGRES_URL")
-if _test_database_url:
-    engine = create_engine(_test_database_url)
-else:
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
+if not _test_database_url or not _test_database_url.startswith(("postgresql://", "postgresql+")):
+    raise RuntimeError("Anonymous-session integration tests require PostgreSQL via TEST_POSTGRES_URL.")
+engine = create_engine(_test_database_url, pool_pre_ping=True)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

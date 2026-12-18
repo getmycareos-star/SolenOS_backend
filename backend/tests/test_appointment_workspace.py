@@ -8,7 +8,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import app.main as main_module
 import app.api.appointment_workspace as appointment_workspace
@@ -26,15 +25,9 @@ from app.models.open_loop import OpenLoopRecord
 from app.models.open_loop_intelligence import OpenLoopIntelligence
 
 _test_postgres_url = os.environ.get("TEST_POSTGRES_URL")
-engine = (
-    create_engine(_test_postgres_url, pool_pre_ping=True)
-    if _test_postgres_url
-    else create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-)
+if not _test_postgres_url or not _test_postgres_url.startswith(("postgresql://", "postgresql+")):
+    raise RuntimeError("Appointment workspace integration tests require PostgreSQL via TEST_POSTGRES_URL.")
+engine = create_engine(_test_postgres_url, pool_pre_ping=True)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

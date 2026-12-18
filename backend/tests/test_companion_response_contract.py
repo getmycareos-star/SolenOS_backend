@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.pool import StaticPool
 from contextlib import nullcontext
 from zoneinfo import ZoneInfo
 
@@ -37,15 +36,9 @@ main_module = importlib.import_module("app.main")
 collaboration = importlib.import_module("app.api.collaboration")
 app = main_module.app
 _test_postgres_url = os.environ.get("TEST_POSTGRES_URL")
-engine = (
-    create_engine(_test_postgres_url, pool_pre_ping=True)
-    if _test_postgres_url
-    else create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-)
+if not _test_postgres_url or not _test_postgres_url.startswith(("postgresql://", "postgresql+")):
+    raise RuntimeError("Companion response contract tests require PostgreSQL via TEST_POSTGRES_URL.")
+engine = create_engine(_test_postgres_url, pool_pre_ping=True)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

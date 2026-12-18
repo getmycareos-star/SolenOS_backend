@@ -6,7 +6,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Column, DateTime, ForeignKey, String, Table, Text, create_engine, func
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import app.main as main_module
 import app.api.daily_care_intelligence as daily_qwen
@@ -64,15 +63,9 @@ def test_daily_care_prompt_keeps_a_source_record_when_coverage_metadata_is_dense
 
 
 _test_postgres_url = os.environ.get("TEST_POSTGRES_URL")
-engine = (
-    create_engine(_test_postgres_url, pool_pre_ping=True)
-    if _test_postgres_url
-    else create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-)
+if not _test_postgres_url or not _test_postgres_url.startswith(("postgresql://", "postgresql+")):
+    raise RuntimeError("Daily Care integration tests require PostgreSQL via TEST_POSTGRES_URL.")
+engine = create_engine(_test_postgres_url, pool_pre_ping=True)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
