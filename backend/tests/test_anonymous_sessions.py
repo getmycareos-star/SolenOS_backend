@@ -1012,17 +1012,14 @@ def test_consent_survives_database_engine_restart_and_is_visible_to_another_inst
 
     import os
 
-    # CI supplies a disposable PostgreSQL database. Local runs retain the
-    # file-backed SQLite fallback so the regression remains easy to execute.
-    database_url = os.environ.get("TEST_POSTGRES_URL")
-    if database_url:
-        engine_options = {}
-    else:
-        database_path = tmp_path / "consent-restart.sqlite3"
-        database_url = f"sqlite:///{database_path}"
-        engine_options = {"connect_args": {"check_same_thread": False}}
+    # Reuse this module's isolated PostgreSQL schema across independent
+    # engines so the restart assertion never creates or drops public tables.
+    database_url = _test_database_url
+    engine_options = {
+        "connect_args": {"options": f"-csearch_path={TEST_SCHEMA},public"}
+    }
 
-    engine_a = create_engine(database_url, **engine_options)
+    engine_a = create_engine(database_url, pool_pre_ping=True, **engine_options)
     factory_a = sessionmaker(autocommit=False, autoflush=False, bind=engine_a)
     Base.metadata.create_all(bind=engine_a)
 
@@ -1093,7 +1090,7 @@ def test_consent_survives_database_engine_restart_and_is_visible_to_another_inst
         # Dispose the first engine and create a separate engine, modelling a new
         # application process/worker with no shared Python objects or in-memory state.
         engine_a.dispose()
-        engine_b = create_engine(database_url, **engine_options)
+        engine_b = create_engine(database_url, pool_pre_ping=True, **engine_options)
         factory_b = sessionmaker(autocommit=False, autoflush=False, bind=engine_b)
         active_factory["value"] = factory_b
         main_module.SessionLocal = factory_b
