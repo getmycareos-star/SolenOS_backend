@@ -7,6 +7,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 import app.main as main_module
@@ -27,6 +28,8 @@ from app.models.open_loop_intelligence import OpenLoopIntelligence
 _test_postgres_url = os.environ.get("TEST_POSTGRES_URL")
 if not _test_postgres_url or not _test_postgres_url.startswith(("postgresql://", "postgresql+")):
     raise RuntimeError("Appointment workspace integration tests require PostgreSQL via TEST_POSTGRES_URL.")
+if make_url(_test_postgres_url).host not in {"localhost", "127.0.0.1", "::1"}:
+    raise RuntimeError("Integration tests refuse non-local PostgreSQL hosts to prevent production database writes.")
 engine = create_engine(_test_postgres_url, pool_pre_ping=True)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

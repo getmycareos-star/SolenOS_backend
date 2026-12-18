@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 import app.main as main_module
@@ -16,6 +17,8 @@ pytestmark = pytest.mark.session_security
 _test_database_url = os.environ.get("TEST_POSTGRES_URL")
 if not _test_database_url or not _test_database_url.startswith(("postgresql://", "postgresql+")):
     raise RuntimeError("Anonymous-session integration tests require PostgreSQL via TEST_POSTGRES_URL.")
+if make_url(_test_database_url).host not in {"localhost", "127.0.0.1", "::1"}:
+    raise RuntimeError("Integration tests refuse non-local PostgreSQL hosts to prevent production database writes.")
 engine = create_engine(_test_database_url, pool_pre_ping=True)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

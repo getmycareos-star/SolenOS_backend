@@ -4,6 +4,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 import app.main as main_module
@@ -13,6 +14,8 @@ from app.main import app
 TEST_POSTGRES_URL = os.getenv("TEST_POSTGRES_URL")
 if not TEST_POSTGRES_URL or not TEST_POSTGRES_URL.startswith(("postgresql://", "postgresql+")):
     raise RuntimeError("Privacy request integration tests require PostgreSQL via TEST_POSTGRES_URL.")
+if make_url(TEST_POSTGRES_URL).host not in {"localhost", "127.0.0.1", "::1"}:
+    raise RuntimeError("Integration tests refuse non-local PostgreSQL hosts to prevent production database writes.")
 
 # Use a module-owned schema, never DROP public: the full backend suite
 # shares one migrated PostgreSQL service with other integration modules.

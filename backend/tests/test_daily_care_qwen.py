@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Column, DateTime, ForeignKey, String, Table, Text, create_engine, func
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 import app.main as main_module
@@ -65,6 +66,8 @@ def test_daily_care_prompt_keeps_a_source_record_when_coverage_metadata_is_dense
 _test_postgres_url = os.environ.get("TEST_POSTGRES_URL")
 if not _test_postgres_url or not _test_postgres_url.startswith(("postgresql://", "postgresql+")):
     raise RuntimeError("Daily Care integration tests require PostgreSQL via TEST_POSTGRES_URL.")
+if make_url(_test_postgres_url).host not in {"localhost", "127.0.0.1", "::1"}:
+    raise RuntimeError("Integration tests refuse non-local PostgreSQL hosts to prevent production database writes.")
 engine = create_engine(_test_postgres_url, pool_pre_ping=True)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
