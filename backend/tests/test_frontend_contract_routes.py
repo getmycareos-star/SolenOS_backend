@@ -31,10 +31,10 @@ if not _test_postgres_url:
     )
 if not _test_postgres_url.startswith(("postgresql://", "postgresql+")):
     raise RuntimeError(
-if make_url(_test_postgres_url).host not in {"localhost", "127.0.0.1", "::1"}:
-    raise RuntimeError("Integration tests refuse non-local PostgreSQL hosts to prevent production database writes.")
         "Frontend contract integration tests require PostgreSQL via TEST_POSTGRES_URL."
     )
+if make_url(_test_postgres_url).host not in {"localhost", "127.0.0.1", "::1"}:
+    raise RuntimeError("Integration tests refuse non-local PostgreSQL hosts to prevent production database writes.")
 
 engine = create_engine(_test_postgres_url, pool_pre_ping=True)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
