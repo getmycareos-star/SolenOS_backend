@@ -19,7 +19,12 @@ if not _test_database_url or not _test_database_url.startswith(("postgresql://",
     raise RuntimeError("Anonymous-session integration tests require PostgreSQL via TEST_POSTGRES_URL.")
 if make_url(_test_database_url).host not in {"localhost", "127.0.0.1", "::1"}:
     raise RuntimeError("Integration tests refuse non-local PostgreSQL hosts to prevent production database writes.")
-engine = create_engine(_test_database_url, pool_pre_ping=True)
+TEST_SCHEMA = "anonymous_sessions_" + uuid.uuid4().hex[:12]
+admin_engine = create_engine(_test_database_url, pool_pre_ping=True)
+with admin_engine.begin() as connection:
+    connection.exec_driver_sql(f'CREATE SCHEMA "{TEST_SCHEMA}"')
+engine_options = {"connect_args": {"options": f"-csearch_path={TEST_SCHEMA},public"}}
+engine = create_engine(_test_database_url, pool_pre_ping=True, **engine_options)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
@@ -42,6 +47,13 @@ def teardown_function():
     main_module.SessionLocal = DefaultSessionLocal
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
+
+
+def teardown_module():
+    engine.dispose()
+    with admin_engine.begin() as connection:
+        connection.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{TEST_SCHEMA}" CASCADE')
+    admin_engine.dispose()
 
 
 def create_session(client, person_name):

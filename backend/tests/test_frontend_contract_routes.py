@@ -1,4 +1,5 @@
 import base64
+import uuid
 import json
 import importlib
 import os
@@ -36,7 +37,15 @@ if not _test_postgres_url.startswith(("postgresql://", "postgresql+")):
 if make_url(_test_postgres_url).host not in {"localhost", "127.0.0.1", "::1"}:
     raise RuntimeError("Integration tests refuse non-local PostgreSQL hosts to prevent production database writes.")
 
-engine = create_engine(_test_postgres_url, pool_pre_ping=True)
+TEST_SCHEMA = "frontend_contract_routes_" + uuid.uuid4().hex[:12]
+admin_engine = create_engine(_test_postgres_url, pool_pre_ping=True)
+with admin_engine.begin() as connection:
+    connection.exec_driver_sql(f'CREATE SCHEMA "{TEST_SCHEMA}"')
+engine = create_engine(
+    _test_postgres_url,
+    pool_pre_ping=True,
+    connect_args={"options": f"-csearch_path={TEST_SCHEMA},public"},
+)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
@@ -46,6 +55,13 @@ def override_db():
         yield db
     finally:
         db.close()
+
+
+def teardown_module():
+    engine.dispose()
+    with admin_engine.begin() as connection:
+        connection.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{TEST_SCHEMA}" CASCADE')
+    admin_engine.dispose()
 
 
 def make_text_pdf(text: str) -> bytes:
