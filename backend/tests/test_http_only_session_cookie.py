@@ -11,6 +11,7 @@ import app.main as main_module
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
 from app.models.anonymous_session import AnonymousSession
+from app.models.session_upload_capability import SessionUploadCapability
 
 
 engine = create_engine(
@@ -315,6 +316,16 @@ def test_document_upload_capability_is_single_use_and_restricted_to_upload_route
     assert capability["purpose"] == "single_document_upload"
     assert capability["expires_in_seconds"] == 120
     upload_token = capability["upload_token"]
+    second_capability_response = client.post(
+        "/api/v1/sessions/document-upload-capability",
+        headers={
+            "Authorization": "Bearer cookie-session",
+            "Origin": TRUSTED_ORIGIN,
+            "Sec-Fetch-Site": "same-origin",
+        },
+    )
+    assert second_capability_response.status_code == 201, second_capability_response.text
+    second_upload_token = second_capability_response.json()["upload_token"]
 
     # The same opaque capability is not a session credential and cannot be
     # used to read session identity or any other protected API.
@@ -338,6 +349,14 @@ def test_document_upload_capability_is_single_use_and_restricted_to_upload_route
     assert uploaded.status_code == 201, uploaded.text
     assert uploaded.json()["persisted"] is True
 
+    second_upload = client.post(
+        "/api/v1/upload",
+        headers={"Authorization": f"Bearer {second_upload_token}"},
+        data=upload_data,
+        files={"file": ("care-note-second.txt", b"Second upload has distinct content.", "text/plain")},
+    )
+    assert second_upload.status_code == 201, second_upload.text
+
     replay = client.post(
         "/api/v1/upload",
         headers={"Authorization": f"Bearer {upload_token}"},
@@ -347,9 +366,11 @@ def test_document_upload_capability_is_single_use_and_restricted_to_upload_route
     assert replay.status_code == 401, replay.text
 
     with TestSessionLocal() as db:
-        row = db.query(AnonymousSession).filter_by(id=session["session_id"]).one()
-        assert row.upload_capability_hash
-        assert row.upload_capability_consumed_at is not None
+        rows = db.query(SessionUploadCapability).filter_by(
+            session_id=session["session_id"]
+        ).all()
+        assert len(rows) == 2
+        assert all(row.consumed_at is not None for row in rows)
 
 
 
