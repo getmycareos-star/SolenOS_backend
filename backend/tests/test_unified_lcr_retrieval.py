@@ -2020,6 +2020,7 @@ def test_postgres_lcr_keeps_failed_and_pending_document_extractions_visible():
                 person.id,
                 caregiver_id=caregiver.id,
                 query="What does the clinic letter say about medication?",
+                can_view_documents=True,
             )
 
         extractions = {
