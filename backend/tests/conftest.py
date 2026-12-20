@@ -443,3 +443,163 @@ def withdraw_cuaf_authorized_assertion():
         return assertion
 
     return withdraw
+
+
+@pytest.fixture
+def correct_cuaf_authorized_assertion():
+    """Correct a persisted assertion using the two-write CUAF correction grant."""
+    import uuid
+
+    from sqlalchemy import text
+
+    from app.schemas.care_continuity import CareAssertionCreate
+    from app.services.caregiver_permissions import require_caregiver_permission
+    from app.services.care_continuity import create_assertion
+    from app.services.cuaf import record_caregiver_authored_operation
+
+    def correct(
+        db,
+        previous_assertion,
+        *,
+        person_id,
+        caregiver_id,
+        field,
+        asserted_value,
+        source_label,
+        source_text,
+        subject_type=None,
+        subject_id=None,
+        assertion_kind=None,
+        source_context=None,
+        evidence_ids=None,
+        source_event_id=None,
+        source_message_id=None,
+        source_conversation_id=None,
+        source_proposal_id=None,
+        event_time_text=None,
+        observed_at=None,
+        review_after_days=None,
+        epistemic_state="reported",
+        assertion_status="accepted",
+        recorded_at=None,
+        prevalidated_scope=False,
+    ):
+        person_id = str(person_id)
+        caregiver_id = str(caregiver_id)
+        bound_person = db.info.get("scal_person_id")
+        bound_caregiver = db.info.get("scal_caregiver_id")
+        if bound_person is None and bound_caregiver is None:
+            if prevalidated_scope:
+                db.info["scal_person_id"] = person_id
+                db.info["scal_caregiver_id"] = caregiver_id
+                db.execute(
+                    text(
+                        "SELECT set_config('app.current_person_id', :person_id, true), "
+                        "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                    ),
+                    {"person_id": person_id, "caregiver_id": caregiver_id},
+                )
+            else:
+                require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+        elif (str(bound_person), str(bound_caregiver)) != (person_id, caregiver_id):
+            if not prevalidated_scope or db.info.get("scal_request_bound"):
+                raise AssertionError("A request-bound test session cannot switch caregiver scopes")
+            db.info["scal_person_id"] = person_id
+            db.info["scal_caregiver_id"] = caregiver_id
+            db.execute(
+                text(
+                    "SELECT set_config('app.current_person_id', :person_id, true), "
+                    "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                ),
+                {"person_id": person_id, "caregiver_id": caregiver_id},
+            )
+        db.info["cuaf_enforcement_enabled"] = True
+
+        subject_type = str(subject_type or previous_assertion.subject_type)
+        subject_id = str(subject_id or previous_assertion.subject_id)
+        assertion_kind = str(assertion_kind or previous_assertion.assertion_kind)
+        evidence_ids = list(evidence_ids or [])
+        replacement_id = str(uuid.uuid4())
+        approved_payload = {
+            "previous_assertion_id": str(previous_assertion.id),
+            "expected_asserted_value": str(previous_assertion.asserted_value),
+            "expected_assertion_status": str(previous_assertion.assertion_status),
+            "subject_type": subject_type,
+            "subject_id": subject_id,
+            "field": field,
+            "assertion_kind": assertion_kind,
+            "asserted_value": asserted_value,
+            "source_event_id": source_event_id,
+            "source_message_id": source_message_id,
+            "source_conversation_id": source_conversation_id,
+            "source_proposal_id": source_proposal_id,
+            "evidence_ids": evidence_ids,
+            "epistemic_state": epistemic_state,
+            "assertion_status": assertion_status,
+            "event_time_text": event_time_text,
+            "source_kind": "caregiver_report",
+            "is_baseline": False,
+        }
+        action_args = {
+            "person_id": person_id,
+            "caregiver_id": caregiver_id,
+            "channel": "integration_test",
+            "intent": "correct_test_assertion",
+            "operation": "lcr.assertion.correct",
+            "source_text": "Synthetic integration fixture caregiver correction.",
+            "payload": approved_payload,
+            "idempotency_key": "test-fixture-assertion-correction:" + uuid.uuid4().hex,
+            "context_status": "retrieved_partial",
+            "execute_now": False,
+        }
+        record_caregiver_authored_operation(db, **action_args)
+        previous_assertion.assertion_status = "superseded"
+        previous_assertion.updated_by_caregiver_id = caregiver_id
+        db.flush()
+
+        replacement_payload = CareAssertionCreate(
+            person_id=person_id,
+            subject_type=subject_type,
+            subject_id=subject_id,
+            field=field,
+            assertion_kind=assertion_kind,
+            epistemic_state=epistemic_state,
+            asserted_value=asserted_value,
+            source_event_id=source_event_id,
+            source_label=source_label,
+            source_text=source_text,
+            evidence_ids=evidence_ids,
+            observed_at=observed_at,
+            review_after_days=review_after_days,
+            created_by_caregiver_id=caregiver_id,
+            updated_by_caregiver_id=caregiver_id,
+            source_conversation_id=source_conversation_id,
+            source_message_id=source_message_id,
+            source_proposal_id=source_proposal_id,
+            event_time_text=event_time_text,
+        )
+        replacement = create_assertion(
+            db,
+            replacement_payload,
+            commit=False,
+            source_context=source_context,
+            assertion_status=assertion_status,
+        )
+        replacement.id = replacement_id
+        if recorded_at is not None:
+            replacement.recorded_at = recorded_at
+        db.flush()
+        record_caregiver_authored_operation(
+            db,
+            **{
+                **action_args,
+                "execute_now": True,
+                "result": {
+                    "previous_assertion_id": str(previous_assertion.id),
+                    "assertion_id": replacement_id,
+                },
+            },
+        )
+        return replacement
+
+    return correct
