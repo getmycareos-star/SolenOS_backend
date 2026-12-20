@@ -34,9 +34,9 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_id = f"pue-functional-person-{suffix}"
-    foreign_person_id = f"pue-functional-foreign-{suffix}"
-    caregiver_id = f"pue-functional-caregiver-{suffix}"
+    person_id = str(uuid.uuid4())
+    foreign_person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).replace(microsecond=0)
     passage = "Caregiver recorded the person's dressing assistance."
 
@@ -50,7 +50,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 relationship="family",
                 person_id=person_id,
             )
-            foreign_caregiver_id = f"pue-functional-foreign-caregiver-{suffix}"
+            foreign_caregiver_id = str(uuid.uuid4())
             foreign_caregiver = Caregiver(
                 id=foreign_caregiver_id,
                 name="Foreign functional caregiver",
@@ -647,9 +647,9 @@ def test_postgres_same_time_functional_reports_remain_conflicting_after_fresh_se
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_id = f"functional-conflict-person-{suffix}"
-    caregiver_a_id = f"functional-conflict-caregiver-a-{suffix}"
-    caregiver_b_id = f"functional-conflict-caregiver-b-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_a_id = str(uuid.uuid4())
+    caregiver_b_id = str(uuid.uuid4())
     occurred = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
     try:
         with SessionLocal() as db:
@@ -745,8 +745,8 @@ def test_postgres_only_returns_qualified_activity_specific_baselines():
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_id = f"functional-baseline-person-{suffix}"
-    caregiver_id = f"functional-baseline-caregiver-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
     now = datetime(2026, 12, 6, tzinfo=timezone.utc)
     evidence_id = f"functional-baseline-evidence-{suffix}"
     retired_evidence_id = f"functional-baseline-retired-evidence-{suffix}"
@@ -834,8 +834,8 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_id = f"functional-derived-baseline-person-{suffix}"
-    caregiver_id = f"functional-derived-baseline-caregiver-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
     now = datetime(2026, 12, 6, tzinfo=timezone.utc)
     historical = [
         datetime(2026, 9, 1, 8, tzinfo=timezone.utc),
@@ -1024,7 +1024,7 @@ def test_functional_retrieval_reports_currentness_failure_separately_from_histor
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_id = f"pue-currentness-person-{suffix}"
+    person_id = str(uuid.uuid4())
     try:
         with SessionLocal() as db:
             db.add(Person(id=person_id, name="Currentness failure fixture"))
