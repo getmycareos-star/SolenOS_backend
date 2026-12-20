@@ -3753,7 +3753,8 @@ def _collect_full_lcr_context_pages(
                     True if page_status in {"failed", "partial", "unsearchable", "unavailable_schema", "unavailable_scope"}
                     else bool(page_source.get("caregiver_has_more"))
                 )
-            source["pages_fetched"] = int(source.get("pages_fetched") or 1) + 1
+            if page_status not in {"failed", "partial", "unsearchable", "unavailable_schema", "unavailable_scope"}:
+                source["pages_fetched"] = int(source.get("pages_fetched") or 1) + 1
             source["candidate_count"] = page_source.get(
                 "candidate_count", source.get("candidate_count")
             )
