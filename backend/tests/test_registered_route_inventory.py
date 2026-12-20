@@ -104,3 +104,58 @@ def test_resource_family_classifier_covers_sensitive_domains_without_authorizing
     assert _resource_family("/api/v1/security-incidents") == "security_operations"
     assert _resource_family("/api/v1/privacy/requests") == "privacy"
     assert _resource_family("/api/v1/learning-events/{person_id}") == "learning_or_feedback"
+
+
+
+def test_every_registered_operation_has_an_explicit_authentication_perimeter_class():
+    inventory = build_inventory()
+    allowed = {
+        "public_health_probe",
+        "legacy_handler_bearer",
+        "workflow_credential",
+        "privacy_reviewer_credential",
+        "explicit_public_allowlist",
+        "anonymous_session_bootstrap",
+        "share_token_bootstrap",
+        "share_token_read",
+        "global_bearer_session_middleware",
+        "legacy_route_manual_boundary",
+        "non_api_route_manual_boundary",
+    }
+    assert inventory["routes"]
+    for route in inventory["routes"]:
+        auth = route["authentication"]
+        assert auth["boundary_class"] in allowed, (route["method"], route["endpoint"], auth)
+        assert auth["requires_operation_authorization_review"] is True
+        if auth["boundary_class"] in {
+            "public_health_probe",
+            "legacy_handler_bearer",
+            "workflow_credential",
+            "privacy_reviewer_credential",
+            "explicit_public_allowlist",
+            "anonymous_session_bootstrap",
+            "share_token_bootstrap",
+            "share_token_read",
+        }:
+            assert auth["exception_reason"], (route["method"], route["endpoint"])
+        else:
+            assert auth["exception_reason"] is None
+
+
+def test_authentication_exception_classification_is_not_an_operation_permission_grant():
+    from scripts.export_registered_routes import (
+        _authentication_boundary_class,
+        _authentication_exception_reason,
+    )
+
+    boundary = _authentication_boundary_class("/api/v1/sessions/anonymous", "POST")
+    assert boundary == "anonymous_session_bootstrap"
+    assert _authentication_exception_reason(
+        "/api/v1/sessions/anonymous", "POST", boundary
+    )
+    # All classifications require the separate operation-level SCAL review.
+    inventory = build_inventory()
+    assert all(
+        route["authentication"]["requires_operation_authorization_review"] is True
+        for route in inventory["routes"]
+    )
