@@ -1,0 +1,100 @@
+"""Cross-session Companion memory retrieval and prompt-selection contracts."""
+from types import SimpleNamespace
+import json
+
+from app.api.collaboration import (
+    _build_companion_conversation_context_line,
+    _context_query_with_history,
+    _context_record_refs,
+    _humanize_model_context_line,
+)
+
+
+def test_retrieval_query_uses_more_than_eight_prior_caregiver_messages():
+    prior = [
+        SimpleNamespace(role="user", content=f"Earlier caregiver topic {index}: sleep and appetite")
+        for index in range(20, 0, -1)
+    ]
+    prior.insert(3, SimpleNamespace(role="assistant", content="ASSISTANT_ONLY_WORDING"))
+    query = _context_query_with_history("What about that?", prior)
+
+    assert "Earlier caregiver topic 20" in query
+    assert "Earlier caregiver topic 9" in query
+    assert "ASSISTANT_ONLY_WORDING" not in query
+    assert query.count("Earlier caregiver topic") == 20
+
+
+def test_companion_digest_includes_more_than_six_relevant_caregiver_messages():
+    items = [
+        {
+            "id": f"caregiver-message-{index}",
+            "role": "user",
+            "content": f"Caregiver discussion {index}: appetite and sleep context.",
+            "recorded_at": f"2026-12-{index:02d}T09:00:00+00:00",
+            "retrieval_score": 100 - index if index < 4 else 1,
+            "matched_query_terms": ["appetite"],
+            "matched_expansion_terms": [],
+            "retrieval_reasons": ["cross_session_lexical_match"],
+        }
+        for index in range(1, 13)
+    ]
+
+    line, included_count = _build_companion_conversation_context_line(items)
+
+    assert line is not None
+    assert included_count > 6
+    rendered = _humanize_model_context_line(line)
+    assert rendered.count("Caregiver discussion") == included_count
+    assert "conversation context only" in rendered
+    assert "not care evidence" in rendered
+    assert _context_record_refs([line]) == []
+
+
+def test_conversation_digest_preserves_query_match_inside_long_message():
+    content = "Opening context that is not the requested topic. " * 12
+    content += "The caregiver specifically said appetite has been lower after lunch. "
+    content += "Closing context that should not replace the relevant excerpt."
+
+    line, count = _build_companion_conversation_context_line([{
+        "id": "long-message",
+        "role": "user",
+        "content": content,
+        "recorded_at": "2026-12-18T10:00:00+00:00",
+        "retrieval_score": 10,
+        "matched_query_terms": ["appetite"],
+        "matched_expansion_terms": [],
+    }])
+
+    assert count == 1
+    rendered = _humanize_model_context_line(line)
+    assert "appetite has been lower" in rendered
+    assert rendered.startswith("Earlier caregiver dialogue")
+    assert len(rendered) <= 2100
+
+
+def test_longitudinal_prompt_renders_more_than_six_historical_caregiver_reports():
+    evidence = [
+        {
+            "source_type": "events",
+            "content": f"Caregiver historical report number {index}.",
+            "event_day": f"2026-12-{index:02d}",
+            "epistemic_status": "reported",
+            "information_status": "caregiver_report",
+            "reporter_attributed": True,
+        }
+        for index in range(1, 13)
+    ]
+    line = "Longitudinal care understanding: " + json.dumps({
+        "source_type": "longitudinal_care_understanding",
+        "record": {
+            "retrieved_historical_evidence": evidence,
+            "projection_status": "available",
+            "current_message_is_lcr_evidence": False,
+        },
+    })
+
+    rendered = _humanize_model_context_line(line)
+
+    assert rendered.count("Caregiver historical report number") == 12
+    assert "caregiver-attributed" in rendered
+    assert "2026-12-12" in rendered
