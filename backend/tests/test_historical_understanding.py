@@ -1794,6 +1794,41 @@ def test_multi_week_trajectory_uses_adjacent_event_gaps_not_total_fourteen_day_s
     assert trajectory["causation_established"] is False
 
 
+def test_direction_sequence_keeps_earliest_and_latest_days_when_bounded():
+    rows = []
+    for index in range(20):
+        day = index + 1
+        rows.append({
+            "id": f"direction-{day}",
+            "event_type": "sleep" if index % 2 == 0 else "appetite",
+            "status": "recorded",
+            "title": "Mum is getting better." if index % 2 == 0 else "Mum is getting worse.",
+            "description": "Mum is getting better." if index % 2 == 0 else "Mum is getting worse.",
+            "subject_type": "person",
+            "subject_id": "person-a",
+            "occurred_at": f"2026-12-{day:02d}T08:00:00+00:00",
+            "occurred_at_precision": "exact",
+            "occurred_at_timezone": "UTC",
+            "recorded_at": f"2026-12-{day:02d}T09:00:00+00:00",
+        })
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": rows}},
+    })
+    trajectory = result["trajectory_candidates"][0]
+    sequence = trajectory["direction_sequence"]
+    assert trajectory["direction_sequence_count"] == 20
+    assert trajectory["direction_sequence_truncated"] is True
+    assert len(sequence) == 12
+    assert [item["event_day"] for item in sequence] == [
+        "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04",
+        "2026-12-05", "2026-12-06", "2026-12-15", "2026-12-16",
+        "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20",
+    ]
+
+
 def test_trajectory_direction_requires_explicit_wording_on_multiple_event_days():
     def project(day_one, day_two):
         rows = [
