@@ -652,10 +652,7 @@ def list_evidence(
         if item.get("type") in {"document", "medication_photo", "care_photo"}:
             blob_exists = (
                 db.query(EvidenceUpload.evidence_id)
-                .filter(
-                    EvidenceUpload.evidence_id == row.id,
-                    EvidenceUpload.person_id == person_id,
-                )
+                .filter(EvidenceUpload.evidence_id == row.id)
                 .first()
                 is not None
             )
