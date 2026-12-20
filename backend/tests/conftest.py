@@ -244,6 +244,7 @@ def create_cuaf_authorized_assertion():
         epistemic_state="reported",
         assertion_status="reported",
         recorded_at=None,
+        is_baseline=False,
         prevalidated_scope=False,
     ):
         person_id = str(person_id)
@@ -327,6 +328,7 @@ def create_cuaf_authorized_assertion():
             "assertion_status": assertion_status,
             "event_time_text": event_time_text,
             "source_kind": "caregiver_report",
+            "is_baseline": bool(is_baseline),
         }
         action_key = "test-fixture-assertion:" + uuid.uuid4().hex
         action_args = {
@@ -351,6 +353,8 @@ def create_cuaf_authorized_assertion():
         )
         if assertion_id is not None:
             assertion.id = str(assertion_id)
+        if is_baseline:
+            assertion.is_baseline = True
         if recorded_at is not None:
             assertion.recorded_at = recorded_at
         db.flush()
