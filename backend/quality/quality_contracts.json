@@ -541,7 +541,8 @@
         "response_adaptation_uses_only_explicit_reports_and_preferences",
         "information_need_is_not_misclassified_as_capacity_failure",
         "provider_neutral_response_strategy_is_enforced_before_persistence",
-        "emotional_continuity_scans_full_bounded_retrieval_before_prompt_selection"
+        "emotional_continuity_scans_full_bounded_retrieval_before_prompt_selection",
+        "mixed_negated_and_current_caregiver_clauses_are_scoped_independently"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -681,7 +682,8 @@
         "backend/tests/test_caregiver_understanding.py::test_explicit_reduced_interaction_preference_is_preserved_without_capacity_report",
         "backend/tests/test_response_length_policy.py::test_response_strategy_validator_enforces_question_and_list_limits",
         "backend/tests/test_conversation_orchestrator.py::test_dialogue_envelope_carries_response_strategy_without_serializing_length_policy",
-        "backend/tests/test_companion_conversation_memory.py::test_emotional_continuity_uses_full_bounded_retrieval_not_only_prompt_selected_messages"
+        "backend/tests/test_companion_conversation_memory.py::test_emotional_continuity_uses_full_bounded_retrieval_not_only_prompt_selected_messages",
+        "backend/tests/test_caregiver_continuity_memory.py::test_negated_or_past_first_mention_does_not_hide_later_current_self_report"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -1012,6 +1014,9 @@
         ],
         "emotional_continuity_scans_full_bounded_retrieval_before_prompt_selection": [
           "backend/tests/test_companion_conversation_memory.py::test_emotional_continuity_uses_full_bounded_retrieval_not_only_prompt_selected_messages"
+        ],
+        "mixed_negated_and_current_caregiver_clauses_are_scoped_independently": [
+          "backend/tests/test_caregiver_continuity_memory.py::test_negated_or_past_first_mention_does_not_hide_later_current_self_report"
         ]
       },
       "uncovered_failure_modes": []
