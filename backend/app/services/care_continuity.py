@@ -522,7 +522,17 @@ def _enforce_cuaf_care_assertion_mutations(session: Session, flush_context, inst
         )
 
 
-def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool = True, source_context: dict | None = None, assertion_status: str = "reported") -> CareAssertion:
+def create_assertion(
+    db: Session,
+    payload: CareAssertionCreate,
+    *,
+    commit: bool = True,
+    source_context: dict | None = None,
+    assertion_status: str = "reported",
+    assertion_id: str | None = None,
+    recorded_at: datetime | None = None,
+    is_baseline: bool | None = None,
+) -> CareAssertion:
     """Store every report; create/update unresolved conflict metadata without selecting a winner."""
     cuaf_permit = None
     if getattr(db, "info", {}).get("cuaf_enforcement_enabled"):
@@ -576,6 +586,15 @@ def create_assertion(db: Session, payload: CareAssertionCreate, *, commit: bool 
             "source_observation_recorded_at": source_observation.recorded_at.isoformat() if source_observation.recorded_at else None,
         })
     assertion_data = effective_payload.model_dump(exclude={"source_observation_id"})
+    # Internal-only metadata overrides used by controlled persistence fixtures
+    # and replay paths. They are not exposed in the request schema and must be
+    # applied before the CUAF-authorized INSERT is flushed.
+    if assertion_id is not None:
+        assertion_data["id"] = str(assertion_id)
+    if recorded_at is not None:
+        assertion_data["recorded_at"] = recorded_at
+    if is_baseline is not None:
+        assertion_data["is_baseline"] = bool(is_baseline)
     assertion = CareAssertion(**assertion_data)
     if effective_source_context:
         assertion.source_context = effective_source_context
