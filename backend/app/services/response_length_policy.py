@@ -389,6 +389,7 @@ def resolve_companion_response_strategy(
     interaction_signals=(),
     interaction_mode: str = "answer",
     question_budget: int = 1,
+    sentence_limit: int | None = None,
     communication_style: str | None = None,
 ) -> dict:
     """Resolve a deterministic, provider-neutral Companion response contract.
@@ -465,6 +466,11 @@ def resolve_companion_response_strategy(
             )
 
     max_questions = 0 if critical or pause else max(0, min(int(question_budget), 1))
+    max_sentences = (
+        max(1, min(int(sentence_limit), 2))
+        if isinstance(sentence_limit, int) and not isinstance(sentence_limit, bool)
+        else 2 if current_low_capacity else None
+    )
     max_list_items = 0 if pause else 2 if reduced_load else 5
     max_optional_steps = 0 if pause else 1 if reduced_load else 2
     information_need = adaptation.get("offer_explanation_when_information_need_reported") is True
@@ -475,6 +481,7 @@ def resolve_companion_response_strategy(
         "length_preference": selected_length,
         "interaction_density": "reduced" if reduced_load else "standard",
         "max_questions": max_questions,
+        "max_sentences": max_sentences,
         "max_list_items": max_list_items,
         "max_optional_steps": max_optional_steps,
         "no_forced_workflow": bool(
@@ -510,6 +517,17 @@ def response_strategy_violations(text: str, strategy: dict | None) -> list[str]:
     max_questions = strategy.get("max_questions", 1)
     if isinstance(max_questions, int) and text.count("?") > max_questions:
         violations.append("question_budget_exceeded")
+    max_sentences = strategy.get("max_sentences")
+    if isinstance(max_sentences, int) and not isinstance(max_sentences, bool):
+        sentence_text = re.sub(
+            r"\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc)\.",
+            lambda match: match.group(0).replace(".", "§"),
+            text,
+            flags=re.I,
+        )
+        sentence_count = len(re.findall(r"[.!?](?:[\"'”’)]*)?(?=\s|$)", sentence_text))
+        if sentence_count > max_sentences:
+            violations.append("sentence_budget_exceeded")
     list_items = len(re.findall(r"(?m)^\s*(?:[-*•]|\d+[.)])\s+", text))
     max_list_items = strategy.get("max_list_items", 5)
     if isinstance(max_list_items, int) and list_items > max_list_items:
@@ -524,6 +542,10 @@ def render_companion_response_strategy(strategy: dict | None) -> str:
     instructions = [
         f"Interaction mode: {strategy.get('mode', 'answer')}.",
         f"Ask no more than {strategy.get('max_questions', 1)} question(s).",
+        (
+            f"Use no more than {strategy['max_sentences']} sentences."
+            if isinstance(strategy.get("max_sentences"), int) else ""
+        ),
         f"Use no more than {strategy.get('max_list_items', 5)} list items.",
         f"Offer no more than {strategy.get('max_optional_steps', 2)} optional next step(s).",
     ]

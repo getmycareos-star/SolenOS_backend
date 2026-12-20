@@ -13027,6 +13027,7 @@ async def companion_message(
             interaction_signals=getattr(turn_intent, "interaction_signals", ()),
             interaction_mode=getattr(turn_intent, "interaction_mode", "answer"),
             question_budget=getattr(turn_intent, "interaction_question_budget", 1),
+            sentence_limit=getattr(turn_intent, "interaction_sentence_limit", None),
             communication_style=caregiver_prompt_context.get("communication_style"),
         )
         response_length_policy = response_strategy["length_policy"]

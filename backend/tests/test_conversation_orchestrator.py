@@ -959,6 +959,7 @@ def test_dialogue_envelope_carries_response_strategy_without_serializing_length_
         response_strategy={
             "mode": "low_demand_support",
             "max_questions": 1,
+            "max_sentences": 2,
             "max_list_items": 2,
             "lcr_write_permitted": False,
             "length_policy": object(),
@@ -967,6 +968,7 @@ def test_dialogue_envelope_carries_response_strategy_without_serializing_length_
     assert envelope["response_strategy"] == {
         "mode": "low_demand_support",
         "max_questions": 1,
+        "max_sentences": 2,
         "max_list_items": 2,
         "lcr_write_permitted": False,
     }

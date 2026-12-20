@@ -506,3 +506,32 @@ def test_response_strategy_validator_enforces_question_and_list_limits():
     assert response_strategy_violations("One question? Fine.", strategy) == []
     assert response_strategy_violations("First? Second?", strategy) == ["question_budget_exceeded"]
     assert response_strategy_violations("- One\n- Two\n- Three", strategy) == ["list_density_exceeded"]
+
+
+def test_low_capacity_response_strategy_enforces_sentence_limit_from_turn_policy():
+    from app.services.conversation_orchestrator import classify_turn_intent
+    from app.services.response_length_policy import resolve_companion_response_strategy, response_strategy_violations
+
+    intent = classify_turn_intent("I'm exhausted. I can't do much more.")
+    base = resolve_response_length_policy("I'm exhausted. I can't do much more.")
+    strategy = resolve_companion_response_strategy(
+        base,
+        {},
+        interaction_signals=intent.interaction_signals,
+        interaction_mode=intent.interaction_mode,
+        question_budget=intent.interaction_question_budget,
+        sentence_limit=intent.interaction_sentence_limit,
+    )
+    assert strategy["max_sentences"] == 2
+    assert response_strategy_violations("That sounds exhausting. We can keep this simple.", strategy) == []
+    assert response_strategy_violations(
+        "That sounds exhausting. You have done a lot. We can keep this simple.",
+        strategy,
+    ) == ["sentence_budget_exceeded"]
+
+
+def test_sentence_budget_does_not_split_common_titles_or_abbreviations():
+    from app.services.response_length_policy import response_strategy_violations
+
+    strategy = {"max_questions": 1, "max_sentences": 2, "max_list_items": 5}
+    assert response_strategy_violations("Dr. Lee can explain this. You can ask for clarification.", strategy) == []
