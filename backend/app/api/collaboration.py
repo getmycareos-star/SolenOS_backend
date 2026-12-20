@@ -98,6 +98,9 @@ from app.services.qwen_gateway import (
     qwen_runtime_status,
     qwen_chat as qwen_workflow_chat,
 )
+# Legacy read-only support endpoint still uses the Qwen gateway directly.
+# Keep its historical local name explicit; Companion itself uses the provider-neutral orchestrator.
+qwen_chat = qwen_workflow_chat
 from app.services.conversation_provider import get_conversation_provider, get_conversation_model_label
 from app.services.conversation_orchestrator import (
     classify_turn_intent, decide_dialogue, has_active_retrieved_conflict, retrieval_is_complete,
