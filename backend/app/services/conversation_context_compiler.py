@@ -92,14 +92,23 @@ def compile_conversation_context(
         reserve_notice = len(empty_context_notice) + len(truncation_notice)
     else:
         reserve_notice = len(empty_context_notice)
-    for line in normalized_lines:
+    selected_indices: list[int] = []
+    for index, line in enumerate(normalized_lines):
         candidate_cost = len(line) + (1 if selected else 0)
         if used + candidate_cost + reserve_notice > max_chars:
-            break
+            # A single oversized candidate must not starve later, smaller
+            # evidence lines. Keep scanning while preserving source order.
+            continue
         selected.append(line)
+        selected_indices.append(index)
         used += candidate_cost
 
-    omitted = len(normalized_lines) - len(selected)
+    selected_index_set = set(selected_indices)
+    omitted_indices = [
+        index for index in range(len(normalized_lines))
+        if index not in selected_index_set
+    ]
+    omitted = len(omitted_indices)
     truncated = bool(receipt["context_truncated_before_compilation"] or omitted)
     body = "\n".join(selected) if selected else "No matching authorized care-record context was retrieved."
     if truncated:
@@ -113,6 +122,8 @@ def compile_conversation_context(
         "selected_line_count": len(selected),
         "candidate_line_count": len(normalized_lines),
         "omitted_line_count": omitted,
+        "selected_line_indices": selected_indices,
+        "omitted_line_indices": omitted_indices,
         "context_chars": len(rendered),
         "max_chars": max_chars,
         "context_truncated": truncated,

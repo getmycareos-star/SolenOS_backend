@@ -113,3 +113,24 @@ def test_context_compiler_preserves_cross_session_dialogue_coverage():
     assert "conversation_history" in result.rendered_text
     assert "selected_for_answer" in result.rendered_text
     assert result.manifest["conversation_history"] == dialogue_coverage
+
+def test_context_compiler_skips_oversized_candidate_and_keeps_later_fitting_evidence():
+    oversized = "EARLY-LARGE-CANDIDATE-" + ("detail " * 75)
+    later_one = "LATER-SOURCE-A: caregiver-reported sleep change."
+    later_two = "LATER-SOURCE-B: event date remains unknown."
+    result = compile_conversation_context(
+        caregiver_message="What changed?",
+        retrieval_coverage={"retrieval_completeness": "partial"},
+        evidence_lines=[oversized, later_one, later_two],
+        max_chars=800,
+    )
+
+    assert len(result.rendered_text) <= 800
+    assert oversized not in result.rendered_text
+    assert later_one in result.rendered_text
+    assert later_two in result.rendered_text
+    assert result.manifest["selected_line_indices"] == [1, 2]
+    assert result.manifest["omitted_line_indices"] == [0]
+    assert result.manifest["selected_line_count"] == 2
+    assert result.manifest["omitted_line_count"] == 1
+    assert result.rendered_text.index(later_one) < result.rendered_text.index(later_two)

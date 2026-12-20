@@ -599,7 +599,8 @@
         "backend/tests/test_companion_conversation_memory.py::test_companion_dialogue_digest_deduplicates_and_spreads_context_across_sessions",
         "backend/tests/test_companion_conversation_memory.py::test_retrieval_query_prioritizes_newest_prior_caregiver_topics",
         "backend/tests/test_companion_conversation_memory.py::test_durable_active_topic_is_prioritized_before_recent_query_terms",
-        "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_discloses_incomplete_archive_coverage"
+        "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_discloses_incomplete_archive_coverage",
+        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_skips_oversized_candidate_and_keeps_later_fitting_evidence"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -618,7 +619,8 @@
           "backend/tests/test_companion_response_contract.py::test_lcr_context_ranking_balances_conflicts_gaps_questions_and_outcomes"
         ],
         "partial_retrieval": [
-          "backend/tests/test_companion_response_contract.py::test_history_page_failure_cannot_be_reported_as_a_complete_projection"
+          "backend/tests/test_companion_response_contract.py::test_history_page_failure_cannot_be_reported_as_a_complete_projection",
+          "backend/tests/test_conversation_context_compiler.py::test_context_compiler_skips_oversized_candidate_and_keeps_later_fitting_evidence"
         ],
         "model_unavailable": [
           "backend/tests/test_companion_response_contract.py::test_companion_uses_source_grounded_history_when_qwen_returns_http_unavailable"
