@@ -219,8 +219,7 @@ def test_postgres_document_upload_extraction_retry_persistence_and_person_isolat
     suffix = uuid.uuid4().hex
     person_a = f"doc-pg-person-a-{suffix}"
     person_b = f"doc-pg-person-b-{suffix}"
-    caregiver_a = f"doc-pg-caregiver-a-{suffix}"
-    caregiver_b = f"doc-pg-caregiver-b-{suffix}"
+    caregiver_a = str(uuid.uuid4())
     evidence_id = f"doc-pg-evidence-{suffix}"
     original = b"Care note: breakfast was mostly uneaten. Follow-up was requested."
     digest = hashlib.sha256(original).hexdigest()
@@ -326,7 +325,7 @@ def test_postgres_interrupted_pdf_tail_is_persisted_as_unprocessed(monkeypatch):
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-pg-tail-person-{suffix}"
-    caregiver_id = f"doc-pg-tail-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     writer = PdfWriter()
     for _ in range(4):
         writer.add_blank_page(width=612, height=792)
@@ -392,7 +391,7 @@ def test_postgres_interrupted_pdf_retry_resumes_only_missing_pages(monkeypatch):
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-pg-resume-person-{suffix}"
-    caregiver_id = f"doc-pg-resume-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     writer = PdfWriter()
     for _ in range(4):
         writer.add_blank_page(width=612, height=792)
@@ -690,7 +689,7 @@ def test_postgres_document_upload_commits_evidence_and_intake_job_atomically(mon
     originating_request_id = f"document-upload-request-{suffix}"
     monkeypatch.setattr(collaboration_module, "current_request_id", lambda: originating_request_id)
     person_id = f"doc-atomic-person-{suffix}"
-    caregiver_id = f"doc-atomic-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     try:
         with Session() as db:
             db.add(Person(id=person_id, name="Atomic document fixture"))
@@ -759,7 +758,7 @@ def test_postgres_document_deletion_erases_original_and_uncommitted_extraction()
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-delete-person-{suffix}"
-    caregiver_id = f"doc-delete-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     try:
         with Session() as db:
             db.add(Person(id=person_id, name="Document deletion fixture"))
@@ -912,7 +911,7 @@ def test_postgres_matching_extracted_text_suggests_but_does_not_link_different_f
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-text-match-person-{suffix}"
-    caregiver_id = f"doc-text-match-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     source_text = (
         "[Page 1 OCR]\nHospital discharge summary. Follow-up appointment in two weeks. "
         "Caregiver should confirm the current medication instructions with the pharmacist."
@@ -999,8 +998,7 @@ def test_postgres_document_deletion_refuses_to_orphan_another_caregivers_saved_o
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-shared-output-person-{suffix}"
-    uploader_id = f"doc-shared-output-uploader-{suffix}"
-    other_caregiver_id = f"doc-shared-output-other-{suffix}"
+    uploader_id = str(uuid.uuid4())
     try:
         with Session() as db:
             db.add(Person(id=person_id, name="Shared output deletion fixture"))
@@ -1206,7 +1204,7 @@ def test_postgres_exact_duplicate_detection_ignores_deleted_and_other_type_sourc
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-duplicate-scope-person-{suffix}"
-    caregiver_id = f"doc-duplicate-scope-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     raw = ("same bytes, distinct evidence lifecycle " + suffix).encode("utf-8")
     try:
         with Session() as db:
@@ -1256,8 +1254,7 @@ def test_postgres_exact_duplicate_documents_reuse_one_lcr_assertion():
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-duplicate-person-{suffix}"
-    caregiver_id = f"doc-duplicate-caregiver-{suffix}"
-    other_caregiver_id = f"doc-duplicate-other-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     source_quote = "The follow-up clinic review is recommended."
     original_bytes = (source_quote + " " + suffix).encode("utf-8")
     try:
@@ -1334,7 +1331,7 @@ def test_postgres_accepted_document_follow_up_is_persisted_once_and_not_booked()
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-followup-person-{suffix}"
-    caregiver_id = f"doc-followup-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     quote = "The patient should have a follow-up clinic review within two weeks."
     raw = (quote + " " + suffix).encode("utf-8")
     try:
@@ -1404,7 +1401,7 @@ def test_postgres_document_status_reports_queued_upload_without_claiming_process
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-status-person-{suffix}"
-    caregiver_id = f"doc-status-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     try:
         with Session() as db:
             db.add(Person(id=person_id, name="Document status fixture"))
@@ -1613,7 +1610,7 @@ def test_postgres_transient_page_failure_is_counted_and_eventually_stops_retryin
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-page-retry-person-{suffix}"
-    caregiver_id = f"doc-page-retry-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     calls = {"count": 0}
     timeout_marker = "[Page 1 OCR]\n[Page not processed: OCR engine error]"
 
@@ -1673,7 +1670,7 @@ def test_postgres_document_upload_compensates_external_binary_after_implicit_flu
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-flush-failure-person-{suffix}"
-    caregiver_id = f"doc-flush-failure-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     storage_key = f"ci-document-flush-failure/{suffix}"
     deleted_objects = []
     stored_evidence_ids = []
@@ -1890,8 +1887,7 @@ def test_postgres_document_upload_rolls_back_when_binary_storage_fails(monkeypat
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-storage-failure-person-{suffix}"
-    caregiver_id = f"doc-storage-failure-caregiver-{suffix}"
-
+    caregiver_id = str(uuid.uuid4())
     def fail_storage(**kwargs):
         raise ConnectionError("object storage temporarily unavailable")
 
@@ -1938,7 +1934,7 @@ def test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction(monke
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
     person_id = f"doc-stale-retry-person-{suffix}"
-    caregiver_id = f"doc-stale-retry-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     writer = PdfWriter()
     writer.add_blank_page(width=612, height=792)
     writer.add_blank_page(width=612, height=792)
