@@ -4190,20 +4190,52 @@ def _build_companion_conversation_context_line(
     retrieval_metadata = retrieval_metadata if isinstance(retrieval_metadata, dict) else {}
     archive_coverage = retrieval_metadata.get("archive_coverage")
     if not isinstance(archive_coverage, dict):
+        coverage_known = all(
+            key in retrieval_metadata
+            for key in ("candidate_count", "returned_count", "candidate_scan_complete", "has_more")
+        )
+        caregiver_coverage_known = all(
+            key in retrieval_metadata
+            for key in (
+                "caregiver_candidate_count", "caregiver_returned_count",
+                "caregiver_candidate_scan_complete", "caregiver_has_more",
+            )
+        )
         archive_coverage = {
             "candidate_count": retrieval_metadata.get("candidate_count"),
             "returned_count": retrieval_metadata.get("returned_count"),
-            "candidate_scan_complete": retrieval_metadata.get("candidate_scan_complete") is True,
-            "has_more": retrieval_metadata.get("has_more") is True,
-            "complete": bool(
+            "candidate_scan_complete": (
                 retrieval_metadata.get("candidate_scan_complete") is True
-                and not retrieval_metadata.get("has_more")
-                and int(retrieval_metadata.get("returned_count") or 0)
-                    >= int(retrieval_metadata.get("candidate_count") or 0)
+                if "candidate_scan_complete" in retrieval_metadata else None
+            ),
+            "has_more": (
+                retrieval_metadata.get("has_more") is True
+                if "has_more" in retrieval_metadata else None
+            ),
+            "complete": (
+                bool(
+                    retrieval_metadata.get("candidate_scan_complete") is True
+                    and not retrieval_metadata.get("has_more")
+                    and int(retrieval_metadata.get("returned_count") or 0)
+                        >= int(retrieval_metadata.get("candidate_count") or 0)
+                )
+                if coverage_known else None
             ),
             "caregiver_candidate_count": retrieval_metadata.get("caregiver_candidate_count"),
             "caregiver_returned_count": retrieval_metadata.get("caregiver_returned_count"),
-            "caregiver_has_more": retrieval_metadata.get("caregiver_has_more") is True,
+            "caregiver_has_more": (
+                retrieval_metadata.get("caregiver_has_more") is True
+                if "caregiver_has_more" in retrieval_metadata else None
+            ),
+            "caregiver_complete": (
+                bool(
+                    retrieval_metadata.get("caregiver_candidate_scan_complete") is True
+                    and not retrieval_metadata.get("caregiver_has_more")
+                    and int(retrieval_metadata.get("caregiver_returned_count") or 0)
+                        >= int(retrieval_metadata.get("caregiver_candidate_count") or 0)
+                )
+                if caregiver_coverage_known else None
+            ),
         }
     payload = {
         "source_type": "companion_conversation",
