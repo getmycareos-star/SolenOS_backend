@@ -365,3 +365,77 @@ def create_cuaf_authorized_assertion():
         return assertion
 
     return create
+
+
+@pytest.fixture
+def withdraw_cuaf_authorized_assertion():
+    """Withdraw an assertion through a real CUAF proposal, approval and receipt."""
+    import uuid
+
+    from sqlalchemy import text
+
+    from app.services.caregiver_permissions import require_caregiver_permission
+    from app.services.cuaf import record_caregiver_authored_operation
+
+    def withdraw(db, assertion, *, person_id, caregiver_id, prevalidated_scope=False):
+        person_id = str(person_id)
+        caregiver_id = str(caregiver_id)
+        bound_person = db.info.get("scal_person_id")
+        bound_caregiver = db.info.get("scal_caregiver_id")
+        if bound_person is None and bound_caregiver is None:
+            if prevalidated_scope:
+                db.info["scal_person_id"] = person_id
+                db.info["scal_caregiver_id"] = caregiver_id
+                db.execute(
+                    text(
+                        "SELECT set_config('app.current_person_id', :person_id, true), "
+                        "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                    ),
+                    {"person_id": person_id, "caregiver_id": caregiver_id},
+                )
+            else:
+                require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+        elif (str(bound_person), str(bound_caregiver)) != (person_id, caregiver_id):
+            if not prevalidated_scope or db.info.get("scal_request_bound"):
+                raise AssertionError("A request-bound test session cannot switch caregiver scopes")
+            db.info["scal_person_id"] = person_id
+            db.info["scal_caregiver_id"] = caregiver_id
+            db.execute(
+                text(
+                    "SELECT set_config('app.current_person_id', :person_id, true), "
+                    "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                ),
+                {"person_id": person_id, "caregiver_id": caregiver_id},
+            )
+        db.info["cuaf_enforcement_enabled"] = True
+        action_key = "test-fixture-assertion-withdrawal:" + uuid.uuid4().hex
+        action_args = {
+            "person_id": person_id,
+            "caregiver_id": caregiver_id,
+            "channel": "integration_test",
+            "intent": "withdraw_test_assertion",
+            "operation": "lcr.assertion.withdraw",
+            "source_text": "Synthetic integration fixture caregiver withdrawal.",
+            "payload": {
+                "assertion_id": str(assertion.id),
+                "expected_asserted_value": str(assertion.asserted_value),
+            },
+            "idempotency_key": action_key,
+            "context_status": "retrieved_partial",
+            "execute_now": False,
+        }
+        record_caregiver_authored_operation(db, **action_args)
+        assertion.assertion_status = "withdrawn"
+        assertion.updated_by_caregiver_id = caregiver_id
+        db.flush()
+        record_caregiver_authored_operation(
+            db,
+            **{
+                **action_args,
+                "execute_now": True,
+                "result": {"assertion_id": str(assertion.id)},
+            },
+        )
+        return assertion
+
+    return withdraw
