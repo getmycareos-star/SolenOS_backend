@@ -162,6 +162,7 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped(create_cu
                 assertion_status="caregiver_reviewed",
                 epistemic_state="reported",
                 observed_at=now - timedelta(days=8),
+                prevalidated_scope=True,
             )
             db.add(AnonymousSession(
                 id=f"behaviour-session-{suffix}", person_id=person_id,
