@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "")
+DATABASE_URL = os.environ.get("TEST_POSTGRES_URL") or os.environ.get("DATABASE_URL", "")
 def _is_local_disposable_postgres(url: str) -> bool:
     try:
         return make_url(url).host in {"localhost", "127.0.0.1", "::1"}
@@ -205,7 +205,7 @@ from app.api.document_intelligence import _existing_assertion_for_exact_document
 from app.api.document_intelligence import _persist_document_follow_up
 from app.api.document_intelligence import _persist_medication_document_conflict_question
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "")
+DATABASE_URL = os.environ.get("TEST_POSTGRES_URL") or os.environ.get("DATABASE_URL", "")
 if DATABASE_URL.startswith("postgresql+psycopg://"):
     DATABASE_URL = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
 pytestmark = pytest.mark.skipif(
