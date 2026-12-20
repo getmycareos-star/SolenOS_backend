@@ -3605,6 +3605,7 @@ def _collect_full_lcr_context_pages(
     }
     page_count = 1
     page_contexts: list[dict[str, Any]] = []
+    lcr_page_fetched = False
     retrieval_contract = (
         initial_context.get("retrieval_contract")
         if isinstance(initial_context.get("retrieval_contract"), dict) else {}
@@ -3664,6 +3665,8 @@ def _collect_full_lcr_context_pages(
         page_sources = page_context.get("sources", {}) if isinstance(page_context, dict) else {}
         page_failure_detected = False
         for name in active_source_names:
+            if name != "companion_conversation":
+                lcr_page_fetched = True
             source = merged_sources[name]
             page_source = page_sources.get(name)
             if not isinstance(page_source, dict):
@@ -3954,7 +3957,7 @@ def _collect_full_lcr_context_pages(
         "source_offsets": merged["source_offsets"],
         "retrieval_projection_complete": merged["retrieval_projection_complete"],
     }
-    if page_contexts:
+    if page_contexts and lcr_page_fetched:
         lineage = dict(merged.get("evidence_lineage") or {})
         lineage["scope_truncated"] = True
         lineage["status"] = "assessed_bounded_subset"
