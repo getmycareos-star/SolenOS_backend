@@ -243,6 +243,7 @@ def create_cuaf_authorized_assertion():
         epistemic_state="reported",
         assertion_status="reported",
         recorded_at=None,
+        prevalidated_scope=False,
     ):
         person_id = str(person_id)
         caregiver_id = str(caregiver_id)
@@ -253,9 +254,24 @@ def create_cuaf_authorized_assertion():
         bound_person = db.info.get("scal_person_id")
         bound_caregiver = db.info.get("scal_caregiver_id")
         if bound_person is None and bound_caregiver is None:
-            require_caregiver_permission(
-                db, person_id, caregiver_id, "correct_records",
-            )
+            if prevalidated_scope:
+                # Retrieval-only fixtures may not create a membership table.
+                # Bind their synthetic tenant explicitly, but still obtain a
+                # real CUAF proposal, approval, and one-use database write receipt.
+                from sqlalchemy import text
+                db.info["scal_person_id"] = person_id
+                db.info["scal_caregiver_id"] = caregiver_id
+                db.execute(
+                    text(
+                        "SELECT set_config('app.current_person_id', :person_id, true), "
+                        "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                    ),
+                    {"person_id": person_id, "caregiver_id": caregiver_id},
+                )
+            else:
+                require_caregiver_permission(
+                    db, person_id, caregiver_id, "correct_records",
+                )
         elif (
             str(bound_person) != person_id
             or str(bound_caregiver) != caregiver_id
