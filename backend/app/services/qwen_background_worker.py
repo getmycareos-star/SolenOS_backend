@@ -571,15 +571,7 @@ def _daily_capture_candidate_source_text(
 def _require_worker_permission_or_cancel(db, job: QwenBackgroundJob, permission: str, lease_state: dict) -> bool:
     """Revalidate a queued job's authority and cancel it after membership revocation."""
     try:
-        try:
-            job_context = json.loads(job.context_text or "{}")
-        except (TypeError, ValueError, json.JSONDecodeError):
-            job_context = {}
-        originating_request_id = (
-            str(job_context.get("originating_request_id"))
-            if isinstance(job_context, dict) and job_context.get("originating_request_id")
-            else None
-        )
+        originating_request_id = _job_originating_request_id(job)
         require_caregiver_permission(
             db, str(job.person_id), str(job.caregiver_id), permission,
             request_id=originating_request_id,
