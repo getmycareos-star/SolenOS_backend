@@ -2194,6 +2194,7 @@
         "dependency_cycle_or_limit_claimed_complete",
         "cross_person_dependency_included_or_identifier_leaked",
         "dependent_assessment_treated_current_from_timestamp_only",
+        "assessment_predates_source_change",
         "incomplete_impact_does_not_queue_all_dependents",
         "postgres_correction_receipt_idempotent_recovery",
         "correction_invalidates_later_delta_replay",
