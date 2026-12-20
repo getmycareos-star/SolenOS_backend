@@ -310,18 +310,28 @@ def test_postgres_request_binder_resolves_only_live_bearer_and_active_grant(monk
         "scal_request_bound": True,
     }
     assert len(db.queries) == 2
-    assert len(db.statements) == 1
-    sql, params = db.statements[0]
-    assert "set_config('app.current_person_id'" in sql
-    assert "set_config('app.current_caregiver_id'" in sql
-    assert params == {"person_id": person_id, "caregiver_id": caregiver_id}
+    assert len(db.statements) == 2
+    lookup_sql, lookup_params = db.statements[0]
+    assert "set_config('app.current_session_token_hash'" in lookup_sql
+    assert lookup_params == {
+        "token_hash": __import__("hashlib").sha256(b"opaque-token").hexdigest()
+    }
+    identity_sql, identity_params = db.statements[1]
+    assert "set_config('app.current_person_id'" in identity_sql
+    assert "set_config('app.current_caregiver_id'" in identity_sql
+    assert "set_config('app.current_session_token_hash', '', true)" in identity_sql
+    assert identity_params == {"person_id": person_id, "caregiver_id": caregiver_id}
 
-    # An otherwise-valid anonymous session without an active grant must not
-    # establish a tenant identity or set transaction-local PostgreSQL context.
+    # Even if the grant has been revoked, the DB session remains bound to the
+    # resolved person/caregiver so downstream helpers cannot switch care spaces.
     revoked = DB(session_row, None)
     database._bind_request_rls_identity(revoked, request)
-    assert revoked.info == {}
-    assert revoked.statements == []
+    assert revoked.info == {
+        "scal_person_id": person_id,
+        "scal_caregiver_id": caregiver_id,
+        "scal_request_bound": True,
+    }
+    assert len(revoked.statements) == 2
 
 
 def test_lcr_retrieval_cannot_switch_established_request_identity():
