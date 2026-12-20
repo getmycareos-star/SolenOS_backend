@@ -47,7 +47,7 @@ from app.services.unified_lcr_retrieval import (
 def test_longitudinal_conversation_retrieval_has_a_deliberate_multi_session_window():
     # A single-digit dialogue window loses earlier care context across sessions.
     # The hard cap remains bounded; this is not an unlimited archive dump.
-    assert MAX_CONVERSATION_CONTEXT_ITEMS == 48
+    assert MAX_CONVERSATION_CONTEXT_ITEMS == 96
 
 
 def test_companion_context_does_not_treat_legacy_pdf_page_total_as_verified():
@@ -726,7 +726,7 @@ def test_companion_history_is_bounded_across_prior_sessions():
 
 
 
-def test_companion_cross_session_history_keeps_a_bounded_48_message_window():
+def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
     engine, connection, schema = _postgres_conversation_db()
     try:
         with Session(bind=connection) as db:
@@ -749,15 +749,15 @@ def test_companion_cross_session_history_keeps_a_bounded_48_message_window():
                     role="user", content=f"Caregiver historical observation {index}",
                     evidence_ids_json="[]",
                 )
-                for index in range(60)
+                for index in range(110)
             ])
             db.commit()
             result = _conversation_context(
                 db, person_id="long-history-person",
-                caregiver_id="long-history-caregiver", query=None, limit=100,
+                caregiver_id="long-history-caregiver", query=None, limit=200,
             )
-        assert result["limit"] == 48
-        assert result["returned_count"] == 48
+        assert result["limit"] == 96
+        assert result["returned_count"] == 96
         assert result["has_more"] is True
         assert all(item["information_status"] == "conversation_context_only" for item in result["items"])
         assert all(item["is_lcr_assertion"] is False and item["is_care_evidence"] is False for item in result["items"])
