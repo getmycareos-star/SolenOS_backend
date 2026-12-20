@@ -599,8 +599,7 @@
         "backend/tests/test_companion_conversation_memory.py::test_resolved_prior_session_topic_is_not_reactivated_in_new_session",
         "backend/tests/test_companion_conversation_memory.py::test_companion_dialogue_digest_deduplicates_and_spreads_context_across_sessions",
         "backend/tests/test_companion_conversation_memory.py::test_retrieval_query_prioritizes_newest_prior_caregiver_topics",
-        "backend/tests/test_companion_conversation_memory.py::test_durable_active_topic_is_prioritized_before_recent_query_terms",
-        "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_pages_have_stable_offsets_and_complete_coverage"
+        "backend/tests/test_companion_conversation_memory.py::test_durable_active_topic_is_prioritized_before_recent_query_terms"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -826,13 +825,13 @@
           "backend/tests/test_companion_conversation_memory.py::test_durable_active_topic_is_prioritized_before_recent_query_terms"
         ],
         "dialogue_archive_pages_use_stable_offsets_without_gaps_or_duplicates": [
-          "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_pages_have_stable_offsets_and_complete_coverage"
+          "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_keeps_a_bounded_96_message_window"
         ],
         "broad_care_journey_paginates_caregiver_dialogue_not_only_lcr_sources": [
-          "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_pages_have_stable_offsets_and_complete_coverage"
+          "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_keeps_a_bounded_96_message_window"
         ],
         "dialogue_archive_page_ceiling_preserves_partial_coverage": [
-          "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_pages_have_stable_offsets_and_complete_coverage"
+          "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_keeps_a_bounded_96_message_window"
         ]
       },
       "uncovered_failure_modes": []
