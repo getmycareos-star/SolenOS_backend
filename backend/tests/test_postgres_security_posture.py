@@ -324,3 +324,91 @@ def test_posture_report_blocks_executable_security_definer_functions_until_revie
     assert report["role_is_restricted"] is False
     assert report["role_restriction_failures"]["executable_security_definer_functions"] == security_definer_functions
 
+
+
+
+def test_tenant_inventory_includes_caregiver_columns_and_indirect_person_foreign_keys():
+    identity = _identity()
+    tables = [
+        {
+            "schema_name": "public",
+            "table_name": "caregiver_only_rows",
+            "has_person_id": False,
+            "has_caregiver_id": True,
+            "person_foreign_key_columns": [],
+            "table_owner": "migration_owner",
+            "rls_enabled": False,
+            "rls_forced": False,
+            "can_truncate": False,
+            "can_create_triggers": False,
+        },
+        {
+            "schema_name": "public",
+            "table_name": "person_linked_rows",
+            "has_person_id": False,
+            "has_caregiver_id": False,
+            "person_foreign_key_columns": ["recipient_ref"],
+            "table_owner": "migration_owner",
+            "rls_enabled": True,
+            "rls_forced": True,
+            "can_truncate": False,
+            "can_create_triggers": False,
+        },
+    ]
+    policies = [{
+        "schema_name": "public",
+        "table_name": "person_linked_rows",
+        "policy_name": "person_linked_rows_scope",
+        "permissive": "PERMISSIVE",
+        "roles": ["solenos_app"],
+        "command": "ALL",
+        "using_expression": "recipient_ref IS NOT NULL AND current_setting('app.current_person_id', true) <> ''",
+        "check_expression": "recipient_ref IS NOT NULL AND current_setting('app.current_person_id', true) <> ''",
+    }]
+    report = collect_postgres_security_posture(
+        _Bind(_Connection(identity, tables, policies))
+    )
+    by_name = {row["table_name"]: row for row in report["tenant_tables"]}
+    assert set(by_name) == {"caregiver_only_rows", "person_linked_rows"}
+    assert by_name["caregiver_only_rows"]["required_tenant_context_settings"] == [
+        "app.current_caregiver_id"
+    ]
+    assert by_name["person_linked_rows"]["required_tenant_context_settings"] == [
+        "app.current_person_id"
+    ]
+    assert by_name["person_linked_rows"]["has_tenant_context_policy_signal"] is True
+    assert report["tenant_inventory_is_conservative_candidate_set"] is True
+    assert report["rls_coverage_complete"] is False
+
+
+def test_caregiver_keyed_table_requires_caregiver_context_in_policy():
+    identity = _identity()
+    tables = [{
+        "schema_name": "public",
+        "table_name": "caregiver_private_rows",
+        "has_person_id": False,
+        "has_caregiver_id": True,
+        "person_foreign_key_columns": [],
+        "table_owner": "migration_owner",
+        "rls_enabled": True,
+        "rls_forced": True,
+        "can_truncate": False,
+        "can_create_triggers": False,
+    }]
+    policies = [{
+        "schema_name": "public",
+        "table_name": "caregiver_private_rows",
+        "policy_name": "caregiver_private_rows_scope",
+        "permissive": "PERMISSIVE",
+        "roles": ["solenos_app"],
+        "command": "ALL",
+        "using_expression": "true",
+        "check_expression": "true",
+    }]
+    report = collect_postgres_security_posture(
+        _Bind(_Connection(identity, tables, policies))
+    )
+    row = report["tenant_tables"][0]
+    assert row["has_policy"] is True
+    assert row["has_tenant_context_policy_signal"] is False
+    assert report["rls_coverage_complete"] is False
