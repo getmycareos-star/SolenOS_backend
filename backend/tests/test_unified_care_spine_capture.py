@@ -50,10 +50,10 @@ def test_daily_capture_is_durable_and_retrievable_by_authorized_companion_contex
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_id = f"unified-spine-person-{suffix}"
-    caregiver_id = f"unified-spine-caregiver-{suffix}"
-    other_person_id = f"unified-spine-other-person-{suffix}"
-    other_caregiver_id = f"unified-spine-other-caregiver-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    other_person_id = str(uuid.uuid4())
+    other_caregiver_id = str(uuid.uuid4())
     token = f"unified-spine-token-{suffix}"
     other_token = f"unified-spine-other-token-{suffix}"
     headers = {"Authorization": f"Bearer {token}"}
@@ -73,7 +73,7 @@ def test_daily_capture_is_durable_and_retrievable_by_authorized_companion_contex
                 Person(id=other_person_id, name="Isolated PostgreSQL recipient"),
             ])
             db.flush()
-            same_person_peer_caregiver_id = f"unified-spine-peer-caregiver-{suffix}"
+            same_person_peer_caregiver_id = str(uuid.uuid4())
             db.add_all([
                 Caregiver(
                     id=caregiver_id, name="Family caregiver",
@@ -714,8 +714,8 @@ def test_postgres_worker_recovers_stale_qwen_job_after_restart(monkeypatch):
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_id = f"qwen-restart-person-{suffix}"
-    caregiver_id = f"qwen-restart-caregiver-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
     job_id = None
     monkeypatch.setattr(qwen_background_worker, "SessionLocal", SessionLocal)
 
@@ -1086,14 +1086,14 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_a = f"assertion-lineage-person-a-{suffix}"
-    person_b = f"assertion-lineage-person-b-{suffix}"
-    caregiver_a = f"assertion-lineage-caregiver-a-{suffix}"
-    caregiver_b = f"assertion-lineage-caregiver-b-{suffix}"
-    session_a = f"assertion-lineage-session-a-{suffix}"
-    session_b = f"assertion-lineage-session-b-{suffix}"
-    message_a = f"assertion-lineage-message-a-{suffix}"
-    message_b = f"assertion-lineage-message-b-{suffix}"
+    person_a = str(uuid.uuid4())
+    person_b = str(uuid.uuid4())
+    caregiver_a = str(uuid.uuid4())
+    caregiver_b = str(uuid.uuid4())
+    session_a = str(uuid.uuid4())
+    session_b = str(uuid.uuid4())
+    message_a = str(uuid.uuid4())
+    message_b = str(uuid.uuid4())
     proposal_misbound = f"assertion-lineage-proposal-misbound-{suffix}"
     proposal_valid = f"assertion-lineage-proposal-valid-{suffix}"
     proposal_unfounded = f"assertion-lineage-proposal-unfounded-{suffix}"
@@ -1122,7 +1122,7 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 ConversationMessage(id=message_b, session_id=session_b, role="user", content="B's private care report."),
             ])
             db.flush()
-            deleted_evidence_id = f"assertion-lineage-deleted-evidence-{suffix}"
+            deleted_evidence_id = str(uuid.uuid4())
             db.add(Evidence(
                 id=deleted_evidence_id,
                 person_id=person_a,
@@ -1134,9 +1134,9 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 evidence_status="deleted_by_caregiver",
             ))
             db.flush()
-            linked_event_evidence_id = f"assertion-lineage-linked-evidence-{suffix}"
-            unrelated_event_evidence_id = f"assertion-lineage-unrelated-evidence-{suffix}"
-            source_event_id = f"assertion-lineage-event-{suffix}"
+            linked_event_evidence_id = str(uuid.uuid4())
+            unrelated_event_evidence_id = str(uuid.uuid4())
+            source_event_id = str(uuid.uuid4())
             db.add_all([
                 Evidence(
                     id=linked_event_evidence_id, person_id=person_a, type="note",
@@ -1160,7 +1160,7 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 created_by_caregiver_id=caregiver_a,
             ))
             db.flush()
-            invalidated_event_id = f"assertion-lineage-invalidated-event-{suffix}"
+            invalidated_event_id = str(uuid.uuid4())
             db.add(CareEvent(
                 id=invalidated_event_id, person_id=person_a, event_type="care_observation",
                 status="invalidated", title="Invalidated source event",
@@ -1433,13 +1433,13 @@ def test_postgres_historical_event_order_uses_persisted_instants_and_person_scop
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_id = f"historical-order-person-{suffix}"
-    other_person_id = f"historical-order-other-person-{suffix}"
-    caregiver_id = f"historical-order-caregiver-{suffix}"
-    other_caregiver_id = f"historical-order-other-caregiver-{suffix}"
-    earlier_id = f"historical-order-earlier-{suffix}"
-    later_id = f"historical-order-later-{suffix}"
-    other_event_id = f"historical-order-other-event-{suffix}"
+    person_id = str(uuid.uuid4())
+    other_person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    other_caregiver_id = str(uuid.uuid4())
+    earlier_id = str(uuid.uuid4())
+    later_id = str(uuid.uuid4())
+    other_event_id = str(uuid.uuid4())
     try:
         with SessionLocal() as db:
             db.add_all([
