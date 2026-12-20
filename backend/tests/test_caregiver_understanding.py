@@ -52,6 +52,9 @@ def test_understanding_keeps_structured_capacity_and_dialogue_as_separate_source
 
     assert result["structured_capacity_report"]["capacity"] == "limited"
     assert result["structured_capacity_assessment"]["state"] == "emerging_pressure"
+    assert result["structured_capacity_assessment"]["dimensions"]["sleep"]["reported_at"] == "2026-12-01T09:00:00+00:00"
+    assert result["caregiving_demand_reconciliation"]["status"] == "partial"
+    assert result["caregiving_demand_reconciliation"]["responsibility_gaps_or_rejections"] == 2
     assert result["historical_dialogue_patterns"]["themes"][0]["theme"] == "low_capacity"
     assert result["historical_dialogue_patterns"]["current_state_established"] is False
     assert result["composite_wellbeing_score"] is None
