@@ -23,7 +23,7 @@ def test_understanding_keeps_structured_capacity_and_dialogue_as_separate_source
                     "sleep": {
                         "status": "reported",
                         "latest_value": "disrupted",
-                        "latest_reported_at": "2026-12-01T09:00:00+00:00",
+                        "occurred_at": "2026-12-01T09:00:00+00:00",
                         "persistent_pressure_reported": False,
                     }
                 },
@@ -32,10 +32,10 @@ def test_understanding_keeps_structured_capacity_and_dialogue_as_separate_source
             },
             "adaptation_preferences": {"response_length": "short", "interaction_density": "reduced"},
             "caregiver_demand_reconciliation": {
-                "status": "partial",
+                "state": "partial",
                 "partial": True,
                 "scope": "caregiver_scoped",
-                "unresolved_responsibility_count": 2,
+                "responsibility_gaps_or_rejections": 2,
                 "limitations": ["No rows does not prove no care work."],
             },
         },
