@@ -222,7 +222,7 @@ The strategy applies bounded generation budgets:
 - An expanded preference increases only eligible long-form explanation/history workflows; it does not pad simple factual answers.
 - A current pause or low-capacity signal overrides an expanded preference for that turn.
 - Critical-safety budgets remain unbounded by generic word ceilings and cannot be reduced by caregiver presentation preferences.
-- Reduced interaction density constrains follow-up questions, list density, and optional next steps.
+- Reduced interaction density constrains follow-up questions, sentence count, list density, and optional next steps.
 - Information-support needs change explanation posture without being classified as inability to cope.
 
 The selected strategy is carried in the provider-neutral dialogue policy envelope and added to the model instruction. Deterministic output checks enforce question-count and list-density limits on the generated answer, repair candidates, and final composed response before persistence. A candidate that still violates the contract is not saved. The strategy does not authorize LCR writes.
