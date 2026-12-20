@@ -528,6 +528,16 @@ def response_strategy_violations(text: str, strategy: dict | None) -> list[str]:
         sentence_count = len(re.findall(r"[.!?](?:[\"'”’)]*)?(?=\s|$)", sentence_text))
         if sentence_count > max_sentences:
             violations.append("sentence_budget_exceeded")
+    if strategy.get("mode") == "pause":
+        reopens_workflow = bool(re.search(
+            r"\b(?:checklist|reminder|schedule|plan|next steps?|to-do|task list)\b"
+            r"|\b(?:would you like|do you want|let me know if|"
+            r"i can (?:help|make|create|set up)|when you're ready we can)\b",
+            text,
+            flags=re.I,
+        ))
+        if reopens_workflow:
+            violations.append("pause_reopens_workflow")
     list_items = len(re.findall(r"(?m)^\s*(?:[-*•]|\d+[.)])\s+", text))
     max_list_items = strategy.get("max_list_items", 5)
     if isinstance(max_list_items, int) and list_items > max_list_items:

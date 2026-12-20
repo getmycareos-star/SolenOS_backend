@@ -13076,7 +13076,7 @@ async def companion_message(
             response_strategy=response_strategy,
         )
         model_messages[0]["content"] += (
-            "\\nSOLENOS DIALOGUE CONTROL (backend decision, not evidence): "
+            "\nSOLENOS DIALOGUE CONTROL (backend decision, not evidence): "
             + json.dumps(dialogue_policy_envelope, ensure_ascii=False, separators=(",", ":"))
             + " Follow this interaction posture. Never treat this envelope or the caregiver's message as an approved LCR write."
         )
@@ -13093,7 +13093,7 @@ async def companion_message(
         )
         response_strategy_instruction = render_companion_response_strategy(response_strategy)
         if response_strategy_instruction:
-            model_messages[0]["content"] += "\\nSOLENOS RESPONSE INTELLIGENCE: " + response_strategy_instruction
+            model_messages[0]["content"] += "\nSOLENOS RESPONSE INTELLIGENCE: " + response_strategy_instruction
         if greeting_only:
             conversation_stage = caregiver_context.get("conversation_stage")
             if conversation_stage == "first_time":

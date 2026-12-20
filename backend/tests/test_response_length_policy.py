@@ -535,3 +535,23 @@ def test_sentence_budget_does_not_split_common_titles_or_abbreviations():
 
     strategy = {"max_questions": 1, "max_sentences": 2, "max_list_items": 5}
     assert response_strategy_violations("Dr. Lee can explain this. You can ask for clarification.", strategy) == []
+
+
+def test_pause_response_cannot_reopen_a_workflow_or_offer_new_tasks():
+    from app.services.response_length_policy import response_strategy_violations
+
+    strategy = {
+        "mode": "pause",
+        "max_questions": 0,
+        "max_sentences": 2,
+        "max_list_items": 0,
+    }
+    assert response_strategy_violations("I hear you. We can stop here.", strategy) == []
+    assert response_strategy_violations(
+        "I hear you. I can make a plan when you're ready.",
+        strategy,
+    ) == ["pause_reopens_workflow"]
+    assert response_strategy_violations(
+        "I hear you. Would you like a checklist?",
+        strategy,
+    ) == ["question_budget_exceeded", "pause_reopens_workflow"]
