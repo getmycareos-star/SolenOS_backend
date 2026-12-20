@@ -305,10 +305,8 @@ def _should_fetch_full_lcr_context_pages(context: dict, care_journey_request: bo
         return False
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
     return any(
-        name != "companion_conversation"
-        and isinstance(source, dict)
-        and source.get("has_more") is True
-        for name, source in sources.items()
+        isinstance(source, dict) and source.get("has_more") is True
+        for source in sources.values()
     )
 
 
@@ -3647,6 +3645,9 @@ def _collect_full_lcr_context_pages(
                 source["has_more"] = True
                 source["next_offset"] = offsets.get(name, source.get("next_offset"))
                 source["error_code"] = "history_page_missing"
+                if name == "companion_conversation":
+                    source["caregiver_has_more"] = True
+                    source["caregiver_candidate_scan_complete"] = False
                 source["interpretation_limit"] = (
                     "A later page of this care-information source was not returned. "
                     "The available records are partial and must not be treated as the full history."
@@ -3664,6 +3665,9 @@ def _collect_full_lcr_context_pages(
                     source["has_more"] = True
                 source["next_offset"] = page_source.get("next_offset") or offsets.get(name)
                 source["error_code"] = page_source.get("error_code") or "history_page_incomplete"
+                if name == "companion_conversation":
+                    source["caregiver_has_more"] = True
+                    source["caregiver_candidate_scan_complete"] = False
                 source["interpretation_limit"] = page_source.get("interpretation_limit") or (
                     "A later page of this care-information source could not be fully retrieved. "
                     "Do not treat the partial result as a complete history."
@@ -3691,6 +3695,29 @@ def _collect_full_lcr_context_pages(
                 source["items"].append(item)
                 if item_id:
                     existing_ids.add(item_id)
+            if name == "companion_conversation":
+                existing_caregiver_ids = {
+                    str(item.get("id"))
+                    for item in source.get("caregiver_items", [])
+                    if isinstance(item, dict) and item.get("id") is not None
+                }
+                caregiver_items = list(source.get("caregiver_items", []))
+                for item in page_source.get("caregiver_items", []):
+                    item_id = str(item.get("id")) if isinstance(item, dict) else ""
+                    if item_id and item_id in existing_caregiver_ids:
+                        continue
+                    caregiver_items.append(item)
+                    if item_id:
+                        existing_caregiver_ids.add(item_id)
+                source["caregiver_items"] = caregiver_items
+                source["caregiver_returned_count"] = len(caregiver_items)
+                source["caregiver_candidate_count"] = page_source.get(
+                    "caregiver_candidate_count", source.get("caregiver_candidate_count", 0)
+                )
+                source["caregiver_candidate_scan_complete"] = (
+                    page_source.get("caregiver_candidate_scan_complete") is True
+                )
+                source["caregiver_has_more"] = bool(page_source.get("caregiver_has_more"))
             source["candidate_count"] = page_source.get(
                 "candidate_count", source.get("candidate_count")
             )
