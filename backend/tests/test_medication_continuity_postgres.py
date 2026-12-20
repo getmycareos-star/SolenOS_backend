@@ -29,7 +29,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(monkeypatch):
+def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(monkeypatch, create_cuaf_authorized_assertion):
     database_url = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     engine = create_engine(database_url, pool_pre_ping=True)
     test_session_local = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -83,68 +83,56 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                     "medicationQuestions": "Confirm whether the previous dose was discontinued.",
                     "attachedEvidenceIds": [discharge_evidence_id],
                 }
+                create_cuaf_authorized_assertion(
+                    write_db,
+                    person_id=owner_person_id,
+                    caregiver_id=owner_session.caregiver_id,
+                    subject_type="medication",
+                    subject_id=medication_id,
+                    field="medication_name",
+                    assertion_kind="current_state",
+                    asserted_value=medication_name,
+                    source_label="caregiver_report",
+                    source_text="Synthetic PostgreSQL integration fixture",
+                    assertion_status="accepted",
+                    epistemic_state="caregiver_reviewed",
+                    observed_at=now,
+                    recorded_at=now,
+                )
+                create_cuaf_authorized_assertion(
+                    write_db,
+                    person_id=owner_person_id,
+                    caregiver_id=owner_session.caregiver_id,
+                    subject_type="medication",
+                    subject_id=medication_id,
+                    field="dose",
+                    assertion_kind="current_state",
+                    asserted_value="5 mg",
+                    source_label="Caregiver-reviewed discharge document",
+                    source_text="Synthetic discharge instruction source",
+                    evidence_ids=[discharge_evidence_id],
+                    assertion_status="reported",
+                    epistemic_state="reported",
+                    observed_at=now,
+                    recorded_at=now,
+                )
+                create_cuaf_authorized_assertion(
+                    write_db,
+                    person_id=owner_person_id,
+                    caregiver_id=owner_session.caregiver_id,
+                    subject_type="medication",
+                    subject_id=medication_id,
+                    field="medication_status",
+                    assertion_kind="current_state",
+                    asserted_value="active",
+                    source_label="caregiver_report",
+                    source_text="Synthetic PostgreSQL integration fixture",
+                    assertion_status="accepted",
+                    epistemic_state="caregiver_reviewed",
+                    observed_at=now,
+                    recorded_at=now,
+                )
                 write_db.add_all([
-                    CareAssertion(
-                        person_id=owner_person_id,
-                        subject_type="medication",
-                        subject_id=medication_id,
-                        field="medication_name",
-                        assertion_kind="current_state",
-                        asserted_value=medication_name,
-                        source_label="caregiver_report",
-                        source_text="Synthetic PostgreSQL integration fixture",
-                        assertion_status="accepted",
-                        epistemic_state="caregiver_reviewed",
-                        observed_at=now,
-                        recorded_at=now,
-                        created_by_caregiver_id=owner_session.caregiver_id,
-                    ),
-                    CareAssertion(
-                        person_id=owner_person_id,
-                        subject_type="medication",
-                        subject_id=medication_id,
-                        field="dose",
-                        assertion_kind="current_state",
-                        asserted_value="5 mg",
-                        source_label="Caregiver-reviewed discharge document",
-                        source_text="Synthetic discharge instruction source",
-                        evidence_ids=[discharge_evidence_id],
-                        assertion_status="reported",
-                        epistemic_state="reported",
-                        observed_at=now,
-                        recorded_at=now,
-                        created_by_caregiver_id=owner_session.caregiver_id,
-                    ),
-                    CareAssertion(
-                        person_id=owner_person_id,
-                        subject_type="medication",
-                        subject_id=medication_id,
-                        field="medication_status",
-                        assertion_kind="current_state",
-                        asserted_value="active",
-                        source_label="caregiver_report",
-                        source_text="Synthetic PostgreSQL integration fixture",
-                        assertion_status="accepted",
-                        epistemic_state="caregiver_reviewed",
-                        observed_at=now,
-                        recorded_at=now,
-                        created_by_caregiver_id=owner_session.caregiver_id,
-                    ),
-                    CareAssertion(
-                        person_id=other_person_id,
-                        subject_type="medication",
-                        subject_id=str(uuid.uuid4()),
-                        field="medication_name",
-                        assertion_kind="current_state",
-                        asserted_value="PRIVATE OTHER PERSON MEDICINE " + suffix[:8],
-                        source_label="caregiver_report",
-                        source_text="Synthetic isolation fixture",
-                        assertion_status="accepted",
-                        epistemic_state="caregiver_reviewed",
-                        observed_at=now,
-                        recorded_at=now,
-                        created_by_caregiver_id=other_session.caregiver_id,
-                    ),
                     Appointment(
                         id=appointment_id,
                         person_id=owner_person_id,
@@ -251,9 +239,29 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                         created_by_caregiver_id=owner_session.caregiver_id,
                     ),
                 ])
+                other_caregiver_id = other_session.caregiver_id
                 write_db.commit()
             finally:
                 write_db.close()
+
+            with test_session_local() as other_write_db:
+                create_cuaf_authorized_assertion(
+                    other_write_db,
+                    person_id=other_person_id,
+                    caregiver_id=other_caregiver_id,
+                    subject_type="medication",
+                    subject_id=str(uuid.uuid4()),
+                    field="medication_name",
+                    assertion_kind="current_state",
+                    asserted_value="PRIVATE OTHER PERSON MEDICINE " + suffix[:8],
+                    source_label="caregiver_report",
+                    source_text="Synthetic isolation fixture",
+                    assertion_status="accepted",
+                    epistemic_state="caregiver_reviewed",
+                    observed_at=now,
+                    recorded_at=now,
+                )
+                other_write_db.commit()
 
             endpoint = "/api/v1/care-continuity/medications/intelligence"
             response = client.get(endpoint, headers=owner_headers)
