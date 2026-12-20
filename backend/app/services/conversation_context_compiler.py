@@ -114,7 +114,7 @@ def compile_conversation_context(
     omitted = len(omitted_indices)
     truncated = bool(receipt["context_truncated_before_compilation"] or omitted)
     if selected:
-        body = "\\n".join(selected)
+        body = "\n".join(selected)
     elif normalized_lines:
         body = (
             "Matching authorized care context was retrieved, but none of its candidate lines "
