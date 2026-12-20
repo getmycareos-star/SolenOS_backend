@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
 from app.core.database import SessionLocal
 from app.main import app
@@ -24,7 +25,8 @@ DATABASE_NAME = urlparse(DATABASE_URL).path.rsplit("/", 1)[-1].lower() if DATABA
 pytestmark = pytest.mark.skipif(
     not DATABASE_URL
     or not DATABASE_URL.startswith("postgresql")
-    or not any(token in DATABASE_NAME for token in ("test", "benchmark")),
+    or not any(token in DATABASE_NAME for token in ("test", "benchmark"))
+    or make_url(DATABASE_URL).host not in {"localhost", "127.0.0.1", "::1"},
     reason="requires a migrated, disposable PostgreSQL test database",
 )
 
