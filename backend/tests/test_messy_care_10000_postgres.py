@@ -24,7 +24,7 @@ from app.models.care import CareEvent, Caregiver, Person, Evidence, Correction
 from app.models.care_continuity import CareAssertion
 from app.models.uncertainty import Contradiction, OpenQuestion
 
-DATABASE_URL = os.environ.get("SOLENOS_BENCHMARK_DATABASE_URL") or os.environ.get("DATABASE_URL", "")
+DATABASE_URL = os.environ.get("SOLENOS_BENCHMARK_DATABASE_URL") or os.environ.get("TEST_POSTGRES_URL") or os.environ.get("DATABASE_URL", "")
 if DATABASE_URL.startswith("postgresql+psycopg://"):
     DATABASE_URL = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
 
