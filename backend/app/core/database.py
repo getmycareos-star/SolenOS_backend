@@ -3,8 +3,7 @@ import re
 import logging
 import time
 from sqlalchemy import create_engine, event
-from sqlalchemy.orm import declarative_base
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
 from sqlalchemy import text
 from fastapi import Request
 
@@ -153,7 +152,11 @@ def _set_session_rls_identity(session, transaction, connection) -> None:
     )
 
 
-event.listen(SessionLocal, "after_begin", _set_session_rls_identity)
+# Register on the SQLAlchemy Session base class, not only the default
+# SessionLocal factory. Integration workers and request-scoped services create
+# their own sessionmaker instances; they must reapply the same transaction-local
+# identity after every commit/rollback as well.
+event.listen(Session, "after_begin", _set_session_rls_identity)
 
 
 def _bind_request_rls_identity(db, request: Request) -> None:
