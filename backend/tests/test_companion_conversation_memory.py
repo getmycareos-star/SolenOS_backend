@@ -9,7 +9,10 @@ from app.api.collaboration import (
     _context_record_refs,
     _humanize_model_context_line,
 )
-from app.services.unified_lcr_retrieval import _merge_recent_and_relevant_conversation_context
+from app.services.unified_lcr_retrieval import (
+    _conversation_match_excerpt,
+    _merge_recent_and_relevant_conversation_context,
+)
 
 
 def test_retrieval_query_uses_more_than_eight_prior_caregiver_messages():
@@ -160,3 +163,28 @@ def test_vague_follow_up_without_prior_topic_keeps_unfiltered_retrieval():
         "The same problem is happening again.",
         "The same problem is happening again.",
     ) is None
+
+def test_long_message_retrieval_excerpt_keeps_a_match_beyond_the_initial_text_window():
+    source = ("Opening unrelated conversation context. " * 120)
+    source += "The caregiver said appetite has been lower after lunch."
+    excerpt = _conversation_match_excerpt(source, ["appetite"], max_chars=480)
+
+    assert "appetite has been lower" in excerpt
+    assert excerpt.startswith("…")
+    assert len(excerpt) <= 482
+
+
+def test_prompt_digest_prefers_the_full_text_match_excerpt_over_truncated_message_prefix():
+    line, count = _build_companion_conversation_context_line([{
+        "id": "long-source",
+        "role": "user",
+        "content": "Opening unrelated prefix only.",
+        "retrieval_excerpt": "…caregiver said appetite has been lower after lunch.",
+        "recorded_at": "2026-12-18T10:00:00+00:00",
+        "retrieval_score": 10,
+        "matched_query_terms": ["appetite"],
+        "matched_expansion_terms": [],
+    }])
+
+    assert count == 1
+    assert "appetite has been lower" in _humanize_model_context_line(line)
