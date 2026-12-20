@@ -1975,7 +1975,7 @@ def test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction(monke
                 "document_intelligence": {"status": "reviewed"},
             }
             analysis = CaptureAnalysis(
-                id=f"doc-stale-retry-analysis-{suffix}",
+                id=str(uuid.uuid4()),
                 person_id=person_id,
                 caregiver_id=caregiver_id,
                 source_evidence_id=evidence_id,
@@ -1987,6 +1987,8 @@ def test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction(monke
             db.add(analysis)
             db.commit()
             analysis_id = analysis.id
+
+        replacement_analysis_id = str(uuid.uuid4())
 
         def finish_older_retry(*args, **kwargs):
             # Simulate a newer request committing while the older OCR work is
@@ -2004,7 +2006,7 @@ def test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction(monke
                 newer_metadata["newer_request_marker"] = "committed-before-older-retry"
                 newer_metadata["processed_page_numbers"] = [1, 2]
                 replacement = CaptureAnalysis(
-                    id=f"doc-stale-retry-replacement-{suffix}",
+                    id=replacement_analysis_id,
                     person_id=person_id,
                     caregiver_id=caregiver_id,
                     source_evidence_id=evidence_id,
@@ -2030,7 +2032,7 @@ def test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction(monke
                 evidence_id, _request(person_id, caregiver_id), retry_db
             )
 
-        assert result["analysis_id"] == f"doc-stale-retry-replacement-{suffix}"
+        assert result["analysis_id"] == replacement_analysis_id
         assert result["extraction_status"] == "available"
         # The extraction endpoint returns bounded metadata, not the raw source text.
         # Verify the winning extraction from its persisted PostgreSQL row below.
@@ -2038,7 +2040,7 @@ def test_postgres_older_document_retry_cannot_overwrite_a_newer_extraction(monke
         with Session() as verify_db:
             superseded = verify_db.query(CaptureAnalysis).filter_by(id=analysis_id).one()
             saved = verify_db.query(CaptureAnalysis).filter_by(
-                id=f"doc-stale-retry-replacement-{suffix}",
+                id=replacement_analysis_id,
                 person_id=person_id, source_evidence_id=evidence_id,
             ).one()
             assert superseded.candidates["superseded_by_analysis_id"] == saved.id
