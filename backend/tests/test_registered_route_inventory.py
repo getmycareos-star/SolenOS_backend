@@ -54,3 +54,38 @@ def test_runtime_endpoint_inventory_expands_nested_routers_and_matches_product_r
         for route in inventory["routes"]
     )
     assert all("inspect route dependencies" not in route["authentication"]["disposition"] for route in inventory["routes"])
+
+
+
+def test_inventory_exposes_conservative_operation_and_resource_review_fields():
+    inventory = build_inventory()
+    assert inventory["routes"]
+    for route in inventory["routes"]:
+        assert route["operation_action_class"] in {
+            "read",
+            "create_or_command",
+            "replace_or_command",
+            "update_or_command",
+            "delete",
+            "manual_method_review_required",
+        }
+        assert route["resource_family"]
+        review = route["authorization_review"]
+        assert review["manual_review_required"] is True
+        assert review["verified_authorized"] is False
+        assert review["static_scan_status"] in {
+            "permission_helper_detected",
+            "no_explicit_permission_helper_detected",
+            "source_unavailable",
+        }
+        assert isinstance(review["permission_helpers_detected"], list)
+        assert isinstance(review["literal_permissions_detected"], list)
+
+
+def test_http_verb_classification_does_not_overclaim_post_semantics():
+    from scripts.export_registered_routes import _operation_action_class
+
+    assert _operation_action_class("GET") == "read"
+    assert _operation_action_class("POST") == "create_or_command"
+    assert _operation_action_class("PATCH") == "update_or_command"
+    assert _operation_action_class("DELETE") == "delete"
