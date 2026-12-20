@@ -289,3 +289,64 @@ def test_revoked_cookie_is_distinguished_from_absent_first_visit_cookie(monkeypa
     )
     assert current.status_code == 401
     assert current.headers.get("X-SolenOS-Session-State") == "invalid"
+
+
+
+def test_document_upload_capability_is_single_use_and_restricted_to_upload_route(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "test")
+    client = TestClient(app, base_url=TRUSTED_ORIGIN)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        headers={"Origin": TRUSTED_ORIGIN, "Sec-Fetch-Site": "same-origin"},
+        json={"name": "Upload recipient", "caregiver_name": "Upload caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    session = created.json()
+    capability_response = client.post(
+        "/api/v1/sessions/document-upload-capability",
+        headers={
+            "Authorization": "Bearer cookie-session",
+            "Origin": TRUSTED_ORIGIN,
+            "Sec-Fetch-Site": "same-origin",
+        },
+    )
+    assert capability_response.status_code == 201, capability_response.text
+    capability = capability_response.json()
+    assert capability["purpose"] == "single_document_upload"
+    assert capability["expires_in_seconds"] == 120
+    upload_token = capability["upload_token"]
+
+    # The same opaque capability is not a session credential and cannot be
+    # used to read session identity or any other protected API.
+    wrong_route = client.get(
+        "/api/v1/sessions/current",
+        headers={"Authorization": f"Bearer {upload_token}"},
+    )
+    assert wrong_route.status_code == 401
+
+    upload_data = {
+        "person_id": session["person"]["id"],
+        "caregiver_id": session["caregiver"]["id"],
+        "evidence_type": "document",
+    }
+    uploaded = client.post(
+        "/api/v1/upload",
+        headers={"Authorization": f"Bearer {upload_token}"},
+        data=upload_data,
+        files={"file": ("care-note.txt", b"Care note: follow-up date not stated.", "text/plain")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    assert uploaded.json()["persisted"] is True
+
+    replay = client.post(
+        "/api/v1/upload",
+        headers={"Authorization": f"Bearer {upload_token}"},
+        data=upload_data,
+        files={"file": ("replay.txt", b"Replay must not be accepted.", "text/plain")},
+    )
+    assert replay.status_code == 401, replay.text
+
+    with TestSessionLocal() as db:
+        row = db.query(AnonymousSession).filter_by(id=session["session_id"]).one()
+        assert row.upload_capability_hash
+        assert row.upload_capability_consumed_at is not None
