@@ -260,7 +260,7 @@ def test_background_session_cannot_switch_care_space_after_establishing_scoped_i
     assert captured["reason_code"] == "request_scope_mismatch"
 
 
-def test_postgres_request_binder_resolves_only_live_bearer_and_active_grant(monkeypatch):
+def test_postgres_request_binder_binds_live_bearer_before_active_grant_check(monkeypatch):
     from types import SimpleNamespace
     import app.core.database as database
 
