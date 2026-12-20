@@ -3969,7 +3969,7 @@ def _build_companion_conversation_context_line(
         ),
         reverse=True,
     ):
-        normalized = re.sub(r"\\s+", " ", str(item.get("content") or "")).strip().casefold()
+        normalized = re.sub(r"\s+", " ", str(item.get("content") or "")).strip().casefold()
         if not normalized or normalized in seen_content:
             continue
         seen_content.add(normalized)
