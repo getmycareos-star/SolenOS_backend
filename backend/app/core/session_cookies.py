@@ -19,7 +19,7 @@ DEFAULT_BROWSER_ORIGINS = {
     "https://solenosai.netlify.app",
     "https://history-preview--solenosai.netlify.app",
 }
-PREVIEW_ORIGIN_PATTERN = re.compile(r"^https://[a-z0-9-]+--solenos\.netlify\.app$")
+PREVIEW_ORIGIN_PATTERN = re.compile(r"^https://[a-z0-9-]+--solenosai\.netlify\.app$")
 
 
 def is_trusted_browser_origin(origin: str | None) -> bool:
