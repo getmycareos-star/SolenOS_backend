@@ -76,7 +76,8 @@ def request_session_token(request: Request, *, allow_cookie: bool = True) -> tup
         if candidate != COOKIE_AUTH_SENTINEL:
             return candidate, "bearer"
     if allow_cookie:
-        cookie_token = request.cookies.get(SESSION_COOKIE_NAME)
+        cookies = getattr(request, "cookies", {})
+        cookie_token = cookies.get(SESSION_COOKIE_NAME)
         if cookie_token:
             return cookie_token, "cookie"
     return None, "none"
