@@ -3,13 +3,14 @@ import json
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.session_cookies import set_session_cookie
 from app.models.anonymous_session import AnonymousSession
 from app.models.care import Caregiver
 from app.models.caregiver_account import CaregiverAccount
@@ -305,7 +306,7 @@ def create_invitation(payload: InvitationCreate, request: Request, db: Session =
 
 
 @router.post("/invitations/accept", status_code=201)
-def accept_invitation(payload: InvitationAccept, db: Session = Depends(get_db)):
+def accept_invitation(payload: InvitationAccept, request: Request, response: Response, db: Session = Depends(get_db)):
     email = _validate_email(payload.email)
     token_hash = hashlib.sha256(payload.token.strip().encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
@@ -398,18 +399,22 @@ def accept_invitation(payload: InvitationAccept, db: Session = Depends(get_db)):
     db.add_all([grant, session])
     db.add(_audit_event(caregiver.id, invitation.person_id, "caregiver.invitation.accepted", "caregiver_invitation", invitation.id, {"caregiver_id": caregiver.id, "role": invitation.role}))
     db.commit()
-    return {
+    cookie_issued = set_session_cookie(response, request, raw_session_token, expires_at)
+    result = {
         "accepted": True,
         "person_id": invitation.person_id,
         "caregiver_id": caregiver.id,
         "caregiver_profile_id": profile.id,
         "account": {"email": email},
         "session_id": session.id,
-        "access_token": raw_session_token,
         "token_type": "Bearer",
         "expires_at": expires_at.isoformat(),
         "access_scope": "family_care_record",
+        "auth_mode": "http_only_cookie" if cookie_issued else "bearer",
     }
+    if not cookie_issued:
+        result["access_token"] = raw_session_token
+    return result
 
 
 @router.delete("/invitations/{invitation_id}")
