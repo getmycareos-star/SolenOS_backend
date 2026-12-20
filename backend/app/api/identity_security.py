@@ -1,12 +1,12 @@
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.session_cookies import require_request_session_token
+from app.core.session_cookies import clear_session_cookie, require_request_session_token
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.caregiver_account import CaregiverAccount
@@ -162,7 +162,7 @@ def register_device(payload: DeviceRegister, request: Request, db: Session = Dep
 
 
 @router.delete("/devices/{device_id}")
-def revoke_device(device_id: str, request: Request, db: Session = Depends(get_db)):
+def revoke_device(device_id: str, request: Request, response: Response, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
     device = db.query(CaregiverDevice).filter(
         CaregiverDevice.id == device_id,
@@ -200,6 +200,8 @@ def revoke_device(device_id: str, request: Request, db: Session = Depends(get_db
     if device.account_id:
         db.add(AccountSecurityEvent(account_id=device.account_id, caregiver_id=caregiver_id, event_type="device_revoked", details={"device_id": device.id, "sessions_revoked": revoked_sessions}))
     db.commit()
+    if getattr(request.state, "anonymous_session_id", None) in session_ids:
+        clear_session_cookie(response, request)
     return {"revoked": True, "device_id": device.id, "sessions_revoked": revoked_sessions}
 
 
