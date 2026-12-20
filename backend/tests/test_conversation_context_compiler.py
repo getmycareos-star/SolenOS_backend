@@ -188,3 +188,40 @@ def test_context_compiler_minimum_budget_keeps_truthful_omission_notice():
     assert "Matching authorized care context was retrieved" in result.rendered_text
     assert "Some candidate context was omitted" in result.rendered_text
     assert result.manifest["all_candidates_omitted"] is True
+
+
+
+def test_context_compiler_keeps_dialogue_archive_coverage_when_receipt_is_compacted():
+    dialogue_coverage = {
+        "status": "available",
+        "candidate_count": 1200,
+        "retrieved_count": 96,
+        "candidate_scan_complete": True,
+        "has_more": True,
+        "selected_for_context_assembly": 12,
+        "archive_coverage": {
+            "complete": False,
+            "has_more": True,
+            "pages_fetched": 20,
+            "page_limit_reached": True,
+        },
+    }
+    result = compile_conversation_context(
+        caregiver_message="What have I told you?",
+        retrieval_coverage={
+            "retrieval_completeness": "partial_or_unknown",
+            "answer_restriction": "authorized_history_only",
+            "missing_required_sources": [f"missing-{index}" for index in range(30)],
+            "failed_sources": [f"failed-{index}" for index in range(30)],
+            "source_limits": [{"source_type": f"source-{index}", "status": "partial"} for index in range(40)],
+            "sources": {f"source-{index}": {"status": "partial", "has_more": True} for index in range(40)},
+            "conversation_history": dialogue_coverage,
+        },
+        evidence_lines=["A source-backed historical care record."],
+        max_chars=900,
+    )
+
+    assert len(result.rendered_text) <= 900
+    assert "conversation_history" in result.rendered_text
+    assert "archive_page_limit_reached" in result.rendered_text
+    assert "archive_has_more" in result.rendered_text
