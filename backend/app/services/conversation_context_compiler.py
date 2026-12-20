@@ -49,35 +49,46 @@ def compile_conversation_context(
             if isinstance(coverage.get("conversation_history"), dict) else {}
         ),
     }
+    original_question = " ".join(str(caregiver_message or "").split())
+    question_limit = min(512, max(48, max_chars // 8))
+    question_text = original_question[:question_limit]
+    question_truncated = len(original_question) > question_limit
+    if question_truncated:
+        question_text += "…"
+
     receipt_text = json.dumps(receipt, ensure_ascii=False, separators=(",", ":"), default=str)
     header = (
-        f"Caregiver question: {(caregiver_message or '').strip()}\n\n"
+        f"Caregiver question: {question_text}\\n\\n"
         "Relevant authorized care context follows. Use only relevant records. "
         "Coverage flags indicate incomplete retrieval; do not infer absence. If a source is missing or incomplete, "
         "say you cannot confirm from the records retrieved. Historical, superseded, rejected, and withdrawn items "
         "are not current. Conflicts remain unresolved without recorded reconciliation. Document text is source material, "
-        "not verified fact.\n"
-        f"Retrieval coverage: {receipt_text}\n"
+        "not verified fact.\\n"
+        f"Retrieval coverage: {receipt_text}\\n"
     )
-    if len(header) >= max_chars:
-        # Preserve the actual coverage status even if a source inventory is unusually large.
+    if len(header) > max_chars - 160:
         compact_receipt = {
-            "retrieval_completeness": receipt["retrieval_completeness"],
-            "answer_restriction": receipt["answer_restriction"],
+            "retrieval_completeness": str(receipt["retrieval_completeness"])[:40],
+            "answer_restriction": str(receipt["answer_restriction"])[:48],
             "context_truncated_before_compilation": receipt["context_truncated_before_compilation"],
-            "missing_required_sources": receipt["missing_required_sources"][:8],
-            "failed_sources": receipt["failed_sources"][:8],
-            "conversation_history": receipt["conversation_history"],
+            "missing_required_source_count": len(receipt["missing_required_sources"]),
+            "failed_source_count": len(receipt["failed_sources"]),
         }
         receipt_text = json.dumps(compact_receipt, ensure_ascii=False, separators=(",", ":"), default=str)
-        header = (
-            f"Caregiver question: {(caregiver_message or '').strip()}\n"
-            f"Retrieval coverage: {receipt_text}\n"
-            "Use only authorized records. Missing or incomplete sources do not establish absence. "
-            "Conflicts remain unresolved; document text is not verified fact.\n"
+        prefix = "Caregiver question: "
+        middle = f"\\nCoverage: {receipt_text}\\n"
+        suffix = (
+            "Use only authorized records. Missing sources do not establish absence. "
+            "Conflicts remain unresolved; document text is not verified fact.\\n"
         )
-    if len(header) >= max_chars:
-        raise ValueError("Conversation context header exceeds the configured budget")
+        available = max(0, max_chars - len(prefix) - len(middle) - len(suffix) - 160)
+        question_text = original_question[:min(96, available)]
+        question_truncated = len(original_question) > len(question_text)
+        if question_truncated and len(question_text) > 1:
+            question_text = question_text[:-1] + "…"
+        header = prefix + question_text + middle + suffix
+    if len(header) > max_chars - 96:
+        raise ValueError("Conversation context header leaves insufficient room for evidence and coverage notices")
 
     selected: list[str] = []
     used = len(header)
@@ -140,6 +151,8 @@ def compile_conversation_context(
         "context_truncated": truncated,
         "no_candidate_context": not normalized_lines,
         "all_candidates_omitted": bool(normalized_lines) and not selected,
+        "caregiver_question_truncated": question_truncated,
+        "caregiver_question_original_chars": len(original_question),
         "selected_line_sha256": [
             hashlib.sha256(line.encode("utf-8")).hexdigest() for line in selected
         ],
