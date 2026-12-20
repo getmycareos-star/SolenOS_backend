@@ -13,6 +13,7 @@ from app.api.collaboration import (
     _build_companion_conversation_context_line,
     _context_query_with_history,
     _companion_conversation_retrieval_query,
+    _prioritize_active_topic_query,
     _context_record_refs,
     _humanize_model_context_line,
     _fit_model_context_lines_across_sources,
@@ -499,3 +500,36 @@ def test_companion_dialogue_digest_deduplicates_and_spreads_context_across_sessi
     assert sum(item["session_id"] == "session-a" for item in record["messages"][:4]) <= 3
     assert all(item["is_lcr_assertion"] is False for item in record["messages"])
     assert all(item["is_care_evidence"] is False for item in record["messages"])
+
+def test_retrieval_query_prioritizes_newest_prior_caregiver_topics():
+    prior = [
+        SimpleNamespace(role="user", content=f"Older topic {index}: sleep and appetite")
+        for index in range(20, 0, -1)
+    ]
+    query = _context_query_with_history("What about that?", prior)
+    lines = query.splitlines()
+
+    assert lines[0] == "What about that?"
+    assert lines[1].startswith("Older topic 1:")
+    assert lines[-1].startswith("Older topic 20:")
+
+
+def test_durable_active_topic_is_prioritized_before_recent_query_terms():
+    query = _context_query_with_history(
+        "What about that?",
+        [
+            SimpleNamespace(role="user", content="Newest unrelated note about transport"),
+            SimpleNamespace(role="user", content="Another unrelated note about shopping"),
+        ],
+    )
+    prioritized = _prioritize_active_topic_query(
+        "What about that?",
+        query,
+        "The caregiver previously discussed repeated nighttime wandering and door safety.",
+    )
+    lines = prioritized.splitlines()
+
+    assert lines[0] == "What about that?"
+    assert lines[1].startswith("The caregiver previously discussed repeated nighttime wandering")
+    assert "transport" in prioritized
+    assert "shopping" in prioritized
