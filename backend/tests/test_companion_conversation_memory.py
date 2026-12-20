@@ -512,6 +512,58 @@ def test_companion_dialogue_digest_deduplicates_and_spreads_context_across_sessi
     assert all(item["is_lcr_assertion"] is False for item in record["messages"])
     assert all(item["is_care_evidence"] is False for item in record["messages"])
 
+def test_emotional_continuity_uses_full_bounded_retrieval_not_only_prompt_selected_messages():
+    items = [
+        {
+            "id": f"unrelated-{index}",
+            "session_id": f"unrelated-session-{index}",
+            "role": "user",
+            "content": f"Unrelated caregiver question about transport option {index}.",
+            "recorded_at": f"2026-12-{(index % 28) + 1:02d}T09:00:00+00:00",
+            "retrieval_score": 100 - index,
+            "matched_query_terms": ["transport"],
+            "matched_expansion_terms": [],
+        }
+        for index in range(1, 29)
+    ]
+    items.extend([
+        {
+            "id": "low-ranked-capacity-1",
+            "session_id": "capacity-session-1",
+            "role": "user",
+            "content": "I am exhausted and have no energy.",
+            "recorded_at": "2026-11-01T09:00:00+00:00",
+            "retrieval_score": 1,
+            "matched_query_terms": [],
+            "matched_expansion_terms": [],
+        },
+        {
+            "id": "low-ranked-capacity-2",
+            "session_id": "capacity-session-2",
+            "role": "user",
+            "content": "I am overwhelmed and cannot cope.",
+            "recorded_at": "2026-11-10T09:00:00+00:00",
+            "retrieval_score": 0,
+            "matched_query_terms": [],
+            "matched_expansion_terms": [],
+        },
+    ])
+
+    line, selected_count = _build_companion_conversation_context_line(items)
+    assert line is not None
+    payload = json.loads(line[line.index("{"):])
+    record = payload["record"]
+    themes = record["repeated_explicit_themes"]
+
+    assert selected_count == 24
+    assert all(item["id"] not in {"low-ranked-capacity-1", "low-ranked-capacity-2"} for item in record["messages"])
+    assert themes["themes"][0]["theme"] == "low_capacity"
+    assert themes["themes"][0]["distinct_session_count"] == 2
+    assert themes["retrieval_coverage"]["retrieved_caregiver_messages"] == 30
+    assert themes["retrieval_coverage"]["archive_complete"] is None
+    assert "not necessarily the complete conversation archive" in themes["retrieval_coverage"]["interpretation_limit"]
+
+
 def test_retrieval_query_prioritizes_newest_prior_caregiver_topics():
     prior = [
         SimpleNamespace(role="user", content=f"Older topic {index}: sleep and appetite")
