@@ -2251,13 +2251,13 @@ def test_postgres_integrity_overview_marks_care_event_truncation_as_attention_re
         engine.dispose()
 
 
-def test_postgres_integrity_overview_marks_claim_assessment_truncation():
+def test_postgres_integrity_overview_marks_claim_assessment_truncation(create_cuaf_authorized_assertion):
     """Claim-assessment bounds participate in both coverage and attention status."""
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex[:10]
-    person_id = f"integrity-assessment-bound-person-{suffix}"
-    caregiver_id = f"integrity-assessment-bound-caregiver-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
     try:
         with Session() as db:
             db.add(Person(id=person_id, name="Assessment bound test person"))
@@ -2267,15 +2267,18 @@ def test_postgres_integrity_overview_marks_claim_assessment_truncation():
                 relationship="family", person_id=person_id,
             ))
             db.flush()
-            claim = CareAssertion(
-                id=f"integrity-assessment-bound-claim-{suffix}",
-                person_id=person_id, subject_type="person",
-                subject_id=person_id, field="reported_change",
-                asserted_value="possible change", source_label="Caregiver report",
-                assertion_status="reported", epistemic_state="reported",
-                created_by_caregiver_id=caregiver_id,
+            claim = create_cuaf_authorized_assertion(
+                db,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                assertion_id=f"integrity-assessment-bound-claim-{suffix}",
+                field="reported_change",
+                asserted_value="possible change",
+                source_label="Caregiver report",
+                source_text="A caregiver reported a possible change.",
+                assertion_status="reported",
+                prevalidated_scope=True,
             )
-            db.add(claim)
             db.flush()
             first = EvidenceClaimAssessment(
                 id=f"integrity-assessment-bound-v1-{suffix}",
