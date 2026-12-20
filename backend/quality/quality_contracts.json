@@ -1051,7 +1051,8 @@
         "negated_or_qualified_direction_language_never_establishes_improvement_or_worsening",
         "longitudinal_evidence_preserves_distinct_reporters_without_exposing_account_identifiers",
         "longitudinal_direction_changes_preserve_the_ordered_event_day_sequence",
-        "longitudinal_direction_sequence_bounds_preserve_earliest_and_latest_dates_and_report_truncation"
+        "longitudinal_direction_sequence_bounds_preserve_earliest_and_latest_dates_and_report_truncation",
+        "hedged_improvement_language_is_retained_without_promoting_a_single_day_to_a_trajectory"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -1212,6 +1213,9 @@
         ],
         "longitudinal_direction_sequence_bounds_preserve_earliest_and_latest_dates_and_report_truncation": [
           "backend/tests/test_historical_understanding.py::test_direction_sequence_keeps_earliest_and_latest_days_when_bounded"
+        ],
+        "hedged_improvement_language_is_retained_without_promoting_a_single_day_to_a_trajectory": [
+          "backend/tests/test_historical_understanding.py::test_four_day_caregiver_scenario_reconstructs_one_uncertain_care_journey"
         ]
       },
       "uncovered_failure_modes": []
