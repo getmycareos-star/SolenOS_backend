@@ -181,7 +181,7 @@ def test_daily_care_structured_measurement_and_medicine_validation_postgres():
         engine.dispose()
 
 
-def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monkeypatch):
+def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monkeypatch, create_cuaf_authorized_assertion):
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     suffix = uuid.uuid4().hex
     person_id = str(uuid.uuid4())
@@ -229,11 +229,11 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
             # A prior caregiver-accepted observation establishes a real
             # longitudinal comparison. The newly accepted Daily Care
             # observation must be eligible for the same reconciliation pass.
-            prior_assertion = CareAssertion(
-                id=f"daily-prior-assertion-{suffix}",
+            db.add_all([evidence, event])
+            prior_assertion = create_cuaf_authorized_assertion(
+                db,
                 person_id=person_id,
-                subject_type="person",
-                subject_id=person_id,
+                caregiver_id=caregiver_id,
                 field="sleep",
                 assertion_kind="time_bound_observation",
                 asserted_value="sleep: Mum woke once overnight.",
@@ -242,7 +242,6 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
                 evidence_ids=[],
                 assertion_status="accepted",
                 observed_at=now - timedelta(days=1),
-                created_by_caregiver_id=caregiver_id,
             )
             analysis = CaptureAnalysis(
                 id=analysis_id, person_id=person_id, caregiver_id=caregiver_id,
@@ -256,7 +255,7 @@ def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monke
                 ]},
                 review_history=[],
             )
-            db.add_all([evidence, event, prior_assertion, analysis])
+            db.add(analysis)
             db.commit()
 
             stale_snapshot_rejected = False
