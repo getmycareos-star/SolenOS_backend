@@ -39,6 +39,7 @@ def _load_page(*, after, through, page_size: int):
             EvidenceUpload.storage_key,
             EvidenceUpload.size_bytes,
             EvidenceUpload.sha256,
+            EvidenceUpload.person_id,
             EvidenceUpload.created_at,
         )).outerjoin(
             Evidence,
@@ -69,7 +70,7 @@ def _load_page(*, after, through, page_size: int):
         for upload, evidence_person_id in pairs:
             # Transient attributes survive expunge and bind the S3 key to the
             # authoritative Evidence owner without adding a database column.
-            upload.person_id = evidence_person_id
+            upload.verified_person_id = evidence_person_id
             upload.evidence_parent_present = evidence_person_id is not None
             db.expunge(upload)
             rows.append(upload)
@@ -78,12 +79,13 @@ def _load_page(*, after, through, page_size: int):
         db.close()
 
 
-def _load_document_content(evidence_id: str):
+def _load_document_content(evidence_id: str, expected_person_id: str):
     """Fetch one binary in a short-lived session to bound audit memory use."""
     db = SessionLocal()
     try:
         return db.query(EvidenceUpload.content).filter(
-            EvidenceUpload.evidence_id == evidence_id
+            EvidenceUpload.evidence_id == evidence_id,
+            EvidenceUpload.person_id == expected_person_id,
         ).scalar()
     finally:
         db.close()
@@ -146,7 +148,9 @@ def main() -> int:
             # Do not materialize an entire page of large document binaries.
             # Each original/recovery copy is loaded separately and its session
             # is closed before object-storage I/O begins.
-            upload.content = _load_document_content(str(upload.evidence_id))
+            upload.content = _load_document_content(
+                str(upload.evidence_id), str(upload.verified_person_id or "")
+            )
             backend = (upload.storage_backend or "postgres").strip().lower()
             backend_key = backend if backend in {"postgres", "s3"} else "unknown"
             rows_by_backend[backend_key] += 1
@@ -161,7 +165,7 @@ def main() -> int:
             try:
                 verify_document_binary(
                     upload,
-                    expected_person_id=getattr(upload, "person_id", None),
+                    expected_person_id=getattr(upload, "verified_person_id", None),
                 )
                 verified_by_backend[backend_key] += 1
             except Exception as exc:
@@ -175,7 +179,9 @@ def main() -> int:
             if backend == "s3":
                 recovery_copy_counts["checked"] += 1
                 try:
-                    verify_document_recovery_copy(upload)
+                    verify_document_recovery_copy(
+                        upload, expected_person_id=getattr(upload, "verified_person_id", None)
+                    )
                     recovery_copy_counts["verified"] += 1
                 except Exception as exc:
                     recovery_copy_counts["failed"] += 1
