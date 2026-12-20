@@ -423,7 +423,8 @@ def _conversation_context(
     search_vector = None
     search_query = None
     rank_expression = None
-    if terms:
+    dialect_name = db.get_bind().dialect.name
+    if terms and dialect_name == "postgresql":
         # Keep the regconfig and coalesce expression literal so PostgreSQL can
         # match the query expression to the migration-managed GIN index.
         regconfig = literal_column("'english'::regconfig")
@@ -438,6 +439,13 @@ def _conversation_context(
             search_query = search_query.op("||")(func.plainto_tsquery(regconfig, term))
         statement = statement.filter(search_vector.op("@@")(search_query))
         rank_expression = func.ts_rank_cd(search_vector, search_query)
+    elif terms:
+        # SQLite is not a hosted/runtime retrieval backend. Keep lightweight
+        # local unit-test and developer compatibility; Railway PostgreSQL
+        # always takes the indexed full-text branch above.
+        statement = statement.filter(or_(*[
+            ConversationMessage.content.ilike(f"%{term}%") for term in terms
+        ]))
 
     ordered_statement = statement.order_by(
         rank_expression.desc() if rank_expression is not None else ConversationMessage.created_at.desc(),
@@ -523,8 +531,9 @@ def _conversation_context(
     caregiver_items.sort(key=lambda item: (item.get("recorded_at") or "", item["id"]))
 
     search_mode = (
-        "postgres_full_text_temporal" if terms and temporal_window
-        else "postgres_full_text" if terms
+        "postgres_full_text_temporal" if terms and temporal_window and dialect_name == "postgresql"
+        else "postgres_full_text" if terms and dialect_name == "postgresql"
+        else "local_lexical_fallback" if terms
         else "temporal_scan" if temporal_window
         else "recent_window"
     )
