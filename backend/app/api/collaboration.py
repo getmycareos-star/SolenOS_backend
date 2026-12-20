@@ -4245,7 +4245,20 @@ def _build_companion_conversation_context_line(
                 if caregiver_coverage_known else None
             ),
         }
-    repeated_explicit_themes = summarize_repeated_caregiver_themes(selected)
+    # Calculate emotional continuity over the complete bounded caregiver-only retrieval set,
+    # not only the smaller prompt excerpt set. High-ranked unrelated turns must not crowd
+    # repeated caregiver disclosures out before the continuity signal is calculated.
+    repeated_explicit_themes = summarize_repeated_caregiver_themes(deduplicated)
+    repeated_explicit_themes["retrieval_coverage"] = {
+        "retrieved_caregiver_messages": len(deduplicated),
+        "archive_complete": archive_coverage.get("caregiver_complete"),
+        "archive_has_more": archive_coverage.get("caregiver_has_more"),
+        "interpretation_limit": (
+            "Theme detection covers the bounded caregiver-only messages retrieved for this turn, "
+            "not necessarily the complete conversation archive. An absent theme is not evidence "
+            "that the caregiver never reported it."
+        ),
+    }
     payload = {
         "source_type": "companion_conversation",
         "record": {
