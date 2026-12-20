@@ -83,6 +83,26 @@ def collect_postgres_security_posture(bind):
                          AND col.table_name = cls.relname
                          AND col.column_name = 'person_id'
                    ) AS has_person_id,
+                   EXISTS (
+                       SELECT 1 FROM information_schema.columns col
+                       WHERE col.table_schema = ns.nspname
+                         AND col.table_name = cls.relname
+                         AND col.column_name = 'caregiver_id'
+                   ) AS has_caregiver_id,
+                   COALESCE((
+                       SELECT array_agg(DISTINCT source_column.attname ORDER BY source_column.attname)
+                       FROM pg_constraint fk
+                       JOIN pg_class referenced_table ON referenced_table.oid = fk.confrelid
+                       JOIN pg_namespace referenced_schema ON referenced_schema.oid = referenced_table.relnamespace
+                       JOIN LATERAL unnest(fk.conkey) WITH ORDINALITY source_key(attnum, ordinal) ON true
+                       JOIN pg_attribute source_column
+                         ON source_column.attrelid = fk.conrelid
+                        AND source_column.attnum = source_key.attnum
+                       WHERE fk.contype = 'f'
+                         AND fk.conrelid = cls.oid
+                         AND referenced_schema.nspname = 'public'
+                         AND referenced_table.relname = 'persons'
+                   ), ARRAY[]::name[]) AS person_foreign_key_columns,
                    has_table_privilege(current_user, cls.oid, 'SELECT') AS can_select,
                    has_table_privilege(current_user, cls.oid, 'INSERT') AS can_insert,
                    has_table_privilege(current_user, cls.oid, 'UPDATE') AS can_update,
@@ -141,7 +161,15 @@ def collect_postgres_security_posture(bind):
             ORDER BY schemaname, tablename, policyname
         """)).mappings().all()]
 
-    tenant_tables = [table for table in tables if table.get("has_person_id")]
+    # Use a conservative superset: person_id columns, caregiver_id columns,
+    # and indirect foreign keys to persons. This catches tables that would be
+    # omitted by a person_id-only scan. Candidate classification still needs review.
+    tenant_tables = [
+        table for table in tables
+        if table.get("has_person_id")
+        or table.get("has_caregiver_id")
+        or table.get("person_foreign_key_columns")
+    ]
     by_table = {}
     for policy in policies:
         by_table.setdefault((policy["schema_name"], policy["table_name"]), []).append(policy)
@@ -169,13 +197,23 @@ def collect_postgres_security_posture(bind):
         table["owner_is_session_role"] = table["table_owner"] == identity["session_role"]
         table["owner_role_is_member"] = table["table_owner"] in membership_names
         expected_role = identity["current_role"]
+        required_context_settings = []
+        if table.get("has_person_id") or table.get("person_foreign_key_columns"):
+            required_context_settings.append("app.current_person_id")
+        if table.get("has_caregiver_id"):
+            required_context_settings.append("app.current_caregiver_id")
+        table["required_tenant_context_settings"] = required_context_settings
         table["has_tenant_context_policy_signal"] = any(
             expected_role in policy.get("roles", [])
             and policy.get("command") in {"ALL", "SELECT", "INSERT", "UPDATE", "DELETE"}
-            and "app.current_person_id" in (
-                (policy.get("using_expression") or "") + " "
-                + (policy.get("check_expression") or "")
+            and all(
+                setting in (
+                    (policy.get("using_expression") or "") + " "
+                    + (policy.get("check_expression") or "")
+                )
+                for setting in required_context_settings
             )
+            and bool(required_context_settings)
             and (policy.get("using_expression") or "").strip().lower() not in {"true", "(true)"}
             and (policy.get("check_expression") or "").strip().lower() not in {"true", "(true)"}
             for policy in table["policies"]
@@ -259,6 +297,8 @@ def collect_postgres_security_posture(bind):
         "database_table_count": len(tables),
         "database_tables": tables,
         "tenant_table_count": len(tenant_tables),
+        "tenant_inventory_basis": ["person_id_column", "caregiver_id_column", "foreign_key_to_public.persons"],
+        "tenant_inventory_is_conservative_candidate_set": True,
         "tenant_tables_owned_by_current_role": [
             table for table in tenant_tables if table["owner_is_current_role"]
         ],
