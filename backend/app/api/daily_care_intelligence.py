@@ -359,6 +359,7 @@ def _history_bundle(
         caregiver_id=caregiver_id,
         limit_per_source=50,
         query=context_query if context_query is not None else query,
+        can_view_documents=can_view_documents,
     )
     existing_keys = {
         (str(row.get("source_type") or ""), str(row.get("source_id") or ""))
