@@ -2008,11 +2008,11 @@ def build_lcr_context(
     source_offsets: dict[str, int] | None = None,
     only_sources: set[str] | None = None,
     event_ids: set[str] | None = None,
-    can_view_documents: bool = True,
+    can_view_documents: bool = False,
 ) -> dict[str, Any]:
     """Return a person-scoped LCR projection with explicit retrieval coverage.
 
-    Query and care-journey reads scan every matching row in each available source,
+    Document-derived material is excluded unless the caller explicitly supplies a\n    positive, separately authorized document permission. Query and care-journey reads scan every matching row in each available source,
     then return a ranked per-source subset. Ordinary current-care reads remain
     bounded to recent records. Unavailable sources are explicitly marked.
     """
