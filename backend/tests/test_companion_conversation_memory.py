@@ -12,6 +12,7 @@ from app.api.collaboration import (
     _companion_conversation_retrieval_query,
     _context_record_refs,
     _humanize_model_context_line,
+    _fit_model_context_lines_across_sources,
 )
 from app.services.unified_lcr_retrieval import (
     _conversation_match_excerpt,
@@ -371,3 +372,40 @@ def test_new_session_can_recall_a_recently_resolved_topic_as_historical_context(
     assert result["message"].id == "resolved-topic"
     assert result["topic_status"] == "resolved"
     assert result["is_care_evidence"] is False
+
+def test_person_voice_context_precedes_optional_dialogue_when_prompt_budget_is_tight():
+    voice_line = "Person's Voice retrieval: " + json.dumps({
+        "source_type": "person_voice_context",
+        "record": {
+            "status": "available",
+            "records": [{
+                "source_id": "voice-1",
+                "category": "daily routine",
+                "preference_currentness": "historical",
+                "contributor_label": "Caregiver 1",
+                "explicit_speaker_expression": "I prefer tea in the morning.",
+                "occurred_at": "2026-12-18T09:00:00+00:00",
+            }],
+        },
+    })
+    dialogue_line = "Cross-session dialogue: " + json.dumps({
+        "source_type": "companion_conversation",
+        "record": {
+            "messages": [{
+                "id": "dialogue-1",
+                "recorded_at": "2026-12-18T09:00:00+00:00",
+                "prompt_excerpt": "Earlier discussion about the morning routine.",
+            }],
+        },
+    })
+    voice_length = len(_humanize_model_context_line(voice_line))
+    dialogue_length = len(_humanize_model_context_line(dialogue_line))
+    budget = max(voice_length, dialogue_length) + 1
+
+    selected, _, _, _ = _fit_model_context_lines_across_sources(
+        [dialogue_line, voice_line],
+        budget,
+    )
+
+    assert voice_line in selected
+    assert dialogue_line not in selected
