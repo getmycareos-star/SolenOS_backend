@@ -2264,7 +2264,6 @@ def _verified_document_source(db: Session, person_id: str, caregiver_id: str) ->
             observation_snapshot = _evidence_observation_snapshot(db, person_id, [str(document.id)])
             upload = db.query(EvidenceUpload).filter(
                 EvidenceUpload.evidence_id == document.id,
-                EvidenceUpload.person_id == person_id,
             ).first()
             if upload is None:
                 missing_originals += 1
