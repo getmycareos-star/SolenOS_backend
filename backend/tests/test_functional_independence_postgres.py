@@ -61,7 +61,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
             db.flush()
 
             original_evidence = Evidence(
-                id=f"pue-functional-evidence-original-{suffix}",
+                id=f"pue-ev-orig-{suffix}",
                 person_id=person_id,
                 type="note",
                 source_text=passage,
@@ -70,7 +70,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 evidence_status="active",
             )
             corrected_evidence = Evidence(
-                id=f"pue-functional-evidence-corrected-{suffix}",
+                id=f"pue-ev-corr-{suffix}",
                 person_id=person_id,
                 type="note",
                 source_text=passage,
@@ -79,7 +79,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 evidence_status="active",
             )
             later_evidence = Evidence(
-                id=f"pue-functional-evidence-later-{suffix}",
+                id=f"pue-ev-later-{suffix}",
                 person_id=person_id,
                 type="note",
                 source_text=passage,
@@ -88,7 +88,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 evidence_status="active",
             )
             middle_evidence = Evidence(
-                id=f"pue-functional-evidence-middle-{suffix}",
+                id=f"pue-ev-mid-{suffix}",
                 person_id=person_id,
                 type="note",
                 source_text=passage,
@@ -97,7 +97,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 evidence_status="active",
             )
             retired_evidence = Evidence(
-                id=f"pue-functional-evidence-retired-{suffix}",
+                id=f"pue-ev-ret-{suffix}",
                 person_id=person_id,
                 type="note",
                 source_text=passage,
@@ -106,7 +106,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 evidence_status="withdrawn",
             )
             foreign_evidence = Evidence(
-                id=f"pue-functional-evidence-foreign-{suffix}",
+                id=f"pue-ev-for-{suffix}",
                 person_id=foreign_person_id,
                 type="note",
                 source_text=passage,
@@ -118,7 +118,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
             db.flush()
 
             original = EvidenceObservation(
-                id=f"pue-functional-observation-original-{suffix}",
+                id=f"pue-obs-orig-{suffix}",
                 person_id=person_id,
                 evidence_id=original_evidence.id,
                 observation_kind="caregiver_report",
@@ -139,7 +139,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 created_by_caregiver_id=caregiver_id,
             )
             corrected = EvidenceObservation(
-                id=f"pue-functional-observation-corrected-{suffix}",
+                id=f"pue-obs-corr-{suffix}",
                 person_id=person_id,
                 evidence_id=corrected_evidence.id,
                 supersedes_observation_id=original.id,
@@ -161,7 +161,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 created_by_caregiver_id=caregiver_id,
             )
             later = EvidenceObservation(
-                id=f"pue-functional-observation-later-{suffix}",
+                id=f"pue-obs-later-{suffix}",
                 person_id=person_id,
                 evidence_id=later_evidence.id,
                 observation_kind="caregiver_report",
@@ -182,7 +182,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 created_by_caregiver_id=caregiver_id,
             )
             middle = EvidenceObservation(
-                id=f"pue-functional-observation-middle-{suffix}",
+                id=f"pue-obs-mid-{suffix}",
                 person_id=person_id,
                 evidence_id=middle_evidence.id,
                 observation_kind="caregiver_report",
@@ -203,7 +203,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 created_by_caregiver_id=caregiver_id,
             )
             retired = EvidenceObservation(
-                id=f"pue-functional-observation-retired-{suffix}",
+                id=f"pue-obs-ret-{suffix}",
                 person_id=person_id,
                 evidence_id=retired_evidence.id,
                 observation_kind="caregiver_report",
@@ -224,7 +224,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
                 created_by_caregiver_id=caregiver_id,
             )
             foreign = EvidenceObservation(
-                id=f"pue-functional-observation-foreign-{suffix}",
+                id=f"pue-obs-for-{suffix}",
                 person_id=foreign_person_id,
                 evidence_id=foreign_evidence.id,
                 observation_kind="caregiver_report",
@@ -318,7 +318,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
             # A late-arriving report with an older event time still changes the
             # retrieved historical understanding and its dependency vector.
             late_evidence = Evidence(
-                id=f"pue-functional-evidence-late-{suffix}",
+                id=f"pue-ev-late-{suffix}",
                 person_id=person_id,
                 type="note",
                 source_text=passage,
@@ -329,7 +329,7 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
             db.add(late_evidence)
             db.flush()
             late_observation = EvidenceObservation(
-                id=f"pue-functional-observation-late-{suffix}",
+                id=f"pue-obs-late-{suffix}",
                 person_id=person_id,
                 evidence_id=late_evidence.id,
                 observation_kind="caregiver_report",
@@ -391,7 +391,7 @@ def test_document_reviewed_functional_evidence_requires_source_date_and_preserve
             db.flush()
 
             dated_evidence = Evidence(
-                id=f"functional-document-evidence-dated-{suffix}",
+                id=f"func-doc-dated-{suffix}",
                 person_id=person_id,
                 type="document",
                 source_text=quote,
@@ -400,7 +400,7 @@ def test_document_reviewed_functional_evidence_requires_source_date_and_preserve
                 evidence_status="active",
             )
             undated_evidence = Evidence(
-                id=f"functional-document-evidence-undated-{suffix}",
+                id=f"func-doc-undated-{suffix}",
                 person_id=person_id,
                 type="document",
                 source_text="The patient needs help dressing.",
@@ -523,7 +523,7 @@ def test_qwen_daily_suggestions_are_excluded_until_caregiver_accepts_them(create
             db.flush()
 
             direct_evidence = Evidence(
-                id=f"functional-review-direct-evidence-{suffix}",
+                id=f"func-review-direct-ev-{suffix}",
                 person_id=person_id,
                 type="note",
                 source_text="Mum dressed independently this morning.",
@@ -532,7 +532,7 @@ def test_qwen_daily_suggestions_are_excluded_until_caregiver_accepts_them(create
                 evidence_status="active",
             )
             reviewed_evidence = Evidence(
-                id=f"functional-review-reviewed-evidence-{suffix}",
+                id=f"func-review-reviewed-ev-{suffix}",
                 person_id=person_id,
                 type="note",
                 source_text="I had to help her bathe this morning.",
@@ -544,7 +544,7 @@ def test_qwen_daily_suggestions_are_excluded_until_caregiver_accepts_them(create
             db.flush()
 
             direct = EvidenceObservation(
-                id=f"functional-review-direct-observation-{suffix}",
+                id=f"func-review-direct-obs-{suffix}",
                 person_id=person_id,
                 evidence_id=direct_evidence.id,
                 observation_kind="caregiver_report",
@@ -565,7 +565,7 @@ def test_qwen_daily_suggestions_are_excluded_until_caregiver_accepts_them(create
                 created_by_caregiver_id=caregiver_id,
             )
             pending_qwen = EvidenceObservation(
-                id=f"functional-review-qwen-observation-{suffix}",
+                id=f"func-review-qwen-obs-{suffix}",
                 person_id=person_id,
                 evidence_id=reviewed_evidence.id,
                 observation_kind="caregiver_report",
@@ -668,7 +668,7 @@ def test_postgres_same_time_functional_reports_remain_conflicting_after_fresh_se
             db.flush()
             evidence_rows = [
                 Evidence(
-                    id=f"functional-conflict-evidence-a-{suffix}",
+                    id=f"func-conf-ev-a-{suffix}",
                     person_id=person_id, type="caregiver_report",
                     source_text="Caregiver A reports verbal prompting for bathing.",
                     uploaded_by_caregiver_id=caregiver_a_id,
@@ -676,7 +676,7 @@ def test_postgres_same_time_functional_reports_remain_conflicting_after_fresh_se
                     reported_by_label="Caregiver A", evidence_status="active",
                 ),
                 Evidence(
-                    id=f"functional-conflict-evidence-b-{suffix}",
+                    id=f"func-conf-ev-b-{suffix}",
                     person_id=person_id, type="caregiver_report",
                     source_text="Caregiver B reports substantial assistance for bathing.",
                     uploaded_by_caregiver_id=caregiver_b_id,
@@ -688,7 +688,7 @@ def test_postgres_same_time_functional_reports_remain_conflicting_after_fresh_se
             db.flush()
             observations = [
                 EvidenceObservation(
-                    id=f"functional-conflict-observation-a-{suffix}",
+                    id=f"func-conf-obs-a-{suffix}",
                     person_id=person_id, evidence_id=evidence_rows[0].id,
                     observation_kind="caregiver_report", epistemic_status="reported",
                     subject_label="Person", attribute="bathing.assistance_level",
@@ -702,7 +702,7 @@ def test_postgres_same_time_functional_reports_remain_conflicting_after_fresh_se
                     created_by_caregiver_id=caregiver_a_id,
                 ),
                 EvidenceObservation(
-                    id=f"functional-conflict-observation-b-{suffix}",
+                    id=f"func-conf-obs-b-{suffix}",
                     person_id=person_id, evidence_id=evidence_rows[1].id,
                     observation_kind="caregiver_report", epistemic_status="reported",
                     subject_label="Person", attribute="bathing.assistance_level",
@@ -732,8 +732,8 @@ def test_postgres_same_time_functional_reports_remain_conflicting_after_fresh_se
             assert profile["current"] is None
             assert profile["baseline"] is None
             assert set(profile["same_time_disagreements"][0]["evidence_ids"]) == {
-                f"functional-conflict-evidence-a-{suffix}",
-                f"functional-conflict-evidence-b-{suffix}",
+                f"func-conf-ev-a-{suffix}",
+                f"func-conf-ev-b-{suffix}",
             }
             assert set(profile["reporters"]) == {"Caregiver A", "Caregiver B"}
     finally:
@@ -749,7 +749,7 @@ def test_postgres_only_returns_qualified_activity_specific_baselines():
     caregiver_id = str(uuid.uuid4())
     now = datetime(2026, 12, 6, tzinfo=timezone.utc)
     evidence_id = f"functional-baseline-evidence-{suffix}"
-    retired_evidence_id = f"functional-baseline-retired-evidence-{suffix}"
+    retired_evidence_id = f"func-base-ret-ev-{suffix}"
     valid_id = f"functional-baseline-valid-{suffix}"
     wrong_scope_id = f"functional-baseline-wrong-scope-{suffix}"
     incomplete_id = f"functional-baseline-incomplete-{suffix}"
@@ -850,7 +850,7 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
     ]
     evidence_ids = [f"functional-derived-evidence-{index}-{suffix}" for index in range(7)]
     observation_ids = [f"functional-derived-observation-{index}-{suffix}" for index in range(7)]
-    coverage_id = f"functional-derived-coverage-{suffix}"
+    coverage_id = f"func-der-cov-{suffix}"
     try:
         with SessionLocal() as db:
             person = Person(id=person_id, name="Derived functional baseline recipient")
@@ -892,7 +892,7 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
             assert truncated is False
             # A domain-wide declaration cannot establish coverage for bathing.
             db.add(ObservationCoverage(
-                id=f"functional-domain-coverage-{suffix}",
+                id=f"func-dom-cov-{suffix}",
                 person_id=person_id, subject_type="functional_activity",
                 subject_id=None,
                 window_start=datetime(2026, 8, 31, tzinfo=timezone.utc),
@@ -986,7 +986,7 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
 
             # A later different historical level makes the reference unstable;
             # the same coverage declaration must no longer qualify it.
-            unstable_evidence_id = f"functional-derived-unstable-evidence-{suffix}"
+            unstable_evidence_id = f"func-unstable-ev-{suffix}"
             unstable_passage = "Caregiver reports bathing assistance level: verbal prompting."
             db.add(Evidence(
                 id=unstable_evidence_id, person_id=person_id,
@@ -996,7 +996,7 @@ def test_postgres_derives_functional_baseline_only_with_exact_subject_coverage()
             ))
             db.flush()
             db.add(EvidenceObservation(
-                id=f"functional-derived-unstable-observation-{suffix}",
+                id=f"func-unstable-obs-{suffix}",
                 person_id=person_id, evidence_id=unstable_evidence_id,
                 observation_kind="caregiver_report", epistemic_status="reported",
                 subject_label="Person", attribute="bathing.assistance_level",
