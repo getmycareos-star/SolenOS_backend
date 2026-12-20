@@ -8,6 +8,7 @@ import uuid
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
 
@@ -16,6 +17,8 @@ pytestmark = pytest.mark.skipif(
     not POSTGRES_URL or not POSTGRES_URL.startswith(("postgresql://", "postgresql+")),
     reason="A PostgreSQL test database is required for RLS behavior verification",
 )
+if POSTGRES_URL and make_url(POSTGRES_URL).host not in {"localhost", "127.0.0.1", "::1"}:
+    raise RuntimeError("RLS integration tests refuse non-local PostgreSQL hosts to prevent production writes.")
 
 
 def test_forced_rls_blocks_cross_person_reads_and_mutations_under_non_owner_role():
