@@ -192,6 +192,7 @@ from app.services.conversation_inference import (
 # Railway's observed 4,096-token model window must leave room for system rules and output.
 COMPANION_PROMPT_CONTEXT_BUDGET_CHARS = 3000
 MAX_COMPANION_PRIOR_QUERY_MESSAGES = 32
+MAX_COMPANION_RETRIEVAL_QUERY_MESSAGES = 12
 MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES = 16
 MAX_COMPANION_DIALOGUE_PROMPT_CHARS = 2100
 MAX_COMPANION_DIALOGUE_MESSAGE_CHARS = 200
@@ -4585,11 +4586,11 @@ def _context_query_with_history(current_text: str, prior_messages: list) -> str:
     current_key = current.casefold()
     recent_user_questions = [
         (message.content or "").strip()[:500]
-        for message in reversed(prior_messages[:12])
+        for message in reversed(prior_messages[:MAX_COMPANION_PRIOR_QUERY_MESSAGES])
         if getattr(message, "role", None) == "user"
         and (message.content or "").strip()
         and (message.content or "").strip().casefold() != current_key
-    ][-3:]
+    ][-MAX_COMPANION_RETRIEVAL_QUERY_MESSAGES:]
     return "\n".join([current, *recent_user_questions]) if recent_user_questions else current
 
 
@@ -11302,7 +11303,12 @@ async def companion_message(
                 # Retrieve the bounded recent caregiver dialogue without
                 # applying "difficult week" as a lexical filter that would
                 # discard the earlier symptom-specific discussion.
-                conversation_query=_companion_conversation_retrieval_query(user_text),
+                # Use the current question plus recent caregiver-authored topic
+                # context for historical dialogue search. This is how a vague
+                # follow-up such as "what about that?" reconnects to an older
+                # matching discussion in another session without searching on
+                # assistant-generated wording.
+                conversation_query=_companion_conversation_retrieval_query(retrieval_query),
                 temporal_query=user_text,
                 include_all_history=care_journey_request,
                 conversation_limit=0 if social_only else MAX_CONVERSATION_CONTEXT_ITEMS,
