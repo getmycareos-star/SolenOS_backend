@@ -18,6 +18,7 @@ from sqlalchemy import text, inspect, case, or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.core.database import get_db
+from app.core.session_cookies import require_request_session_token
 from app.models.cuaf import CuafAuditEvent
 from app.services.cuaf import CUAF_POLICY_VERSION, record_caregiver_authored_operation
 from app.core.uncertainty_enums import Priority
@@ -197,11 +198,8 @@ def _match_appointment_medication_records(
 
 
 def _scope(request: Request, db: Session) -> tuple[str, str]:
-    authorization = request.headers.get("authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        raise HTTPException(status_code=401, detail="A valid SolenOS anonymous session is required")
-    token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    token = require_request_session_token(request)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     session = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.revoked_at.is_(None),
