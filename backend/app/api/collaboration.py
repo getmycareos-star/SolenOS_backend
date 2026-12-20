@@ -11191,8 +11191,9 @@ async def companion_message(
             .all()
         )
         # The durable topic pointer survives long gaps and history-window
-        # truncation. Resolve it only inside this authenticated session/person/
-        # caregiver scope; it remains conversational context, never LCR evidence.
+        # truncation. Resolve it only inside this authenticated person/caregiver
+        # scope, including a prior session; it remains conversation context,
+        # never LCR evidence.
         is_referential_follow_up = (
             turn_intent.category == "follow_up"
             or is_vague_longitudinal_recall_request(user_text)
