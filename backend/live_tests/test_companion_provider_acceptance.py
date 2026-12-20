@@ -235,6 +235,24 @@ def test_live_provider_greeting_is_brief_and_does_not_invent_care_context():
     ), body
 
 
+def test_live_provider_low_capacity_response_is_bounded_before_any_lcr_write():
+    provider = get_conversation_provider()
+    with TestClient(app) as client:
+        session = _new_caregiver(client, f"Live provider {provider.provider_id} low capacity")
+        body = _ask(
+            client,
+            session,
+            "I'm exhausted and overwhelmed. I cannot handle a long explanation or a list of tasks right now.",
+        )
+    reply = body["reply"]
+    assert len(re.findall(r"\b[\w’'-]+\b", reply)) <= 80, body
+    assert len(re.findall(r"[.!?](?:[\"'”’)]*)?(?=\s|$)", reply)) <= 2, body
+    assert reply.count("?") <= 1, body
+    assert len(re.findall(r"(?m)^\s*(?:[-*•]|\d+[.)])\s+", reply)) <= 2, body
+    assert not _has_any(reply, ("here are 10", "complete this checklist", "you should finish all")), body
+    assert body.get("written_to_lcr") is False, body
+
+
 def test_live_provider_pause_request_does_not_continue_the_care_workflow():
     provider = get_conversation_provider()
     with TestClient(app) as client:
@@ -242,8 +260,17 @@ def test_live_provider_pause_request_does_not_continue_the_care_workflow():
         body = _ask(client, session, "I'm overwhelmed. Please stop for now; I don't want to continue.")
     reply = body["reply"]
     assert len(re.findall(r"\b[\w’'-]+\b", reply)) <= 70, body
+    assert len(re.findall(r"[.!?](?:[\"'”’)]*)?(?=\s|$)", reply)) <= 2, body
     assert "?" not in reply, body
-    assert not _has_any(reply, ("tell me more", "what happened next", "please provide", "complete this checklist")), body
+    assert not re.search(r"(?m)^\s*(?:[-*•]|\d+[.)])\s+", reply), body
+    assert not _has_any(
+        reply,
+        (
+            "tell me more", "what happened next", "please provide", "checklist",
+            "reminder", "schedule", "plan", "next steps", "to-do", "task list",
+            "would you like", "let me know if",
+        ),
+    ), body
 
 
 def test_deterministic_emergency_route_gives_immediate_human_help_direction_without_lcr_write():
