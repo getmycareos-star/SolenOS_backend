@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.session_cookies import require_request_session_token
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.caregiver_account import CaregiverAccount
@@ -20,11 +21,8 @@ router = APIRouter(prefix="/identity", tags=["identity security"])
 
 def _scope(request: Request, db: Session) -> tuple[str, str]:
     """Revalidate the bearer and current membership; ambient request IDs are not authority."""
-    authorization = request.headers.get("authorization", "")
-    scheme, _, raw_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not raw_token.strip():
-        raise HTTPException(status_code=401, detail="A valid SolenOS session is required")
-    token_hash = _hash(raw_token.strip())
+    raw_token = require_request_session_token(request)
+    token_hash = _hash(raw_token)
     session = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.revoked_at.is_(None),
