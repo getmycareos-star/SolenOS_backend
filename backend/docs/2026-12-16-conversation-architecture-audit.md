@@ -242,3 +242,8 @@ This remains deterministic policy coverage, not evidence that every provider fol
 ### Live-route pause-policy regression — 2026-12-20
 
 A route-level regression now drives the Companion endpoint with a generated answer that attempts to reopen a paused workflow, then verifies that the backend rejects it, asks for a repair, and only accepts a compliant response. The test also checks the actual model prompt carries the pause mode, zero-question budget, sentence cap, and no-forced-workflow instruction, and that the accepted response is not written to the LCR.
+
+
+### Critical-safety precedence regression — 2026-12-20
+
+A mixed emergency + low-capacity/pause turn now resolves to the critical-safety response contract. Short-answer preferences, reduced list density, sentence caps, and no-workflow presentation constraints cannot suppress necessary emergency actions or escalation guidance. The response strategy renders an explicit safety-precedence instruction and omits generic sentence/list/optional-step ceilings in this state. A regression test covers the combined-signal case.

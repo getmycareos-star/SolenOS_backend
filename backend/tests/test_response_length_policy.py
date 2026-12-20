@@ -483,6 +483,40 @@ def test_critical_safety_response_budget_is_immutable_under_preferences():
     assert strategy["critical_safety_budget_immutable"] is True
 
 
+def test_critical_safety_overrides_simultaneous_pause_and_low_capacity_presentation_limits():
+    from app.services.response_length_policy import (
+        render_companion_response_strategy,
+        resolve_companion_response_strategy,
+    )
+
+    base = resolve_response_length_policy("Mum is not breathing.")
+    strategy = resolve_companion_response_strategy(
+        base,
+        {
+            "caregiver_selected_preferences": {
+                "response_length": "short",
+                "interaction_density": "reduced",
+            },
+            "structured_capacity_report": {"capacity": "very_limited", "source": "caregiver_report"},
+        },
+        interaction_signals=("critical_safety", "low_capacity", "pause"),
+        interaction_mode="emergency",
+        question_budget=0,
+        sentence_limit=2,
+    )
+    assert strategy["critical_safety_budget_immutable"] is True
+    assert strategy["interaction_density"] == "standard"
+    assert strategy["max_sentences"] is None
+    assert strategy["max_list_items"] is None
+    assert strategy["max_optional_steps"] is None
+    assert strategy["no_forced_workflow"] is False
+    assert strategy["acknowledge_specific_expression_first"] is False
+    instructions = render_companion_response_strategy(strategy)
+    assert "Critical safety takes precedence" in instructions
+    assert "Use no more than" not in instructions
+    assert "Offer no more than" not in instructions
+
+
 def test_information_need_changes_explanation_posture_not_capacity_classification():
     from app.services.response_length_policy import resolve_companion_response_strategy
 

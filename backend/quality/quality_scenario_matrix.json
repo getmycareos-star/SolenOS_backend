@@ -168,7 +168,8 @@
         "backend/tests/test_caregiver_understanding.py::test_explicit_limited_capacity_and_reported_pressure_select_short_response_length",
         "backend/tests/test_response_length_policy.py::test_low_capacity_response_strategy_enforces_sentence_limit_from_turn_policy",
         "backend/tests/test_response_length_policy.py::test_pause_response_cannot_reopen_a_workflow_or_offer_new_tasks",
-        "backend/tests/test_companion_response_contract.py::test_companion_enforces_pause_strategy_before_saving_reply"
+        "backend/tests/test_companion_response_contract.py::test_companion_enforces_pause_strategy_before_saving_reply",
+        "backend/tests/test_response_length_policy.py::test_critical_safety_overrides_simultaneous_pause_and_low_capacity_presentation_limits"
       ],
       "contract_ids": [
         "QG-ADAPTATION-001",

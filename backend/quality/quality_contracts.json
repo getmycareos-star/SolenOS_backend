@@ -544,7 +544,8 @@
         "emotional_continuity_scans_full_bounded_retrieval_before_prompt_selection",
         "mixed_negated_and_current_caregiver_clauses_are_scoped_independently",
         "explicit_pause_does_not_reopen_workflow",
-        "pause_response_strategy_is_enforced_through_live_companion_route"
+        "pause_response_strategy_is_enforced_through_live_companion_route",
+        "critical_safety_overrides_reduced_load_presentation_constraints"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -687,7 +688,8 @@
         "backend/tests/test_companion_conversation_memory.py::test_emotional_continuity_uses_full_bounded_retrieval_not_only_prompt_selected_messages",
         "backend/tests/test_caregiver_continuity_memory.py::test_negated_or_past_first_mention_does_not_hide_later_current_self_report",
         "backend/tests/test_response_length_policy.py::test_pause_response_cannot_reopen_a_workflow_or_offer_new_tasks",
-        "backend/tests/test_companion_response_contract.py::test_companion_enforces_pause_strategy_before_saving_reply"
+        "backend/tests/test_companion_response_contract.py::test_companion_enforces_pause_strategy_before_saving_reply",
+        "backend/tests/test_response_length_policy.py::test_critical_safety_overrides_simultaneous_pause_and_low_capacity_presentation_limits"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -1027,6 +1029,9 @@
         ],
         "pause_response_strategy_is_enforced_through_live_companion_route": [
           "backend/tests/test_companion_response_contract.py::test_companion_enforces_pause_strategy_before_saving_reply"
+        ],
+        "critical_safety_overrides_reduced_load_presentation_constraints": [
+          "backend/tests/test_response_length_policy.py::test_critical_safety_overrides_simultaneous_pause_and_low_capacity_presentation_limits"
         ]
       },
       "uncovered_failure_modes": []
@@ -2403,7 +2408,8 @@
         "critical_safety_response_budget_is_immutable",
         "information_need_adapts_explanation_without_capacity_inference",
         "explicit_limited_capacity_selects_short_response_without_suppressing_safety",
-        "low_capacity_sentence_budget_is_enforced"
+        "low_capacity_sentence_budget_is_enforced",
+        "critical_safety_overrides_reduced_load_presentation_constraints"
       ],
       "test_files": [
         "backend/tests/test_caregiver_adaptation_postgres.py",
@@ -2434,7 +2440,8 @@
         "backend/tests/test_response_length_policy.py::test_critical_safety_response_budget_is_immutable_under_preferences",
         "backend/tests/test_response_length_policy.py::test_information_need_changes_explanation_posture_not_capacity_classification",
         "backend/tests/test_caregiver_understanding.py::test_explicit_limited_capacity_and_reported_pressure_select_short_response_length",
-        "backend/tests/test_response_length_policy.py::test_low_capacity_response_strategy_enforces_sentence_limit_from_turn_policy"
+        "backend/tests/test_response_length_policy.py::test_low_capacity_response_strategy_enforces_sentence_limit_from_turn_policy",
+        "backend/tests/test_response_length_policy.py::test_critical_safety_overrides_simultaneous_pause_and_low_capacity_presentation_limits"
       ],
       "known_gaps": [
         "Documents, Appointments, Handoffs and notification dispatch do not yet consume one shared adaptation policy end to end.",
@@ -2498,6 +2505,9 @@
         ],
         "low_capacity_sentence_budget_is_enforced": [
           "backend/tests/test_response_length_policy.py::test_low_capacity_response_strategy_enforces_sentence_limit_from_turn_policy"
+        ],
+        "critical_safety_overrides_reduced_load_presentation_constraints": [
+          "backend/tests/test_response_length_policy.py::test_critical_safety_overrides_simultaneous_pause_and_low_capacity_presentation_limits"
         ]
       },
       "uncovered_failure_modes": [
