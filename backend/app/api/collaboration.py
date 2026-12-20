@@ -191,6 +191,10 @@ from app.services.conversation_inference import (
 
 # Railway's observed 4,096-token model window must leave room for system rules and output.
 COMPANION_PROMPT_CONTEXT_BUDGET_CHARS = 3000
+MAX_COMPANION_PRIOR_QUERY_MESSAGES = 32
+MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES = 16
+MAX_COMPANION_DIALOGUE_PROMPT_CHARS = 2100
+MAX_COMPANION_DIALOGUE_MESSAGE_CHARS = 200
 COMPANION_MAX_OUTPUT_TOKENS = 256
 COMPANION_INTERACTION_INTERPRETATION_CONTRACT = (
     "INTERACTION: Answer the actual question; chat history is not proof. Acknowledge emotion without diagnosing "
@@ -3345,6 +3349,9 @@ def _rank_context_lines(query: str, lines: list[str], limit: int) -> list[str]:
 _LCR_CONTEXT_SOURCE_PRIORITY = (
     # Entity ambiguity is a hard response constraint and must survive context reduction.
     "entity_resolution",
+    # Cross-session caregiver dialogue is a dedicated, compact memory lane.
+    # It is contextual only and never becomes an LCR source or provenance ref.
+    "companion_conversation",
     # Raw source records must survive the prompt budget before derived
     # summaries, gaps, and interpretations. These are the evidence the model
     # must cite and distinguish from later analysis.
@@ -3880,6 +3887,24 @@ def _humanize_model_context_line(line: str) -> str:
     record = payload.get("record") if isinstance(payload.get("record"), dict) else payload
     prefix = (line[:brace].split(":", 1)[0] or "").casefold()
     source_type = str(payload.get("source_type") or "")
+
+    if source_type == "companion_conversation":
+        messages = record.get("messages") if isinstance(record.get("messages"), list) else []
+        header = (
+            "Earlier caregiver dialogue (conversation context only; not care evidence "
+            "or an LCR record):"
+        )
+        rendered = [header]
+        for item in messages[:MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES]:
+            if not isinstance(item, dict):
+                continue
+            content = re.sub(r"\\s+", " ", str(item.get("content") or "")).strip()
+            if not content:
+                continue
+            recorded_at = str(item.get("recorded_at") or "")
+            date_label = recorded_at[:10] if recorded_at else "date not recorded"
+            rendered.append(f"- {date_label}: {content[:MAX_COMPANION_DIALOGUE_MESSAGE_CHARS]}")
+        return "\\n".join(rendered) if len(rendered) > 1 else ""
 
     def _clean_rows(value: Any, allowed: tuple[str, ...], limit: int) -> list[dict[str, Any]]:
         if not isinstance(value, list):
@@ -4527,6 +4552,10 @@ def _context_record_refs(lines: list[str]) -> list[dict[str, str]]:
         try:
             payload = json.loads(line[line.index("{"):])
             source_type = str(payload.get("source_type") or "")
+            if source_type == "companion_conversation":
+                # Dialogue helps resolve conversational continuity; it is not a
+                # care record and must never appear in source provenance.
+                continue
             source_type_map = {
                 "living_record": "living_care_record",
                 "events": "care_event",
@@ -10850,7 +10879,7 @@ async def companion_message(
                 ConversationMessage.created_at.desc(),
                 ConversationMessage.id.desc(),
             )
-            .limit(8)
+            .limit(MAX_COMPANION_PRIOR_QUERY_MESSAGES)
             .all()
         )
         # The durable topic pointer survives long gaps and history-window
