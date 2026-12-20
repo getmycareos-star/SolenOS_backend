@@ -1,4 +1,4 @@
-# SolenOS Communication Architecture Audit — 2026-12-16
+# SolenOS Communication Architecture Audit and Implementation Log — 2026-12-16 to 2026-12-20
 
 ## Status and evidence boundary
 
@@ -122,12 +122,12 @@ Verification is not yet complete: the source changes are on `main`, but the GitH
 9. Finish voice enablement only after explicit product-surface review: the dormant browser voice controller now sends transcripts to the same Companion endpoint and speaks the exact returned answer. Still required are browser-level end-to-end tests, transcription-error/low-confidence handling, interruption and cancel semantics, accessible visible transcript review/correction, speech-delivery receipts, and a decision on enabling the currently disabled UI. Do not claim production text/voice parity yet.
 10. Complete the adversarial evaluation matrix and verify it on the exact final main commit. No synthetic test result should be represented as clinical validation.
 
-## 8. Acceptance statement
+## 9. Acceptance statement
 
 SolenOS now has registered Qwen, OpenAI, and Anthropic text adapters, a provider-neutral inference runner, a normalized response validator, durable dialogue state, and extracted session/persistence helpers. **SolenOS is not yet proven behaviourally model-independent.** Live provider substitution and completed CI results are outstanding; the large route still owns substantial use-case composition; voice uses the same backend path in a dormant browser controller but is not an enabled or end-to-end verified product channel.
 
 
-## 9. Follow-up implementation increment — 2026-12-17
+## 10. Follow-up implementation increment — 2026-12-17
 
 - conversation_dialogue_manager.py now owns persistent topic and clarification state; collaboration.py delegates state loading, prompt-envelope construction, and transactional state staging to it.
 - State schema v2 retains the active topic pointer, topic status and timestamps, a bounded topic history, pending caregiver-question IDs, and a pending clarification pointer to the assistant message. It stores message IDs and state metadata, not duplicated caregiver text or LCR facts.
@@ -147,7 +147,7 @@ SolenOS now has registered Qwen, OpenAI, and Anthropic text adapters, a provider
 - The route still selects the configured provider/model and still owns the surrounding retrieval, safety, grounding, and persistence work. This is another extraction increment, not completion of the full route refactor.
 
 
-## 10. Further work — 2026-12-17
+## 11. Further work — 2026-12-17
 
 - The actual lifecycle boundary is `conversation_lifecycle.py`. It stages the user message, assistant response, and dialogue-state JSON in the same database transaction; the route retains commit/rollback after disconnect, access-recheck, and idempotency gates.
 - Clarification persistence no longer treats every assistant response ending in `?` as a pending clarification. `is_essential_clarification_question` recognizes direct information-seeking openers and excludes common conversational closers such as “Does that help?” This remains a heuristic, not a model-provided typed action; ambiguous phrasings may be missed or misclassified.
@@ -155,7 +155,7 @@ SolenOS now has registered Qwen, OpenAI, and Anthropic text adapters, a provider
 - The dormant frontend voice controller now calls the same authenticated Companion message endpoint as typed chat, preserves the returned conversation session ID, and speaks the exact returned answer instead of using a separate `/api/situation` reasoning pipeline. This is shared backend dialogue/response parity by construction, not a live voice feature or verified browser end-to-end result.
 - Backend and frontend GitHub Actions runs were observed queued during this work. No local test suite, browser test, PostgreSQL migration execution, or live Qwen/Claude/GPT call is claimed.
 
-## 11. Follow-up implementation — 2026-12-17 (supersedes earlier gap descriptions where stated)
+## 12. Follow-up implementation — 2026-12-17 (supersedes earlier gap descriptions where stated)
 
 ### Lifecycle extraction now in code
 
