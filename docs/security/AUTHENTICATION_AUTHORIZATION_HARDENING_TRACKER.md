@@ -3,11 +3,62 @@
 **Repository:** `getmycareos-star/SolenOS_backend`  
 **Target branch:** `main` only  
 **Initial baseline HEAD:** `df4ba5de1e0abaeffff14ae0f1f1e300d82a0283`  
-**Latest tracker HEAD:** `8ee641146a3ddab5974e534ec1df27b015b876bc`  
-**Latest inventory/test HEAD:** `596046a96169a8dc3801f0b2ae207def15bb4580`  
+**Latest tracker HEAD:** `1482fc6dc9694499a17a666b5874c768e88fead4`  
+**Latest inventory/test HEAD:** `1482fc6dc9694499a17a666b5874c768e88fead4`  
 **Started:** 2026-12-20  
 **Deployment:** Not authorized.  
 **Rule:** A checkbox is checked only after the implementation is committed to `main` and its stated verification evidence has been observed. Static source markers, documentation, queued workflows, and unexecuted tests do not count as passing verification.
+
+
+## Additional implementation log — 2026-12-20
+
+The following work has been committed directly to `main`. These are implementation increments, not phase completion declarations. No phase checkbox has been checked.
+
+### Phase 1 — route/action inventory increment
+
+- `92a3a3933d57d13fed0df96906bee08bde21f4dd`, `b48661feea4462a04571442a11ab6b4eb5aa4059`, `e9666015e920174cd219f394cc4e6e79cd3519c2`, `596046a96169a8dc3801f0b2ae207def15bb4580`: conservative action/resource classification and regression tests.
+- `e3cf17c4f8c4de26b7a1d5419439cb3406090848`, `ff69a4cf3755b2393f861fcd360f4807aa965fa9`: explicit authentication perimeter classes and tests for every registered method/path.
+- `c9c959cdff74173438214f724cf5779c135439b0`, `d9ada622deaa2b92bace2bbeaf762288a244a054`: candidate discovery for share/export/binary/upload/review/command actions; candidates remain explicitly unverified.
+- `8ee641146a3ddab5974e534ec1df27b015b876bc` and subsequent workflow updates: CI now generates the runtime registered-route JSON/Markdown inventory plus security-enforcement and mounted-route authorization reports as retained artifacts.
+- **Still incomplete:** handler-by-handler resource ownership/permission reconciliation, exact side-effect maps, complete negative HTTP coverage, and inspection of the generated artifacts.
+
+### Phase 2 — session lifecycle increment
+
+- `b010fead6005dd2d34bbdbbd420b529c46507bd4`: session revocation now locks the session row and re-compares the presented token digest against the current digest. A request authenticated before a concurrent refresh can no longer revoke the newly rotated credential using a stale token.
+- `1a07b59d91ff150725df9814587638b735ade265`: regression test simulates the middleware-authenticated stale-token race and confirms the rotated credential remains valid.
+- `08905720663356f68a3eb1b8077d04e665fd0e88`: session create/refresh/revoke audit events use the request correlation ID when available.
+- **Still incomplete:** browser-readable localStorage bearer migration, coordinated HttpOnly cookie rollout, CSRF/origin validation, browser tests, and complete recovery/session invalidation review. The localStorage risk is not resolved.
+
+### Phase 3 and Phase 5 — SCAL operation and document/retrieval isolation increments
+
+- `285c31b` and `7e47e9`: LCR and unified retrieval now default to `can_view_documents=False`; document-derived context is opt-in rather than granted by omission.
+- `00ad0f`, `80d9b5`, `5bb23c`, `975866f6069dd0ac885f509b4be13009a5fc4e05`: document-capable document-review, appointment, Companion orientation, and focused Companion retrieval call paths explicitly carry the separately authorized document permission.
+- `3399449d7e58171b9acd432b0f67a70b3d839b4c`, `4776bdfabec9cf81ae1794e321d712580ce25344`: Daily Care history filters document evidence by type, source type, and evidence kind; regression coverage includes misclassified document rows.
+- `e2b06b02a5294e3a6210ace444771928f2e9a81a`, `6963fa1fd0664edf2a5fecf4a469612bcb46b3fa`: appointment preparation no longer returns document-backed evidence source passages when the caregiver lacks `view_documents`; a regression test covers the linked-source disclosure path.
+- `c00b55798cf2a519bcc352186281e99cbdc5f3f7`, `d418fc7dd5c09bf543faab07a68829294d6cc79c`: generic care-continuity evidence listing now applies the document permission boundary; tests cover ordinary evidence and document rows, including misclassified documents.
+- `79d628d79363b62ad40f46f7c7f61537db070e51`, `4dc5221f4948f00b7b7aa689d74cc5961a668574`, `a393980d96e3fef9a8938d50b44417feb1f92e17`: generic caregiver-context, caregiver-perspective, and caregiver-observation resources now preserve owner-private visibility and explicit shared-promotion rules; missing caregiver-profile mapping fails closed. Tests cover owner-private, peer-private, and explicitly shared rows.
+- `040776`, `338ee4d9d49f240d0b633236178fc9d08e0f749d`, `9fe9c2ca6d1e4b07a29bc236796ed35362013a12`, `55a2033827f43e0f8757603b99ee65e4958fdb8a`, `ebe92c8af73ac1cb5c03b9829d4edf3d7675404e`: static call-path assertions and existing retrieval tests updated to require explicit document permission when document content is intentionally in scope.
+- **Still incomplete:** exhaustive document storage/signed URL review, all evidence reference routes, all AI/provider/cache/embedding paths, cross-person negative coverage for every derived identifier, and end-to-end browser/provider verification.
+
+### Phase 4 — PostgreSQL tenant/RLS assessment increment
+
+- `9f02936` (runtime test file creation): added a real PostgreSQL RLS behavior test using a disposable table and a non-owner, non-superuser, non-BYPASSRLS role. It exercises cross-person SELECT filtering, UPDATE/DELETE filtering, INSERT WITH CHECK denial, and missing transaction-local identity denial.
+- `ed9902a681571396272f4616bc6e74afa43b03e9`, `9b2e1cb0817046b2f2f7b47bc4e525672f8141cf`, `6fc3adba99a20c0b438f10111736e63702d16bc7`, `1482fc6dc9694499a17a666b5874c768e88fead4`: posture inventory now includes caregiver-keyed tables and indirect foreign keys to persons; it requires tenant key/context binding signals and detects broad permissive policies that can OR-bypass a scoped policy.
+- `65fdd25a19c2687949637711d245447724482c3f`: updated the RLS coverage gate description to match the expanded conservative candidate set and its static-only limitations.
+- PostgreSQL migration CI now runs the restricted-role RLS behavior test and retains the tenant/RLS posture report.
+- **Still incomplete:** this synthetic test does not prove every SolenOS production table has RLS, nor does it certify the live production database role. Actual migration coverage, table-by-table classification, role separation, and production configuration evidence remain open.
+
+### Verification status at this tracker update
+
+For exact HEAD `1482fc6dc9694499a17a666b5874c768e88fead4`, GitHub Actions runs observed are still queued:
+
+- Backend tests — main validation: `50615505035`
+- Backend validation: `50615505108`
+- Document lifecycle PostgreSQL integration: `50615505002`
+- Backup and recovery verification: `50615505024`
+- PostgreSQL migration validation: `50615504990`
+
+No passing CI result has been observed for this exact HEAD. The runtime inventory artifacts have not yet been inspected. No deployment was authorized or performed. Phases 1–8 remain open.
 
 ## Phase 1 — Complete route, resource, and action inventory
 
