@@ -236,3 +236,62 @@ def test_generic_caregiver_resources_preserve_private_owner_scope_and_explicit_s
     assert "Peer private perspective must not leak." not in perspectives.text
     assert "Peer private observation must not leak." not in observations.text
     assert "Peer private availability note must not leak." not in contexts.text
+
+
+
+def test_legacy_person_evidence_list_does_not_bypass_document_permission():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Care recipient", "caregiver_name": "Caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    session = created.json()
+
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=session["person"]["id"],
+            caregiver_id=session["caregiver"]["id"],
+        ).one()
+        grant.permissions = ["view_lcr", "add_evidence", "correct_records"]
+        document = Evidence(
+            person_id=session["person"]["id"],
+            type="document",
+            evidence_kind="uploaded_document",
+            source_type="caregiver_upload",
+            source_text="LEGACY_LIST_PRIVATE_DOCUMENT_TEXT_9c31",
+            uploaded_by_caregiver_id=session["caregiver"]["id"],
+        )
+        ordinary = Evidence(
+            person_id=session["person"]["id"],
+            type="care_note",
+            evidence_kind="caregiver_report",
+            source_type="caregiver_report",
+            source_text="Ordinary evidence is visible.",
+            uploaded_by_caregiver_id=session["caregiver"]["id"],
+        )
+        db.add_all([document, ordinary])
+        db.commit()
+        document_id = str(document.id)
+        ordinary_id = str(ordinary.id)
+    finally:
+        db.close()
+
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    response = client.get(
+        f"/api/v1/evidence/{session['person']['id']}",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert {row["id"] for row in response.json()} == {ordinary_id}
+    assert document_id not in response.text
+    assert "LEGACY_LIST_PRIVATE_DOCUMENT_TEXT_9c31" not in response.text
+
+    targeted = client.get(
+        f"/api/v1/evidence/{session['person']['id']}",
+        params={"ids": document_id},
+        headers=headers,
+    )
+    assert targeted.status_code == 404, targeted.text
+    assert "LEGACY_LIST_PRIVATE_DOCUMENT_TEXT_9c31" not in targeted.text
