@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from app.api.collaboration import _resolve_anonymous_session_id
+from app.services.conversation_lifecycle import resolve_anonymous_session_id
 from app.models.anonymous_session import AnonymousSession
 
 
@@ -43,7 +43,7 @@ def test_companion_session_resolution_always_queries_live_bearer_session():
     db = _Database(session)
     request = _request()
 
-    resolved = _resolve_anonymous_session_id(
+    resolved = resolve_anonymous_session_id(
         request, db, "person-1", "caregiver-1"
     )
 
@@ -58,7 +58,7 @@ def test_companion_session_resolution_does_not_trust_stale_asgi_session_id():
     request = _request(state_session_id="session-from-earlier-request")
 
     with pytest.raises(HTTPException) as raised:
-        _resolve_anonymous_session_id(request, db, "person-1", "caregiver-1")
+        resolve_anonymous_session_id(request, db, "person-1", "caregiver-1")
 
     assert raised.value.status_code == 401
     assert db.query_model is AnonymousSession
@@ -69,7 +69,7 @@ def test_companion_session_resolution_rejects_expired_or_revoked_bearer_session(
     request = _request(state_session_id="cached-session")
 
     with pytest.raises(HTTPException) as raised:
-        _resolve_anonymous_session_id(request, db, "person-1", "caregiver-1")
+        resolve_anonymous_session_id(request, db, "person-1", "caregiver-1")
 
     assert raised.value.status_code == 401
     assert db.query_model is AnonymousSession
@@ -83,7 +83,7 @@ def test_companion_session_resolution_rejects_missing_bearer_token():
     )
 
     with pytest.raises(HTTPException) as raised:
-        _resolve_anonymous_session_id(request, db, "person-1", "caregiver-1")
+        resolve_anonymous_session_id(request, db, "person-1", "caregiver-1")
 
     assert raised.value.status_code == 401
     assert db.query_model is None
