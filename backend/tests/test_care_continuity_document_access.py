@@ -325,4 +325,32 @@ def test_shared_document_predicate_catches_all_legacy_document_markers():
             select(evidence.c.id).where(~document_evidence_predicate(evidence))
         ).scalars().all()
     engine.dispose()
-    assert visible == ["ordinary"]
+    assert set(visible) == {"ordinary"}
+
+
+
+def test_shared_document_predicate_hides_all_rows_when_classification_schema_is_incomplete():
+    from sqlalchemy import Column, MetaData, String, Table, create_engine, insert, select
+    from app.services.document_access import document_evidence_predicate
+
+    engine = create_engine("sqlite:///:memory:")
+    metadata = MetaData()
+    incomplete_evidence = Table(
+        "incomplete_evidence_probe",
+        metadata,
+        Column("id", String, primary_key=True),
+        Column("type", String),
+    )
+    metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(insert(incomplete_evidence), [
+            {"id": "row-a", "type": "care_note"},
+            {"id": "row-b", "type": "document"},
+        ])
+        visible = connection.execute(
+            select(incomplete_evidence.c.id).where(
+                ~document_evidence_predicate(incomplete_evidence)
+            )
+        ).scalars().all()
+    engine.dispose()
+    assert visible == []
