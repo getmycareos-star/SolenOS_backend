@@ -42,12 +42,13 @@ def test_postgres_storage_remains_a_durable_compatible_fallback(monkeypatch):
     row = SimpleNamespace(
         storage_backend="postgres",
         storage_key=None,
+        person_id="person-1",
         content=stored["content"],
         size_bytes=stored["size_bytes"],
         sha256=stored["sha256"],
     )
-    assert storage.read_document_binary(row) == payload
-    storage.delete_document_binary(row)
+    assert storage.read_document_binary(row, expected_person_id=row.person_id) == payload
+    storage.delete_document_binary(row, expected_person_id=row.person_id)
 
 
 def test_s3_storage_writes_reads_verifies_and_deletes_original_binary(monkeypatch):
@@ -109,7 +110,7 @@ def test_s3_object_can_be_restored_from_the_postgresql_recovery_copy(monkeypatch
     )
     storage.delete_document_binary(row)
     assert ("solenos-care-documents", stored["storage_key"]) not in client.objects
-    restored = storage.restore_document_binary_from_database(row)
+    restored = storage.restore_document_binary_from_database(row, expected_person_id=row.person_id)
     assert restored == payload
     assert storage.read_document_binary(row) == payload
 
@@ -223,7 +224,7 @@ def test_read_only_verification_never_repairs_a_missing_s3_object(monkeypatch):
     )
 
     with pytest.raises(KeyError):
-        storage.verify_document_binary(row)
+        storage.verify_document_binary(row, expected_person_id=row.person_id)
 
     assert client.put_calls == []
     assert client.objects == {}
@@ -266,7 +267,7 @@ def test_s3_primary_object_and_postgres_recovery_copy_are_verified_independently
     )
 
     assert storage.verify_document_binary(row) == payload
-    assert storage.verify_document_recovery_copy(row) == payload
+    assert storage.verify_document_recovery_copy(row, expected_person_id=row.person_id) == payload
 
     # A valid object must not conceal a missing/corrupt PostgreSQL recovery copy.
     row.content = b"corrupt recovery copy"
