@@ -331,7 +331,8 @@ def collect_postgres_security_posture(bind):
         "database_tables": tables,
         "tenant_table_count": len(tenant_tables),
         "tenant_inventory_basis": ["person_id_column", "caregiver_id_column", "foreign_key_to_public.persons"],
-        "tenant_inventory_is_conservative_candidate_set": True,\n        "rls_coverage_assessment": "static policy-shape signal only; PostgreSQL expression semantics and real-role bypass behavior require integration verification",
+        "tenant_inventory_is_conservative_candidate_set": True,
+        "rls_coverage_assessment": "static policy-shape signal only; PostgreSQL expression semantics and real-role bypass behavior require integration verification",
         "tenant_tables_owned_by_current_role": [
             table for table in tenant_tables if table["owner_is_current_role"]
         ],
