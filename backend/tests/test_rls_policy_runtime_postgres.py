@@ -1,0 +1,118 @@
+"""Real PostgreSQL RLS behavior tests under a non-owner, non-BYPASSRLS role.
+
+This creates a disposable synthetic table and role. It does not certify the
+production database role or imply that every SolenOS tenant table has RLS.
+"""
+import os
+import uuid
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
+
+
+POSTGRES_URL = os.getenv("TEST_POSTGRES_URL") or os.getenv("DATABASE_URL")
+pytestmark = pytest.mark.skipif(
+    not POSTGRES_URL or not POSTGRES_URL.startswith(("postgresql://", "postgresql+")),
+    reason="A PostgreSQL test database is required for RLS behavior verification",
+)
+
+
+def test_forced_rls_blocks_cross_person_reads_and_mutations_under_non_owner_role():
+    suffix = uuid.uuid4().hex[:12]
+    table = f"solenos_rls_probe_{suffix}"
+    role = f"solenos_rls_probe_role_{suffix}"
+    engine = create_engine(POSTGRES_URL, pool_pre_ping=True)
+
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS'))
+            connection.execute(text(
+                f'CREATE TABLE public."{table}" ('
+                "id text PRIMARY KEY, person_id text NOT NULL, "
+                "caregiver_id text NOT NULL, payload text NOT NULL)"
+            ))
+            connection.execute(text(
+                f'INSERT INTO public."{table}" (id, person_id, caregiver_id, payload) VALUES '
+                "('owner-row', 'person-a', 'caregiver-a', 'A'), "
+                "('other-row', 'person-b', 'caregiver-b', 'B')"
+            ))
+            connection.execute(text(f'ALTER TABLE public."{table}" ENABLE ROW LEVEL SECURITY'))
+            connection.execute(text(f'ALTER TABLE public."{table}" FORCE ROW LEVEL SECURITY'))
+            connection.execute(text(f"""
+                CREATE POLICY "{table}_scope" ON public."{table}"
+                TO "{role}"
+                USING (
+                    person_id = NULLIF(current_setting('app.current_person_id', true), '')
+                    AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
+                )
+                WITH CHECK (
+                    person_id = NULLIF(current_setting('app.current_person_id', true), '')
+                    AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
+                )
+            """))
+            connection.execute(text(
+                f'GRANT SELECT, INSERT, UPDATE, DELETE ON public."{table}" TO "{role}"'
+            ))
+
+        with engine.begin() as connection:
+            connection.execute(text(f'SET LOCAL ROLE "{role}"'))
+            role_flags = connection.execute(text("""
+                SELECT rolbypassrls, rolsuper
+                FROM pg_roles WHERE rolname = :role
+            """), {"role": role}).one()
+            assert role_flags.rolbypassrls is False
+            assert role_flags.rolsuper is False
+
+            connection.execute(text(
+                "SELECT set_config('app.current_person_id', 'person-a', true), "
+                "set_config('app.current_caregiver_id', 'caregiver-a', true)"
+            ))
+            visible = connection.execute(
+                text(f'SELECT id, payload FROM public."{table}" ORDER BY id')
+            ).all()
+            assert [(row.id, row.payload) for row in visible] == [("owner-row", "A")]
+
+            # A cross-person UPDATE/DELETE is filtered by USING and cannot
+            # mutate the other care space even when the caller knows its ID.
+            updated = connection.execute(
+                text(f'UPDATE public."{table}" SET payload = \'tampered\' WHERE id = \'other-row\'')
+            )
+            deleted = connection.execute(
+                text(f'DELETE FROM public."{table}" WHERE id = \'other-row\'')
+            )
+            assert updated.rowcount == 0
+            assert deleted.rowcount == 0
+
+            with pytest.raises(DBAPIError):
+                with connection.begin_nested():
+                    connection.execute(text(
+                        f'INSERT INTO public."{table}" '
+                        "(id, person_id, caregiver_id, payload) "
+                        "VALUES ('forged-row', 'person-b', 'caregiver-b', 'forged')"
+                    ))
+
+        # Missing transaction-local identity returns no rows and cannot write.
+        with engine.begin() as connection:
+            connection.execute(text(f'SET LOCAL ROLE "{role}"'))
+            assert connection.execute(
+                text(f'SELECT id FROM public."{table}"')
+            ).all() == []
+            with pytest.raises(DBAPIError):
+                with connection.begin_nested():
+                    connection.execute(text(
+                        f'INSERT INTO public."{table}" '
+                        "(id, person_id, caregiver_id, payload) "
+                        "VALUES ('unscoped-row', 'person-a', 'caregiver-a', 'unscoped')"
+                    ))
+
+        with engine.connect() as connection:
+            remaining = connection.execute(
+                text(f'SELECT id, payload FROM public."{table}" ORDER BY id')
+            ).all()
+            assert [(row.id, row.payload) for row in remaining] == [("owner-row", "A"), ("other-row", "B")]
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text(f'DROP TABLE IF EXISTS public."{table}" CASCADE'))
+            connection.execute(text(f'DROP ROLE IF EXISTS "{role}"'))
+        engine.dispose()
