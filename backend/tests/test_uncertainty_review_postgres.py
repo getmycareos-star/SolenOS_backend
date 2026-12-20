@@ -30,7 +30,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.session_security
-def test_accepted_clarification_review_persists_immutable_receipt_on_postgres():
+def test_accepted_clarification_review_persists_immutable_receipt_on_postgres(create_cuaf_authorized_assertion):
     suffix = uuid.uuid4().hex
     person_id = None
     with TestClient(app) as client:
@@ -47,29 +47,29 @@ def test_accepted_clarification_review_persists_immutable_receipt_on_postgres():
         evidence_id = str(uuid.uuid4())
         source_claim_id = str(uuid.uuid4())
         with SessionLocal() as db:
-            db.add_all([
-                Evidence(
-                    id=evidence_id,
-                    person_id=person_id,
-                    type="caregiver_report",
-                    source_text="Caregiver reports the appointment took place on 12 October.",
-                    uploaded_by_caregiver_id=caregiver_id,
-                ),
-                CareAssertion(
-                    id=source_claim_id,
-                    person_id=person_id,
-                    subject_type="appointment",
-                    subject_id=f"appointment-{suffix}",
-                    field="attendance",
-                    assertion_kind="current_state",
-                    asserted_value="Attendance not yet established",
-                    source_label="Existing care record",
-                    source_text="Attendance remains unclear.",
-                    evidence_ids=[],
-                    assertion_status="reported",
-                    created_by_caregiver_id=caregiver_id,
-                ),
-            ])
+            db.add(Evidence(
+                id=evidence_id,
+                person_id=person_id,
+                type="caregiver_report",
+                source_text="Caregiver reports the appointment took place on 12 October.",
+                uploaded_by_caregiver_id=caregiver_id,
+            ))
+            db.flush()
+            create_cuaf_authorized_assertion(
+                db,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                assertion_id=source_claim_id,
+                subject_type="appointment",
+                subject_id=f"appointment-{suffix}",
+                field="attendance",
+                assertion_kind="current_state",
+                asserted_value="Attendance not yet established",
+                source_label="Existing care record",
+                source_text="Attendance remains unclear.",
+                evidence_ids=[],
+                assertion_status="reported",
+            )
             db.commit()
 
         created = client.post(
