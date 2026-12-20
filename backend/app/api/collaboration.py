@@ -3753,8 +3753,7 @@ def _collect_full_lcr_context_pages(
                     True if page_status in {"failed", "partial", "unsearchable", "unavailable_schema", "unavailable_scope"}
                     else bool(page_source.get("caregiver_has_more"))
                 )
-            if page_status not in {"failed", "partial", "unsearchable", "unavailable_schema", "unavailable_scope"}:
-                source["pages_fetched"] = int(source.get("pages_fetched") or 1) + 1
+            source["pages_fetched"] = int(source.get("pages_fetched") or 1) + 1
             source["candidate_count"] = page_source.get(
                 "candidate_count", source.get("candidate_count")
             )
@@ -4293,8 +4292,6 @@ def _humanize_model_context_line(line: str) -> str:
         )
         rendered = [header]
         archive_coverage = record.get("archive_coverage") if isinstance(record.get("archive_coverage"), dict) else {}
-        prompt_coverage = record.get("coverage") if isinstance(record.get("coverage"), dict) else {}
-        prompt_selection_truncated = prompt_coverage.get("selection_truncated") is True
         if (
             archive_coverage.get("has_more")
             or archive_coverage.get("caregiver_has_more")
@@ -4308,10 +4305,6 @@ def _humanize_model_context_line(line: str) -> str:
         elif archive_coverage.get("complete") is True:
             rendered.append(
                 "The matching caregiver-dialogue search was fully retrieved, but only the selected excerpts below fit this response context."
-            )
-        elif prompt_selection_truncated:
-            rendered.append(
-                "Only selected caregiver-dialogue excerpts fit this response context; do not infer absence from an unshown message."
             )
         for item in messages[:MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES]:
             if not isinstance(item, dict):
@@ -10057,20 +10050,20 @@ def _caregiver_interaction_guidance(user_text: str) -> str:
         r"i feel (?:really |very |so )?(?:angry|upset|frustrated|furious|fed up)|"
         r"i just want a break|i've had enough|i have had enough|"
         r"i can't take this|i cannot take this|i feel hopeless|"
-        r"i(?:'m| am) (?:really |very |so )?(?:sad|lonely|scared|frightened|afraid|anxious|grieving)|"
-        r"i feel (?:really |very |so )?(?:sad|alone|lonely|scared|frightened|afraid|anxious|helpless)|"
+        r"i(?:'m| am) (?:really |very |so )?(?:sad|lonely|scared|frightened|afraid|anxious|grieving|heartbroken|devastated|down|low)|"
+        r"i feel (?:really |very |so )?(?:sad|alone|lonely|scared|frightened|afraid|anxious|helpless|heartbroken|devastated|down|low)|"
         r"i(?:'ve| have) been crying|i can't stop crying|i feel like crying)\b",
         text,
     )
     grief = re.search(
-        r"\b(?:i miss (?:her|him|them)|i(?:'m| am) grieving|"
+        r"\b(?:i miss (?:her|him|them|mum|mom|mother|dad|father|grandma|grandmother|grandpa|grandfather|my (?:mum|mom|mother|dad|father|grandma|grandmother|grandpa|grandfather|partner|wife|husband))|i miss (?:who )?(?:mum|mom|mother|dad|father|she|he|they) used to be|i(?:'m| am) grieving|i(?:'m| am) mourning|i grieve (?:for|the)|i feel grief (?:about|over)|"
         r"i feel like i(?:'m| am) losing (?:her|him|them)|"
         r"since (?:she|he|they) died|after (?:she|he|they) died|"
         r"(?:she|he|they) passed away|i can't believe (?:she|he|they) (?:are|is) gone)\b",
         text,
     )
     self_blame = re.search(
-        r"\b(?:i feel like i(?:'m| am) failing|i should be doing more|"
+        r"\b(?:i feel like i(?:'m| am) failing|i feel like (?:a )?(?:terrible|awful|bad) (?:caregiver|daughter|son|wife|husband)|i am not doing enough|i'm not doing enough|i haven't done enough|i have not done enough|i can't forgive myself|i cannot forgive myself|i should be doing more|"
         r"i lost my temper|i don't think i(?:'m| am) a good caregiver|"
         r"i(?:'m| am) a bad (?:caregiver|daughter|son)|"
         r"it's my fault|it is my fault|i let (?:her|him|them) down|"
@@ -10081,7 +10074,7 @@ def _caregiver_interaction_guidance(user_text: str) -> str:
     )
     positive_emotion = re.search(
         r"\b(?:what a relief|i feel relieved|i(?:'m| am) hopeful|"
-        r"i feel hopeful|we had a good day|she had a good day|he had a good day|"
+        r"i feel hopeful|we had a good day|(?:mum|mom|mother|dad|father|she|he|they) had a good day|(?:mum|mom|mother|dad|father|she|he|they) (?:smiled|laughed|enjoyed|sang|joined us)|"
         r"that went well|i(?:'m| am) proud of|i(?:'m| am) grateful|"
         r"i feel grateful|i(?:'m| am) thankful|i feel thankful|"
         r"i(?:'m| am) glad (?:we|she|he|they)|that was a good moment|"
@@ -10166,13 +10159,13 @@ def _caregiver_interaction_guidance(user_text: str) -> str:
         text,
     )
     loneliness = re.search(
-        r"\b(?:i feel (?:(?:so |very |really |completely )?)(?:alone|lonely|isolated)|i have nobody to talk to|"
-        r"there is nobody i can talk to|no one understands what this is like|"
+        r"\b(?:i feel (?:(?:so |very |really |completely )?)(?:alone|lonely|isolated|unsupported)|i have no support|i have nobody helping me|nobody is helping me|no one is helping me|nobody helps me|no one helps me|i have nobody to talk to|"
+        r"there is nobody i can talk to|no one understands what this is like|nobody around me understands|no one around me understands|"
         r"i have no one helping me)\b",
         text,
     )
     anger = re.search(
-        r"\b(?:i(?:'m| am) (?:angry|furious|fed up) (?:with|at) (?:the doctor|the doctors|"
+        r"\b(?:i(?:'m| am) (?:angry|furious|fed up) (?:with|at) (?:the doctor|the doctors|my (?:sister|brother|family|relative)|the family|anyone|everyone|this situation|this whole situation|"
         r"the nurse|the nurses|the hospital|the care team|solenos|this app)|"
         r"i hate how (?:the doctor|the hospital|the care team|solenos) handled this|"
         r"this makes me furious|i(?:'m| am) (?:angry|furious) (?:about|because of|that) [^,.!?]{1,100})\b",
