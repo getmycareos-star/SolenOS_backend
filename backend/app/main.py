@@ -64,7 +64,7 @@ from app.core.session_cookies import (
 from app.core.config import get_settings
 from app.core.database import Base, database_schema_differences, get_db, SessionLocal
 from app.core.runtime_role_certification import collect_runtime_role_certification
-from app.core.database_config import migration_database_identity_is_separate
+from app.core.database_config import database_security_posture_blockers, migration_database_identity_is_separate
 from app.services.caregiver_permissions import require_caregiver_permission, require_request_caregiver_permission
 from app.api.open_loops import router as open_loops_router, open_loop_maintenance_loop
 from app.api.task_context_expectations import router as task_context_expectations_router
@@ -2672,6 +2672,7 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
     operational_workers = {}
     operational_integrity_triggers = []
     runtime_role_certification = {"status": "not_applicable", "restricted": False, "checks": {}}
+    migration_identity_separation_configured = False
     # On PostgreSQL, also verify that Alembic has applied the same graph this
     # image ships and that migration-created LCR/privacy tables actually exist.
     # These reflected tables are not all represented in SQLAlchemy ORM metadata.
@@ -2887,6 +2888,22 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
                 logger.error(
                     "Readiness runtime-role certification unavailable exception type=%s",
                     type(exc).__name__,
+                )
+
+            security_blockers = database_security_posture_blockers(
+                settings.database_url,
+                os.getenv("SOLENOS_MIGRATION_DATABASE_URL", ""),
+                runtime_role_certification,
+                required=settings.is_railway_runtime or settings.is_production,
+            )
+            if security_blockers:
+                logger.error(
+                    "Readiness failed: production database security posture blocked checks=%s",
+                    list(security_blockers),
+                )
+                raise HTTPException(
+                    status_code=503,
+                    detail="Production database security posture is incomplete",
                 )
 
             migration_state = "current"

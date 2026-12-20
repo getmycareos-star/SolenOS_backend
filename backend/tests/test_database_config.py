@@ -6,6 +6,8 @@ from app.core.database_config import (
     normalize_database_url,
     resolve_migration_database_url,
     migration_database_identity_is_separate,
+    validate_migration_database_identity,
+    database_security_posture_blockers,
 )
 
 
@@ -85,3 +87,51 @@ def test_migration_identity_rejects_same_role_or_different_database_target(migra
     runtime = "postgresql://solenos_runtime:runtime-secret@db.example:5432/solenos"
     assert not migration_database_identity_is_separate(runtime, migration)
 
+
+
+def test_production_migrations_require_a_distinct_database_login():
+    runtime = "postgresql://solenos_runtime:runtime-secret@db.example:5432/solenos"
+    migration = "postgresql://solenos_migrator:migration-secret@db.example:5432/solenos"
+    validate_migration_database_identity(runtime, migration, required=True)
+
+
+def test_production_migrations_reject_runtime_credentials_fallback():
+    runtime = "postgresql://solenos_runtime:runtime-secret@db.example:5432/solenos"
+    with pytest.raises(RuntimeError, match="SOLENOS_MIGRATION_DATABASE_URL"):
+        validate_migration_database_identity(runtime, runtime, required=True)
+
+
+def test_nonproduction_migrations_keep_local_and_ci_fallback():
+    runtime = "postgresql://postgres:postgres@localhost:5432/solenos_test"
+    validate_migration_database_identity(runtime, runtime, required=False)
+
+
+def test_production_readiness_blocks_missing_migration_identity_and_unrestricted_role():
+    runtime = "postgresql://solenos_runtime:runtime-secret@db.example:5432/solenos"
+    blockers = database_security_posture_blockers(
+        runtime,
+        "",
+        {"status": "blocked", "restricted": False},
+        required=True,
+    )
+    assert blockers == ("migration_identity_not_separate", "runtime_role_not_restricted")
+
+
+def test_production_readiness_accepts_separate_migration_identity_and_restricted_role():
+    runtime = "postgresql://solenos_runtime:runtime-secret@db.example:5432/solenos"
+    migration = "postgresql://solenos_migrator:migration-secret@db.example:5432/solenos"
+    assert database_security_posture_blockers(
+        runtime,
+        migration,
+        {"status": "restricted", "restricted": True},
+        required=True,
+    ) == ()
+
+
+def test_nonproduction_readiness_does_not_require_production_role_certification():
+    assert database_security_posture_blockers(
+        "sqlite:///./solenos.db",
+        "",
+        {"status": "not_applicable", "restricted": False},
+        required=False,
+    ) == ()

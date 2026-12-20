@@ -10,15 +10,27 @@ from app.models import plugins as _plugin_models  # register plugin tables in mi
 from app.models import care as _care_models  # register person/caregiver foreign-key targets
 from app.models import calendar_intelligence as _calendar_models  # register calendar intelligence tables
 from app.models import collaboration as _collaboration_models  # register Companion dialogue-state columns
-from app.core.database_config import configure_database_url, is_railway_runtime, resolve_migration_database_url
+from app.core.database_config import (
+    configure_database_url,
+    is_railway_runtime,
+    resolve_migration_database_url,
+    validate_migration_database_identity,
+)
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 settings = get_settings()
+migration_database_url = resolve_migration_database_url(settings.database_url)
+production_database_security_required = is_railway_runtime() or settings.is_production
+validate_migration_database_identity(
+    settings.database_url,
+    migration_database_url,
+    required=production_database_security_required,
+)
 database_url = configure_database_url(
-    resolve_migration_database_url(settings.database_url),
+    migration_database_url,
     railway_runtime=is_railway_runtime(),
 )
 config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))

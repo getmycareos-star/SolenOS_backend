@@ -60,3 +60,40 @@ def configure_database_url(url: str, *, railway_runtime: bool) -> str:
     if parsed.query.get("sslmode") not in {"require", "verify-ca", "verify-full"}:
         parsed = parsed.update_query_dict({"sslmode": "require"})
     return parsed.render_as_string(hide_password=False)
+
+
+def validate_migration_database_identity(
+    runtime_database_url: str,
+    migration_database_url: str,
+    *,
+    required: bool,
+) -> None:
+    """Prevent production schema changes from running with application credentials."""
+    if required and not migration_database_identity_is_separate(
+        runtime_database_url, migration_database_url
+    ):
+        raise RuntimeError(
+            "Production/Railway migrations require SOLENOS_MIGRATION_DATABASE_URL "
+            "to use a distinct PostgreSQL login on the same database endpoint."
+        )
+
+
+def database_security_posture_blockers(
+    runtime_database_url: str,
+    migration_database_url: str,
+    runtime_role_certification: dict,
+    *,
+    required: bool,
+) -> tuple[str, ...]:
+    """Return stable, non-secret blocker codes for the production readiness gate."""
+    if not required:
+        return ()
+    blockers = []
+    if not migration_database_identity_is_separate(runtime_database_url, migration_database_url):
+        blockers.append("migration_identity_not_separate")
+    if (
+        runtime_role_certification.get("status") != "restricted"
+        or runtime_role_certification.get("restricted") is not True
+    ):
+        blockers.append("runtime_role_not_restricted")
+    return tuple(blockers)
