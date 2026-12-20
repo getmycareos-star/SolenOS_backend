@@ -1,7 +1,7 @@
 """HttpOnly browser-session cookie helpers.
 
 The browser uses the Netlify same-origin /api proxy. Cookies are therefore
-host-only on the frontend origin, SameSite=Strict, Secure in non-test runtime,
+host-only on the frontend origin, SameSite=Strict and Secure,
 and never exposed to browser JavaScript.
 """
 import os
@@ -55,7 +55,7 @@ def cookie_request_origin_is_valid(request: Request) -> bool:
         if not is_trusted_browser_origin(origin):
             return False
     else:
-        # SameSite=Lax keeps cookies off cross-site subresource requests. Safe
+        # SameSite=Strict keeps cookies off cross-site requests. Safe
         # reads may omit both Origin and Fetch Metadata in some browsers; reject
         # an explicit cross-site signal, but require Origin for every mutation.
         fetch_site = request.headers.get("sec-fetch-site", "").lower()
@@ -98,7 +98,7 @@ def set_session_cookie(response: Response, request: Request, token: str, expires
         max_age=max_age,
         expires=normalized_expiry,
         path=SESSION_COOKIE_PATH,
-        secure=os.getenv("APP_ENV", "production").lower() not in {"test", "development", "local"},
+        secure=True,
         httponly=True,
         samesite="strict",
     )
@@ -113,7 +113,7 @@ def clear_session_cookie(response: Response, request: Request) -> None:
         path=SESSION_COOKIE_PATH,
         secure=os.getenv("APP_ENV", "production").lower() not in {"test", "development", "local"},
         httponly=True,
-        samesite="lax",
+        samesite="strict",
     )
 
 
