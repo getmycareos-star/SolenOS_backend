@@ -3209,7 +3209,7 @@ def test_companion_discloses_incomplete_lcr_retrieval_without_claiming_empty_his
     assert truncated_notice is not None
 
 
-def test_postgres_document_recorded_date_is_distinct_from_assertion_recorded_at():
+def test_postgres_document_recorded_date_is_distinct_from_assertion_recorded_at(create_cuaf_authorized_assertion):
     engine, connection, schema = _postgres_conversation_db()
     try:
         _load_source_schema.cache_clear()
@@ -3224,46 +3224,36 @@ def test_postgres_document_recorded_date_is_distinct_from_assertion_recorded_at(
             )
             db.add(caregiver)
             db.flush()
-            db.add_all([
-                CareAssertion(
-                    id="assertion-document-date-in-window",
-                    person_id=person.id,
-                    subject_type="person",
-                    subject_id=person.id,
-                    field="mobility",
-                    assertion_kind="document_reviewed_observation",
-                    asserted_value="The report described reduced mobility.",
-                    source_label="Caregiver-reviewed historical document",
-                    source_text="Recorded on 2024-04-12: reduced mobility.",
-                    source_context={"document_candidate": {"recorded_date": "2024-04-12"}},
-                    event_time_text=None,
-                    evidence_ids=[],
-                    assertion_status="accepted",
-                    epistemic_state="reported",
-                    observed_at=None,
-                    created_by_caregiver_id=caregiver.id,
-                    recorded_at=now,
-                ),
-                CareAssertion(
-                    id="assertion-document-date-outside-window",
-                    person_id=person.id,
-                    subject_type="person",
-                    subject_id=person.id,
-                    field="mobility",
-                    assertion_kind="document_reviewed_observation",
-                    asserted_value="A different report described reduced mobility.",
-                    source_label="Caregiver-reviewed later document",
-                    source_text="Recorded on 2025-04-12: reduced mobility.",
-                    source_context={"document_candidate": {"recorded_date": "2025-04-12"}},
-                    event_time_text=None,
-                    evidence_ids=[],
-                    assertion_status="accepted",
-                    epistemic_state="reported",
-                    observed_at=None,
-                    created_by_caregiver_id=caregiver.id,
-                    recorded_at=now,
-                ),
-            ])
+            create_cuaf_authorized_assertion(
+                db,
+                person_id=person.id,
+                caregiver_id=caregiver.id,
+                assertion_id="assertion-document-date-in-window",
+                field="mobility",
+                assertion_kind="document_reviewed_observation",
+                asserted_value="The report described reduced mobility.",
+                source_label="Caregiver-reviewed historical document",
+                source_text="Recorded on 2024-04-12: reduced mobility.",
+                source_context={"document_candidate": {"recorded_date": "2024-04-12"}},
+                assertion_status="accepted",
+                recorded_at=now,
+                prevalidated_scope=True,
+            )
+            create_cuaf_authorized_assertion(
+                db,
+                person_id=person.id,
+                caregiver_id=caregiver.id,
+                assertion_id="assertion-document-date-outside-window",
+                field="mobility",
+                assertion_kind="document_reviewed_observation",
+                asserted_value="A different report described reduced mobility.",
+                source_label="Caregiver-reviewed later document",
+                source_text="Recorded on 2025-04-12: reduced mobility.",
+                source_context={"document_candidate": {"recorded_date": "2025-04-12"}},
+                assertion_status="accepted",
+                recorded_at=now,
+                prevalidated_scope=True,
+            )
             db.commit()
             context = build_lcr_context(
                 db,
