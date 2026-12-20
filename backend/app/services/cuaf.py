@@ -732,6 +732,30 @@ def _verify_caregiver_authored_result(
             raise ValueError("The persisted assertion is missing the approved source evidence")
         return {"verified": True, "assertion_id": assertion.id, "persisted_status": assertion.assertion_status}
 
+    if operation in {"lcr.assertion.withdraw", "lcr.assertion.review"}:
+        assertion_id = result.get("assertion_id") or payload.get("assertion_id")
+        if not isinstance(assertion_id, str) or not assertion_id:
+            raise ValueError("CUAF assertion lifecycle receipt is missing its persisted assertion identifier")
+        from app.models.care_continuity import CareAssertion
+        assertion = db.query(CareAssertion).filter(
+            CareAssertion.id == assertion_id,
+            CareAssertion.person_id == person_id,
+        ).one_or_none()
+        expected_status = (
+            "withdrawn" if operation == "lcr.assertion.withdraw"
+            else payload.get("assertion_status")
+        )
+        if assertion is None or not expected_status or assertion.assertion_status != expected_status:
+            raise ValueError("The care assertion lifecycle status was not persisted as approved")
+        expected_value = payload.get("expected_asserted_value")
+        if expected_value is not None and str(assertion.asserted_value) != str(expected_value):
+            raise ValueError("The care assertion changed while its lifecycle action was being verified")
+        return {
+            "verified": True,
+            "assertion_id": str(assertion.id),
+            "persisted_status": str(assertion.assertion_status),
+        }
+
     if operation == "lcr.assertion.correct":
         previous_id = result.get("previous_assertion_id")
         replacement_id = result.get("replacement_assertion_id")
