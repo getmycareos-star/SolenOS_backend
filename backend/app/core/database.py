@@ -229,18 +229,6 @@ def _bind_request_rls_identity(db, request: Request) -> None:
     )
     if session is None:
         return
-    grant = (
-        db.query(CaregiverAccessGrant.id)
-        .filter(
-            CaregiverAccessGrant.person_id == str(session.person_id),
-            CaregiverAccessGrant.caregiver_id == str(session.caregiver_id),
-            CaregiverAccessGrant.status == "active",
-            CaregiverAccessGrant.revoked_at.is_(None),
-        )
-        .first()
-    )
-    if grant is None:
-        return
     db.info["scal_person_id"] = str(session.person_id)
     db.info["scal_caregiver_id"] = str(session.caregiver_id)
     db.info["scal_request_bound"] = True
@@ -255,6 +243,18 @@ def _bind_request_rls_identity(db, request: Request) -> None:
             "caregiver_id": str(session.caregiver_id),
         },
     )
+    grant = (
+        db.query(CaregiverAccessGrant.id)
+        .filter(
+            CaregiverAccessGrant.person_id == str(session.person_id),
+            CaregiverAccessGrant.caregiver_id == str(session.caregiver_id),
+            CaregiverAccessGrant.status == "active",
+            CaregiverAccessGrant.revoked_at.is_(None),
+        )
+        .first()
+    )
+    if grant is None:
+        return
 
 
 Base = declarative_base()
