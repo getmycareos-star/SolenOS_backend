@@ -16,7 +16,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
-from app.core.database import get_db, SessionLocal
+from app.core.database import get_db
+from app.core.session_cookies import require_request_session_token, SessionLocal
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment, record_care_dependency_reassessment_review
 from app.models.anonymous_session import AnonymousSession
@@ -227,11 +228,8 @@ def _validate_source_record_reference(
 
 
 def _scope(request: Request, db: Session) -> tuple[str, str]:
-    authorization = request.headers.get("authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        raise HTTPException(status_code=401, detail="A valid SolenOS session is required")
-    digest = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    token = require_request_session_token(request)
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
     session = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == digest,
         AnonymousSession.revoked_at.is_(None),
