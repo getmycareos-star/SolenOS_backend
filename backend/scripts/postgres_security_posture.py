@@ -236,13 +236,13 @@ def collect_postgres_security_posture(bind):
                 and all(
                     any(
                         re.search(
-                            rf"\\b{re.escape(column.lower())}\\b\\s*(?:::\\s*[a-z0-9_]+)?\\s*=.*"
-                            rf"current_setting\\(\\s*'{re.escape(setting)}'",
+                            rf"\b{re.escape(column.lower())}\b\s*(?:::\s*[a-z0-9_]+)?\s*=.*"
+                            rf"current_setting\(\s*'{re.escape(setting)}'",
                             source,
                         )
                         or re.search(
-                            rf"current_setting\\(\\s*'{re.escape(setting)}'[^)]*\\)\\s*=.*"
-                            rf"\\b{re.escape(column.lower())}\\b",
+                            rf"current_setting\(\s*'{re.escape(setting)}'[^)]*\)\s*=.*"
+                            rf"\b{re.escape(column.lower())}\b",
                             source,
                         )
                         for column in column_group
