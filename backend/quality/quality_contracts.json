@@ -498,7 +498,14 @@
         "companion_receives_current_cide_decisions_as_advisory_significance_context",
         "cide_significance_context_has_prompt_priority_over_optional_person_voice_context",
         "cide_companion_context_is_bounded_and_excludes_raw_internal_snapshots",
-        "provider_and_input_channel_changes_never_bypass_lcr_approval_boundary"
+        "provider_and_input_channel_changes_never_bypass_lcr_approval_boundary",
+        "cross_session_retrieval_uses_indexed_postgres_full_text_search",
+        "cross_session_retrieval_excludes_the_active_session_without_losing_other_sessions",
+        "same_session_follow_up_query_uses_more_than_eight_prior_caregiver_messages",
+        "caregiver_dialogue_prompt_contains_more_than_six_relevant_messages",
+        "historical_lcr_prompt_preserves_more_than_six_caregiver_reports",
+        "relevance_ranking_preserves_older_high_match_caregiver_messages",
+        "dialogue_memory_remains_context_only_and_never_becomes_lcr_provenance"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -510,7 +517,8 @@
         "backend/tests/test_unified_lcr_temporal_intent.py",
         "backend/tests/test_person_understanding.py",
         "backend/tests/test_companion_conversation_postgres.py",
-        "backend/tests/test_conversation_context_compiler.py"
+        "backend/tests/test_conversation_context_compiler.py",
+        "backend/tests/test_companion_conversation_memory.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -535,7 +543,7 @@
         "backend/tests/test_companion_response_contract.py::test_longitudinal_understanding_has_prompt_priority_over_optional_derived_context",
         "backend/tests/test_companion_phase4_context.py::test_broad_care_journey_questions_trigger_historical_projection",
         "backend/tests/test_companion_phase4_context.py::test_question_intents_cover_phase_four_questions",
-        "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_keeps_a_bounded_24_message_window",
+        "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_keeps_a_bounded_48_message_window",
         "backend/tests/test_unified_lcr_temporal_intent.py::test_broad_lcr_history_scan_keeps_question_for_cross_session_dialogue_search",
         "backend/tests/test_unified_lcr_temporal_intent.py::test_zero_conversation_limit_disables_recent_and_relevant_dialogue_retrieval",
         "backend/tests/test_companion_response_contract.py::test_broad_care_journey_recall_carries_same_caregiver_cross_session_dialogue",
@@ -554,7 +562,15 @@
         "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_write",
         "backend/tests/test_unified_lcr_retrieval.py::test_companion_history_is_bounded_across_prior_sessions",
         "backend/tests/test_conversation_context_compiler.py::test_context_compiler_preserves_cross_session_dialogue_coverage",
-        "backend/tests/test_companion_response_contract.py::test_vague_recurrence_uses_unfiltered_cross_session_dialogue_retrieval"
+        "backend/tests/test_companion_response_contract.py::test_vague_recurrence_uses_unfiltered_cross_session_dialogue_retrieval",
+        "backend/tests/test_companion_conversation_memory.py::test_retrieval_query_uses_more_than_eight_prior_caregiver_messages",
+        "backend/tests/test_companion_conversation_memory.py::test_companion_digest_includes_more_than_six_relevant_caregiver_messages",
+        "backend/tests/test_companion_conversation_memory.py::test_conversation_digest_preserves_query_match_inside_long_message",
+        "backend/tests/test_companion_conversation_memory.py::test_longitudinal_prompt_renders_more_than_six_historical_caregiver_reports",
+        "backend/tests/test_companion_conversation_memory.py::test_relevant_cross_session_messages_are_ranked_before_recent_filler",
+        "backend/tests/test_unified_lcr_retrieval.py::test_cross_session_dialogue_search_excludes_active_session_but_keeps_other_sessions",
+        "backend/tests/test_unified_lcr_retrieval.py::test_postgres_full_text_dialogue_search_matches_inflected_care_language",
+        "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_line_keeps_more_than_six_historical_reports"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -718,6 +734,28 @@
           "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write",
           "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_write",
           "backend/tests/test_companion_conversation_postgres.py::test_voice_and_text_companion_turns_share_the_same_longitudinal_lcr_context"
+        ],
+        "cross_session_retrieval_uses_indexed_postgres_full_text_search": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_postgres_full_text_dialogue_search_matches_inflected_care_language"
+        ],
+        "cross_session_retrieval_excludes_the_active_session_without_losing_other_sessions": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_cross_session_dialogue_search_excludes_active_session_but_keeps_other_sessions"
+        ],
+        "same_session_follow_up_query_uses_more_than_eight_prior_caregiver_messages": [
+          "backend/tests/test_companion_conversation_memory.py::test_retrieval_query_uses_more_than_eight_prior_caregiver_messages"
+        ],
+        "caregiver_dialogue_prompt_contains_more_than_six_relevant_messages": [
+          "backend/tests/test_companion_conversation_memory.py::test_companion_digest_includes_more_than_six_relevant_caregiver_messages"
+        ],
+        "historical_lcr_prompt_preserves_more_than_six_caregiver_reports": [
+          "backend/tests/test_companion_conversation_memory.py::test_longitudinal_prompt_renders_more_than_six_historical_caregiver_reports",
+          "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_line_keeps_more_than_six_historical_reports"
+        ],
+        "relevance_ranking_preserves_older_high_match_caregiver_messages": [
+          "backend/tests/test_companion_conversation_memory.py::test_relevant_cross_session_messages_are_ranked_before_recent_filler"
+        ],
+        "dialogue_memory_remains_context_only_and_never_becomes_lcr_provenance": [
+          "backend/tests/test_companion_conversation_memory.py::test_companion_digest_includes_more_than_six_relevant_caregiver_messages"
         ]
       },
       "uncovered_failure_modes": []
