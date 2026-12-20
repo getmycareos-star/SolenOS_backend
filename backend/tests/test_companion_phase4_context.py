@@ -2572,12 +2572,28 @@ def test_person_understanding_companion_context_carries_trajectory_provenance():
     projection = {
         "person_id": "person-1",
         "status": "partial",
-        "engine_version": "person-understanding.v12-section-coverage",
+        "engine_version": "person-understanding.v15-trajectory-status-order",
         "dimensions": {},
         "wellbeing_intelligence": {},
         "functional_ability_intelligence": {},
         "relationships": {"causation_established": False},
-        "quality": {"retrieval_complete": False},
+        "quality": {
+            "retrieval_complete": False,
+            "trajectory_projection": {
+                "status": "partial",
+                "authenticated_subject_scope_applied": True,
+                "out_of_scope_candidates_excluded": 1,
+                "history_scan_complete": True,
+                "source_projection_complete": True,
+                "trajectory_section_complete": False,
+                "candidate_projection_truncated": False,
+                "supporting_record_projection_truncated": False,
+                "direction_sequence_truncated": False,
+                "source_truth_independently_verified": False,
+                "clinical_accuracy_validated": False,
+                "causation_assessed": False,
+            },
+        },
         "dependency_manifest": {"status": "partial"},
         "longitudinal_trajectory_understanding": {
             "status": "partial",
@@ -2636,6 +2652,12 @@ def test_person_understanding_companion_context_carries_trajectory_provenance():
     assert trajectory["candidates"][0]["direction_sequence_count"] == 2
     assert trajectory["candidates"][0]["direction_sequence_truncated"] is False
     assert trajectory["candidates"][0]["relationship_established"] is False
+    trajectory_quality = record["quality"]["trajectory_projection"]
+    assert trajectory_quality["status"] == "partial"
+    assert trajectory_quality["authenticated_subject_scope_applied"] is True
+    assert trajectory_quality["out_of_scope_candidates_excluded"] == 1
+    assert trajectory_quality["clinical_accuracy_validated"] is False
+    assert trajectory_quality["causation_assessed"] is False
     assert {"sleep-1", "appetite-2", "mobility-3"}.issubset(
         set(record["supporting_source_ids"])
     )
