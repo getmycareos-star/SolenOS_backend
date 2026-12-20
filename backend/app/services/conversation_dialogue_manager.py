@@ -346,7 +346,10 @@ def load_session_dialogue_state(db: Any, session: Any, *, person_id: str, caregi
     return state, (row.content or "").strip()[:600] if row is not None else None
 
 
-def build_dialogue_policy_envelope(intent: Any, decision: Any, state: Mapping[str, Any], pending_text: str | None) -> dict[str, Any]:
+def build_dialogue_policy_envelope(
+    intent: Any, decision: Any, state: Mapping[str, Any], pending_text: str | None,
+    response_strategy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """Build the provider-neutral turn instruction from backend-owned state."""
     pending = state.get("pending_clarification")
     return {
@@ -386,6 +389,10 @@ def build_dialogue_policy_envelope(intent: Any, decision: Any, state: Mapping[st
         ),
         "caregiver_has_responded_to_pending_question": bool(
             isinstance(pending, dict) and pending.get("status") == "response_received"
+        ),
+        "response_strategy": (
+            {key: value for key, value in response_strategy.items() if key != "length_policy"}
+            if isinstance(response_strategy, Mapping) else None
         ),
         "lcr_write_permitted": False,
         "conversation_text_is_lcr_evidence": False,

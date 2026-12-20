@@ -416,3 +416,93 @@ def test_new_confusion_routes_to_prompt_assessment_but_sudden_confusion_remains_
 
     assert is_critical_safety_message("She became suddenly confused.")
     assert not is_acute_change_safety_message("She became suddenly confused.")
+
+
+def test_companion_response_strategy_honors_short_and_reduced_interaction_preferences():
+    from app.services.response_length_policy import resolve_companion_response_strategy
+
+    base = resolve_response_length_policy("Explain the full care history and timeline.")
+    strategy = resolve_companion_response_strategy(
+        base,
+        {
+            "caregiver_selected_preferences": {"response_length": "short", "interaction_density": "reduced"},
+            "response_adaptation": {"interaction_mode": "reduced_load", "response_length": "short"},
+            "structured_capacity_report": {"source": "caregiver_report", "capacity": "limited"},
+        },
+    )
+    assert strategy["length_policy"].max_words == 110
+    assert strategy["max_questions"] == 1
+    assert strategy["max_list_items"] == 2
+    assert strategy["max_optional_steps"] == 1
+    assert strategy["no_forced_workflow"] is True
+
+
+def test_expanded_preference_increases_only_complex_answer_budget():
+    from app.services.response_length_policy import resolve_companion_response_strategy
+
+    base = resolve_response_length_policy("Explain the full care history and timeline.")
+    expanded = resolve_companion_response_strategy(
+        base, {"caregiver_selected_preferences": {"response_length": "expanded"}}
+    )
+    assert expanded["length_policy"].max_words == 250 or expanded["length_policy"].max_words == 300
+    assert expanded["length_policy"].token_budget >= 768
+
+    simple = resolve_response_length_policy("When was the last appointment?")
+    unchanged = resolve_companion_response_strategy(
+        simple, {"caregiver_selected_preferences": {"response_length": "expanded"}}
+    )
+    assert unchanged["length_policy"] == simple
+
+
+def test_current_pause_overrides_expanded_preference_and_forbids_questions_and_lists():
+    from app.services.response_length_policy import resolve_companion_response_strategy, response_strategy_violations
+
+    base = resolve_response_length_policy("Please stop for now.")
+    strategy = resolve_companion_response_strategy(
+        base, {"caregiver_selected_preferences": {"response_length": "expanded"}},
+        interaction_signals=("pause", "low_capacity"), interaction_mode="pause",
+    )
+    assert strategy["length_policy"].max_words == 60
+    assert strategy["max_questions"] == 0
+    assert strategy["max_list_items"] == 0
+    assert strategy["max_optional_steps"] == 0
+    assert response_strategy_violations("Would you like a checklist?", strategy) == ["question_budget_exceeded"]
+    assert response_strategy_violations("- First step\\n- Second step", strategy) == ["list_density_exceeded"]
+
+
+def test_critical_safety_response_budget_is_immutable_under_preferences():
+    from app.services.response_length_policy import resolve_companion_response_strategy
+
+    base = resolve_response_length_policy("Mum is not breathing.")
+    strategy = resolve_companion_response_strategy(
+        base,
+        {"caregiver_selected_preferences": {"response_length": "short", "interaction_density": "reduced"}},
+        interaction_signals=("critical_safety",), interaction_mode="emergency",
+    )
+    assert strategy["length_policy"] == base
+    assert strategy["critical_safety_budget_immutable"] is True
+
+
+def test_information_need_changes_explanation_posture_not_capacity_classification():
+    from app.services.response_length_policy import resolve_companion_response_strategy
+
+    base = resolve_response_length_policy("Explain what this means.")
+    strategy = resolve_companion_response_strategy(
+        base,
+        {"response_adaptation": {
+            "offer_explanation_when_information_need_reported": True,
+            "consider_optional_practical_support": False,
+        }},
+    )
+    assert strategy["explain_known_unknown_before_next_steps"] is True
+    assert strategy["consider_optional_practical_support"] is False
+    assert strategy["capacity_assessment_is_diagnostic"] is False
+
+
+def test_response_strategy_validator_enforces_question_and_list_limits():
+    from app.services.response_length_policy import response_strategy_violations
+
+    strategy = {"max_questions": 1, "max_list_items": 2}
+    assert response_strategy_violations("One question? Fine.", strategy) == []
+    assert response_strategy_violations("First? Second?", strategy) == ["question_budget_exceeded"]
+    assert response_strategy_violations("- One\\n- Two\\n- Three", strategy) == ["list_density_exceeded"]

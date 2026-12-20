@@ -380,5 +380,172 @@ def count_response_words(text: str) -> int:
     return len(re.findall(r"[\w]+(?:['’][\w]+)*(?:-[\w]+(?:['’][\w]+)*)*", text or "", re.UNICODE))
 
 
+
+
+def resolve_companion_response_strategy(
+    policy: ResponseLengthPolicy,
+    caregiver_understanding: dict | None = None,
+    *,
+    interaction_signals=(),
+    interaction_mode: str = "answer",
+    question_budget: int = 1,
+    communication_style: str | None = None,
+) -> dict:
+    """Resolve a deterministic, provider-neutral Companion response contract.
+
+    Inputs are limited to explicit caregiver-selected preferences, structured
+    voluntary reports, and turn-local interaction signals. No emotion or
+    capacity is inferred from product activity or silence.
+    """
+    understanding = caregiver_understanding if isinstance(caregiver_understanding, dict) else {}
+    preferences = understanding.get("caregiver_selected_preferences")
+    preferences = preferences if isinstance(preferences, dict) else {}
+    adaptation = understanding.get("response_adaptation")
+    adaptation = adaptation if isinstance(adaptation, dict) else {}
+    capacity = understanding.get("structured_capacity_report")
+    capacity = capacity if isinstance(capacity, dict) else {}
+    assessment = understanding.get("structured_capacity_assessment")
+    assessment = assessment if isinstance(assessment, dict) else {}
+
+    signals = {str(item) for item in interaction_signals if isinstance(item, str)}
+    mode = str(interaction_mode or "answer")
+    critical = policy.intent == "critical_safety" or mode == "emergency" or "critical_safety" in signals
+    pause = mode == "pause" or "pause" in signals
+    current_low_capacity = (
+        policy.intent == "low_capacity_support"
+        or "low_capacity" in signals
+        or pause
+    )
+
+    selected_length = preferences.get("response_length")
+    if selected_length not in {"short", "standard", "expanded"}:
+        selected_length = adaptation.get("response_length")
+    if selected_length not in {"short", "standard", "expanded"}:
+        selected_length = (
+            "short" if communication_style == "concise"
+            else "expanded" if communication_style == "detailed"
+            else "standard"
+        )
+
+    reduced_load = (
+        adaptation.get("interaction_mode") == "reduced_load"
+        or preferences.get("interaction_density") == "reduced"
+        or capacity.get("capacity") in {"limited", "very_limited"}
+        or current_low_capacity
+    )
+    adjusted = policy
+    if not critical and policy.max_words is not None:
+        if selected_length == "short":
+            adjusted = replace(
+                adjusted,
+                target_words=min(adjusted.target_words or 70, 70),
+                max_words=min(adjusted.max_words, 110),
+                token_budget=min(adjusted.token_budget, 384),
+            )
+        elif (
+            selected_length == "expanded"
+            and not current_low_capacity
+            and adjusted.intent in {
+                "explanation", "complex_care_history", "change_pattern",
+                "document_explanation", "appointment_preparation", "care_handoff",
+            }
+        ):
+            adjusted = replace(
+                adjusted,
+                target_words=min(max(adjusted.target_words or 150, 150), 220),
+                max_words=min(max(adjusted.max_words, 240), 300),
+                token_budget=min(max(adjusted.token_budget, 640), 896),
+            )
+        if current_low_capacity:
+            adjusted = replace(
+                adjusted,
+                target_words=min(adjusted.target_words or 50, 50),
+                max_words=min(adjusted.max_words, 80),
+                token_budget=min(adjusted.token_budget, 256),
+            )
+
+    max_questions = 0 if critical or pause else max(0, min(int(question_budget), 1))
+    max_list_items = 0 if pause else 2 if reduced_load else 5
+    max_optional_steps = 0 if pause else 1 if reduced_load else 2
+    information_need = adaptation.get("offer_explanation_when_information_need_reported") is True
+    practical_support_relevant = adaptation.get("consider_optional_practical_support") is True
+    return {
+        "mode": mode,
+        "length_policy": adjusted,
+        "length_preference": selected_length,
+        "interaction_density": "reduced" if reduced_load else "standard",
+        "max_questions": max_questions,
+        "max_list_items": max_list_items,
+        "max_optional_steps": max_optional_steps,
+        "no_forced_workflow": bool(
+            pause or current_low_capacity or reduced_load
+            or mode in {"listen", "acknowledge_positive"}
+            or "fear_or_uncertainty" in signals
+        ),
+        "acknowledge_specific_expression_first": bool(signals & {
+            "grief", "self_blame", "loneliness", "anger", "distress", "positive_moment", "low_capacity",
+        }),
+        "explain_known_unknown_before_next_steps": bool(
+            information_need or "fear_or_uncertainty" in signals
+        ),
+        "consider_optional_practical_support": practical_support_relevant,
+        "continuity_repair_before_reasking": mode == "continuity_repair",
+        "correction_must_not_claim_lcr_change": mode == "correction",
+        "positive_moment_must_not_imply_recovery": mode == "acknowledge_positive",
+        "capacity_source": capacity.get("source", "not_reported"),
+        "capacity_assessment_state": assessment.get("state"),
+        "capacity_assessment_is_diagnostic": False,
+        "current_turn_capacity_override": current_low_capacity,
+        "critical_safety_budget_immutable": critical,
+        "lcr_write_permitted": False,
+        "conversation_text_is_lcr_evidence": False,
+    }
+
+
+def response_strategy_violations(text: str, strategy: dict | None) -> list[str]:
+    """Enforce deterministic question and list-density limits without truncation."""
+    if not isinstance(text, str) or not text.strip() or not isinstance(strategy, dict):
+        return []
+    violations = []
+    max_questions = strategy.get("max_questions", 1)
+    if isinstance(max_questions, int) and text.count("?") > max_questions:
+        violations.append("question_budget_exceeded")
+    list_items = len(re.findall(r"(?m)^\\s*(?:[-*•]|\\d+[.)])\\s+", text))
+    max_list_items = strategy.get("max_list_items", 5)
+    if isinstance(max_list_items, int) and list_items > max_list_items:
+        violations.append("list_density_exceeded")
+    return violations
+
+
+def render_companion_response_strategy(strategy: dict | None) -> str:
+    """Render backend-selected interaction constraints for any model provider."""
+    if not isinstance(strategy, dict):
+        return ""
+    instructions = [
+        f"Interaction mode: {strategy.get('mode', 'answer')}.",
+        f"Ask no more than {strategy.get('max_questions', 1)} question(s).",
+        f"Use no more than {strategy.get('max_list_items', 5)} list items.",
+        f"Offer no more than {strategy.get('max_optional_steps', 2)} optional next step(s).",
+    ]
+    if strategy.get("acknowledge_specific_expression_first"):
+        instructions.append("Acknowledge the caregiver's specific expressed concern before advice; never invent feelings.")
+    if strategy.get("explain_known_unknown_before_next_steps"):
+        instructions.append("Separate what is known, unknown, and worth clarifying before suggesting next steps.")
+    if strategy.get("continuity_repair_before_reasking"):
+        instructions.append("Use retrieved caregiver-authored history to repair continuity before asking the caregiver to repeat information.")
+    if strategy.get("correction_must_not_claim_lcr_change"):
+        instructions.append("Acknowledge the correction; never claim the permanent care record changed unless a governed backend workflow confirms it.")
+    if strategy.get("positive_moment_must_not_imply_recovery"):
+        instructions.append("Acknowledge the positive moment proportionately; do not infer recovery or sustained improvement.")
+    if strategy.get("no_forced_workflow"):
+        instructions.append("Do not force a checklist, reminder, care workflow, or multi-step plan.")
+    if strategy.get("consider_optional_practical_support"):
+        instructions.append("Offer at most one optional practical support route only when it directly fits the caregiver's request.")
+    if strategy.get("capacity_source") not in {None, "not_reported"}:
+        instructions.append("Capacity information is a voluntary caregiver report, not a diagnosis or objective workload measurement.")
+    instructions.append("This strategy is response policy, not care evidence; ordinary conversation cannot write the LCR.")
+    return " ".join(instructions)
+
+
 def response_exceeds_hard_maximum(text: str, policy: ResponseLengthPolicy) -> bool:
     return policy.max_words is not None and count_response_words(text) > policy.max_words
