@@ -320,6 +320,45 @@ def test_rotated_anonymous_token_cannot_be_replayed_for_another_refresh():
     assert current_refresh.json()["access_token"] != rotated["access_token"]
 
 
+def test_stale_token_cannot_revoke_a_rotated_session_after_middleware_authentication():
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    import pytest
+    from app.api.anonymous_sessions import revoke_anonymous_session
+    from app.models.anonymous_session import AnonymousSession
+
+    client = TestClient(app)
+    created = create_session(client, "Revocation race recipient")
+    refreshed = client.post(
+        "/api/v1/sessions/refresh",
+        headers={"Authorization": f"Bearer {created['access_token']}"},
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    current = refreshed.json()
+
+    # Simulate a request that passed middleware using the old bearer and was
+    # delayed until after another request rotated the session token.
+    request = SimpleNamespace(
+        state=SimpleNamespace(anonymous_session_id=current["session_id"]),
+        headers={"authorization": f"Bearer {created['access_token']}"},
+    )
+    db = TestSessionLocal()
+    try:
+        with pytest.raises(HTTPException) as exc:
+            revoke_anonymous_session(request, db)
+        assert exc.value.status_code == 401
+        session = db.query(AnonymousSession).filter_by(id=current["session_id"]).one()
+        assert session.revoked_at is None
+    finally:
+        db.close()
+
+    still_valid = client.get(
+        f"/api/v1/persons/{created['person']['id']}",
+        headers={"Authorization": f"Bearer {current['access_token']}"},
+    )
+    assert still_valid.status_code == 200, still_valid.text
+
+
 def test_session_revocation_is_audited_and_old_token_is_denied():
     client = TestClient(app)
     created = create_session(client, "Revocation recipient")
