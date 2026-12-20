@@ -32,13 +32,13 @@ def _postgres_url() -> str:
     return value
 
 
-def test_behavioural_intelligence_is_source_grounded_and_person_scoped():
+def test_behavioural_intelligence_is_source_grounded_and_person_scoped(create_cuaf_authorized_assertion):
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_id = f"behaviour-person-{suffix}"
-    other_person_id = f"behaviour-other-person-{suffix}"
-    caregiver_id = f"behaviour-caregiver-{suffix}"
+    person_id = str(uuid.uuid4())
+    other_person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
     token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
     passage = (
@@ -136,10 +136,13 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped():
                 extraction_version="behavioural-context-test-v1",
                 created_by_caregiver_id=caregiver_id,
             ))
-            companion_assertion = CareAssertion(
-                id=f"behaviour-companion-assertion-{suffix}",
-                person_id=person_id, subject_type="person", subject_id=person_id,
-                field="care_observation", assertion_kind="time_bound_observation",
+            companion_assertion = create_cuaf_authorized_assertion(
+                db,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                assertion_id=str(uuid.uuid4()),
+                field="care_observation",
+                assertion_kind="time_bound_observation",
                 asserted_value="Mum became distressed while bathing in a noisy bathroom.",
                 source_label="Caregiver-reviewed Companion conversation",
                 source_text=passage,
@@ -152,12 +155,11 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped():
                     },
                     "behavioral_context_status": "caregiver_reported_source_quoted",
                 },
-                evidence_ids=[], assertion_status="caregiver_reviewed",
-                epistemic_state="reported", observed_at=now - timedelta(days=8),
-                created_by_caregiver_id=caregiver_id,
-                updated_by_caregiver_id=caregiver_id,
+                evidence_ids=[],
+                assertion_status="caregiver_reviewed",
+                epistemic_state="reported",
+                observed_at=now - timedelta(days=8),
             )
-            db.add(companion_assertion)
             db.add(AnonymousSession(
                 id=f"behaviour-session-{suffix}", person_id=person_id,
                 caregiver_id=caregiver_id,
@@ -190,7 +192,7 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped():
                 assert body["coverage_and_uncertainty"]["causal_claims_permitted"] is False
                 finding = next(x for x in body["behavioural_findings"] if x["category"] == "distress")
                 assert finding["pattern_status"] == "recurring_observations"
-                assert "behaviour-companion-assertion-" + suffix in finding["source_record_ids"]
+                assert str(companion_assertion.id) in finding["source_record_ids"]
                 assert any(
                     ref["source_record_type"] == "care_assertion"
                     for ref in finding["source_references"]
