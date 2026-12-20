@@ -1763,7 +1763,7 @@ def test_postgres_relationship_projection_rejects_foreign_or_unresolved_endpoint
         engine.dispose()
 
 
-def test_postgres_information_integrity_overview_and_history_are_session_scoped():
+def test_postgres_information_integrity_overview_and_history_are_session_scoped(create_cuaf_authorized_assertion):
     """Exercise the new integrity surfaces against real PostgreSQL and HTTP auth."""
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -1826,16 +1826,19 @@ def test_postgres_information_integrity_overview_and_history_are_session_scoped(
                 uploaded_by_caregiver_id=other_caregiver_id,
             ))
             db.flush()
-            db.add(CareAssertion(
-                id=f"integrity-owner-claim-{suffix}", person_id=owner_id,
-                subject_type="person", subject_id=owner_id, field="possible_change",
-                asserted_value="possible change", source_label="Caregiver report",
+            create_cuaf_authorized_assertion(
+                db,
+                person_id=owner_id,
+                caregiver_id=owner_caregiver_id,
+                assertion_id=f"integrity-owner-claim-{suffix}",
+                field="possible_change",
+                asserted_value="possible change",
+                source_label="Caregiver report",
                 source_text="A caregiver reported a possible change.",
                 evidence_ids=[f"integrity-foreign-evidence-{suffix}"],
-                assertion_status="reported", epistemic_state="reported",
-                created_by_caregiver_id=owner_caregiver_id,
+                assertion_status="reported",
                 recorded_at=datetime(2026, 12, 1, 9, tzinfo=timezone.utc),
-            ))
+            )
             db.add(CareStateRevision(
                 id=f"integrity-owner-revision-{suffix}", person_id=owner_id,
                 target_type="care_assertions", target_id=f"integrity-owner-claim-{suffix}",
