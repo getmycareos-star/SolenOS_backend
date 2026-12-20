@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import get_db
@@ -31,8 +32,16 @@ DATABASE_URL = os.getenv("SOLENOS_BENCHMARK_DATABASE_URL") or os.getenv("DATABAS
 if DATABASE_URL.startswith("postgresql+psycopg://"):
     DATABASE_URL = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
 
+def _is_local_disposable_postgres(url: str) -> bool:
+    try:
+        return make_url(url).host in {"localhost", "127.0.0.1", "::1"}
+    except Exception:
+        return False
+
+
 pytestmark = pytest.mark.skipif(
-    not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://")),
+    not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://"))
+    or not _is_local_disposable_postgres(DATABASE_URL),
     reason="requires disposable PostgreSQL benchmark database",
 )
 
