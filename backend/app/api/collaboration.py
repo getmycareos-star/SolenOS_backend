@@ -3721,9 +3721,13 @@ def _collect_full_lcr_context_pages(
                     "caregiver_candidate_count", source.get("caregiver_candidate_count", 0)
                 )
                 source["caregiver_candidate_scan_complete"] = (
-                    page_source.get("caregiver_candidate_scan_complete") is True
+                    False if page_status in {"failed", "partial", "unsearchable", "unavailable_schema", "unavailable_scope"}
+                    else page_source.get("caregiver_candidate_scan_complete") is True
                 )
-                source["caregiver_has_more"] = bool(page_source.get("caregiver_has_more"))
+                source["caregiver_has_more"] = (
+                    True if page_status in {"failed", "partial", "unsearchable", "unavailable_schema", "unavailable_scope"}
+                    else bool(page_source.get("caregiver_has_more"))
+                )
             source["pages_fetched"] = int(source.get("pages_fetched") or 1) + 1
             source["candidate_count"] = page_source.get(
                 "candidate_count", source.get("candidate_count")
@@ -3747,9 +3751,18 @@ def _collect_full_lcr_context_pages(
             source["returned_count"] = len(source["items"])
             source["offset"] = 0
             if name == "companion_conversation":
-                source["next_offset"] = page_source.get("next_offset")
-                source["has_more"] = bool(page_source.get("has_more"))
-                source["candidate_scan_complete"] = bool(page_source.get("candidate_scan_complete"))
+                if page_status in {"failed", "partial", "unsearchable", "unavailable_schema", "unavailable_scope"}:
+                    source["next_offset"] = (
+                        page_source.get("next_offset")
+                        or source.get("next_offset")
+                        or offsets.get(name)
+                    )
+                    source["has_more"] = True
+                    source["candidate_scan_complete"] = False
+                else:
+                    source["next_offset"] = page_source.get("next_offset")
+                    source["has_more"] = bool(page_source.get("has_more"))
+                    source["candidate_scan_complete"] = bool(page_source.get("candidate_scan_complete"))
             source["returned_history_complete"] = bool(
                 source.get("candidate_scan_complete")
                 and not source.get("has_more")
