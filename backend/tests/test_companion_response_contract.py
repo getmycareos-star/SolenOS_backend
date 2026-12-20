@@ -3283,6 +3283,39 @@ def test_companion_revises_overloaded_answer_before_persisting(monkeypatch):
 
 
 
+def test_companion_enforces_low_capacity_sentence_budget_before_saving_reply(monkeypatch):
+    client = setup_client(monkeypatch)
+    outputs = iter([
+        "That sounds exhausting. You have done a lot. We can keep this simple.",
+        "That sounds exhausting. We can keep this simple.",
+    ])
+    calls = []
+
+    def fake_qwen(base, model, messages, options=None, audit_context=None):
+        calls.append((messages, options))
+        return next(outputs)
+
+    monkeypatch.setattr(collaboration, "_ollama_url", lambda: ("http://ollama.test", "qwen-test"))
+    monkeypatch.setattr(collaboration, "_ollama_chat", fake_qwen)
+    try:
+        token, person_id, _ = create_session(client)
+        response = client.post(
+            "/api/v1/conversation/message",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"person_id": person_id, "text": "I'm exhausted. I can't do much more."},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["reply"] == "That sounds exhausting. We can keep this simple."
+        assert response.json()["written_to_lcr"] is False
+        assert len(calls) == 2
+        prompt = calls[0][0][0]["content"]
+        assert "Interaction mode: low_demand_support." in prompt
+        assert "Use no more than 2 sentences." in prompt
+        assert "sentence_budget_exceeded" in calls[1][0][-1]["content"] or "Enforce this response strategy" in calls[1][0][-1]["content"]
+    finally:
+        teardown()
+
+
 def test_companion_enforces_pause_strategy_before_saving_reply(monkeypatch):
     client = setup_client(monkeypatch)
     outputs = iter([
