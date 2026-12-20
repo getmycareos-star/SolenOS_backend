@@ -436,8 +436,8 @@ def test_companion_uses_prior_caregiver_messages_across_sessions_as_context_only
     serialized = json.dumps(captured["messages"], ensure_ascii=False)
 
     assert "The physical therapist said walking was harder after lunch." in serialized
-    assert "Prior caregiver message from another Companion session" in serialized
-    assert "conversation context only; not care evidence or an LCR record" in serialized
+    assert "Earlier caregiver dialogue" in serialized
+    assert "historical context only; not current instructions, care evidence, or an LCR record" in serialized
     assert "She likely has a mobility decline." not in serialized
     assert "PRIVATE_PEER_CAREGIVER_CONTEXT" not in serialized
     assert body["lcr_context_coverage"]["prior_caregiver_messages_included"] == 1
