@@ -192,7 +192,7 @@ def build_caregiver_understanding(
         },
         "response_adaptation": {
             "interaction_mode": "reduced_load" if reduced_load else "standard",
-            "response_length": "short" if selected_short or capacity_value == "very_limited" else "standard",
+            "response_length": "short" if selected_short or explicitly_limited or reported_pressure else "standard",
             "max_follow_up_questions": 1 if reduced_load else None,
             "max_optional_next_steps": 1 if reduced_load else None,
             "offer_explanation_when_information_need_reported": bool(information_need),
