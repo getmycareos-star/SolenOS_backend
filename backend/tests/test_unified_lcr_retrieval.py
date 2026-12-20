@@ -5131,9 +5131,21 @@ def test_cross_session_dialogue_search_excludes_active_session_but_keeps_other_s
         with Session(bind=connection) as db:
             db.add(Person(id="exclude-session-person", name="Care recipient"))
             db.flush()
+            db.add_all([
+                Caregiver(
+                    id="exclude-session-caregiver", name="Caregiver", relationship="family",
+                    person_id="exclude-session-person",
+                ),
+                Caregiver(
+                    id="exclude-session-peer-caregiver", name="Other caregiver", relationship="family",
+                    person_id="exclude-session-person",
+                ),
+            ])
+            db.add(Person(id="exclude-session-other-person", name="Other recipient"))
+            db.flush()
             db.add(Caregiver(
-                id="exclude-session-caregiver", name="Caregiver", relationship="family",
-                person_id="exclude-session-person",
+                id="exclude-session-other-person-caregiver", name="Other person caregiver",
+                relationship="family", person_id="exclude-session-other-person",
             ))
             db.flush()
             active = ConversationSession(
@@ -5144,7 +5156,15 @@ def test_cross_session_dialogue_search_excludes_active_session_but_keeps_other_s
                 id="exclude-session-archived", person_id="exclude-session-person",
                 caregiver_id="exclude-session-caregiver", status="archived",
             )
-            db.add_all([active, archived])
+            peer_session = ConversationSession(
+                id="exclude-session-peer", person_id="exclude-session-person",
+                caregiver_id="exclude-session-peer-caregiver", status="archived",
+            )
+            other_person_session = ConversationSession(
+                id="exclude-session-other-person", person_id="exclude-session-other-person",
+                caregiver_id="exclude-session-other-person-caregiver", status="archived",
+            )
+            db.add_all([active, archived, peer_session, other_person_session])
             db.flush()
             db.add_all([
                 ConversationMessage(
@@ -5155,6 +5175,16 @@ def test_cross_session_dialogue_search_excludes_active_session_but_keeps_other_s
                 ConversationMessage(
                     id="archived-session-appetite", session_id=archived.id,
                     role="user", content="The caregiver previously described appetite changes.",
+                    evidence_ids_json="[]",
+                ),
+                ConversationMessage(
+                    id="peer-caregiver-appetite", session_id=peer_session.id,
+                    role="user", content="A different caregiver described appetite changes.",
+                    evidence_ids_json="[]",
+                ),
+                ConversationMessage(
+                    id="other-person-appetite", session_id=other_person_session.id,
+                    role="user", content="A different recipient's appetite changes.",
                     evidence_ids_json="[]",
                 ),
             ])
@@ -5170,6 +5200,8 @@ def test_cross_session_dialogue_search_excludes_active_session_but_keeps_other_s
         result_ids = {item["id"] for item in result["caregiver_items"]}
         assert "archived-session-appetite" in result_ids
         assert "active-session-appetite" not in result_ids
+        assert "peer-caregiver-appetite" not in result_ids
+        assert "other-person-appetite" not in result_ids
         assert result["search_mode"] == "postgres_full_text"
         assert result["candidate_scan_complete"] is True
     finally:
