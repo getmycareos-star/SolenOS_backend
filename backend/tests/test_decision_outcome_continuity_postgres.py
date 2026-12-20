@@ -468,7 +468,7 @@ def test_decision_outcome_revision_follow_up_fresh_session_and_person_isolation(
 
 
 
-def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(monkeypatch):
+def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(monkeypatch, create_cuaf_authorized_assertion, correct_cuaf_authorized_assertion):
     """A supported claim cannot erase negation, hedging or ambiguity in its source."""
     database_url = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     engine = create_engine(database_url, pool_pre_ping=True)
@@ -520,22 +520,6 @@ def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(m
                 ])
                 db.flush()
                 db.add_all([
-                    CareAssertion(
-                        id=hedge_claim_id, person_id=person_id, subject_type="person",
-                        subject_id=person_id, field="fall", assertion_kind="reported_observation",
-                        asserted_value="Mum fell.", source_label="Sarah",
-                        source_text=hedge_passage, evidence_ids=[hedge_evidence_id],
-                        assertion_status="reported", epistemic_state="reported",
-                        created_by_caregiver_id=caregiver_id,
-                    ),
-                    CareAssertion(
-                        id=negation_claim_id, person_id=person_id, subject_type="person",
-                        subject_id=person_id, field="fall", assertion_kind="reported_observation",
-                        asserted_value="Mum fell.", source_label="Sarah",
-                        source_text=negation_passage, evidence_ids=[negation_evidence_id],
-                        assertion_status="reported", epistemic_state="reported",
-                        created_by_caregiver_id=caregiver_id,
-                    ),
                     EvidenceObservation(
                         id=str(uuid.uuid4()), person_id=person_id, evidence_id=hedge_evidence_id,
                         observation_kind="caregiver_report", epistemic_status="reported",
@@ -554,6 +538,21 @@ def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(m
                         created_by_caregiver_id=caregiver_id,
                     ),
                 ])
+                db.flush()
+                create_cuaf_authorized_assertion(
+                    db, person_id=person_id, caregiver_id=caregiver_id,
+                    assertion_id=hedge_claim_id, field="fall",
+                    assertion_kind="reported_observation", asserted_value="Mum fell.",
+                    source_label="Sarah", source_text=hedge_passage,
+                    evidence_ids=[hedge_evidence_id], assertion_status="reported",
+                )
+                create_cuaf_authorized_assertion(
+                    db, person_id=person_id, caregiver_id=caregiver_id,
+                    assertion_id=negation_claim_id, field="fall",
+                    assertion_kind="reported_observation", asserted_value="Mum fell.",
+                    source_label="Sarah", source_text=negation_passage,
+                    evidence_ids=[negation_evidence_id], assertion_status="reported",
+                )
                 db.commit()
 
             def assessment_payload(evidence_id, passage):
@@ -585,8 +584,15 @@ def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(m
 
             with Session(engine) as db:
                 hedge_claim = db.query(CareAssertion).filter(CareAssertion.id == hedge_claim_id).one()
-                hedge_claim.asserted_value = "Mum may have fallen."
+                corrected_hedge = correct_cuaf_authorized_assertion(
+                    db, hedge_claim, person_id=person_id, caregiver_id=caregiver_id,
+                    field="fall", assertion_kind="reported_observation",
+                    asserted_value="Mum may have fallen.", source_label="Sarah",
+                    source_text=hedge_passage, evidence_ids=[hedge_evidence_id],
+                    assertion_status="reported",
+                )
                 db.commit()
+                hedge_claim_id = str(corrected_hedge.id)
             wrong_span_payload = assessment_payload(hedge_evidence_id, hedge_passage)
             wrong_span_payload["evidence_links"][0]["source_span_start"] = 1
             wrong_span_payload["evidence_links"][0]["source_span_end"] = len(hedge_passage) + 1
@@ -623,14 +629,6 @@ def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(m
                     reported_by_label="Sarah", source_type="caregiver_report",
                 ))
                 db.flush()
-                db.add(CareAssertion(
-                    id=repeated_claim_id, person_id=person_id, subject_type="person",
-                    subject_id=person_id, field="fall", assertion_kind="reported_observation",
-                    asserted_value="Mum may have fallen.", source_label="Sarah",
-                    source_text=repeated_text, evidence_ids=[repeated_evidence_id],
-                    assertion_status="reported", epistemic_state="reported",
-                    created_by_caregiver_id=caregiver_id,
-                ))
                 db.add_all([
                     EvidenceObservation(
                         id=old_observation_id, person_id=person_id, evidence_id=repeated_evidence_id,
@@ -652,7 +650,17 @@ def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(m
                         created_by_caregiver_id=caregiver_id,
                     ),
                 ])
+                db.flush()
+                repeated_claim = create_cuaf_authorized_assertion(
+                    db, person_id=person_id, caregiver_id=caregiver_id,
+                    assertion_id=repeated_claim_id, field="fall",
+                    assertion_kind="reported_observation",
+                    asserted_value="Mum may have fallen.", source_label="Sarah",
+                    source_text=repeated_text, evidence_ids=[repeated_evidence_id],
+                    assertion_status="reported",
+                )
                 db.commit()
+                repeated_claim_id = str(repeated_claim.id)
 
             repeated_payload = assessment_payload(repeated_evidence_id, repeated_passage)
             ambiguous_repeat = client.post(
@@ -704,14 +712,6 @@ def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(m
                     ),
                 ])
                 db.flush()
-                db.add(CareAssertion(
-                    id=cross_claim_id, person_id=person_id, subject_type="person",
-                    subject_id=person_id, field="fall", assertion_kind="reported_observation",
-                    asserted_value="Mum may have fallen.", source_label="Sarah",
-                    source_text=cross_old_passage, evidence_ids=[cross_old_evidence_id],
-                    assertion_status="reported", epistemic_state="reported",
-                    created_by_caregiver_id=caregiver_id,
-                ))
                 db.add_all([
                     EvidenceObservation(
                         id=cross_old_observation_id, person_id=person_id, evidence_id=cross_old_evidence_id,
@@ -733,6 +733,15 @@ def test_postgres_claim_assessment_preserves_structured_observation_qualifiers(m
                         created_by_caregiver_id=caregiver_id,
                     ),
                 ])
+                db.flush()
+                create_cuaf_authorized_assertion(
+                    db, person_id=person_id, caregiver_id=caregiver_id,
+                    assertion_id=cross_claim_id, field="fall",
+                    assertion_kind="reported_observation",
+                    asserted_value="Mum may have fallen.", source_label="Sarah",
+                    source_text=cross_old_passage, evidence_ids=[cross_old_evidence_id],
+                    assertion_status="reported",
+                )
                 db.commit()
             cross_evidence_stale_claim = client.post(
                 f"/api/v1/care-continuity/claims/{cross_claim_id}/assessments",
