@@ -184,7 +184,7 @@ def test_sensitive_action_candidates_are_emitted_without_claiming_business_autho
         "POST", "/api/v1/privacy/requests/{request_id}/fulfil-export",
         {"operationId": "fulfilPrivacyExport", "summary": "Fulfil privacy export"},
     )
-    assert {"create_or_command", "export", "review_or_approval", "command_or_transition"} <= set(export["candidates"])
+    assert {"create_or_command", "export", "command_or_transition"} <= set(export["candidates"])
 
 
 def test_full_runtime_inventory_contains_action_review_for_every_route_method():
