@@ -19,7 +19,9 @@ _THEME_PATTERNS = {
         r"\b(?:i(?:'m| am) (?:so |very |really )?(?:exhausted|overwhelmed|burned out|burnt out|too tired)|"
         r"i have no energy|i(?:'ve| have) got no energy|i need a break|"
         r"i cannot keep going|i can't keep going|i(?:'m| am) barely sleeping|"
-        r"i(?:'m| am) not sleeping|i(?:'ve| have) not slept|i(?:'ve| have) barely slept)\b",
+        r"i(?:'m| am) not sleeping|i(?:'ve| have) not slept|i(?:'ve| have) barely slept|"
+        r"i haven't slept|i have not slept|i haven't been sleeping|i have not been sleeping|"
+        r"i (?:can't|cannot) cope|i(?:'m| am) struggling to (?:cope|manage))\b",
         re.I,
     ),
     "grief_or_loss": re.compile(
@@ -67,6 +69,7 @@ _THEME_PATTERNS = {
 _NEGATION_PREFIX = re.compile(
     r"(?:\bnot\s+|\bnever\s+|\bno longer\s+|\bnot anymore\s+|"
     r"\bdon't\s+|\bdo not\s+|\bdoesn't\s+|\bdoes not\s+|"
+    r"\bi (?:don't|do not) think(?: that)?\s+|\bi(?:'m| am) not sure\s+|\bi doubt\s+|"
     r"\bwasn't\s+|\bwas not\s+|\bused to\s+|\bwould be\s+|"
     r"\bmight be\s+|\bcould be\s+|\bif i were\s+)",
     re.I,
