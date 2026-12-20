@@ -15,8 +15,11 @@ import uuid
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
+from app.core.database import Base
+import app.main  # noqa: F401 — register the complete ORM metadata before isolated schema creation
 from app.models.care import CareEvent, Caregiver, Person, Evidence, Correction
 from app.models.care_continuity import CareAssertion
 from app.models.uncertainty import Contradiction, OpenQuestion
@@ -65,7 +68,16 @@ def _utc(value):
 
 
 def test_10000_postgres_longitudinal_cases_survive_fresh_session_reconstruction():
-    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    parsed_url = make_url(DATABASE_URL)
+    if parsed_url.host not in {"localhost", "127.0.0.1", "::1"}:
+        pytest.skip("The 10,000-case benchmark requires a disposable local PostgreSQL service")
+    schema_name = "benchmark_" + uuid.uuid4().hex[:12]
+    admin_engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    with admin_engine.begin() as connection:
+        connection.execute(text(f'CREATE SCHEMA "{schema_name}"'))
+    connect_args = {"options": f"-csearch_path={schema_name}"}
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args=connect_args)
+    Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex[:8]
     reference = datetime(2026, 10, 30, 12, 0, tzinfo=timezone.utc)
@@ -405,7 +417,7 @@ def test_10000_postgres_longitudinal_cases_survive_fresh_session_reconstruction(
         # Dispose the writer's connection pool and create a new engine. The next
         # reads cannot succeed from an ORM identity map or a reused DB connection.
         engine.dispose()
-        engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+        engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args=connect_args)
         Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
         # New SQLAlchemy session and new database connections.
@@ -575,36 +587,7 @@ def test_10000_postgres_longitudinal_cases_survive_fresh_session_reconstruction(
         print(f"\nMESSY_CARE_POSTGRES_FAMILIES={len(FAMILIES)}")
         print("\nMESSY_CARE_POSTGRES_FRESH_SESSION_RETRIEVAL=PASS")
     finally:
-        with Session() as cleanup:
-            person_ids = [person.id for person in people]
-            if person_ids:
-                cleanup.query(OpenQuestion).filter(OpenQuestion.person_id.in_(person_ids)).delete(
-                    synchronize_session=False
-                )
-                cleanup.query(Contradiction).filter(Contradiction.person_id.in_(person_ids)).delete(
-                    synchronize_session=False
-                )
-                cleanup.query(Correction).filter(Correction.person_id.in_(person_ids)).delete(
-                    synchronize_session=False
-                )
-                cleanup.query(CareAssertion).filter(CareAssertion.person_id.in_(person_ids)).delete(
-                    synchronize_session=False
-                )
-                cleanup.query(CareEvent).filter(CareEvent.person_id.in_(person_ids)).delete(
-                    synchronize_session=False
-                )
-                cleanup.query(Evidence).filter(Evidence.person_id.in_(person_ids)).delete(
-                    synchronize_session=False
-                )
-                cleanup.execute(
-                    text("DELETE FROM care_state_revisions WHERE person_id = ANY(:person_ids)"),
-                    {"person_ids": person_ids},
-                )
-                cleanup.query(Caregiver).filter(Caregiver.person_id.in_(person_ids)).delete(
-                    synchronize_session=False
-                )
-                cleanup.query(Person).filter(Person.id.in_(person_ids)).delete(
-                    synchronize_session=False
-                )
-                cleanup.commit()
         engine.dispose()
+        with admin_engine.begin() as connection:
+            connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema_name}" CASCADE'))
+        admin_engine.dispose()
