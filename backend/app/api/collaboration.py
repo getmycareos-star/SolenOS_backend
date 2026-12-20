@@ -11878,6 +11878,9 @@ async def companion_message(
                 "has_more": conversation_source.get(
                     "caregiver_has_more", conversation_source.get("has_more", False)
                 ),
+                "archive_coverage": conversation_source.get("archive_coverage"),
+                "pages_fetched": conversation_source.get("pages_fetched", 1),
+                "next_offset": conversation_source.get("next_offset"),
                 "selected_for_context_assembly": conversation_prompt_message_count,
                 "prompt_message_limit": MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES,
                 "prompt_message_count": conversation_prompt_message_count,
