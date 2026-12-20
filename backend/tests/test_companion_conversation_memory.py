@@ -4,6 +4,7 @@ import json
 
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.services.conversation_dialogue_manager import load_latest_cross_session_active_topic
+from app.services.companion_phase4 import summarize_person_voice_expressions
 
 from app.api.collaboration import (
     _build_companion_conversation_context_line,
@@ -263,3 +264,52 @@ def test_new_session_recovers_only_a_still_active_prior_session_topic():
     assert result["information_status"] == "conversation_context_only"
     assert result["is_lcr_assertion"] is False
     assert result["is_care_evidence"] is False
+
+def test_person_voice_summary_keeps_more_than_six_distinct_recorded_expressions():
+    records = [
+        {
+            "source_id": f"voice-source-{index}",
+            "record": {"person_voice_expression": f"Recorded preference {index}"},
+        }
+        for index in range(1, 11)
+    ]
+
+    summary = summarize_person_voice_expressions(records)
+
+    assert len(summary) == 1
+    assert len(summary[0]["distinct_recorded_expressions"]) == 10
+    assert summary[0]["distinct_expression_count"] == 10
+    assert summary[0]["expressions_truncated"] is False
+    assert len(summary[0]["source_ids"]) == 10
+
+
+def test_person_voice_prompt_renders_more_than_six_attributed_records():
+    records = [
+        {
+            "source_type": "person_voice_assertion",
+            "source_id": f"voice-source-{index}",
+            "person_voice_status": "recorded",
+            "preference_currentness": "historical_currentness_not_established",
+            "category": "daily_routine",
+            "contributor_label": "Caregiver 1",
+            "explicit_speaker_expression": f"I prefer tea in the morning {index}.",
+            "occurred_at": f"2026-12-{index:02d}T09:00:00+00:00",
+            "recorded_at": f"2026-12-{index:02d}T09:05:00+00:00",
+        }
+        for index in range(1, 11)
+    ]
+    line = "Person's Voice retrieval boundary: " + json.dumps({
+        "source_type": "person_voice_context",
+        "record": {
+            "question_intent": "person_preferences",
+            "status": "available",
+            "records": records,
+            "interpretation_limit": "Historical expressions do not establish current wishes.",
+        },
+    })
+
+    rendered = _humanize_model_context_line(line)
+
+    assert rendered.count("person's recorded words") == 10
+    assert "historical currentness not established" in rendered
+    assert "10 of 10" not in rendered
