@@ -3,7 +3,7 @@
 Keep this classification in one place so evidence APIs and retrieval surfaces
 cannot drift into different definitions of document-derived source material.
 """
-from sqlalchemy import Text, cast, false, func, or_
+from sqlalchemy import Text, cast, func, or_, true
 
 
 def document_evidence_predicate(source):
@@ -23,20 +23,20 @@ def document_evidence_predicate(source):
             return columns.get(name)
         return getattr(source, name, None)
 
-    conditions = []
-    for name in ("type", "source_type"):
-        value = column(name)
-        if value is not None:
-            conditions.append(
-                func.lower(func.coalesce(cast(value, Text), "")) == "document"
-            )
+    marker_columns = {
+        name: column(name)
+        for name in ("type", "source_type", "evidence_kind")
+    }
+    if any(value is None for value in marker_columns.values()):
+        # Missing classification metadata must never widen access. The caller
+        # will exclude all evidence rows until the schema can classify them.
+        return true()
 
-    evidence_kind = column("evidence_kind")
-    if evidence_kind is not None:
-        conditions.append(
-            func.lower(func.coalesce(cast(evidence_kind, Text), "")).in_(
-                ("uploaded_document", "document_extraction")
-            )
-        )
-
-    return or_(*conditions) if conditions else false()
+    conditions = [
+        func.lower(func.coalesce(cast(marker_columns["type"], Text), "")) == "document",
+        func.lower(func.coalesce(cast(marker_columns["source_type"], Text), "")) == "document",
+        func.lower(func.coalesce(cast(marker_columns["evidence_kind"], Text), "")).in_(
+            ("uploaded_document", "document_extraction")
+        ),
+    ]
+    return or_(*conditions)
