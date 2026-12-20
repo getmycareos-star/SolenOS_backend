@@ -663,3 +663,78 @@ def test_prompt_includes_repeated_explicit_caregiver_themes_with_historical_limi
     assert "Repeated caregiver-stated themes across separate sessions" in rendered
     assert "not a current emotional assessment" in rendered
     assert "This does not establish that the caregiver feels this way now." in rendered
+
+
+def test_dialogue_digest_does_not_promote_negated_or_third_person_emotions():
+    items = [
+        {
+            "id": "negated-1",
+            "session_id": "negated-session-1",
+            "role": "user",
+            "content": "I am not overwhelmed anymore.",
+            "recorded_at": "2026-12-01T09:00:00+00:00",
+            "retrieval_score": 20,
+        },
+        {
+            "id": "third-person-2",
+            "session_id": "third-person-session-2",
+            "role": "user",
+            "content": "Dad is overwhelmed and exhausted.",
+            "recorded_at": "2026-12-03T09:00:00+00:00",
+            "retrieval_score": 10,
+        },
+    ]
+    line, _ = _build_companion_conversation_context_line(items)
+    payload = json.loads(line[line.index("{"):])
+    assert payload["record"]["repeated_explicit_themes"]["themes"] == []
+
+
+def test_dialogue_digest_does_not_treat_hypothetical_or_past_state_as_current():
+    items = [
+        {
+            "id": "past-1",
+            "session_id": "past-session-1",
+            "role": "user",
+            "content": "I used to feel lonely.",
+            "recorded_at": "2026-12-01T09:00:00+00:00",
+            "retrieval_score": 20,
+        },
+        {
+            "id": "hypothetical-2",
+            "session_id": "hypothetical-session-2",
+            "role": "user",
+            "content": "I might be overwhelmed if things get worse.",
+            "recorded_at": "2026-12-03T09:00:00+00:00",
+            "retrieval_score": 10,
+        },
+    ]
+    line, _ = _build_companion_conversation_context_line(items)
+    payload = json.loads(line[line.index("{"):])
+    assert payload["record"]["repeated_explicit_themes"]["themes"] == []
+
+
+def test_dialogue_digest_reports_historical_span_without_claiming_persistence():
+    items = [
+        {
+            "id": "span-1",
+            "session_id": "span-session-1",
+            "role": "user",
+            "content": "I am exhausted from caring for Dad.",
+            "recorded_at": "2026-12-01T09:00:00+00:00",
+            "retrieval_score": 20,
+        },
+        {
+            "id": "span-2",
+            "session_id": "span-session-2",
+            "role": "user",
+            "content": "I am exhausted again.",
+            "recorded_at": "2026-12-11T09:00:00+00:00",
+            "retrieval_score": 10,
+        },
+    ]
+    line, _ = _build_companion_conversation_context_line(items)
+    payload = json.loads(line[line.index("{"):])
+    theme = payload["record"]["repeated_explicit_themes"]["themes"][0]
+    assert theme["reported_span_days"] == 10
+    rendered = _humanize_model_context_line(line)
+    assert "does not establish a continuous or current state" in rendered
