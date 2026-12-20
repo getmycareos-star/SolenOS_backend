@@ -8475,9 +8475,15 @@ def _fit_model_context_lines_across_sources(
             (index, line, _humanize_model_context_line(line))
         )
 
-    ordered_types = [
-        name for name in _LCR_CONTEXT_SOURCE_PRIORITY if name in grouped
-    ]
+    priority_order = list(_LCR_CONTEXT_SOURCE_PRIORITY)
+    if "person_voice_context" in grouped:
+        # Person-attributed wishes/preferences are the authoritative source for
+        # those questions. Do not let optional dialogue recall consume their
+        # prompt budget before the source-linked Person's Voice records.
+        priority_order.remove("person_voice_context")
+        insert_at = 1 if priority_order and priority_order[0] == "entity_resolution" else 0
+        priority_order.insert(insert_at, "person_voice_context")
+    ordered_types = [name for name in priority_order if name in grouped]
     ordered_types.extend(name for name in grouped if name not in ordered_types)
 
     selected: list[tuple[int, str, str]] = []
