@@ -633,7 +633,6 @@ def create_action_proposal(
 def decide_action(
     db: Session, *, proposal: CuafActionProposal, person_id: str, caregiver_id: str,
     decision: str, approved_payload_sha256: str, reason: str | None = None,
-    authorization_source: str = "explicit",
 ) -> CuafAuthorization:
     # Approval/rejection is a single-writer transition. A stale ORM object
     # must not allow two concurrent reviewers to create conflicting decisions.
@@ -652,15 +651,6 @@ def decide_action(
         raise HTTPException(status_code=403, detail="The operation is no longer registered")
     if policy.get("approval") == "standing_permission":
         raise HTTPException(status_code=403, detail="This operation requires an active scoped standing permission; explicit action approval cannot replace that grant.")
-    expected_authorization_source = {
-        "explicit": "explicit",
-        "user_initiated": "user_initiated",
-    }.get(policy.get("approval"))
-    if expected_authorization_source is None or authorization_source != expected_authorization_source:
-        raise HTTPException(
-            status_code=403,
-            detail="The authorization source does not match this operation's registered approval policy",
-        )
     if proposal.status != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This action is not awaiting explicit approval")
     if proposal.expires_at and proposal.expires_at <= utcnow():
@@ -675,7 +665,7 @@ def decide_action(
     authorization = CuafAuthorization(
         proposal_id=proposal.id, person_id=person_id, caregiver_id=caregiver_id,
         decision=decision, approved_payload_sha256=current_fingerprint,
-        decision_version=version, authorization_source=authorization_source,
+        decision_version=version, authorization_source="explicit",
         reason=reason,
         expires_at=proposal.expires_at,
     )
@@ -1142,19 +1132,25 @@ def record_caregiver_authored_operation(
         operation=operation, payload=payload, idempotency_key=idempotency_key,
     )
     authorization = None
-    if policy["approval"] in {"explicit", "user_initiated"}:
-        authorization_source = policy["approval"]
-        authorization_reason = (
-            "Caregiver explicitly approved this module action after its module-specific review."
-            if authorization_source == "explicit"
-            else "Caregiver initiated this authenticated module action directly."
-        )
+    if policy["approval"] == "explicit":
         authorization = decide_action(
             db, proposal=proposal, person_id=person_id, caregiver_id=caregiver_id,
             decision="approved", approved_payload_sha256=proposal.payload_sha256,
-            reason=authorization_reason,
-            authorization_source=authorization_source,
+            reason="Caregiver explicitly approved this module action after its module-specific review.",
         )
+    elif policy["approval"] == "user_initiated":
+        # create_action_proposal stages the matching user_initiated authorization
+        # with autoflush potentially disabled. Flush before querying for it;
+        # otherwise valid direct-save actions fail closed with a false 403.
+        db.flush()
+        authorization = db.query(CuafAuthorization).filter(
+            CuafAuthorization.proposal_id == proposal.id,
+            CuafAuthorization.person_id == person_id,
+            CuafAuthorization.caregiver_id == caregiver_id,
+            CuafAuthorization.decision == "approved",
+            CuafAuthorization.authorization_source == "user_initiated",
+            CuafAuthorization.approved_payload_sha256 == proposal.payload_sha256,
+        ).order_by(CuafAuthorization.decision_version.desc()).first()
 
     execution = None
     if execute_now:
