@@ -3311,7 +3311,7 @@ def test_companion_enforces_low_capacity_sentence_budget_before_saving_reply(mon
         prompt = calls[0][0][0]["content"]
         assert "Interaction mode: low_demand_support." in prompt
         assert "Use no more than 2 sentences." in prompt
-        assert "sentence_budget_exceeded" in calls[1][0][-1]["content"] or "Enforce this response strategy" in calls[1][0][-1]["content"]
+        assert "Use no more than 2 sentences." in calls[1][0][0]["content"]
     finally:
         teardown()
 
