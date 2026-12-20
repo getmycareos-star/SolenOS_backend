@@ -138,6 +138,49 @@ def create_anonymous_session(
     return result
 
 
+@router.post("/document-upload-capability", status_code=201)
+def issue_document_upload_capability(request: Request, db: Session = Depends(get_db)):
+    """Mint a single-use, short-lived capability for the large-file upload proxy bypass."""
+    session_id = getattr(request.state, "anonymous_session_id", None)
+    token = require_request_session_token(request)
+    if not session_id:
+        raise HTTPException(status_code=401, detail="A valid anonymous session is required")
+    now = datetime.now(timezone.utc)
+    session = db.query(AnonymousSession).filter(
+        AnonymousSession.id == session_id,
+        AnonymousSession.revoked_at.is_(None),
+        AnonymousSession.expires_at > now,
+    ).with_for_update().first()
+    presented_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    if not session or not secrets.compare_digest(session.token_hash, presented_hash):
+        raise HTTPException(status_code=401, detail="Anonymous session is invalid or has expired")
+
+    access_scope = getattr(request.state, "caregiver_access_scope", "full_record")
+    required_permission = "view_documents" if access_scope == "documents_only" else "view_lcr"
+    require_caregiver_permission(
+        db,
+        str(session.person_id),
+        str(session.caregiver_id),
+        required_permission,
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+    raw_capability = secrets.token_urlsafe(32)
+    expires_at = now + timedelta(seconds=120)
+    session.upload_capability_hash = hashlib.sha256(
+        raw_capability.encode("utf-8")
+    ).hexdigest()
+    session.upload_capability_expires_at = expires_at
+    session.upload_capability_consumed_at = None
+    db.commit()
+    return {
+        "upload_token": raw_capability,
+        "expires_at": expires_at.isoformat(),
+        "expires_in_seconds": 120,
+        "purpose": "single_document_upload",
+    }
+
+
 @router.post("/refresh")
 def refresh_anonymous_session(request: Request, response: Response, db: Session = Depends(get_db)):
     """Rotate a still-valid anonymous capability without changing record ownership."""
@@ -183,6 +226,9 @@ def refresh_anonymous_session(request: Request, response: Response, db: Session 
     expires_at = datetime.now(timezone.utc) + timedelta(days=SESSION_TTL_DAYS)
     session.token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     session.expires_at = expires_at
+    session.upload_capability_hash = None
+    session.upload_capability_expires_at = None
+    session.upload_capability_consumed_at = None
     refreshed_at = datetime.now(timezone.utc)
     db.add(AuditLogEvent(
         actor_id=session.caregiver_id,
@@ -295,6 +341,9 @@ def revoke_anonymous_session(request: Request, response: Response, db: Session =
         raise HTTPException(status_code=401, detail="Anonymous session is invalid or has already been refreshed")
     revoked_at = datetime.now(timezone.utc)
     session.revoked_at = revoked_at
+    session.upload_capability_hash = None
+    session.upload_capability_expires_at = None
+    session.upload_capability_consumed_at = None
     db.add(AuditLogEvent(
         actor_id=session.caregiver_id,
         subject_id=session.person_id,
