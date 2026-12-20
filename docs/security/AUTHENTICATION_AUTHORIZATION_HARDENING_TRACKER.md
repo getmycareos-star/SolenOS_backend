@@ -2,7 +2,8 @@
 
 **Repository:** `getmycareos-star/SolenOS_backend`  
 **Target branch:** `main` only  
-**Baseline HEAD:** `df4ba5de1e0abaeffff14ae0f1f1e300d82a0283`  
+**Initial baseline HEAD:** `df4ba5de1e0abaeffff14ae0f1f1e300d82a0283`  
+**Latest implementation HEAD:** `596046a96169a8dc3801f0b2ae207def15bb4580`  
 **Started:** 2026-12-20  
 **Deployment:** Not authorized.  
 **Rule:** A checkbox is checked only after the implementation is committed to `main` and its stated verification evidence has been observed. Static source markers, documentation, queued workflows, and unexecuted tests do not count as passing verification.
@@ -121,11 +122,27 @@
 
 **Phase 8 exit gate:** All required security tests pass on the exact reviewed commit, all residual risks are explicit, and no unverified control is represented as complete.
 
+
+## Phase 1 execution update — 2026-12-20
+
+Implementation committed directly to `main`:
+
+- `92a3a3933d57d13fed0df96906bee08bde21f4dd` — extended the existing runtime route exporter with conservative HTTP operation classes and explicit resource-family labels.
+- `b48661feea4462a04571442a11ab6b4eb5aa4059` — added regression tests requiring each exported route to carry operation classification and an authorization-review record that remains explicitly unverified.
+- `e9666015e920174cd219f394cc4e6e79cd3519c2` — expanded resource-family classification for security operations, person identity, learning/feedback, audit/transparency, and sharing.
+- `596046a96169a8dc3801f0b2ae207def15bb4580` — added tests for sensitive resource-family classification.
+
+**What this increment now emits:** each runtime route-method entry carries an HTTP operation class (`read`, `create_or_command`, `replace_or_command`, `update_or_command`, or `delete`), a conservative resource-family label, and an authorization-review object containing detected permission helper names, literal permissions, dynamic permission arguments, and an unconditional `manual_review_required=true` / `verified_authorized=false` boundary.
+
+**Important limitation:** HTTP verbs do not establish the handler's real business action. A POST may be a command, upload, review, or share operation. Resource-family labels do not prove row ownership or required permission. These fields are discovery aids only; every route remains unverified until handler/resource review and negative tests establish the boundary.
+
+**Verification:** Source and test additions were re-fetched from `main`. No exact-HEAD GitHub Actions workflow run was returned for `596046a96169a8dc3801f0b2ae207def15bb4580`; the tests have not been observed passing. Therefore no Phase 1 checkbox has been marked complete. The next gate is execution of `test_registered_route_inventory.py` and the existing authorization-perimeter/security-inventory suites, followed by review of the generated runtime JSON/Markdown artifact.
+
 ## Execution log
 
 | Date | Main commit | Tasks changed | Verification evidence | Status |
 |---|---|---|---|---|
-| 2026-12-20 | Baseline `df4ba5de1e0abaeffff14ae0f1f1e300d82a0283` | Tracker created; no security implementation claimed | Repository source and existing governance baseline inspected; tests not executed in this session | Tracking only |
+| 2026-12-20 | `4d06bedc0124f5eb75099b1285e334d1c4f45aba` | Created eight-phase execution tracker | Tracker committed to main | Tracking only |\n| 2026-12-20 | `596046a96169a8dc3801f0b2ae207def15bb4580` | Added route operation/resource-family metadata and regression tests | Source/test files re-fetched; exact-SHA workflow run not returned; tests not verified | Phase 1 in progress |
 
 ## Current status
 
