@@ -326,6 +326,34 @@ def _temporal_window(
     return date_window(start, end)
 
 
+def _conversation_match_excerpt(
+    content: str,
+    terms: list[str],
+    *,
+    max_chars: int = 480,
+) -> str:
+    """Retain a bounded excerpt around a match, even when it occurs late in a long turn."""
+    normalized = re.sub(r"\s+", " ", str(content or "")).strip()
+    if len(normalized) <= max_chars:
+        return normalized
+    folded = normalized.casefold()
+    positions = [
+        position
+        for term in terms
+        if isinstance(term, str) and len(term) >= 3
+        for position in [folded.find(term.casefold())]
+        if position >= 0
+    ]
+    start = max(0, (min(positions) if positions else 0) - max_chars // 3)
+    end = min(len(normalized), start + max_chars)
+    excerpt = normalized[start:end].strip()
+    if start:
+        excerpt = "…" + excerpt
+    if end < len(normalized):
+        excerpt += "…"
+    return excerpt
+
+
 def _conversation_context(
     db: Session,
     *,
@@ -446,6 +474,9 @@ def _conversation_context(
         item["retrieval_score"] = score
         item["matched_query_terms"] = [term for term in direct_terms if term in content_terms]
         item["matched_expansion_terms"] = [term for term in expanded_only if term in content_terms]
+        item["retrieval_excerpt"] = _conversation_match_excerpt(
+            scoring_item["content"], [*direct_terms, *expanded_only],
+        )
         ranked_items.append((score, item.get("recorded_at") or "", item["id"], item))
         if len(ranked_items) > bounded_limit:
             ranked_items.sort(key=lambda entry: (entry[0], entry[1], entry[2]), reverse=True)
