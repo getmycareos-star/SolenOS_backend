@@ -16,47 +16,47 @@ from typing import Any
 # emotions must not be converted into a caregiver-state signal.
 _THEME_PATTERNS = {
     "low_capacity": re.compile(
-        r"\\b(?:i(?:'m| am) (?:so |very |really )?(?:exhausted|overwhelmed|burned out|burnt out|too tired)|"
+        r"\b(?:i(?:'m| am) (?:so |very |really )?(?:exhausted|overwhelmed|burned out|burnt out|too tired)|"
         r"i have no energy|i(?:'ve| have) got no energy|i need a break|"
         r"i cannot keep going|i can't keep going|i(?:'m| am) barely sleeping|"
-        r"i(?:'m| am) not sleeping|i(?:'ve| have) not slept|i(?:'ve| have) barely slept)\\b",
+        r"i(?:'m| am) not sleeping|i(?:'ve| have) not slept|i(?:'ve| have) barely slept)\b",
         re.I,
     ),
     "grief_or_loss": re.compile(
-        r"\\b(?:i(?:'m| am) (?:grieving|mourning)|i miss (?:him|her|them|mum|mom|mother|dad|father|"
+        r"\b(?:i(?:'m| am) (?:grieving|mourning)|i miss (?:him|her|them|mum|mom|mother|dad|father|"
         r"grandma|grandmother|grandpa|grandfather|my (?:mum|mom|mother|dad|father|partner|wife|husband))|"
-        r"i feel like i(?:'m| am) losing (?:him|her|them)|i feel grief (?:about|over))\\b",
+        r"i feel like i(?:'m| am) losing (?:him|her|them)|i feel grief (?:about|over))\b",
         re.I,
     ),
     "fear_or_uncertainty": re.compile(
-        r"\\b(?:i(?:'m| am) (?:scared|afraid|frightened|worried|uncertain)|"
+        r"\b(?:i(?:'m| am) (?:scared|afraid|frightened|worried|uncertain)|"
         r"i worry about|i don't know what to expect|i do not know what to expect|"
-        r"i don't know if this is normal|i do not know if this is normal)\\b",
+        r"i don't know if this is normal|i do not know if this is normal)\b",
         re.I,
     ),
     "support_gap": re.compile(
-        r"\\b(?:i feel (?:so |very |really |completely )?(?:alone|lonely|unsupported)|"
+        r"\b(?:i feel (?:so |very |really |completely )?(?:alone|lonely|unsupported)|"
         r"i have no support|i have nobody helping me|i have no one helping me|"
-        r"nobody helps me|no one helps me|i am doing this alone|i'm doing this alone)\\b",
+        r"nobody helps me|no one helps me|i am doing this alone|i'm doing this alone)\b",
         re.I,
     ),
     "self_blame": re.compile(
-        r"\\b(?:i feel (?:so |very |really )?guilty|i am (?:so |very |really )?guilty|"
+        r"\b(?:i feel (?:so |very |really )?guilty|i am (?:so |very |really )?guilty|"
         r"i blame myself|i should have (?:been there|done more|known better)|"
         r"i am not doing enough|i'm not doing enough|i feel like i(?:'m| am) failing|"
-        r"i failed (?:him|her|them)|it's my fault|it is my fault)\\b",
+        r"i failed (?:him|her|them)|it's my fault|it is my fault)\b",
         re.I,
     ),
     "system_frustration": re.compile(
-        r"\\b(?:you forgot|you keep asking|i already told you|i've already told you|"
+        r"\b(?:you forgot|you keep asking|i already told you|i've already told you|"
         r"i have already told you|you are not listening|you're not listening|"
         r"you keep getting [^,.!?]{1,50} wrong|this keeps failing|"
-        r"this system is useless|this app is useless)\\b",
+        r"this system is useless|this app is useless)\b",
         re.I,
     ),
     "positive_emotion": re.compile(
-        r"\\b(?:i feel relieved|i am relieved|i'm relieved|i am hopeful|i'm hopeful|"
-        r"i feel hopeful|i am proud of|i'm proud of|i feel grateful|i'm grateful)\\b",
+        r"\b(?:i feel relieved|i am relieved|i'm relieved|i am hopeful|i'm hopeful|"
+        r"i feel hopeful|i am proud of|i'm proud of|i feel grateful|i'm grateful)\b",
         re.I,
     ),
 }
@@ -65,10 +65,10 @@ _THEME_PATTERNS = {
 # We suppress only clear negation, hypothetical, and explicitly superseded
 # historical wording; ambiguous language is left unclassified.
 _NEGATION_PREFIX = re.compile(
-    r"(?:\\bnot\\s+|\\bnever\\s+|\\bno longer\\s+|\\bnot anymore\\s+|"
-    r"\\bdon't\\s+|\\bdo not\\s+|\\bdoesn't\\s+|\\bdoes not\\s+|"
-    r"\\bwasn't\\s+|\\bwas not\\s+|\\bused to\\s+|\\bwould be\\s+|"
-    r"\\bmight be\\s+|\\bcould be\\s+|\\bif i were\\s+)",
+    r"(?:\bnot\s+|\bnever\s+|\bno longer\s+|\bnot anymore\s+|"
+    r"\bdon't\s+|\bdo not\s+|\bdoesn't\s+|\bdoes not\s+|"
+    r"\bwasn't\s+|\bwas not\s+|\bused to\s+|\bwould be\s+|"
+    r"\bmight be\s+|\bcould be\s+|\bif i were\s+)",
     re.I,
 )
 
@@ -79,7 +79,7 @@ def _is_explicit_current_first_person_match(text: str, match: re.Match[str]) -> 
         return False
     # "I used to..." and explicitly time-bounded past descriptions are not
     # presented as current self-reports.
-    if re.search(r"\\b(?:used to|back then|last year|years ago|in the past)\\b", prefix, re.I):
+    if re.search(r"\b(?:used to|back then|last year|years ago|in the past)\b", prefix, re.I):
         return False
     return True
 
@@ -119,7 +119,7 @@ def summarize_repeated_caregiver_themes(
         message_id = str(item.get("id") or "").strip()
         session_id = str(item.get("session_id") or "").strip()
         content = re.sub(
-            r"\\s+", " ",
+            r"\s+", " ",
             str(item.get("prompt_excerpt") or item.get("content") or ""),
         ).strip()
         if not message_id or not session_id or not content or message_id in seen_message_ids:
