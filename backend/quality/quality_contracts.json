@@ -1050,7 +1050,8 @@
         "non_finite_or_structured_source_confidence_never_enters_longitudinal_prompt_evidence",
         "negated_or_qualified_direction_language_never_establishes_improvement_or_worsening",
         "longitudinal_evidence_preserves_distinct_reporters_without_exposing_account_identifiers",
-        "longitudinal_direction_changes_preserve_the_ordered_event_day_sequence"
+        "longitudinal_direction_changes_preserve_the_ordered_event_day_sequence",
+        "longitudinal_direction_sequence_bounds_preserve_earliest_and_latest_dates_and_report_truncation"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -1100,7 +1101,8 @@
         "backend/tests/test_person_understanding.py::test_person_understanding_marks_trajectory_projection_partial_when_history_is_incomplete",
         "backend/tests/test_historical_understanding.py::test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time",
         "backend/tests/test_historical_understanding.py::test_authenticated_trajectory_projection_excludes_other_people_before_candidate_limits",
-        "backend/tests/test_person_understanding.py::test_trajectory_completeness_is_not_downgraded_by_unrelated_evidence_projection_truncation"
+        "backend/tests/test_person_understanding.py::test_trajectory_completeness_is_not_downgraded_by_unrelated_evidence_projection_truncation",
+        "backend/tests/test_historical_understanding.py::test_direction_sequence_keeps_earliest_and_latest_days_when_bounded"
       ],
       "known_gaps": [
         "Reporting-frequency changes versus actual event-frequency changes need dedicated acceptance cases.",
@@ -1207,6 +1209,9 @@
           "backend/tests/test_person_understanding.py::test_person_understanding_integrates_same_person_longitudinal_trajectory_candidates",
           "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits",
           "backend/tests/test_unified_lcr_retrieval.py::test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates"
+        ],
+        "longitudinal_direction_sequence_bounds_preserve_earliest_and_latest_dates_and_report_truncation": [
+          "backend/tests/test_historical_understanding.py::test_direction_sequence_keeps_earliest_and_latest_days_when_bounded"
         ]
       },
       "uncovered_failure_modes": []
