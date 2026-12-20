@@ -1835,6 +1835,16 @@ def test_trajectory_direction_requires_explicit_wording_on_multiple_event_days()
     negated = project("Mum is not getting worse.", "She is not improving.")
     assert negated["direction"] == "not_established"
 
+    for phrase in (
+        "Mum is no longer getting worse.",
+        "There is no evidence of worsening.",
+        "She is not fully recovered.",
+        "There is little improvement.",
+        "She has not yet improved.",
+        "She is not back to her usual self.",
+    ):
+        assert project(phrase, "Her appetite was recorded today.")[ "direction" ] == "not_established", phrase
+
 
 def test_authenticated_trajectory_projection_excludes_other_people_before_candidate_limits():
     rows = []
