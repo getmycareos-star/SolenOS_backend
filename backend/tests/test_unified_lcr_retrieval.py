@@ -927,6 +927,10 @@ def test_conversation_search_scans_past_recent_candidate_window():
             )
             ids = {item["id"] for item in result["items"]}
             assert "old-relevant-message" in ids
+            ranked_scores = {
+                item["id"]: item["retrieval_score"] for item in result["items"]
+            }
+            assert ranked_scores["old-relevant-message"] > 0
             assert result["candidate_count"] == 126
             assert result["candidate_scan_complete"] is True
             assert result["has_more"] is True
