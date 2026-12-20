@@ -4045,8 +4045,8 @@ def _humanize_model_context_line(line: str) -> str:
             (
                 "source_type", "field", "attribute", "content", "event_time",
                 "event_day", "event_time_precision", "event_timezone",
-                "epistemic_status", "information_status", "chronology_order",
-                "reporter_attributed", "interpretation_limit",
+                "epistemic_status", "information_status", "source_status", "chronology_order",
+                "recorded_at", "time_provenance", "reporter_attributed", "interpretation_limit",
             ),
             MAX_COMPANION_LONGITUDINAL_EVIDENCE_ITEMS,
         )
@@ -4455,20 +4455,41 @@ def _humanize_model_context_line(line: str) -> str:
                 event_date = str(
                     evidence_item.get("event_day")
                     or evidence_item.get("event_time")
-                    or "date unknown"
+                    or "event date unknown"
                 )[:10]
-                status = str(
-                    evidence_item.get("information_status")
-                    or evidence_item.get("epistemic_status")
+                recorded_at = str(evidence_item.get("recorded_at") or "")
+                recorded_label = (
+                    f" (recorded {recorded_at[:10]})"
+                    if recorded_at and recorded_at[:10] != event_date else ""
+                )
+                epistemic_status = str(
+                    evidence_item.get("epistemic_status")
+                    or evidence_item.get("information_status")
                     or "status unknown"
                 ).replace("_", " ")
+                source_status = str(evidence_item.get("source_status") or "").replace("_", " ")
                 reporter = (
                     "caregiver-attributed"
                     if evidence_item.get("reporter_attributed") is True
                     else "reporter not established"
                 )
+                status_label = (
+                    f"{epistemic_status}; source status {source_status}"
+                    if source_status and source_status.casefold() != epistemic_status.casefold()
+                    else epistemic_status
+                )
+                rendered_line = (
+                    f"- {event_date}{recorded_label} | {status_label} | "
+                    f"{reporter}: {report[:140]}"
+                )
+                proposed = "\n".join([*evidence_lines, rendered_line])
+                if len(proposed) > MAX_COMPANION_LONGITUDINAL_EVIDENCE_CHARS - 100:
+                    break
+                evidence_lines.append(rendered_line)
+            if len(evidence_lines) < len(value):
                 evidence_lines.append(
-                    f"- {event_date} | {status} | {reporter}: {report[:170]}"
+                    f"… {len(evidence_lines)} of {len(value)} retrieved historical reports "
+                    "shown within the prompt budget."
                 )
             value_text = "\n".join(evidence_lines)
         else:
