@@ -2597,6 +2597,8 @@ def test_person_understanding_integrates_same_person_longitudinal_trajectory_can
                         {"event_day": "2026-12-01", "reported_directions": ["improvement"]},
                         {"event_day": "2026-12-21", "reported_directions": ["worsening"]},
                     ],
+                    "direction_sequence_count": 2,
+                    "direction_sequence_truncated": False,
                     "start_event_day": "2026-12-01", "end_event_day": "2026-12-21",
                     "event_day_span": 20, "maximum_adjacent_gap_days": 14,
                     "maximum_window_span_days": 90,
@@ -2634,6 +2636,8 @@ def test_person_understanding_integrates_same_person_longitudinal_trajectory_can
         {"event_day": "2026-12-01", "reported_directions": ["improvement"]},
         {"event_day": "2026-12-21", "reported_directions": ["worsening"]},
     ]
+    assert trajectory["candidates"][0]["direction_sequence_count"] == 2
+    assert trajectory["candidates"][0]["direction_sequence_truncated"] is False
     assert trajectory["candidates"][0]["relationship_established"] is False
     assert trajectory["candidates"][0]["causation_established"] is False
     assert "another-person" not in str(trajectory)
