@@ -214,6 +214,10 @@ def _bind_request_rls_identity(db, request: Request) -> None:
     import hashlib
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
+    db.execute(
+        text("SELECT set_config('app.current_session_token_hash', :token_hash, true)"),
+        {"token_hash": token_hash},
+    )
     session = (
         db.query(AnonymousSession)
         .filter(
@@ -243,7 +247,8 @@ def _bind_request_rls_identity(db, request: Request) -> None:
     db.execute(
         text(
             "SELECT set_config('app.current_person_id', :person_id, true), "
-            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+            "set_config('app.current_caregiver_id', :caregiver_id, true), "
+            "set_config('app.current_session_token_hash', '', true)"
         ),
         {
             "person_id": str(session.person_id),
@@ -257,6 +262,7 @@ Base = declarative_base()
 # Register all ORM models before local schema creation or Alembic autogeneration.
 import app.models.care  # noqa: E402, F401
 import app.models.anonymous_session  # noqa: E402, F401
+import app.models.session_upload_capability  # noqa: E402, F401
 import app.models.caregiver_account  # noqa: E402, F401
 import app.models.identity_security  # noqa: E402, F401
 import app.models.interaction_session  # noqa: E402, F401
