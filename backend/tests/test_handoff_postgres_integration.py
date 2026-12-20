@@ -73,6 +73,7 @@ def _accept_consent(client, person_id, caregiver_id, access_token):
 
 
 def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(monkeypatch, create_cuaf_authorized_assertion):
+    from app.models.care_continuity import CareAssertion
     import app.api.handoff_drafts as handoff_drafts
     from app.models.care import CareEvent, Evidence
     from app.models.capture_analysis import CaptureAnalysis
