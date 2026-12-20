@@ -1427,7 +1427,7 @@ def test_postgres_document_status_reports_queued_upload_without_claiming_process
         engine.dispose()
 
 
-def test_postgres_document_medication_conflict_creates_professional_question_without_changing_medication():
+def test_postgres_document_medication_conflict_creates_professional_question_without_changing_medication(create_cuaf_authorized_assertion):
     """A source-grounded discontinuation candidate creates a question, not a medication change."""
     # This is a deterministic PostgreSQL persistence/reconciliation test.
     # It calls the source-grounded conflict persistence boundary directly;
@@ -1445,8 +1445,10 @@ def test_postgres_document_medication_conflict_creates_professional_question_wit
             db.add(Person(id=person_id, name="Medication conflict fixture"))
             db.flush()
             db.add(Caregiver(id=caregiver_id, name="Medication conflict caregiver", relationship="family", person_id=person_id))
-            db.add(CareAssertion(
+            create_cuaf_authorized_assertion(
+                db,
                 person_id=person_id,
+                caregiver_id=caregiver_id,
                 subject_type="medication",
                 subject_id=medication_id,
                 field="name",
@@ -1458,10 +1460,12 @@ def test_postgres_document_medication_conflict_creates_professional_question_wit
                 assertion_status="accepted",
                 epistemic_state="reported",
                 review_after_days=30,
-                created_by_caregiver_id=caregiver_id,
-            ))
-            paused_status = CareAssertion(
+                prevalidated_scope=True,
+            )
+            paused_status = create_cuaf_authorized_assertion(
+                db,
                 person_id=person_id,
+                caregiver_id=caregiver_id,
                 subject_type="medication",
                 subject_id=medication_id,
                 field="medication_status",
@@ -1473,9 +1477,8 @@ def test_postgres_document_medication_conflict_creates_professional_question_wit
                 assertion_status="accepted",
                 epistemic_state="reported",
                 review_after_days=30,
-                created_by_caregiver_id=caregiver_id,
+                prevalidated_scope=True,
             )
-            db.add(paused_status)
             db.commit()
             paused_status_id = paused_status.id
 
