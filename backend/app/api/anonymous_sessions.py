@@ -293,6 +293,9 @@ def get_current_anonymous_session(request: Request, db: Session = Depends(get_db
     ).one_or_none()
     if person is None or caregiver is None or profile is None:
         raise HTTPException(status_code=401, detail="Anonymous session identity is unavailable")
+    session_expires_at = session.expires_at
+    if session_expires_at.tzinfo is None:
+        session_expires_at = session_expires_at.replace(tzinfo=timezone.utc)
     return {
         "person": {
             "id": person.id,
@@ -307,8 +310,8 @@ def get_current_anonymous_session(request: Request, db: Session = Depends(get_db
             "relationship": caregiver.relationship,
         },
         "session_id": session.id,
-        "expires_at": session.expires_at.isoformat(),
-        "expires_in_seconds": max(0, int((session.expires_at - now).total_seconds())),
+        "expires_at": session_expires_at.isoformat(),
+        "expires_in_seconds": max(0, int((session_expires_at - now).total_seconds())),
         "auth_mode": "http_only_cookie" if authentication_source == "cookie" else "bearer",
     }
 
