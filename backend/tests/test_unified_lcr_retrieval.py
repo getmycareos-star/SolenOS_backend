@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import Column, DateTime, JSON, String, Table, Text, create_engine, text
 from sqlalchemy.orm import Session
+from sqlalchemy.engine import make_url
 from sqlalchemy.pool import StaticPool
 
 from app.models.capture_analysis import CaptureAnalysis
@@ -129,6 +130,8 @@ def _postgres_conversation_db():
         )
     if not database_url.startswith(("postgresql://", "postgresql+psycopg2://")):
         pytest.skip("unified Companion retrieval integration requires PostgreSQL DATABASE_URL")
+    if make_url(database_url).host not in {"localhost", "127.0.0.1", "::1"}:
+        pytest.skip("unified Companion retrieval tests require a disposable local PostgreSQL service")
 
     schema = "test_lcr_retrieval_" + uuid.uuid4().hex
     engine = create_engine(database_url, pool_pre_ping=True)
