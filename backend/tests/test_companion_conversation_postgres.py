@@ -2830,6 +2830,9 @@ def test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write
         assert "SOLENOS OPERATING CONTRACT VERSION" in system_prompt
         assert "INFORMATION STEWARDSHIP" in system_prompt
         assert "Longitudinal care understanding from retrieved Living Care Record history" in system_prompt
+        assert "SOLENOS RESPONSE INTELLIGENCE" in system_prompt
+        assert "Ask no more than 1 question(s)." in system_prompt
+        assert "This strategy is response policy, not care evidence" in system_prompt
         assert f"provider-openai-sleep-{suffix}" in system_prompt
         assert f"provider-openai-appetite-{suffix}" in system_prompt
         return ModelResponse(
@@ -2922,6 +2925,9 @@ def test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_wr
         assert "INFORMATION STEWARDSHIP" in system_prompt
         assert "Never say LCR or Living Care Record to caregivers" in system_prompt
         assert "Longitudinal care understanding from retrieved Living Care Record history" in system_prompt
+        assert "SOLENOS RESPONSE INTELLIGENCE" in system_prompt
+        assert "Ask no more than 1 question(s)." in system_prompt
+        assert "This strategy is response policy, not care evidence" in system_prompt
         assert f"provider-anthropic-sleep-{suffix}" in system_prompt
         assert f"provider-anthropic-appetite-{suffix}" in system_prompt
         return ModelResponse(
