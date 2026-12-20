@@ -3959,7 +3959,7 @@ def _build_companion_conversation_context_line(
     # monopolizing the cross-session digest. Keep the strongest three
     # candidates per session first, then use remaining slots by relevance.
     deduplicated: list[dict[str, Any]] = []
-    seen_content: set[str] = set()
+    seen_content: set[tuple[str, str]] = set()
     for item in sorted(
         eligible,
         key=lambda value: (
@@ -3970,9 +3970,12 @@ def _build_companion_conversation_context_line(
         reverse=True,
     ):
         normalized = re.sub(r"\s+", " ", str(item.get("content") or "")).strip().casefold()
-        if not normalized or normalized in seen_content:
+        # Identical wording in separate sessions can represent separate dated
+        # reports. Suppress retries only within the same persisted session.
+        deduplication_key = (str(item.get("session_id") or "unknown"), normalized)
+        if not normalized or deduplication_key in seen_content:
             continue
-        seen_content.add(normalized)
+        seen_content.add(deduplication_key)
         deduplicated.append(item)
     per_session_limit = 3
     session_counts: dict[str, int] = {}
