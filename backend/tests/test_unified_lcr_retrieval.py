@@ -4379,7 +4379,7 @@ def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_per
         _close_postgres_conversation_db(engine, connection, schema)
 
 
-def test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions(monkeypatch):
+def test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions(monkeypatch, create_cuaf_authorized_assertion):
     engine, connection, schema = _postgres_conversation_db()
     try:
         with Session(bind=connection) as db:
@@ -4394,29 +4394,59 @@ def test_claim_assessment_dependency_snapshot_tracks_transitive_source_versions(
             )
             db.add(caregiver)
             db.flush()
-            root = CareAssertion(
-                id="snapshot-root", person_id=person.id,
-                subject_type="person", subject_id=person.id, field="source",
-                asserted_value="initial", source_label="Synthetic",
-                assertion_status="accepted", epistemic_state="reported",
-                evidence_ids=[], created_by_caregiver_id=caregiver.id, recorded_at=base,
+            root = create_cuaf_authorized_assertion(
+                db,
+                person_id=person.id,
+                caregiver_id=caregiver.id,
+                assertion_id="snapshot-root",
+                field="source",
+                asserted_value="initial",
+                source_label="Synthetic",
+                source_text="Synthetic root source.",
+                assertion_status="accepted",
+                evidence_ids=[],
+                recorded_at=base,
+                prevalidated_scope=True,
             )
-            dependent = CareAssertion(
-                id="snapshot-dependent", person_id=person.id,
-                subject_type="person", subject_id=person.id, field="derived",
-                asserted_value="derived", source_label="Synthetic",
-                assertion_status="accepted", epistemic_state="inferred",
-                evidence_ids=[], created_by_caregiver_id=caregiver.id, recorded_at=base,
+            dependent = create_cuaf_authorized_assertion(
+                db,
+                person_id=person.id,
+                caregiver_id=caregiver.id,
+                assertion_id="snapshot-dependent",
+                field="derived",
+                asserted_value="derived",
+                source_label="Synthetic",
+                source_text="Synthetic dependent source.",
+                assertion_status="accepted",
+                epistemic_state="reported",
+                evidence_ids=[],
+                recorded_at=base,
+                prevalidated_scope=True,
             )
-            foreign = CareAssertion(
-                id="snapshot-foreign-dependent", person_id=foreign_person.id,
-                subject_type="person", subject_id=foreign_person.id, field="foreign",
-                asserted_value="foreign", source_label="Synthetic",
-                assertion_status="accepted", epistemic_state="reported",
-                evidence_ids=[], created_by_caregiver_id=caregiver.id, recorded_at=base,
+            foreign = create_cuaf_authorized_assertion(
+                db,
+                person_id=foreign_person.id,
+                caregiver_id="snapshot-foreign-caregiver",
+                assertion_id="snapshot-foreign-dependent",
+                field="foreign",
+                asserted_value="foreign",
+                source_label="Synthetic",
+                source_text="Synthetic foreign source.",
+                assertion_status="accepted",
+                evidence_ids=[],
+                recorded_at=base,
+                prevalidated_scope=True,
             )
-            db.add_all([root, dependent, foreign])
-            db.flush()
+            db.info["scal_person_id"] = person.id
+            db.info["scal_caregiver_id"] = caregiver.id
+            from sqlalchemy import text
+            db.execute(
+                text(
+                    "SELECT set_config('app.current_person_id', :person_id, true), "
+                    "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                ),
+                {"person_id": person.id, "caregiver_id": caregiver.id},
+            )
             db.add(EvidenceClaimDependency(
                 id="snapshot-edge", person_id=person.id,
                 claim_id=dependent.id, depends_on_claim_id=root.id,
