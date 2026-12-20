@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import or_
+from sqlalchemy import func, literal_column, or_
 from sqlalchemy.orm import Session
 
 from app.models.care import Caregiver
@@ -27,6 +27,7 @@ from app.services.lcr_context import (
 
 MAX_CONVERSATION_CONTEXT_ITEMS = 48
 MAX_CONVERSATION_MESSAGE_CHARS = 1600
+MAX_CONVERSATION_SEARCH_CHARS = 12000
 MAX_QUERY_TERMS = 8
 _CONVERSATION_IDENTITY_STOPWORDS = {"mum", "mom", "mother", "dad", "father", "grandma", "grandmother", "grandpa", "grandfather", "she", "he", "they", "person", "recipient", "someone"}
 _TEMPORAL_STOPWORDS = {"last", "past", "this", "week", "month", "year", "today", "yesterday", "days", "day", "since", "before", "after", "between", "and", "on"}
@@ -378,8 +379,20 @@ def _conversation_context(
             ConversationMessage.created_at <= datetime.fromisoformat(temporal_window["end"]),
         )
     if terms:
+        # PostgreSQL's indexed English tsvector search handles inflections
+        # (walk/walking/walked), avoids a full-table ILIKE scan, and searches
+        # every authorized matching message rather than only a recent window.
+        # Keep the regconfig and coalesce expression literal so PostgreSQL can
+        # match the expression to the migration-managed GIN index.
+        search_vector = func.to_tsvector(
+            literal_column("'english'::regconfig"),
+            func.coalesce(ConversationMessage.content, literal_column("''")),
+        )
         statement = statement.filter(or_(*[
-            ConversationMessage.content.ilike(f"%{term}%") for term in terms
+            search_vector.op("@@")(
+                func.plainto_tsquery(literal_column("'english'::regconfig"), term)
+            )
+            for term in terms
         ]))
     bounded_limit = max(1, min(int(limit), MAX_CONVERSATION_CONTEXT_ITEMS))
     ordered_statement = statement.order_by(
@@ -420,11 +433,14 @@ def _conversation_context(
                 else "unknown_conversation_actor"
             ),
         }
+        scoring_item = {**item, "content": (message.content or "")[:MAX_CONVERSATION_SEARCH_CHARS]}
         score = (
-            _retrieval_score(item, query or "", direct_terms, expanded_only)
+            _retrieval_score(scoring_item, query or "", direct_terms, expanded_only)
             if direct_terms else 0
         )
-        content_terms = set(re.findall(r"[a-z0-9_-]{3,}", item["content"].casefold()))
+        content_terms = set(re.findall(
+            r"[a-z0-9_-]{3,}", scoring_item["content"].casefold()
+        ))
         item["retrieval_score"] = score
         item["matched_query_terms"] = [term for term in direct_terms if term in content_terms]
         item["matched_expansion_terms"] = [term for term in expanded_only if term in content_terms]
@@ -469,6 +485,9 @@ def _conversation_context(
                 "is_lcr_assertion": False,
                 "is_care_evidence": False,
                 "source_attribution": "caregiver_companion_message",
+                "retrieval_score": 0,
+                "matched_query_terms": [],
+                "matched_expansion_terms": [],
             }
             ranked_caregiver_items.append((
                 0, caregiver_item.get("recorded_at") or "", caregiver_item["id"], caregiver_item
@@ -496,6 +515,7 @@ def _conversation_context(
         "caregiver_limit": bounded_limit,
         "has_more": candidate_count > len(items),
         "limit": bounded_limit,
+        "search_mode": "postgres_full_text" if terms else "recent_window",
         "interpretation_limit": (
             "Prior Companion dialogue is conversational context only. It is not "
             "a verified care event, accepted LCR assertion, or independent evidence."
