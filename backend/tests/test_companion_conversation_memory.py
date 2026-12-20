@@ -377,6 +377,7 @@ def test_person_voice_context_precedes_optional_dialogue_when_prompt_budget_is_t
     voice_line = "Person's Voice retrieval: " + json.dumps({
         "source_type": "person_voice_context",
         "record": {
+            "question_intent": "person_preferences",
             "status": "available",
             "records": [{
                 "source_id": "voice-1",
