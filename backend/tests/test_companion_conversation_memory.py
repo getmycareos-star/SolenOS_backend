@@ -3,7 +3,10 @@ from types import SimpleNamespace
 import json
 
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.services.conversation_dialogue_manager import load_latest_cross_session_referential_topic
+from app.services.conversation_dialogue_manager import (
+    carry_forward_cross_session_topic,
+    load_latest_cross_session_referential_topic,
+)
 from app.services.companion_phase4 import summarize_person_voice_expressions
 
 from app.api.collaboration import (
@@ -410,3 +413,39 @@ def test_person_voice_context_precedes_optional_dialogue_when_prompt_budget_is_t
 
     assert voice_line in selected
     assert dialogue_line not in selected
+
+def test_active_prior_session_topic_pointer_is_carried_into_new_session_state():
+    current_state = {
+        "schema_version": 2,
+        "topic_history": [{"message_id": "older-topic", "status": "resolved"}],
+    }
+    prior_topic = {
+        "message": SimpleNamespace(id="prior-active-topic"),
+        "topic_status": "active",
+        "state": {
+            "active_topic_started_at": "2026-12-18T09:00:00+00:00",
+            "active_topic_last_seen_at": "2026-12-19T09:00:00+00:00",
+        },
+    }
+
+    state = carry_forward_cross_session_topic(current_state, prior_topic)
+
+    assert state["active_topic_message_id"] == "prior-active-topic"
+    assert state["active_topic_status"] == "active"
+    assert state["active_topic_started_at"] == "2026-12-18T09:00:00+00:00"
+    assert state["active_topic_last_seen_at"] == "2026-12-19T09:00:00+00:00"
+    assert state["topic_history"] == current_state["topic_history"]
+
+
+def test_resolved_prior_session_topic_is_not_reactivated_in_new_session():
+    current_state = {"schema_version": 2}
+    prior_topic = {
+        "message": SimpleNamespace(id="prior-resolved-topic"),
+        "topic_status": "resolved",
+        "state": {"active_topic_last_seen_at": "2026-12-19T09:00:00+00:00"},
+    }
+
+    state = carry_forward_cross_session_topic(current_state, prior_topic)
+
+    assert state.get("active_topic_message_id") is None
+    assert state["active_topic_status"] == "none"
