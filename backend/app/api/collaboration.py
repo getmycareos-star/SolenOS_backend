@@ -107,6 +107,7 @@ from app.services.conversation_orchestrator import (
 )
 from app.services.conversation_dialogue_manager import (
     build_dialogue_policy_envelope,
+    carry_forward_cross_session_topic,
     load_latest_cross_session_referential_topic,
 )
 from app.services.conversation_context_compiler import compile_conversation_context
@@ -11236,20 +11237,12 @@ async def companion_message(
                         active_topic,
                         *prior_messages[:MAX_COMPANION_PRIOR_QUERY_MESSAGES - 1],
                     ]
-                    if prior_session_topic.get("topic_status") == "active":
-                        # Carry the authorized prior-session pointer into this
-                        # session. It remains a conversation pointer, not LCR
-                        # provenance, and survives the 32-turn query window.
-                        prior_state = prior_session_topic.get("state") or {}
-                        dialogue_state["active_topic_message_id"] = str(active_topic.id)
-                        dialogue_state["active_topic_status"] = "active"
-                        dialogue_state["active_topic_started_at"] = (
-                            prior_state.get("active_topic_started_at")
-                            or prior_state.get("active_topic_last_seen_at")
-                        )
-                        dialogue_state["active_topic_last_seen_at"] = (
-                            prior_state.get("active_topic_last_seen_at")
-                        )
+                    # Carry an active pointer forward through the normal
+                    # dialogue-state persistence path; resolved topics remain
+                    # historical and are not made active again.
+                    dialogue_state = carry_forward_cross_session_topic(
+                        dialogue_state, prior_session_topic,
+                    )
         retrieval_query = _context_query_with_history(user_text, prior_messages)
         # Pin the last distinct user topic for referential follow-ups even when
         # it falls outside the ordinary recent-message window. Assistant text
