@@ -23,7 +23,7 @@ from app.models.care_continuity import CareAssertion
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.time_location import Appointment
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "")
+DATABASE_URL = os.environ.get("TEST_POSTGRES_URL") or os.environ.get("DATABASE_URL", "")
 def _is_local_disposable_postgres(url: str) -> bool:
     try:
         return make_url(url).host in {"localhost", "127.0.0.1", "::1"}
