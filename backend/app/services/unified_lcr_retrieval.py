@@ -499,6 +499,7 @@ def _conversation_context(
     caregiver_items.sort(key=lambda item: (item.get("recorded_at") or "", item["id"]))
     return {
         "status": "available" if items else "empty",
+        "caregiver_status": "available" if caregiver_items else "empty",
         "table": "conversation_messages",
         "is_evidence": False,
         "is_lcr_assertion": False,
@@ -515,7 +516,12 @@ def _conversation_context(
         "caregiver_limit": bounded_limit,
         "has_more": candidate_count > len(items),
         "limit": bounded_limit,
-        "search_mode": "postgres_full_text" if terms else "recent_window",
+        "search_mode": (
+            "postgres_full_text_temporal" if terms and temporal_window
+            else "postgres_full_text" if terms
+            else "temporal_scan" if temporal_window
+            else "recent_window"
+        ),
         "interpretation_limit": (
             "Prior Companion dialogue is conversational context only. It is not "
             "a verified care event, accepted LCR assertion, or independent evidence."
@@ -664,6 +670,7 @@ def _merge_recent_and_relevant_conversation_context(
     )
     return {
         "status": "available" if items else "empty",
+        "caregiver_status": "available" if caregiver_items else "empty",
         "table": "conversation_messages",
         "is_evidence": False,
         "is_lcr_assertion": False,
@@ -672,6 +679,10 @@ def _merge_recent_and_relevant_conversation_context(
         "returned_count": len(items),
         "candidate_count": relevant.get("candidate_count", recent.get("candidate_count", 0)),
         "candidate_scan_complete": relevant_scan_complete,
+        "search_mode": relevant.get("search_mode", recent.get("search_mode", "unknown")),
+        "retrieval_strategy": "recent_plus_relevant_cross_session_dialogue",
+        "recent_candidate_count": recent.get("candidate_count", 0),
+        "relevant_candidate_count": relevant.get("candidate_count", 0),
         "caregiver_items": caregiver_items,
         "caregiver_returned_count": len(caregiver_items),
         "caregiver_candidate_count": relevant.get(
