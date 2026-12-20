@@ -748,11 +748,11 @@ def test_postgres_only_returns_qualified_activity_specific_baselines():
     person_id = str(uuid.uuid4())
     caregiver_id = str(uuid.uuid4())
     now = datetime(2026, 12, 6, tzinfo=timezone.utc)
-    evidence_id = f"functional-baseline-evidence-{suffix}"
+    evidence_id = f"func-base-ev-{suffix}"
     retired_evidence_id = f"func-base-ret-ev-{suffix}"
     valid_id = f"functional-baseline-valid-{suffix}"
-    wrong_scope_id = f"functional-baseline-wrong-scope-{suffix}"
-    incomplete_id = f"functional-baseline-incomplete-{suffix}"
+    wrong_scope_id = f"func-base-wrong-{suffix}"
+    incomplete_id = f"func-base-inc-{suffix}"
     retired_id = f"functional-baseline-retired-{suffix}"
     try:
         with SessionLocal() as db:
