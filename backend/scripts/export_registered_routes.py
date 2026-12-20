@@ -423,6 +423,39 @@ def _schema_for_operation(operation: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _operation_action_class(method: str) -> str:
+    """Describe HTTP verb semantics without guessing the handler's business intent."""
+    return {
+        "GET": "read",
+        "POST": "create_or_command",
+        "PUT": "replace_or_command",
+        "PATCH": "update_or_command",
+        "DELETE": "delete",
+    }.get(method.upper(), "manual_method_review_required")
+
+
+def _resource_family(path: str) -> str:
+    """Conservative route-family label; this is not a resource ownership decision."""
+    normalized = path.lower()
+    families = (
+        ("privacy", ("privacy", "export")),
+        ("document", ("document", "upload", "extract", "analysis")),
+        ("conversation_or_ai", ("conversation", "companion", "assistant", "reasoning")),
+        ("caregiver_access", ("caregiver-access", "caregiver", "care-network", "responsibility")),
+        ("handoff_or_sharing", ("handoff", "share-intake")),
+        ("appointment", ("appointment",)),
+        ("identity_or_session", ("session", "account", "identity", "device", "recovery")),
+        ("care_record_or_evidence", ("care-continuity", "evidence", "lcr", "daily", "event", "observation", "correction", "insight")),
+        ("safety", ("safety", "causal", "uncertainty", "change", "situation")),
+        ("notification_or_reminder", ("notification", "reminder", "open-loop", "registered-action")),
+        ("utility_or_health", ("time", "health", "ready", "status")),
+    )
+    for family, markers in families:
+        if any(marker in normalized for marker in markers):
+            return family
+    return "unclassified_resource_family_review_required"
+
+
 def build_inventory() -> dict[str, Any]:
     openapi = app.openapi()
     paths = openapi.get("paths", {})
@@ -453,9 +486,21 @@ def build_inventory() -> dict[str, Any]:
             persistence_domain = _domain_match(effective_path, PERSISTENCE_DOMAINS) or _module_match(
                 effective_endpoint.__module__, MODULE_PERSISTENCE
             )
+            operation_scan = _static_operation_authorization_scan(effective_endpoint)
             entries.append({
                 "endpoint": effective_path,
                 "method": method,
+                "operation_action_class": _operation_action_class(method),
+                "resource_family": _resource_family(effective_path),
+                "authorization_review": {
+                    "static_scan_status": operation_scan["status"],
+                    "permission_helpers_detected": operation_scan["permission_helpers"],
+                    "literal_permissions_detected": operation_scan["literal_permissions"],
+                    "dynamic_permission_arguments": operation_scan["dynamic_or_indirect_permission_arguments"],
+                    "manual_review_required": True,
+                    "verified_authorized": False,
+                    "limitations": operation_scan["limitations"],
+                },
                 "router_module": effective_endpoint.__module__,
                 "handler": effective_endpoint.__qualname__,
                 "route_name": getattr(route_context, "name", route.name),
@@ -469,7 +514,7 @@ def build_inventory() -> dict[str, Any]:
                     "declared_fastapi_dependencies": declared_dependencies,
                     "runtime_middleware": "app middleware is enforced independently of OpenAPI security declarations",
                 },
-                "operation_authorization_static_scan": _static_operation_authorization_scan(effective_endpoint),
+                "operation_authorization_static_scan": operation_scan,
                 "persistence": (
                     {
                         "domain_tables": persistence_domain,
