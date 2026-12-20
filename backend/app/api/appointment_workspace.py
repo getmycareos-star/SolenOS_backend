@@ -1590,10 +1590,20 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     evidence_sources = {}
     evidence_rows = []
     if referenced_evidence_ids:
-        evidence_rows = db.query(Evidence).filter(
+        evidence_query = db.query(Evidence).filter(
             Evidence.person_id == person_id,
             Evidence.id.in_(sorted(referenced_evidence_ids)),
-        ).all()
+        )
+        if not can_view_documents:
+            document_evidence_conditions = [
+                func.lower(Evidence.type) == "document",
+                func.lower(func.coalesce(Evidence.source_type, "")) == "document",
+                func.lower(func.coalesce(Evidence.evidence_kind, "")).in_(
+                    ("uploaded_document", "document_extraction")
+                ),
+            ]
+            evidence_query = evidence_query.filter(~or_(*document_evidence_conditions))
+        evidence_rows = evidence_query.all()
         evidence_sources = {
             row.id: {
                 "evidence_id": row.id,
