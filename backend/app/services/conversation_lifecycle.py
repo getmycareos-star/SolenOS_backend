@@ -431,12 +431,10 @@ def resolve_anonymous_session_id(request: Any, db: Any, person_id: str, caregive
 
     from fastapi import HTTPException
     from app.models.anonymous_session import AnonymousSession
+    from app.core.session_cookies import require_request_session_token
 
-    authorization = request.headers.get("authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        raise HTTPException(status_code=401, detail="A valid SolenOS anonymous session is required")
-    token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    token = require_request_session_token(request)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     session = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.person_id == str(person_id),
