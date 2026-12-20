@@ -28,6 +28,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.session_cookies import require_request_session_token
 from app.request_metrics import current_request_id
 from app.services.epistemic_contract import assertion_information_status
 from app.models.anonymous_session import AnonymousSession
@@ -1266,24 +1267,34 @@ def _scope(
     allow_documents_only: bool = False,
     required_permission: str = "view_lcr",
 ) -> tuple[str, str]:
-    # Resolve the bearer capability and re-check the current membership grant
-    # on every request, including when middleware has already populated identity.
+    # Resolve the authenticated scope from middleware, then revalidate the
+    # backing session row and current grant inside the request transaction.
     person_id = getattr(request.state, "scoped_person_id", None)
     caregiver_id = getattr(request.state, "scoped_caregiver_id", None)
+    session_id = getattr(request.state, "anonymous_session_id", None)
     if not person_id or not caregiver_id:
-        authorization = request.headers.get("authorization", "")
-        scheme, _, token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not token.strip():
-            raise HTTPException(status_code=401, detail="A valid SolenOS anonymous session is required")
-        token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+        token = require_request_session_token(request)
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
         session = db.query(AnonymousSession).filter(
             AnonymousSession.token_hash == token_hash,
             AnonymousSession.revoked_at.is_(None),
             AnonymousSession.expires_at > datetime.now(timezone.utc),
-        ).first()
+        ).with_for_update(read=True).first()
         if session is None:
             raise HTTPException(status_code=401, detail="Anonymous session is invalid or expired")
         person_id, caregiver_id = str(session.person_id), str(session.caregiver_id)
+        session_id = str(session.id)
+
+    if session_id:
+        session = db.query(AnonymousSession).filter(
+            AnonymousSession.id == str(session_id),
+            AnonymousSession.person_id == str(person_id),
+            AnonymousSession.caregiver_id == str(caregiver_id),
+            AnonymousSession.revoked_at.is_(None),
+            AnonymousSession.expires_at > datetime.now(timezone.utc),
+        ).with_for_update(read=True).first()
+        if session is None:
+            raise HTTPException(status_code=401, detail="Anonymous session is invalid or expired")
     grant = db.query(CaregiverAccessGrant).filter(
         CaregiverAccessGrant.person_id == str(person_id),
         CaregiverAccessGrant.caregiver_id == str(caregiver_id),
