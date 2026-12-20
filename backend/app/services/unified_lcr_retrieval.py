@@ -340,6 +340,8 @@ def _conversation_context(
     if int(limit or 0) <= 0:
         return {
             "status": "not_requested",
+            "caregiver_status": "not_requested",
+            "search_mode": "not_requested",
             "items": [],
             "returned_count": 0,
             "caregiver_items": [],
@@ -693,7 +695,6 @@ def _merge_recent_and_relevant_conversation_context(
         "caregiver_limit": bounded_limit,
         "has_more": bool(recent.get("has_more") or relevant.get("has_more")),
         "limit": bounded_limit,
-        "retrieval_strategy": "recent_plus_relevant_cross_session_dialogue",
         "recent_window_returned_count": recent_count,
         "relevant_history_returned_count": relevant_count,
         "relevant_history_candidate_scan_complete": relevant_scan_complete,
