@@ -238,6 +238,50 @@ def _domain_match(path: str, mappings: list[tuple[str, Any]]) -> Any:
     return None
 
 
+def _authentication_boundary_class(path: str, method: str) -> str:
+    """Return the actual perimeter class; never infer operation permission from it."""
+    if path in {"/health", "/ready"}:
+        return "public_health_probe"
+    if path == "/api/extract":
+        return "legacy_handler_bearer"
+    if path == "/api/v1/assistant/evaluate-production" and method == "POST":
+        return "workflow_credential"
+    if (
+        path == "/api/v1/privacy/requests/reviewer/pending"
+        or re.fullmatch(r"/api/v1/privacy/requests/[^/]+/(?:review|fulfil-export|fulfil-correction|fulfil-deletion)", path)
+    ):
+        return "privacy_reviewer_credential"
+    if (path, method) in PUBLIC_V1_ENDPOINTS:
+        return "explicit_public_allowlist"
+    if path == "/api/v1/sessions/anonymous" and method == "POST":
+        return "anonymous_session_bootstrap"
+    if path == "/api/v1/share-intake" and method == "POST":
+        return "share_token_bootstrap"
+    if path == "/api/v1/share-intake" and method == "GET":
+        return "share_token_read"
+    if path.startswith("/api/v1/share-intake/") and method == "GET":
+        return "share_token_read"
+    if path.startswith("/api/v1/"):
+        return "global_bearer_session_middleware"
+    if path.startswith("/api/"):
+        return "legacy_route_manual_boundary"
+    return "non_api_route_manual_boundary"
+
+
+def _authentication_exception_reason(path: str, method: str, boundary_class: str) -> str | None:
+    reasons = {
+        "public_health_probe": "Liveness/readiness only; must not disclose person, caregiver, document, conversation, or care-record data.",
+        "legacy_handler_bearer": "Legacy document extraction endpoint validates its server-issued bearer session in the handler; retain until migration/removal is verified.",
+        "workflow_credential": "Restricted production-evaluation workflow endpoint; requires its dedicated CI credential and live main-branch verification.",
+        "privacy_reviewer_credential": "Separate privacy-reviewer credential boundary; reviewer identity is not a caregiver session.",
+        "explicit_public_allowlist": "Explicit PUBLIC_V1_ENDPOINTS exception; route-specific abuse controls and any secondary credential checks remain required.",
+        "anonymous_session_bootstrap": "Creates a new anonymous session; no pre-existing session can be required, but input and rate controls remain required.",
+        "share_token_bootstrap": "Creates a scoped share-intake capability; token issuance and recipient scope must be validated.",
+        "share_token_read": "Uses a narrowly scoped share token; token possession must not grant general caregiver or person access.",
+    }
+    return reasons.get(boundary_class)
+
+
 def _authentication_disposition(path: str, method: str) -> str:
     if path in {"/health", "/ready"}:
         return "public health/readiness probe; no care-record access"
@@ -512,6 +556,11 @@ def build_inventory() -> dict[str, Any]:
                 "included_in_openapi": operation is not None,
                 "contract": _schema_for_operation(operation) if operation else None,
                 "authentication": {
+                    "boundary_class": _authentication_boundary_class(effective_path, method),
+                    "exception_reason": _authentication_exception_reason(
+                        effective_path, method, _authentication_boundary_class(effective_path, method)
+                    ),
+                    "requires_operation_authorization_review": True,
                     "disposition": _authentication_disposition(effective_path, method),
                     "openapi_security": (operation or {}).get("security", []),
                     "declared_fastapi_dependencies": declared_dependencies,
