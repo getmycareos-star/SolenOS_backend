@@ -247,3 +247,8 @@ A route-level regression now drives the Companion endpoint with a generated answ
 ### Critical-safety precedence regression — 2026-12-20
 
 A mixed emergency + low-capacity/pause turn now resolves to the critical-safety response contract. Short-answer preferences, reduced list density, sentence caps, and no-workflow presentation constraints cannot suppress necessary emergency actions or escalation guidance. The response strategy renders an explicit safety-precedence instruction and omits generic sentence/list/optional-step ceilings in this state. A regression test covers the combined-signal case.
+
+
+### Live-route low-capacity sentence-budget regression — 2026-12-20
+
+A second endpoint-level regression now proves that a three-sentence generated response on an explicit low-capacity turn is rejected and repaired to the two-sentence limit before persistence. This exercises the actual Companion route and prompt assembly rather than only the response-policy helper.
