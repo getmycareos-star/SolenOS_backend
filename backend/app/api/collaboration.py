@@ -195,6 +195,8 @@ MAX_COMPANION_PRIOR_QUERY_MESSAGES = 32
 MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES = 16
 MAX_COMPANION_DIALOGUE_PROMPT_CHARS = 2100
 MAX_COMPANION_DIALOGUE_MESSAGE_CHARS = 200
+MAX_COMPANION_LONGITUDINAL_EVIDENCE_ITEMS = 18
+MAX_COMPANION_LONGITUDINAL_EVIDENCE_CHARS = 1600
 COMPANION_MAX_OUTPUT_TOKENS = 256
 COMPANION_INTERACTION_INTERPRETATION_CONTRACT = (
     "INTERACTION: Answer the actual question; chat history is not proof. Acknowledge emotion without diagnosing "
@@ -4028,7 +4030,7 @@ def _humanize_model_context_line(line: str) -> str:
                 "epistemic_status", "information_status", "chronology_order",
                 "reporter_attributed", "interpretation_limit",
             ),
-            6,
+            MAX_COMPANION_LONGITUDINAL_EVIDENCE_ITEMS,
         )
         record["documented_recurrence_candidates"] = _clean_rows(
             record.get("documented_recurrence_candidates"),
@@ -4424,16 +4426,47 @@ def _humanize_model_context_line(line: str) -> str:
         value = record.get(key)
         if value is None or value == "" or value == [] or value == {}:
             continue
-        if isinstance(value, (dict, list)):
-            value = json.dumps(value, ensure_ascii=False, default=str)
+        if source_type == "longitudinal_care_understanding" and key == "retrieved_historical_evidence" and isinstance(value, list):
+            evidence_lines = []
+            for evidence_item in value[:MAX_COMPANION_LONGITUDINAL_EVIDENCE_ITEMS]:
+                if not isinstance(evidence_item, dict):
+                    continue
+                report = re.sub(r"\s+", " ", str(evidence_item.get("content") or "")).strip()
+                if not report:
+                    continue
+                event_date = str(
+                    evidence_item.get("event_day")
+                    or evidence_item.get("event_time")
+                    or "date unknown"
+                )[:10]
+                status = str(
+                    evidence_item.get("information_status")
+                    or evidence_item.get("epistemic_status")
+                    or "status unknown"
+                ).replace("_", " ")
+                reporter = (
+                    "caregiver-attributed"
+                    if evidence_item.get("reporter_attributed") is True
+                    else "reporter not established"
+                )
+                evidence_lines.append(
+                    f"- {event_date} | {status} | {reporter}: {report[:170]}"
+                )
+            value_text = "\n".join(evidence_lines)
+        else:
+            if isinstance(value, (dict, list)):
+                value = json.dumps(value, ensure_ascii=False, default=str)
+            value_text = str(value)
         value_text = re.sub(
             r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
             "[internal identifier omitted]",
-            str(value),
+            value_text,
             flags=re.IGNORECASE,
         )
         value_limit = (
-            700 if source_type == "semantic_relationship_context"
+            MAX_COMPANION_LONGITUDINAL_EVIDENCE_CHARS
+            if source_type == "longitudinal_care_understanding" and key == "retrieved_historical_evidence"
+            else 700 if source_type == "semantic_relationship_context"
             else 220 if source_type in {
                 "longitudinal_care_understanding", "person_understanding_context",
             }
