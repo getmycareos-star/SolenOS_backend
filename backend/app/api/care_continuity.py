@@ -16,7 +16,7 @@ import re
 from difflib import SequenceMatcher
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import MetaData, Table, select, insert, update, desc, inspect, func, and_, or_, text, cast, DateTime as SQLDateTime, JSON as SQLJSON, Text as SQLText
+from sqlalchemy import MetaData, Table, select, insert, update, desc, inspect, func, and_, or_, false, text, cast, DateTime as SQLDateTime, JSON as SQLJSON, Text as SQLText
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -8220,6 +8220,112 @@ def list_resource(
                 )
             if document_conditions:
                 query = query.where(~or_(*document_conditions))
+    elif resource in {"caregiver-observations", "caregiver-perspectives"}:
+        # These tables contain private caregiver-authored viewpoints. A
+        # person-level view_lcr grant is not permission to read another
+        # caregiver's private observations or perspectives.
+        owner_column = table.c.get("caregiver_id")
+        reported_by_column = table.c.get("reported_by_caregiver_id")
+        visibility_column = table.c.get("information_visibility")
+        promoted_column = table.c.get("is_promoted_to_shared")
+
+        profile_id = None
+        profiles_table = _table(db, "caregiver_profiles")
+        if (
+            owner_column is not None
+            and {"id", "person_id", "session_caregiver_id"}.issubset(profiles_table.c.keys())
+        ):
+            profile_id = db.execute(
+                select(profiles_table.c.id).where(
+                    profiles_table.c.person_id == person_id,
+                    profiles_table.c.session_caregiver_id == caregiver_id,
+                ).limit(1)
+            ).scalar_one_or_none()
+
+        shared_conditions = []
+        if visibility_column is not None:
+            shared_conditions.append(
+                func.lower(cast(visibility_column, SQLText)) == "shared"
+            )
+        if promoted_column is not None:
+            shared_conditions.append(promoted_column.is_(True))
+        shared_row = and_(*shared_conditions) if shared_conditions else false()
+
+        profile_match = (
+            owner_column == str(profile_id)
+            if owner_column is not None and profile_id is not None
+            else false()
+        )
+        reporter_match = (
+            reported_by_column == str(caregiver_id)
+            if reported_by_column is not None
+            else false()
+        )
+        if owner_column is not None and reported_by_column is not None:
+            own_private_owner = or_(
+                and_(profile_match, reporter_match),
+                and_(profile_match, reported_by_column.is_(None)),
+                and_(owner_column.is_(None), reporter_match),
+            )
+        elif owner_column is not None:
+            own_private_owner = profile_match
+        elif reported_by_column is not None:
+            own_private_owner = reporter_match
+        else:
+            own_private_owner = false()
+        own_private_row = (
+            and_(
+                own_private_owner,
+                func.lower(cast(visibility_column, SQLText)) == "private",
+            )
+            if visibility_column is not None
+            else own_private_owner
+        )
+        query = query.where(or_(shared_row, own_private_row))
+    elif resource == "caregiver-contexts":
+        # Context rows have no share control. Require a positive match to the
+        # authenticated caregiver and reject contradictory profile/session IDs.
+        owner_column = table.c.get("caregiver_id")
+        reported_by_column = table.c.get("reported_by_caregiver_id")
+        profile_id = None
+        profiles_table = _table(db, "caregiver_profiles")
+        if (
+            owner_column is not None
+            and {"id", "person_id", "session_caregiver_id"}.issubset(profiles_table.c.keys())
+        ):
+            profile_id = db.execute(
+                select(profiles_table.c.id).where(
+                    profiles_table.c.person_id == person_id,
+                    profiles_table.c.session_caregiver_id == caregiver_id,
+                ).limit(1)
+            ).scalar_one_or_none()
+
+        profile_match = (
+            owner_column == str(profile_id)
+            if owner_column is not None and profile_id is not None
+            else None
+        )
+        reporter_match = (
+            reported_by_column == str(caregiver_id)
+            if reported_by_column is not None
+            else None
+        )
+        ownership_conditions = []
+        if profile_match is not None and reporter_match is not None:
+            ownership_conditions.extend([
+                or_(profile_match, owner_column.is_(None)),
+                or_(reporter_match, reported_by_column.is_(None)),
+                or_(profile_match, reporter_match),
+            ])
+        elif profile_match is not None:
+            ownership_conditions.append(profile_match)
+        elif reporter_match is not None:
+            ownership_conditions.append(reporter_match)
+            if owner_column is not None and profile_id is None:
+                ownership_conditions.append(owner_column.is_(None))
+        query = query.where(
+            and_(*ownership_conditions) if ownership_conditions else false()
+        )
     ordering = []
     # Decision history is paged oldest-first on immutable keys. Caregiver
     # updates cannot move a decision across an offset page boundary.
