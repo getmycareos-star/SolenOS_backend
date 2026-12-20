@@ -15,9 +15,9 @@ pytestmark = pytest.mark.skipif(
 
 def test_raw_sql_cannot_insert_care_assertion_without_cuaf_authorization():
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
-    person_id = "cuaf-raw-write-person-" + uuid.uuid4().hex
-    caregiver_id = "cuaf-raw-write-caregiver-" + uuid.uuid4().hex
-    assertion_id = "cuaf-raw-write-assertion-" + uuid.uuid4().hex
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    assertion_id = str(uuid.uuid4())
     try:
         with engine.begin() as connection:
             connection.execute(
@@ -91,8 +91,8 @@ def test_postgres_cannot_truncate_care_assertions_or_authorization_write_receipt
 
 def test_unscoped_raw_sql_cannot_mutate_care_assertions():
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
-    person_id = "cuaf-unscoped-person-" + uuid.uuid4().hex
-    assertion_id = "cuaf-unscoped-assertion-" + uuid.uuid4().hex
+    person_id = str(uuid.uuid4())
+    assertion_id = str(uuid.uuid4())
     try:
         with engine.begin() as connection:
             savepoint = connection.begin_nested()
@@ -119,5 +119,20 @@ def test_unscoped_raw_sql_cannot_mutate_care_assertions():
             else:
                 savepoint.rollback()
                 pytest.fail("An unscoped SQL session inserted a care assertion.")
+    finally:
+        engine.dispose()
+
+
+
+def test_cuaf_assertion_trigger_uses_authoritative_public_schema():
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    try:
+        with engine.connect() as connection:
+            config = connection.execute(text("""
+                SELECT proconfig
+                FROM pg_proc
+                WHERE oid = 'enforce_cuaf_care_assertion_mutation()'::regprocedure
+            """)).scalar_one()
+        assert "search_path=pg_catalog, public" in (config or [])
     finally:
         engine.dispose()
