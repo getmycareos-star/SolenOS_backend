@@ -4053,9 +4053,10 @@ def _humanize_model_context_line(line: str) -> str:
                     for key in (
                         "status", "direction", "direction_basis", "directional_event_day_count",
                         "direction_evidence_record_count", "start_event_day", "end_event_day",
-                        "event_day_span", "distinct_event_days", "distinct_attributes",
-                        "relationship_established", "causation_established",
-                        "interpretation_limit",
+                        "event_day_span", "maximum_adjacent_gap_days",
+                        "maximum_window_span_days", "distinct_event_days",
+                        "distinct_attributes", "relationship_established",
+                        "causation_established", "interpretation_limit",
                     )
                     if key in item
                 },
@@ -4063,8 +4064,10 @@ def _humanize_model_context_line(line: str) -> str:
                     item.get("supporting_records"),
                     (
                         "source_type", "attribute", "content", "event_day",
-                        "event_time_precision", "epistemic_status",
-                        "information_status", "reporter_attributed",
+                        "event_time", "event_time_precision", "event_timezone",
+                        "recorded_at", "chronology_order", "epistemic_status",
+                        "information_status", "source_status", "confidence",
+                        "interpretation_limit", "reporter_attributed", "reporter_label",
                     ),
                     3,
                 ),
