@@ -709,7 +709,7 @@ def test_daily_care_qwen_proposal_acceptance_deduplicates_across_analyses_postgr
                     review_history=[],
                 ))
             db.add(AnonymousSession(
-                id=f"daily-proposal-dedupe-session-{suffix}",
+                id=str(uuid.uuid4()),
                 person_id=person_id,
                 caregiver_id=caregiver_id,
                 token_hash=hashlib.sha256(token.encode()).hexdigest(),
