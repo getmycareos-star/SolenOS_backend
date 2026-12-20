@@ -1008,7 +1008,8 @@
         "authenticated_trajectory_projection_excludes_other_people_before_presentation_limits",
         "trajectory_section_completeness_is_independent_of_unrelated_evidence_presentation_truncation",
         "trajectory_evidence_preserves_source_confidence_and_status",
-        "non_finite_or_structured_source_confidence_never_enters_longitudinal_prompt_evidence"
+        "non_finite_or_structured_source_confidence_never_enters_longitudinal_prompt_evidence",
+        "negated_or_qualified_direction_language_never_establishes_improvement_or_worsening"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -1153,6 +1154,9 @@
         ],
         "non_finite_or_structured_source_confidence_never_enters_longitudinal_prompt_evidence": [
           "backend/tests/test_historical_understanding.py::test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time"
+        ],
+        "negated_or_qualified_direction_language_never_establishes_improvement_or_worsening": [
+          "backend/tests/test_historical_understanding.py::test_trajectory_direction_requires_explicit_wording_on_multiple_event_days"
         ]
       },
       "uncovered_failure_modes": []
