@@ -350,13 +350,10 @@ def create_cuaf_authorized_assertion():
             commit=False,
             source_context=source_context,
             assertion_status=assertion_status,
+            assertion_id=assertion_id,
+            recorded_at=recorded_at,
+            is_baseline=is_baseline,
         )
-        if assertion_id is not None:
-            assertion.id = str(assertion_id)
-        if is_baseline:
-            assertion.is_baseline = True
-        if recorded_at is not None:
-            assertion.recorded_at = recorded_at
         db.flush()
         record_caregiver_authored_operation(
             db,
@@ -584,10 +581,9 @@ def correct_cuaf_authorized_assertion():
             commit=False,
             source_context=source_context,
             assertion_status=assertion_status,
+            assertion_id=replacement_id,
+            recorded_at=recorded_at,
         )
-        replacement.id = replacement_id
-        if recorded_at is not None:
-            replacement.recorded_at = recorded_at
         db.flush()
         record_caregiver_authored_operation(
             db,
