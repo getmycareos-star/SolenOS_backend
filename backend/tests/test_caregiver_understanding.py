@@ -113,6 +113,34 @@ def test_information_need_adapts_explanation_without_misclassifying_capacity():
     assert adaptation["not_a_diagnosis"] is True
 
 
+def test_explicit_limited_capacity_and_reported_pressure_select_short_response_length():
+    limited = build_caregiver_understanding({
+        "caregiver_capacity": {
+            "kind": "capacity_report",
+            "capacity": "limited",
+            "source": "caregiver_report",
+        }
+    })
+    pressure = build_caregiver_understanding({
+        "caregiver_capacity": {
+            "kind": "burden_report",
+            "burden_signal_active": True,
+            "source": "caregiver_report",
+        },
+        "caregiver_capacity_assessment": {
+            "state": "increasing_strain",
+            "dimensions": {},
+            "evidence": {"partial": False, "sample_truncated": False},
+        },
+    })
+
+    assert limited["response_adaptation"]["interaction_mode"] == "reduced_load"
+    assert limited["response_adaptation"]["response_length"] == "short"
+    assert pressure["response_adaptation"]["interaction_mode"] == "reduced_load"
+    assert pressure["response_adaptation"]["response_length"] == "short"
+    assert pressure["response_adaptation"]["safety_information_must_not_be_omitted"] is True
+
+
 def test_explicit_reduced_interaction_preference_is_preserved_without_capacity_report():
     result = build_caregiver_understanding({
         "adaptation_preferences": {"interaction_density": "reduced"}
