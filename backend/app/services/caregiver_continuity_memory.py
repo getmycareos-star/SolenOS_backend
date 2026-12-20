@@ -12,33 +12,33 @@ from typing import Any
 
 _THEME_PATTERNS = {
     "low_capacity": re.compile(
-        r"\\b(?:exhausted|overwhelmed|burned out|burnt out|no energy|too tired|"
-        r"cannot keep going|can't keep going|need a break|not sleeping)\\b", re.I,
+        r"\b(?:exhausted|overwhelmed|burned out|burnt out|no energy|too tired|"
+        r"cannot keep going|can't keep going|need a break|not sleeping)\b", re.I,
     ),
     "grief_or_loss": re.compile(
-        r"\\b(?:grieving|grief|mourning|miss (?:him|her|them|mum|mom|mother|dad|father)|"
-        r"losing (?:him|her|them)|passed away|died)\\b", re.I,
+        r"\b(?:grieving|grief|mourning|miss (?:him|her|them|mum|mom|mother|dad|father)|"
+        r"losing (?:him|her|them)|passed away|died)\b", re.I,
     ),
     "fear_or_uncertainty": re.compile(
-        r"\\b(?:i am scared|i'm scared|i am afraid|i'm afraid|worried about|"
-        r"don't know what to expect|do not know what to expect|uncertain about)\\b", re.I,
+        r"\b(?:i am scared|i'm scared|i am afraid|i'm afraid|worried about|"
+        r"don't know what to expect|do not know what to expect|uncertain about)\b", re.I,
     ),
     "support_gap": re.compile(
-        r"\\b(?:no support|nobody helps|no one helps|feel alone|feel lonely|"
-        r"doing this alone|no help with)\\b", re.I,
+        r"\b(?:no support|nobody helps|no one helps|feel alone|feel lonely|"
+        r"doing this alone|no help with)\b", re.I,
     ),
     "self_blame": re.compile(
-        r"\\b(?:feel guilty|i am guilty|i'm guilty|blame myself|my fault|"
-        r"failing (?:him|her|them)|not doing enough)\\b", re.I,
+        r"\b(?:feel guilty|i am guilty|i'm guilty|blame myself|my fault|"
+        r"failing (?:him|her|them)|not doing enough)\b", re.I,
     ),
     "system_frustration": re.compile(
-        r"\\b(?:you forgot|you keep asking|i already told you|"
+        r"\b(?:you forgot|you keep asking|i already told you|"
         r"you are not listening|you're not listening|this keeps failing|"
-        r"system is useless|app is useless)\\b", re.I,
+        r"system is useless|app is useless)\b", re.I,
     ),
     "positive_moment": re.compile(
-        r"\\b(?:had a good day|smiled|laughed|enjoyed|that went well|"
-        r"feel relieved|i am hopeful|i'm hopeful|proud of)\\b", re.I,
+        r"\b(?:had a good day|smiled|laughed|enjoyed|that went well|"
+        r"feel relieved|i am hopeful|i'm hopeful|proud of)\b", re.I,
     ),
 }
 
@@ -66,7 +66,7 @@ def summarize_repeated_caregiver_themes(
         message_id = str(item.get("id") or "").strip()
         session_id = str(item.get("session_id") or "").strip()
         content = re.sub(
-            r"\\s+", " ",
+            r"\s+", " ",
             str(item.get("prompt_excerpt") or item.get("content") or ""),
         ).strip()
         if not message_id or not session_id or not content or message_id in seen_message_ids:
