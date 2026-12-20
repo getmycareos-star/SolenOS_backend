@@ -1773,8 +1773,11 @@ def summarize_person_voice_expressions(records: list[dict[str, Any]]) -> list[di
         summaries.append({
             "topic": topic,
             "source_record_count": len(items),
-            "distinct_recorded_expressions": expressions[:6],
-            "source_ids": [str(item.get("source_id")) for item in items[:6]],
+            "distinct_recorded_expressions": expressions[:16],
+            "distinct_expression_count": len(expressions),
+            "expressions_truncated": len(expressions) > 16,
+            "source_ids": [str(item.get("source_id")) for item in items[:16]],
+            "source_ids_truncated": len(items) > 16,
             "interpretation": (
                 "multiple_recorded_expressions_currentness_unresolved"
                 if len(expressions) > 1 else
