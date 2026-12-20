@@ -4014,7 +4014,7 @@ def test_assertion_values_at_different_reported_times_are_not_classified_as_cont
     assert conflicts == []
 
 
-def test_postgres_lcr_marks_transitive_dependent_assertions_and_assessments_non_current():
+def test_postgres_lcr_marks_transitive_dependent_assertions_and_assessments_non_current(create_cuaf_authorized_assertion, withdraw_cuaf_authorized_assertion):
     engine, connection, schema = _postgres_conversation_db()
     try:
         with Session(bind=connection) as db:
@@ -4042,21 +4042,27 @@ def test_postgres_lcr_marks_transitive_dependent_assertions_and_assessments_non_
             db.flush()
 
             def assertion(identifier, field, value, status="accepted", evidence_ids=None):
-                return CareAssertion(
-                    id=identifier,
+                item = create_cuaf_authorized_assertion(
+                    db,
                     person_id=person.id,
-                    subject_type="person",
-                    subject_id=person.id,
+                    caregiver_id=caregiver.id,
+                    assertion_id=identifier,
                     field=field,
                     assertion_kind="current_state",
                     asserted_value=value,
                     source_label="Caregiver report",
-                    assertion_status=status,
+                    source_text=f"Caregiver report: {value}.",
+                    assertion_status="accepted",
                     epistemic_state="reported",
                     evidence_ids=evidence_ids or [],
-                    created_by_caregiver_id=caregiver.id,
-                    updated_by_caregiver_id=caregiver.id,
+                    prevalidated_scope=True,
                 )
+                if status == "withdrawn":
+                    withdraw_cuaf_authorized_assertion(
+                        db, item, person_id=person.id, caregiver_id=caregiver.id,
+                        prevalidated_scope=True,
+                    )
+                return item
 
             db.add_all([
                 assertion("claim-source", "mobility", "Walks independently", "withdrawn"),
