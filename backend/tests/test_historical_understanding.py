@@ -1705,6 +1705,7 @@ def test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time()
             "occurred_at": "2026-12-01T17:00:00+00:00",
             "occurred_at_precision": "exact", "occurred_at_timezone": "UTC",
             "recorded_at": "2026-12-01T09:00:00+00:00",
+            "confidence": float("nan"),
         },
         {
             "id": "next-day-appetite", "event_type": "appetite", "status": "recorded",
@@ -1733,6 +1734,7 @@ def test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time()
     assert same_day[0]["event_time"] < same_day[1]["event_time"]
     assert same_day[0]["recorded_at"] > same_day[1]["recorded_at"]
     assert same_day[0]["confidence"] == 0.82
+    assert same_day[1]["confidence"] is None
     assert same_day[0]["source_status"] == "recorded"
 
 
