@@ -2056,15 +2056,15 @@ def test_postgres_information_integrity_surfaces_exact_duplicate_candidates_with
         engine.dispose()
 
 
-def test_postgres_information_integrity_excludes_foreign_reviewer_from_source_independence():
+def test_postgres_information_integrity_excludes_foreign_reviewer_from_source_independence(create_cuaf_authorized_assertion):
     """A relationship row cannot establish independence when its reviewer is foreign."""
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex[:10]
-    person_id = f"integrity-review-owner-{suffix}"
-    caregiver_id = f"integrity-review-owner-caregiver-{suffix}"
-    foreign_person_id = f"integrity-review-foreign-{suffix}"
-    foreign_caregiver_id = f"integrity-review-foreign-caregiver-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    foreign_person_id = str(uuid.uuid4())
+    foreign_caregiver_id = str(uuid.uuid4())
     try:
         with Session() as db:
             db.add_all([
@@ -2092,14 +2092,20 @@ def test_postgres_information_integrity_excludes_foreign_reviewer_from_source_in
                 type="text", source_text="Foreign care record source.",
                 uploaded_by_caregiver_id=foreign_caregiver_id,
             )
-            claim = CareAssertion(
-                id=f"integrity-review-claim-{suffix}", person_id=person_id,
-                subject_type="person", subject_id=person_id, field="reported_change",
-                asserted_value="possible change", source_label="Caregiver report",
-                assertion_status="reported", epistemic_state="reported",
-                created_by_caregiver_id=caregiver_id,
+            db.add(foreign_evidence)
+            db.flush()
+            claim = create_cuaf_authorized_assertion(
+                db,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                assertion_id=f"integrity-review-claim-{suffix}",
+                field="reported_change",
+                asserted_value="possible change",
+                source_label="Caregiver report",
+                source_text="A caregiver reported a possible change.",
+                assertion_status="reported",
+                prevalidated_scope=True,
             )
-            db.add_all([foreign_evidence, claim])
             db.flush()
             db.add_all([
                 EvidenceSourceRelationship(
@@ -2137,15 +2143,15 @@ def test_postgres_information_integrity_excludes_foreign_reviewer_from_source_in
         engine.dispose()
 
 
-def test_postgres_information_integrity_rejects_foreign_evidence_inside_claim_assessment_links():
+def test_postgres_information_integrity_rejects_foreign_evidence_inside_claim_assessment_links(create_cuaf_authorized_assertion):
     """A same-person review row cannot launder another person's evidence ID."""
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex[:10]
-    owner_id = f"integrity-assessment-owner-{suffix}"
-    foreign_id = f"integrity-assessment-foreign-{suffix}"
-    owner_caregiver_id = f"integrity-assessment-owner-caregiver-{suffix}"
-    foreign_caregiver_id = f"integrity-assessment-foreign-caregiver-{suffix}"
+    owner_id = str(uuid.uuid4())
+    foreign_id = str(uuid.uuid4())
+    owner_caregiver_id = str(uuid.uuid4())
+    foreign_caregiver_id = str(uuid.uuid4())
     try:
         with Session() as db:
             db.add_all([
@@ -2170,14 +2176,18 @@ def test_postgres_information_integrity_rejects_foreign_evidence_inside_claim_as
                 uploaded_by_caregiver_id=foreign_caregiver_id,
             ))
             db.flush()
-            claim = CareAssertion(
-                id=f"integrity-owner-claim-{suffix}", person_id=owner_id,
-                subject_type="person", subject_id=owner_id, field="reported_change",
-                asserted_value="possible change", source_label="Caregiver report",
-                assertion_status="reported", epistemic_state="reported",
-                created_by_caregiver_id=owner_caregiver_id,
+            claim = create_cuaf_authorized_assertion(
+                db,
+                person_id=owner_id,
+                caregiver_id=owner_caregiver_id,
+                assertion_id=f"integrity-owner-claim-{suffix}",
+                field="reported_change",
+                asserted_value="possible change",
+                source_label="Caregiver report",
+                source_text="A caregiver reported a possible change.",
+                assertion_status="reported",
+                prevalidated_scope=True,
             )
-            db.add(claim)
             db.flush()
             db.add(EvidenceClaimAssessment(
                 id=f"integrity-claim-assessment-{suffix}", person_id=owner_id,
