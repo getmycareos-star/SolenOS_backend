@@ -3504,9 +3504,22 @@ def _should_include_recent_conversation_context(question: str | None) -> bool:
     return phase4_intent_requires_historical_scan(str(question or ""))
 
 
-def _companion_conversation_retrieval_query(question: str) -> str | None:
-    """Avoid lexical filtering when a caregiver refers vaguely to a prior episode."""
-    return None if is_vague_longitudinal_recall_request(question) else question
+def _companion_conversation_retrieval_query(
+    question: str,
+    contextual_query: str | None = None,
+) -> str | None:
+    """Use prior caregiver topics to resolve vague follow-ups across sessions.
+
+    A vague current turn should bypass lexical filtering only when no caregiver-
+    authored topic context is available. When prior user turns or the durable
+    active topic exist, their wording supplies a safe retrieval query; assistant
+    responses are never included.
+    """
+    current = str(question or "").strip()
+    contextual = str(contextual_query or "").strip()
+    if is_vague_longitudinal_recall_request(current):
+        return contextual if contextual and contextual.casefold() != current.casefold() else None
+    return contextual or current
 
 
 def _is_broad_temporal_history_request(text: str | None) -> bool:
@@ -11308,7 +11321,7 @@ async def companion_message(
                 # follow-up such as "what about that?" reconnects to an older
                 # matching discussion in another session without searching on
                 # assistant-generated wording.
-                conversation_query=_companion_conversation_retrieval_query(retrieval_query),
+                conversation_query=_companion_conversation_retrieval_query(user_text, retrieval_query),
                 temporal_query=user_text,
                 include_all_history=care_journey_request,
                 conversation_limit=0 if social_only else MAX_CONVERSATION_CONTEXT_ITEMS,
