@@ -732,6 +732,38 @@ def _verify_caregiver_authored_result(
             raise ValueError("The persisted assertion is missing the approved source evidence")
         return {"verified": True, "assertion_id": assertion.id, "persisted_status": assertion.assertion_status}
 
+    if operation == "lcr.assertion.correct":
+        previous_assertion_id = payload.get("previous_assertion_id")
+        corrected_assertion_id = result.get("assertion_id")
+        if not isinstance(previous_assertion_id, str) or not previous_assertion_id:
+            raise ValueError("CUAF correction receipt is missing the superseded assertion identifier")
+        if not isinstance(corrected_assertion_id, str) or not corrected_assertion_id:
+            raise ValueError("CUAF correction receipt is missing the replacement assertion identifier")
+        from app.models.care_continuity import CareAssertion
+        previous = db.query(CareAssertion).filter(
+            CareAssertion.id == previous_assertion_id,
+            CareAssertion.person_id == person_id,
+        ).one_or_none()
+        corrected = db.query(CareAssertion).filter(
+            CareAssertion.id == corrected_assertion_id,
+            CareAssertion.person_id == person_id,
+        ).one_or_none()
+        if previous is None or previous.assertion_status != "superseded":
+            raise ValueError("The original assertion was not durably superseded")
+        if (
+            corrected is None
+            or str(corrected.asserted_value) != str(payload.get("asserted_value"))
+            or str(corrected.field) != str(payload.get("field"))
+            or str(corrected.subject_id) != str(payload.get("subject_id"))
+        ):
+            raise ValueError("The replacement assertion does not match the approved CUAF correction")
+        return {
+            "verified": True,
+            "previous_assertion_id": str(previous.id),
+            "assertion_id": str(corrected.id),
+            "persisted_status": str(previous.assertion_status),
+        }
+
     if operation in {"lcr.assertion.withdraw", "lcr.assertion.review"}:
         assertion_id = result.get("assertion_id") or payload.get("assertion_id")
         if not isinstance(assertion_id, str) or not assertion_id:
