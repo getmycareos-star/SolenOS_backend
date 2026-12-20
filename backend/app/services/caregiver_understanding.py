@@ -91,6 +91,35 @@ def build_caregiver_understanding(
             "current_state_established": False,
         })
 
+    capacity_value = str(capacity.get("capacity") or "unknown")
+    assessment_state = str(assessment.get("state") or "insufficient_information")
+    selected_short = preferences.get("response_length") == "short"
+    selected_reduced = preferences.get("interaction_density") == "reduced"
+    explicitly_limited = capacity_value in {"limited", "very_limited"}
+    reported_pressure = (
+        assessment_state in {"emerging_pressure", "increasing_strain", "sustainability_concern"}
+        or capacity.get("kind") == "burden_report"
+        or capacity.get("burden_signal_active") is True
+    )
+    information_need = (
+        assessment_state == "support_or_information_need_reported"
+        or any(
+            isinstance(item, dict) and item.get("latest_value") in {"some_questions", "uncertain", "needs_explanation", "low"}
+            for name, item in normalized_dimensions.items()
+            if name in {"care_confidence", "condition_understanding"}
+        )
+    )
+    reduced_load = selected_reduced or explicitly_limited or reported_pressure
+    adaptation_basis = []
+    if selected_reduced:
+        adaptation_basis.append("caregiver_selected_interaction_preference")
+    if selected_short:
+        adaptation_basis.append("caregiver_selected_response_length")
+    if explicitly_limited or reported_pressure:
+        adaptation_basis.append("explicit_caregiver_capacity_report_or_assessment")
+    if information_need:
+        adaptation_basis.append("explicit_information_or_confidence_need")
+
     return {
         "schema_version": 1,
         "status": (
@@ -160,6 +189,17 @@ def build_caregiver_understanding(
                 "preferred_check_in", "accessibility_needs",
             )
             if key in preferences
+        },
+        "response_adaptation": {
+            "interaction_mode": "reduced_load" if reduced_load else "standard",
+            "response_length": "short" if selected_short or capacity_value == "very_limited" else "standard",
+            "max_follow_up_questions": 1 if reduced_load else None,
+            "max_optional_next_steps": 1 if reduced_load else None,
+            "offer_explanation_when_information_need_reported": bool(information_need),
+            "consider_optional_practical_support": bool(reported_pressure),
+            "basis": adaptation_basis,
+            "not_a_diagnosis": True,
+            "safety_information_must_not_be_omitted": True,
         },
         "historical_dialogue_patterns": {
             "status": str(dialogue.get("status") or "separate_context_channel")[:48],
