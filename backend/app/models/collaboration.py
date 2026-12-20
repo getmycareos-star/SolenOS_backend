@@ -55,6 +55,11 @@ class ConversationMessage(Base):
             "ix_conversation_messages_session_role_created",
             "session_id", "role", text("created_at DESC"), text("id DESC"),
         ),
+        Index(
+            "ix_conversation_messages_content_fts",
+            text("to_tsvector('english'::regconfig, coalesce(content, ''::text))"),
+            postgresql_using="gin",
+        ),
     )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     session_id = Column(String, ForeignKey("conversation_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
