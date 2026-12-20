@@ -1085,7 +1085,7 @@ def test_postgres_companion_history_retrieval_never_answers_from_corrected_or_pe
 
 
 
-def test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage():
+def test_postgres_assertion_creation_rejects_cross_person_companion_source_lineage(create_cuaf_authorized_assertion):
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
@@ -1258,7 +1258,19 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 source_conversation_id=session_a, source_message_id=message_a,
                 source_proposal_id=proposal_valid,
             )
-            assertion = create_assertion(db, valid, commit=False)
+            assertion = create_cuaf_authorized_assertion(
+                db,
+                person_id=person_a,
+                caregiver_id=caregiver_a,
+                field="care_record_note",
+                asserted_value="A's original care report",
+                source_label="Companion proposal",
+                source_text="A's original care report.",
+                source_conversation_id=session_a,
+                source_message_id=message_a,
+                source_proposal_id=proposal_valid,
+                prevalidated_scope=True,
+            )
             assert assertion.person_id == person_a
             assert assertion.source_message_id == message_a
             assert assertion.source_conversation_id == session_a
@@ -1270,6 +1282,7 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 source_event_id=source_event_id, source_label="Daily Care event",
                 source_text="Caregiver-recorded event.",
             )
+            db.info.pop("cuaf_enforcement_enabled", None)
             with pytest.raises(HTTPException) as missing_event_source_error:
                 create_assertion(db, missing_event_evidence, commit=False)
             assert missing_event_source_error.value.status_code == 422
@@ -1282,6 +1295,7 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 source_text="Caregiver-recorded event.",
                 evidence_ids=[unrelated_event_evidence_id],
             )
+            db.info.pop("cuaf_enforcement_enabled", None)
             with pytest.raises(HTTPException) as unrelated_event_source_error:
                 create_assertion(db, unrelated_event_evidence, commit=False)
             assert unrelated_event_source_error.value.status_code == 422
@@ -1294,7 +1308,18 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 source_text="Caregiver-recorded event.",
                 evidence_ids=[linked_event_evidence_id],
             )
-            linked_assertion = create_assertion(db, linked_event_evidence, commit=False)
+            linked_assertion = create_cuaf_authorized_assertion(
+                db,
+                person_id=person_a,
+                caregiver_id=caregiver_a,
+                field="care_record_note",
+                asserted_value="Linked evidence preserved",
+                source_label="Daily Care event",
+                source_text="Caregiver-recorded event.",
+                source_event_id=source_event_id,
+                evidence_ids=[linked_event_evidence_id],
+                prevalidated_scope=True,
+            )
             assert linked_assertion.source_event_id == source_event_id
             assert linked_assertion.evidence_ids == [linked_event_evidence_id]
 
@@ -1305,6 +1330,7 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 source_text="This event was invalidated.",
                 evidence_ids=[linked_event_evidence_id],
             )
+            db.info.pop("cuaf_enforcement_enabled", None)
             with pytest.raises(HTTPException) as invalidated_error:
                 create_assertion(db, invalidated_event_assertion, commit=False)
             assert invalidated_error.value.status_code == 422
@@ -1319,7 +1345,18 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 source_proposal_id=appointment_proposal,
                 evidence_ids=[appointment_evidence],
             )
-            appointment_assertion = create_assertion(db, appointment_assertion_payload, commit=False)
+            appointment_assertion = create_cuaf_authorized_assertion(
+                db,
+                person_id=person_a,
+                caregiver_id=caregiver_a,
+                field="appointment_observation",
+                asserted_value="Caregiver-reported appointment outcome",
+                source_label="Caregiver-reviewed appointment workspace",
+                source_text="Caregiver-reported appointment outcome.",
+                source_proposal_id=appointment_proposal,
+                evidence_ids=[appointment_evidence],
+                prevalidated_scope=True,
+            )
             assert appointment_assertion.source_proposal_id == appointment_proposal
             assert appointment_assertion.evidence_ids == [appointment_evidence]
 
@@ -1329,6 +1366,7 @@ def test_postgres_assertion_creation_rejects_cross_person_companion_source_linea
                 source_label="Deleted evidence", source_text="This evidence was deleted by the caregiver.",
                 evidence_ids=[deleted_evidence_id],
             )
+            db.info.pop("cuaf_enforcement_enabled", None)
             with pytest.raises(HTTPException) as deleted_error:
                 create_assertion(db, deleted_evidence_assertion, commit=False)
             assert deleted_error.value.status_code == 422
