@@ -25,9 +25,10 @@ from app.services.lcr_context import (
     build_lcr_context,
 )
 
-MAX_CONVERSATION_CONTEXT_ITEMS = 24
-MAX_CONVERSATION_MESSAGE_CHARS = 1200
+MAX_CONVERSATION_CONTEXT_ITEMS = 48
+MAX_CONVERSATION_MESSAGE_CHARS = 1600
 MAX_QUERY_TERMS = 8
+_CONVERSATION_IDENTITY_STOPWORDS = {"mum", "mom", "mother", "dad", "father", "grandma", "grandmother", "grandpa", "grandfather", "she", "he", "they", "person", "recipient", "someone"}
 _TEMPORAL_STOPWORDS = {"last", "past", "this", "week", "month", "year", "today", "yesterday", "days", "day", "since", "before", "after", "between", "and", "on"}
 
 _TEMPORAL_LOOKUP_LEAD = re.compile(
@@ -332,6 +333,7 @@ def _conversation_context(
     query: str | None,
     limit: int,
     temporal_window: dict[str, str] | None = None,
+    exclude_session_id: str | None = None,
 ) -> dict[str, Any]:
     """Read relevant prior turns; keep all dialogue explicitly non-evidentiary."""
     if int(limit or 0) <= 0:
@@ -357,14 +359,19 @@ def _conversation_context(
         )
     )
     direct_terms = [
-        term for term in re.findall(r"[A-Za-z0-9_-]{3,}", (query or "").casefold())
+        term for term in dict.fromkeys(
+            re.findall(r"[A-Za-z0-9_-]{3,}", (query or "").casefold())
+        )
         if term not in _SEARCH_STOPWORDS
+        and term not in _CONVERSATION_IDENTITY_STOPWORDS
     ][:MAX_QUERY_TERMS]
     if temporal_window:
         # Calendar-year and ISO-date tokens belong to the temporal filter, not
         # to the message text or lexical ranking.
         direct_terms = [term for term in direct_terms if not re.fullmatch(r"20\d{2}(?:-\d{2}-\d{2})?", term)]
     terms = _expanded_search_terms(direct_terms)
+    if exclude_session_id:
+        statement = statement.filter(ConversationSession.id != str(exclude_session_id))
     if temporal_window:
         statement = statement.filter(
             ConversationMessage.created_at >= datetime.fromisoformat(temporal_window["start"]),
@@ -417,6 +424,10 @@ def _conversation_context(
             _retrieval_score(item, query or "", direct_terms, expanded_only)
             if direct_terms else 0
         )
+        content_terms = set(re.findall(r"[a-z0-9_-]{3,}", item["content"].casefold()))
+        item["retrieval_score"] = score
+        item["matched_query_terms"] = [term for term in direct_terms if term in content_terms]
+        item["matched_expansion_terms"] = [term for term in expanded_only if term in content_terms]
         ranked_items.append((score, item.get("recorded_at") or "", item["id"], item))
         if len(ranked_items) > bounded_limit:
             ranked_items.sort(key=lambda entry: (entry[0], entry[1], entry[2]), reverse=True)
@@ -506,7 +517,7 @@ def _merge_recent_and_relevant_conversation_context(
     and person/caregiver scoped by the two underlying retrievals.
     """
     bounded_limit = max(1, min(int(limit), MAX_CONVERSATION_CONTEXT_ITEMS))
-    relevant_quota = min(12, max(1, bounded_limit // 2))
+    relevant_quota = min(24, max(1, bounded_limit // 2))
     recent_items = [
         dict(item) for item in (recent.get("items") or [])
         if isinstance(item, dict) and item.get("id")
@@ -542,6 +553,7 @@ def _merge_recent_and_relevant_conversation_context(
     ordered_relevant = sorted(
         relevant_items,
         key=lambda item: (
+            int(item.get("retrieval_score") or 0),
             str(item.get("role") or "").casefold() == "user",
             str(item.get("recorded_at") or ""),
             str(item.get("id") or ""),
@@ -588,7 +600,11 @@ def _merge_recent_and_relevant_conversation_context(
     selected_caregiver: dict[str, dict[str, Any]] = {}
     ordered_relevant_caregiver = sorted(
         relevant_caregiver_items,
-        key=lambda item: (str(item.get("recorded_at") or ""), str(item.get("id") or "")),
+        key=lambda item: (
+            int(item.get("retrieval_score") or 0),
+            str(item.get("recorded_at") or ""),
+            str(item.get("id") or ""),
+        ),
         reverse=True,
     )
     for item in ordered_relevant_caregiver[:relevant_quota]:
@@ -1248,6 +1264,7 @@ def build_unified_lcr_context(
     only_sources: set[str] | None = None,
     event_ids: set[str] | None = None,
     can_view_documents: bool = True,
+    exclude_conversation_session_id: str | None = None,
 ) -> dict[str, Any]:
     """Compose canonical care sources and authorized prior Companion dialogue.
 
@@ -1333,14 +1350,16 @@ def build_unified_lcr_context(
             query=None,
             limit=conversation_limit,
             temporal_window=None,
+            exclude_session_id=exclude_conversation_session_id,
         )
         relevant_dialogue = _conversation_context(
             db,
             person_id=str(person_id),
             caregiver_id=str(caregiver_id),
             query=conversation_query,
-            limit=min(12, max(1, int(conversation_limit or 1) // 2)),
+            limit=min(24, max(1, int(conversation_limit or 1) // 2)),
             temporal_window=None,
+            exclude_session_id=exclude_conversation_session_id,
         )
         conversation = _merge_recent_and_relevant_conversation_context(
             recent_dialogue, relevant_dialogue, limit=conversation_limit,
@@ -1353,6 +1372,7 @@ def build_unified_lcr_context(
             query=conversation_query if conversation_query is not None else query,
             limit=conversation_limit,
             temporal_window=temporal_window,
+            exclude_session_id=exclude_conversation_session_id,
         )
     context.setdefault("sources", {})["companion_conversation"] = conversation
     context["source_status"] = {
