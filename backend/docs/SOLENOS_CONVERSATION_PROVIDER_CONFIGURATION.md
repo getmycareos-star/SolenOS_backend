@@ -68,3 +68,16 @@ switch to another provider. Run it separately for each provider to compare the s
 cases. A passing run establishes only the tested provider/model/configuration and
 the tested scenarios; it is not evidence that every provider, prompt, or deployment
 configuration behaves identically.
+
+For a sequential live comparison across all three adapters on Windows PowerShell, set
+the PostgreSQL URL and all three providers' server-side credentials/model settings, then run:
+
+```powershell
+$env:DATABASE_URL = "postgresql://..."
+.ackendscriptsun_live_companion_provider_matrix.ps1
+```
+
+The runner fails on the first provider that is unconfigured or fails acceptance. It
+does not skip a provider, substitute another provider, deploy, or modify Railway.
+Use a disposable non-production PostgreSQL database because the live suite creates
+test caregiver/person records.
