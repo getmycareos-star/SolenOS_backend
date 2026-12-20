@@ -162,7 +162,7 @@ def build_caregiver_understanding(
             if key in preferences
         },
         "historical_dialogue_patterns": {
-            "status": str(dialogue.get("status") or "not_available")[:48],
+            "status": str(dialogue.get("status") or "separate_context_channel")[:48],
             "themes": safe_themes,
             "source_type": "historical_companion_dialogue",
             "current_state_established": False,
