@@ -3365,6 +3365,9 @@ _LCR_CONTEXT_SOURCE_PRIORITY = (
     # summaries, gaps, and interpretations. These are the evidence the model
     # must cite and distinguish from later analysis.
     "events", "evidence", "document_extractions", "assertions",
+    # Person-attributed wishes and preferences are source-linked and must not
+    # be lost behind derived care summaries when this context is requested.
+    "person_voice_context",
     "conflicts", "reconciliations", "information_gaps", "missing_information",
     "uncertainties", "uncertainty_assessments", "open_questions",
     "decision_outcomes", "decisions", "appointments", "appointment_workspaces",
@@ -3378,7 +3381,7 @@ _LCR_CONTEXT_SOURCE_PRIORITY = (
     "longitudinal_care_understanding", "care_journey_communication_rules",
     "semantic_relationship_context", "person_understanding_context",
     "care_intelligence_decisions",
-    "significance_assessments", "significance_assessment_coverage", "person_voice_context",
+    "significance_assessments", "significance_assessment_coverage",
 )
 
 
