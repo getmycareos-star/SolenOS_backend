@@ -1787,6 +1787,16 @@ async def generate_lcr_orientation(
         db, str(authorized_session.person_id), str(authorized_session.caregiver_id), "view_lcr",
         request_id=getattr(request.state, "request_id", None),
     )
+    can_view_documents = True
+    try:
+        require_caregiver_permission(
+            db, str(authorized_session.person_id), str(authorized_session.caregiver_id), "view_documents",
+            request_id=getattr(request.state, "request_id", None),
+        )
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+        can_view_documents = False
 
     raw_input = (payload.raw_input or "").strip()
     if not raw_input:
@@ -1802,6 +1812,7 @@ async def generate_lcr_orientation(
     lcr_context = build_lcr_context(
         db, person_id, caregiver_id=str(authorized_session.caregiver_id),
         limit_per_source=12,
+        can_view_documents=can_view_documents,
     )
     # CIDE decisions are advisory context only. The LCR remains the source of
     # care facts; the Companion may explain a decision but cannot alter it.
