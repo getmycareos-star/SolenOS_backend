@@ -1057,7 +1057,6 @@ def extract_saved_document(evidence_id: str, request: Request, db: Session = Dep
         raise HTTPException(status_code=404, detail="Saved document not found in this care record")
     upload = db.query(EvidenceUpload).filter(
         EvidenceUpload.evidence_id == evidence_id,
-        EvidenceUpload.person_id == person_id,
     ).first()
     if upload is None:
         raise HTTPException(status_code=404, detail="Original document bytes are unavailable")
