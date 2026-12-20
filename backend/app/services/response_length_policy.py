@@ -510,7 +510,7 @@ def response_strategy_violations(text: str, strategy: dict | None) -> list[str]:
     max_questions = strategy.get("max_questions", 1)
     if isinstance(max_questions, int) and text.count("?") > max_questions:
         violations.append("question_budget_exceeded")
-    list_items = len(re.findall(r"(?m)^\\s*(?:[-*•]|\\d+[.)])\\s+", text))
+    list_items = len(re.findall(r"(?m)^\s*(?:[-*•]|\d+[.)])\s+", text))
     max_list_items = strategy.get("max_list_items", 5)
     if isinstance(max_list_items, int) and list_items > max_list_items:
         violations.append("list_density_exceeded")
