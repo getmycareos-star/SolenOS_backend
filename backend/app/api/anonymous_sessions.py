@@ -4,13 +4,18 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.session_cookies import (
+    clear_session_cookie, cookie_request_origin_is_valid,
+    request_session_token, set_session_cookie,
+)
 from app.models.anonymous_session import AnonymousSession
 from app.models.care import Caregiver, Person
+from app.models.caregiver_intelligence import CaregiverProfile
 from app.models.privacy_delivery import AuditLogEvent
 from app.services.caregiver_profile_identity import ensure_caregiver_profile_for_session
 from app.services.caregiver_permissions import require_caregiver_permission
@@ -26,7 +31,12 @@ class AnonymousSessionCreate(BaseModel):
 
 
 @router.post("/anonymous", status_code=201)
-def create_anonymous_session(payload: AnonymousSessionCreate, request: Request, db: Session = Depends(get_db)):
+def create_anonymous_session(
+    payload: AnonymousSessionCreate,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
     """Create a care recipient, anonymous caregiver, and scoped bearer capability.
 
     No account or email is required. The opaque token is returned once; only its
@@ -103,7 +113,8 @@ def create_anonymous_session(payload: AnonymousSessionCreate, request: Request, 
     db.refresh(person)
     db.refresh(caregiver)
 
-    return {
+    cookie_issued = set_session_cookie(response, request, raw_token, expires_at)
+    result = {
         "person": {
             "id": person.id,
             "name": person.name,
@@ -117,22 +128,26 @@ def create_anonymous_session(payload: AnonymousSessionCreate, request: Request, 
             "relationship": caregiver.relationship,
         },
         "session_id": session.id,
-        "access_token": raw_token,
         "token_type": "Bearer",
         "expires_at": expires_at.isoformat(),
         "expires_in_seconds": SESSION_TTL_DAYS * 24 * 60 * 60,
+        "auth_mode": "http_only_cookie" if cookie_issued else "bearer",
     }
+    if not cookie_issued:
+        result["access_token"] = raw_token
+    return result
 
 
 @router.post("/refresh")
-def refresh_anonymous_session(request: Request, db: Session = Depends(get_db)):
+def refresh_anonymous_session(request: Request, response: Response, db: Session = Depends(get_db)):
     """Rotate a still-valid anonymous capability without changing record ownership."""
     session_id = getattr(request.state, "anonymous_session_id", None)
-    authorization = request.headers.get("authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
+    token, authentication_source = request_session_token(request)
+    if token is None:
         raise HTTPException(status_code=401, detail="A valid anonymous session is required")
-    presented_token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    if authentication_source == "cookie" and not cookie_request_origin_is_valid(request):
+        raise HTTPException(status_code=403, detail="The browser session request origin could not be verified.")
+    presented_token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
 
     # Lock the session row and compare the presented capability again inside
@@ -184,27 +199,84 @@ def refresh_anonymous_session(request: Request, db: Session = Depends(get_db)):
         record_metadata={"expires_at": expires_at.isoformat(), "token_rotated": True},
     ))
     db.commit()
-    return {
+    cookie_issued = set_session_cookie(response, request, raw_token, expires_at)
+    result = {
         "session_id": session.id,
         "person_id": session.person_id,
         "caregiver_id": session.caregiver_id,
         "caregiver_profile_id": caregiver_profile.id,
-        "access_token": raw_token,
         "token_type": "Bearer",
         "expires_at": expires_at.isoformat(),
         "expires_in_seconds": SESSION_TTL_DAYS * 24 * 60 * 60,
+        "auth_mode": "http_only_cookie" if cookie_issued else "bearer",
+    }
+    if not cookie_issued:
+        result["access_token"] = raw_token
+    return result
+
+
+
+
+@router.get("/current")
+def get_current_anonymous_session(request: Request, db: Session = Depends(get_db)):
+    """Return session identity without ever returning the bearer capability."""
+    session_id = getattr(request.state, "anonymous_session_id", None)
+    token, authentication_source = request_session_token(request)
+    if token is None:
+        raise HTTPException(status_code=401, detail="A valid anonymous session is required")
+    if authentication_source == "cookie" and not cookie_request_origin_is_valid(request):
+        raise HTTPException(status_code=403, detail="The browser session request origin could not be verified.")
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+    query = db.query(AnonymousSession).filter(
+        AnonymousSession.revoked_at.is_(None),
+        AnonymousSession.expires_at > now,
+    )
+    if session_id:
+        query = query.filter(AnonymousSession.id == session_id)
+    else:
+        query = query.filter(AnonymousSession.token_hash == token_hash)
+    session = query.with_for_update().first()
+    if not session or not secrets.compare_digest(session.token_hash, token_hash):
+        raise HTTPException(status_code=401, detail="Anonymous session is invalid or has expired")
+    person = db.query(Person).filter(Person.id == session.person_id).one_or_none()
+    caregiver = db.query(Caregiver).filter(Caregiver.id == session.caregiver_id).one_or_none()
+    profile = db.query(CaregiverProfile).filter(
+        CaregiverProfile.person_id == session.person_id,
+        CaregiverProfile.session_caregiver_id == session.caregiver_id,
+    ).one_or_none()
+    if person is None or caregiver is None or profile is None:
+        raise HTTPException(status_code=401, detail="Anonymous session identity is unavailable")
+    return {
+        "person": {
+            "id": person.id,
+            "name": person.name,
+            "date_of_birth": person.date_of_birth.isoformat() if person.date_of_birth else None,
+            "created_at": person.created_at.isoformat() if person.created_at else None,
+        },
+        "caregiver": {
+            "id": caregiver.id,
+            "profile_id": profile.id,
+            "name": caregiver.name,
+            "relationship": caregiver.relationship,
+        },
+        "session_id": session.id,
+        "expires_at": session.expires_at.isoformat(),
+        "expires_in_seconds": max(0, int((session.expires_at - now).total_seconds())),
+        "auth_mode": "http_only_cookie" if authentication_source == "cookie" else "bearer",
     }
 
 
 @router.post("/revoke")
-def revoke_anonymous_session(request: Request, db: Session = Depends(get_db)):
+def revoke_anonymous_session(request: Request, response: Response, db: Session = Depends(get_db)):
     """Revoke the current bearer capability without deleting its care record."""
     session_id = getattr(request.state, "anonymous_session_id", None)
-    authorization = request.headers.get("authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
+    token, authentication_source = request_session_token(request)
+    if token is None:
         raise HTTPException(status_code=401, detail="A valid anonymous session is required")
-    presented_token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    if authentication_source == "cookie" and not cookie_request_origin_is_valid(request):
+        raise HTTPException(status_code=403, detail="The browser session request origin could not be verified.")
+    presented_token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
 
     # Middleware authentication is only an initial check. Lock and compare
     # the currently stored digest again so a request authenticated with an
@@ -238,4 +310,5 @@ def revoke_anonymous_session(request: Request, db: Session = Depends(get_db)):
         record_metadata={"reason": "self_service_revocation"},
     ))
     db.commit()
+    clear_session_cookie(response, request)
     return {"revoked": True, "care_record_retained": True}
