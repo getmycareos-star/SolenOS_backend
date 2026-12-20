@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import get_db
@@ -28,6 +29,8 @@ def _postgres_url() -> str:
     if value.startswith("postgresql+psycopg://"):
         value = value.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     if not value.startswith(("postgresql://", "postgresql+psycopg2://")):
+    if make_url(value).host not in {"localhost", "127.0.0.1", "::1"}:
+        pytest.skip("PostgreSQL integration tests are restricted to disposable local databases")
         pytest.skip("Behavioural intelligence route acceptance requires PostgreSQL")
     return value
 
