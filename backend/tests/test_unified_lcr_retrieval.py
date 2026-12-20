@@ -921,12 +921,6 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
                 status="recorded", occurred_at=now - timedelta(days=1), title="Private sleep event",
                 description="Private record for another person", evidence_ids=[], created_by_caregiver_id="caregiver-c",
             )
-            other_person_assertion = CareAssertion(
-                id="other-person-assertion", person_id="person-b", subject_type="person",
-                subject_id="person-b", field="sleep_pattern", assertion_kind="reported_state",
-                asserted_value="Private assertion", source_label="Other record", source_text="Private",
-                evidence_ids=[], assertion_status="accepted", observed_at=now - timedelta(days=1),
-            )
             other_person_extraction = CaptureAnalysis(
                 id="other-person-document", person_id="person-b", caregiver_id="caregiver-c",
                 source_evidence_id="other-person-evidence", source_text="Private extraction for another person",
