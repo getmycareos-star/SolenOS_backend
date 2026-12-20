@@ -511,7 +511,8 @@
         "new_sessions_recover_only_unexpired_active_topics_from_prior_sessions",
         "person_voice_expression_history_preserves_more_than_six_distinct_expressions",
         "person_voice_prompt_renders_more_than_six_attributed_records",
-        "new_sessions_recall_recently_resolved_topics_as_historical_context"
+        "new_sessions_recall_recently_resolved_topics_as_historical_context",
+        "person_voice_context_precedes_optional_dialogue_under_prompt_budget_pressure"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -584,7 +585,8 @@
         "backend/tests/test_companion_conversation_memory.py::test_new_session_recovers_only_a_still_active_prior_session_topic",
         "backend/tests/test_companion_conversation_memory.py::test_person_voice_summary_keeps_more_than_six_distinct_recorded_expressions",
         "backend/tests/test_companion_conversation_memory.py::test_person_voice_prompt_renders_more_than_six_attributed_records",
-        "backend/tests/test_companion_conversation_memory.py::test_new_session_can_recall_a_recently_resolved_topic_as_historical_context"
+        "backend/tests/test_companion_conversation_memory.py::test_new_session_can_recall_a_recently_resolved_topic_as_historical_context",
+        "backend/tests/test_companion_conversation_memory.py::test_person_voice_context_precedes_optional_dialogue_when_prompt_budget_is_tight"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -790,6 +792,9 @@
         ],
         "new_sessions_recall_recently_resolved_topics_as_historical_context": [
           "backend/tests/test_companion_conversation_memory.py::test_new_session_can_recall_a_recently_resolved_topic_as_historical_context"
+        ],
+        "person_voice_context_precedes_optional_dialogue_under_prompt_budget_pressure": [
+          "backend/tests/test_companion_conversation_memory.py::test_person_voice_context_precedes_optional_dialogue_when_prompt_budget_is_tight"
         ]
       },
       "uncovered_failure_modes": []
