@@ -20,7 +20,7 @@ from app.models.care_continuity import (
 )
 from app.models.uncertainty import OpenQuestionReviewEvent
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+DATABASE_URL = os.getenv("TEST_POSTGRES_URL") or os.getenv("DATABASE_URL")
 DATABASE_NAME = urlparse(DATABASE_URL).path.rsplit("/", 1)[-1].lower() if DATABASE_URL else ""
 pytestmark = pytest.mark.skipif(
     not DATABASE_URL
