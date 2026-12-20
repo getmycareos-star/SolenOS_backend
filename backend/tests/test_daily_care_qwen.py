@@ -963,9 +963,18 @@ def test_daily_care_history_does_not_disclose_document_evidence_without_document
             uploaded_by_caregiver_id=session["caregiver"]["id"],
             source_type="document",
         )
-        db.add(document)
+        misclassified_document = Evidence(
+            person_id=session["person"]["id"],
+            type="daily_care",
+            evidence_kind="document_extraction",
+            source_text="MISCLASSIFIED_PRIVATE_DOCUMENT_TEXT_DO_NOT_DISCLOSE_4a91",
+            uploaded_by_caregiver_id=session["caregiver"]["id"],
+            source_type="document",
+        )
+        db.add_all([document, misclassified_document])
         db.commit()
         document_id = str(document.id)
+        misclassified_document_id = str(misclassified_document.id)
     finally:
         db.close()
 
@@ -977,6 +986,8 @@ def test_daily_care_history_does_not_disclose_document_evidence_without_document
     payload = response.json()
     serialized = json.dumps(payload, ensure_ascii=False)
     assert "PRIVATE_DOCUMENT_TEXT_DO_NOT_DISCLOSE_8f2d" not in serialized
+    assert "MISCLASSIFIED_PRIVATE_DOCUMENT_TEXT_DO_NOT_DISCLOSE_4a91" not in serialized
     assert document_id not in serialized
+    assert misclassified_document_id not in serialized
     evidence_source = payload["history"]["lcr_context"]["sources"]["evidence"]
     assert all(item.get("id") != document_id for item in evidence_source.get("items", []))
