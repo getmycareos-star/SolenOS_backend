@@ -27,9 +27,9 @@ def _postgres_url() -> str:
     if value.startswith("postgresql+psycopg://"):
         value = value.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     if not value.startswith(("postgresql://", "postgresql+psycopg2://")):
+        pytest.skip("Functional Person Understanding integration requires PostgreSQL")
     if make_url(value).host not in {"localhost", "127.0.0.1", "::1"}:
         pytest.skip("PostgreSQL integration tests are restricted to disposable local databases")
-        pytest.skip("Functional Person Understanding integration requires PostgreSQL")
     return value
 
 
