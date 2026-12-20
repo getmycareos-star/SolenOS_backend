@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, Text, ForeignKey, UniqueConstraint, LargeBinary, Integer, Boolean, Index
+from sqlalchemy import Column, String, DateTime, Text, ForeignKey, UniqueConstraint, LargeBinary, Integer, Boolean, Index, text
 from sqlalchemy.sql import func
 import uuid
 from app.core.database import Base
@@ -32,6 +32,9 @@ class CommunityReaction(Base):
 
 class ConversationSession(Base):
     __tablename__ = "conversation_sessions"
+    __table_args__ = (
+        Index("ix_conversation_sessions_person_caregiver", "person_id", "caregiver_id", "id"),
+    )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id"), nullable=False, index=True)
     caregiver_id = Column(String, ForeignKey("caregivers.id"), nullable=False, index=True)
@@ -48,6 +51,10 @@ class ConversationMessage(Base):
     __table_args__ = (
         Index("uq_conversation_messages_session_client_turn", "session_id", "client_turn_id", unique=True),
         Index("ix_conversation_messages_client_turn_id", "client_turn_id"),
+        Index(
+            "ix_conversation_messages_session_role_created",
+            "session_id", "role", text("created_at DESC"), text("id DESC"),
+        ),
     )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     session_id = Column(String, ForeignKey("conversation_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
