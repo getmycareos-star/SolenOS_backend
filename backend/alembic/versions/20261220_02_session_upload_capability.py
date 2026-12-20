@@ -75,6 +75,51 @@ def upgrade() -> None:
         )
         """
     )
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION solenos_guard_session_upload_capability_mutation()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $
+        BEGIN
+            IF TG_OP = 'DELETE' THEN
+                RAISE EXCEPTION 'session upload capability records are retained for audit';
+            END IF;
+            IF OLD.consumed_at IS NOT NULL
+               OR NEW.consumed_at IS NULL
+               OR NEW.id IS DISTINCT FROM OLD.id
+               OR NEW.session_id IS DISTINCT FROM OLD.session_id
+               OR NEW.person_id IS DISTINCT FROM OLD.person_id
+               OR NEW.caregiver_id IS DISTINCT FROM OLD.caregiver_id
+               OR NEW.token_hash IS DISTINCT FROM OLD.token_hash
+               OR NEW.expires_at IS DISTINCT FROM OLD.expires_at
+               OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+                RAISE EXCEPTION 'only first-time upload capability consumption is permitted';
+            END IF;
+            RETURN NEW;
+        END;
+        $
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER trg_session_upload_capabilities_consume_once
+        BEFORE UPDATE OR DELETE ON session_upload_capabilities
+        FOR EACH ROW EXECUTE FUNCTION solenos_guard_session_upload_capability_mutation()
+        """
+    )
+    op.execute(
+        """
+        DO $grant$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'solenos_runtime') THEN
+                EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE session_upload_capabilities FROM solenos_runtime';
+                EXECUTE 'GRANT SELECT, INSERT, UPDATE ON TABLE session_upload_capabilities TO solenos_runtime';
+            END IF;
+        END
+        $grant$;
+        """
+    )
 
 
 def downgrade() -> None:
@@ -84,6 +129,8 @@ def downgrade() -> None:
     )
     op.execute("ALTER TABLE session_upload_capabilities NO FORCE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE session_upload_capabilities DISABLE ROW LEVEL SECURITY")
+    op.execute("DROP TRIGGER IF EXISTS trg_session_upload_capabilities_consume_once ON session_upload_capabilities")
+    op.execute("DROP FUNCTION IF EXISTS solenos_guard_session_upload_capability_mutation()")
     op.drop_index(
         "ix_session_upload_capabilities_expires_at",
         table_name="session_upload_capabilities",
