@@ -4330,7 +4330,7 @@ def _humanize_model_context_line(line: str) -> str:
                 for example in examples[:2]:
                     if not isinstance(example, dict):
                         continue
-                    excerpt = re.sub(r"\\s+", " ", str(example.get("excerpt") or "")).strip()
+                    excerpt = re.sub(r"\s+", " ", str(example.get("excerpt") or "")).strip()
                     if excerpt:
                         date = str(example.get("recorded_at") or "date not recorded")[:10]
                         rendered.append(f"  - {date}: {excerpt[:180]}")
