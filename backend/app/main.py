@@ -58,6 +58,7 @@ from app.services.care_continuity import (
     has_valid_caregiver_necessity,
     prioritize_caregiver_questions,
 )
+from app.core.session_cookies import cookie_request_origin_is_valid, request_session_token
 from app.core.config import get_settings
 from app.core.database import Base, database_schema_differences, get_db, SessionLocal
 from app.core.runtime_role_certification import collect_runtime_role_certification
@@ -625,16 +626,20 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
     if reviewer_route:
         return await call_next(request)
 
-    authorization = request.headers.get("authorization", "")
-    scheme, _, raw_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not raw_token.strip():
+    raw_token, authentication_source = request_session_token(request)
+    if raw_token is None:
         return JSONResponse(
             status_code=401,
             content={"detail": "A valid SolenOS anonymous session is required"},
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if authentication_source == "cookie" and not cookie_request_origin_is_valid(request):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "The browser session request origin could not be verified."},
+        )
 
-    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
     with SessionLocal() as db:
         session = (
@@ -685,6 +690,7 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
                 "/api/v1/transparency",
                 "/api/documents",
                 "/api/v1/sessions/refresh",
+                "/api/v1/sessions/current",
             )
             if not any(path == prefix or path.startswith(prefix + "/") for prefix in allowed_document_prefixes):
                 return JSONResponse(
@@ -696,6 +702,7 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
         request.state.caregiver_access_scope = access_scope
         request.state.caregiver_can_manage_members = bool(access_grant.can_manage_members)
         request.state.anonymous_session_id = session.id
+        request.state.authentication_source = authentication_source
         request.state.scoped_person_id = scoped_person_id
         request.state.scoped_caregiver_id = scoped_caregiver_id
         if path.endswith("/sessions/refresh") and method == "POST":
@@ -722,7 +729,7 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
         # Community is shared between caregivers, but each request still requires a
         # valid session. Bind its authorization check to that session rather than
         # trusting a caller-supplied caregiver ID or treating the public feed as anonymous.
-        if path.startswith("/api/v1/accounts") or path.startswith("/api/v1/identity") or path == "/api/v1/sessions/revoke":
+        if path.startswith("/api/v1/accounts") or path.startswith("/api/v1/identity") or path in {"/api/v1/sessions/revoke", "/api/v1/sessions/current"}:
             target_person_id = scoped_person_id
         if path.startswith("/api/v1/change/"):
             # Change endpoints validate their own requested person scope using
