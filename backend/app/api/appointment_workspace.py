@@ -774,6 +774,16 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         raise HTTPException(status_code=422, detail="window_days must be between 1 and 365")
     person_id, caregiver_id = _scope(request, db)
     _require_appointment_permission(request, db, person_id, caregiver_id, "view_lcr", read_only=True)
+    can_view_documents = True
+    try:
+        require_caregiver_permission(
+            db, person_id, caregiver_id, "view_documents",
+            request_id=getattr(request.state, "request_id", None),
+        )
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+        can_view_documents = False
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(days=window_days)
     try:
@@ -782,6 +792,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         living_care_record_context = build_lcr_context(
             db, person_id, caregiver_id=caregiver_id,
             limit_per_source=100, include_all_history=True,
+            can_view_documents=can_view_documents,
         )
     except Exception:
         logger.exception("Shared LCR retrieval failed for appointment preparation")
