@@ -13,7 +13,9 @@ This audit is based on source inspection of the backend tree and the repository'
 - Companion HTTP entry point: `backend/app/api/collaboration.py`, `POST /conversation/message`, currently implemented by `companion_message`.
 - The route performs bearer-session scope resolution, checks `view_conversations` and `view_lcr`, determines document visibility, validates the selected person against the authenticated scope, and revalidates membership/session before persistence and replay.
 - Context retrieval is composed in the Companion route through `build_unified_lcr_context`, which in turn composes the canonical `build_lcr_context` projection. The route also assembles caregiver adaptation, responsibilities, open loops, handoffs, appointments, evidence, document extraction, and recent conversational context.
-- Prior dialogue is retrieved from `ConversationMessage` rows scoped to the same person and authenticated caregiver. The current query window is bounded to the most recent eight user messages in the inspected path.
+- Prior dialogue is retrieved from `ConversationMessage` rows scoped to the same person and authenticated caregiver. The query-history window now admits up to 32 caregiver-authored turns; up to 24 prior turns can contribute topic terms to referential follow-up retrieval. The cross-session retrieval lane is bounded to 48 returned messages, with caregiver-authored messages ranked independently from assistant turns.
+- Historical dialogue search uses a PostgreSQL English full-text GIN index, curated care-language expansions, database-side relevance ranking, and complete candidate counts without materializing every match in Python. The active session is excluded from the cross-session result lane; the latest still-active topic pointer from another authorized session can resolve a vague follow-up, subject to the existing 30-day expiry.
+- Companion prompt assembly now places cross-session caregiver dialogue in a dedicated historical-context digest (up to 16 messages within a 2,100-character budget). The longitudinal care projection passes up to 18 historical evidence rows through its prompt compactor, rather than six. Retrieval coverage reports candidate counts, search mode, truncation, and how many dialogue messages actually survived the final prompt budget.
 - Durable conversation storage is `ConversationSession` and `ConversationMessage` in `backend/app/models/collaboration.py`. `CompanionTurnLease` coordinates concurrent turns. `ConversationSession.dialogue_state_json` stores bounded, versioned dialogue state separate from the LCR: active topic pointer/status/timestamps, bounded topic history, pending clarification pointer/status, pending question IDs, and last-turn intent/decision metadata. It does not duplicate caregiver text or become care evidence.
 - Ordinary Companion messages remain conversation history. They do not directly become LCR facts. Separately governed proposals and caregiver review routes own any promotion path.
 
@@ -92,7 +94,21 @@ The provider boundary deliberately delegates Qwen transport to the existing audi
 - `backend/alembic/env.py`: registers the collaboration model for migration metadata.
 - Qwen-specific non-Companion extraction and specialist workflows retain the existing Qwen gateway rather than inheriting Companion provider selection.
 
-## 7. Material gaps before the assignment's acceptance standard
+## 7. Cross-session memory implementation increment — 2026-12-20
+
+The retrieval path has been expanded without changing the Living Care Record authority boundary:
+
+- `unified_lcr_retrieval.py` now retrieves up to 48 messages and keeps a separate caregiver-only lane. Assistant turns cannot displace caregiver messages. Relevant history is ranked before recent filler.
+- PostgreSQL performs indexed full-text candidate search and relevance ordering. Candidate counts are computed separately, so the application loads only the bounded top candidates while still reporting whether additional matches exist.
+- Search terms include deterministic care-language variants (for example, appetite/meal/lunch, mobility/walking, falls/slipping, hydration/drinking). Match-centered excerpts preserve a relevant phrase even when it occurs late in a long caregiver message.
+- The Companion route carries up to 24 prior caregiver turns into referential query construction, and vague follow-ups can reuse a still-active topic pointer from another same-person/same-caregiver session. Expired topics are not reused.
+- The model receives a compact, explicit historical-dialogue digest. Prior dialogue is labelled as historical context, not current instructions, care evidence, or an LCR record. Its message count is recorded after prompt-budget selection; dialogue message IDs are excluded from LCR provenance references.
+- Longitudinal care understanding now preserves up to 18 historical report candidates through the phase-four context builder. The final prompt renderer presents multiple dated reports instead of serializing the entire list into a 220-character field.
+- Regression coverage has been added for query windows beyond eight turns, prompt inclusion beyond six messages, long-message match excerpts, full-text stemming, active-session exclusion, stale cross-session topic expiry, relevance ranking, and non-evidentiary treatment.
+
+Verification is not yet complete: the source changes are on `main`, but the GitHub Actions and PostgreSQL migration runs must pass before this increment can be called verified. No Railway deployment was performed.
+
+## 8. Material gaps before the assignment's acceptance standard
 
 1. Execute the new provider and orchestration tests on main; fix failures before enabling provider selection in production.
 2. Run PostgreSQL migration validation for `20261216_03_conversation_dialogue_state` and exercise turn persistence, idempotent replay, and RLS/session isolation.
