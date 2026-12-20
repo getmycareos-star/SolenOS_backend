@@ -9,7 +9,7 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from fastapi import Request, Response
+from fastapi import HTTPException, Request, Response
 
 
 SESSION_COOKIE_NAME = "solenos_session"
@@ -111,3 +111,21 @@ def clear_session_cookie(response: Response, request: Request) -> None:
         httponly=True,
         samesite="lax",
     )
+
+
+
+def require_request_session_token(request: Request) -> str:
+    """Resolve bearer or browser-cookie identity with origin checks for cookies."""
+    token, authentication_source = request_session_token(request)
+    if token is None:
+        raise HTTPException(
+            status_code=401,
+            detail="A valid SolenOS session is required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if authentication_source == "cookie" and not cookie_request_origin_is_valid(request):
+        raise HTTPException(
+            status_code=403,
+            detail="The browser session request origin could not be verified.",
+        )
+    return token
