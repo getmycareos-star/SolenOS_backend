@@ -537,7 +537,9 @@
         "third_person_state_not_misattributed_to_caregiver",
         "hypothetical_or_superseded_past_not_promoted_as_current",
         "historical_recurrence_not_misrepresented_as_continuous_state",
-        "historical_dialogue_not_promoted_to_lcr_evidence"
+        "historical_dialogue_not_promoted_to_lcr_evidence",
+        "response_adaptation_uses_only_explicit_reports_and_preferences",
+        "information_need_is_not_misclassified_as_capacity_failure"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -671,7 +673,9 @@
         "backend/tests/test_companion_caregiver_context.py::test_care_identity_includes_evidence_separated_caregiver_understanding",
         "backend/tests/test_companion_caregiver_context.py::test_greeting_and_product_identity_never_receive_caregiver_understanding",
         "backend/tests/test_caregiver_continuity_memory.py::test_qualified_self_doubt_is_not_misread_as_a_positive_emotional_assertion",
-        "backend/tests/test_caregiver_continuity_memory.py::test_explicit_sleep_disruption_variants_are_recognized"
+        "backend/tests/test_caregiver_continuity_memory.py::test_explicit_sleep_disruption_variants_are_recognized",
+        "backend/tests/test_caregiver_understanding.py::test_information_need_adapts_explanation_without_misclassifying_capacity",
+        "backend/tests/test_caregiver_understanding.py::test_explicit_reduced_interaction_preference_is_preserved_without_capacity_report"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -988,6 +992,13 @@
         ],
         "historical_dialogue_not_promoted_to_lcr_evidence": [
           "backend/tests/test_companion_conversation_memory.py::test_prompt_includes_repeated_explicit_caregiver_themes_with_historical_limits"
+        ],
+        "response_adaptation_uses_only_explicit_reports_and_preferences": [
+          "backend/tests/test_caregiver_understanding.py::test_explicit_reduced_interaction_preference_is_preserved_without_capacity_report",
+          "backend/tests/test_caregiver_understanding.py::test_understanding_keeps_structured_capacity_and_dialogue_as_separate_sources"
+        ],
+        "information_need_is_not_misclassified_as_capacity_failure": [
+          "backend/tests/test_caregiver_understanding.py::test_information_need_adapts_explanation_without_misclassifying_capacity"
         ]
       },
       "uncovered_failure_modes": []
