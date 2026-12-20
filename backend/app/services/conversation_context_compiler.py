@@ -67,12 +67,31 @@ def compile_conversation_context(
         f"Retrieval coverage: {receipt_text}\n"
     )
     if len(header) > max_chars - 200:
+        conversation_coverage = receipt.get("conversation_history")
+        archive_coverage = (
+            conversation_coverage.get("archive_coverage")
+            if isinstance(conversation_coverage, dict)
+            and isinstance(conversation_coverage.get("archive_coverage"), dict)
+            else {}
+        )
         compact_receipt = {
             "retrieval": str(receipt["retrieval_completeness"])[:24],
             "restriction": str(receipt["answer_restriction"])[:24],
             "truncated": receipt["context_truncated_before_compilation"],
             "missing_required": len(receipt["missing_required_sources"]),
             "failed": len(receipt["failed_sources"]),
+            "conversation_history": {
+                "status": str(conversation_coverage.get("status") or "unknown")[:16],
+                "candidate_count": conversation_coverage.get("candidate_count"),
+                "retrieved_count": conversation_coverage.get("retrieved_count"),
+                "candidate_scan_complete": conversation_coverage.get("candidate_scan_complete"),
+                "has_more": conversation_coverage.get("has_more"),
+                "selected_for_context_assembly": conversation_coverage.get("selected_for_context_assembly"),
+                "archive_complete": archive_coverage.get("complete"),
+                "archive_has_more": archive_coverage.get("has_more"),
+                "archive_pages_fetched": archive_coverage.get("pages_fetched"),
+                "archive_page_limit_reached": archive_coverage.get("page_limit_reached"),
+            } if isinstance(conversation_coverage, dict) and conversation_coverage else None,
         }
         receipt_text = json.dumps(compact_receipt, ensure_ascii=False, separators=(",", ":"), default=str)
         prefix = "Question: "
