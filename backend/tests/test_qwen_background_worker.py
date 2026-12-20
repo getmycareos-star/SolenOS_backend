@@ -160,7 +160,7 @@ def test_worker_discards_result_when_caregiver_access_is_revoked_during_inferenc
     caller_thread_id = threading.get_ident()
     access_revoked = False
 
-    def require_permission(db, person_id, caregiver_id, permission):
+    def require_permission(db, person_id, caregiver_id, permission, request_id=None):
         assert person_id == "person-test"
         assert caregiver_id == "caregiver-test"
         assert permission == "view_lcr"
