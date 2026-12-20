@@ -3830,6 +3830,12 @@ def _collect_full_lcr_context_pages(
             "caregiver_returned_count": int(dialogue_source.get("caregiver_returned_count") or 0),
             "caregiver_has_more": dialogue_source.get("caregiver_has_more") is True,
             "caregiver_candidate_scan_complete": dialogue_source.get("caregiver_candidate_scan_complete") is True,
+            "caregiver_complete": bool(
+                dialogue_source.get("caregiver_candidate_scan_complete") is True
+                and not dialogue_source.get("caregiver_has_more")
+                and int(dialogue_source.get("caregiver_returned_count") or 0)
+                    >= int(dialogue_source.get("caregiver_candidate_count") or 0)
+            ),
         }
     merged["retrieval_contract"] = {
         **merged.get("retrieval_contract", {}),
@@ -4179,7 +4185,12 @@ def _humanize_model_context_line(line: str) -> str:
         )
         rendered = [header]
         archive_coverage = record.get("archive_coverage") if isinstance(record.get("archive_coverage"), dict) else {}
-        if archive_coverage.get("has_more") or archive_coverage.get("complete") is False:
+        if (
+            archive_coverage.get("has_more")
+            or archive_coverage.get("caregiver_has_more")
+            or archive_coverage.get("complete") is False
+            or archive_coverage.get("caregiver_complete") is False
+        ):
             rendered.append(
                 "Archive coverage is partial: additional matching caregiver messages were not included. "
                 "Do not infer that an event or topic was absent because it is not shown here."
