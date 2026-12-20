@@ -64,7 +64,7 @@ def _identity(request: Request, db: Session) -> tuple[str, str]:
     return str(session.person_id), str(session.caregiver_id)
 
 
-def _verified_content(upload: EvidenceUpload, expected_person_id: str | None = None) -> bytes:
+def _verified_content(upload: EvidenceUpload, expected_person_id: str) -> bytes:
     """Verify the persisted original before both first extraction and cached retries."""
     try:
         return read_document_binary(upload, expected_person_id=expected_person_id)
@@ -479,7 +479,10 @@ def _extract(
     retry_only_pages: set[int] | None = None,
     previous_source_text: str | None = None,
 ) -> tuple[str, str]:
-    content = _verified_content(upload, evidence.person_id if evidence is not None else None) if content is None else content
+    if content is None:
+        if evidence is None or not evidence.person_id:
+            raise HTTPException(status_code=500, detail="Document extraction has no verified care-recipient scope")
+        content = _verified_content(upload, str(evidence.person_id))
     mime = (upload.mime_type or "").split(";", 1)[0].lower()
     filename = (upload.filename or "").lower()
     if mime == "application/pdf" or filename.endswith(".pdf"):
