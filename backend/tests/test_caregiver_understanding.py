@@ -57,6 +57,7 @@ def test_understanding_keeps_structured_capacity_and_dialogue_as_separate_source
     assert result["caregiving_demand_reconciliation"]["responsibility_gaps_or_rejections"] == 2
     assert result["historical_dialogue_patterns"]["themes"][0]["theme"] == "low_capacity"
     assert result["historical_dialogue_patterns"]["current_state_established"] is False
+    assert result["historical_dialogue_patterns"]["status"] == "separate_context_channel"
     assert result["composite_wellbeing_score"] is None
     assert result["lcr_write"] is False
 
