@@ -777,6 +777,10 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
                 }],
                 "status": "multi_domain_change_window_candidate",
                 "direction": "not_established",
+                "direction_sequence": [
+                    {"event_day": "2026-12-01", "reported_directions": ["improvement"]},
+                    {"event_day": "2026-12-02", "reported_directions": ["worsening"]},
+                ],
                 "relationship_established": False,
                 "causation_established": False,
                 "interpretation_limit": "Temporal co-occurrence does not establish causation.",
@@ -803,6 +807,10 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
     ]
     assert record["documented_value_change_candidates"][0]["earlier_record_ids"] == ["assertion-appetite-1"]
     assert record["multi_day_trajectory_candidates"][0]["direction"] == "not_established"
+    assert record["multi_day_trajectory_candidates"][0]["direction_sequence"] == [
+        {"event_day": "2026-12-01", "reported_directions": ["improvement"]},
+        {"event_day": "2026-12-02", "reported_directions": ["worsening"]},
+    ]
     assert record["multi_day_trajectory_candidates"][0]["event_day_span"] == 2
     assert record["multi_day_trajectory_candidates"][0]["maximum_adjacent_gap_days"] == 14
     assert record["multi_day_trajectory_candidates"][0]["maximum_window_span_days"] == 90
