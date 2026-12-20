@@ -11042,6 +11042,10 @@ async def companion_message(
         # The durable topic pointer survives long gaps and history-window
         # truncation. Resolve it only inside this authenticated session/person/
         # caregiver scope; it remains conversational context, never LCR evidence.
+        is_referential_follow_up = (
+            turn_intent.category == "follow_up"
+            or is_vague_longitudinal_recall_request(user_text)
+        )
         active_topic_id = dialogue_state.get("active_topic_message_id")
         active_topic = next(
             (
@@ -11050,7 +11054,7 @@ async def companion_message(
             ),
             None,
         )
-        if turn_intent.category == "follow_up" and active_topic_id and active_topic is None:
+        if is_referential_follow_up and active_topic_id and active_topic is None:
             active_topic = db.query(ConversationMessage).join(
                 ConversationSession,
                 ConversationMessage.session_id == ConversationSession.id,
@@ -11063,7 +11067,7 @@ async def companion_message(
             ).first()
             if active_topic is not None:
                 prior_messages = [active_topic, *prior_messages[:MAX_COMPANION_PRIOR_QUERY_MESSAGES - 1]]
-        if turn_intent.category == "follow_up" and active_topic is None:
+        if is_referential_follow_up and active_topic is None:
             # A new Companion session has no local topic pointer. Reuse the
             # latest still-active topic from another session belonging to this
             # same caregiver and recipient, subject to the existing 30-day
@@ -11085,7 +11089,7 @@ async def companion_message(
         # Pin the last distinct user topic for referential follow-ups even when
         # it falls outside the ordinary recent-message window. Assistant text
         # is never used as a retrieval query or care evidence.
-        if turn_intent.category == "follow_up" and active_topic is not None:
+        if is_referential_follow_up and active_topic is not None:
             active_topic_text = (active_topic.content or "").strip()[:500]
             if active_topic_text and active_topic_text.casefold() not in retrieval_query.casefold():
                 retrieval_query = (retrieval_query + " " + active_topic_text).strip()
