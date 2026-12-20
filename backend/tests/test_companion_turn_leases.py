@@ -2,15 +2,16 @@
 import ast
 import asyncio
 import inspect
+import time
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 
-from app.api.collaboration import (
-    _acquire_companion_turn_lease,
-    _release_companion_turn_leases,
-)
+from app.services import conversation_lifecycle as lifecycle
+
+_acquire_companion_turn_lease = lifecycle.acquire_companion_turn_lease
+_release_companion_turn_leases = lifecycle.release_companion_turn_leases
 
 
 class _Result:
@@ -86,12 +87,12 @@ def test_turn_lease_conflict_retries_then_returns_conflict(monkeypatch):
     db = _Postgres([None, None, None])
     request = _request()
     ticks = iter([0.0, 2.0, 4.0, 6.0])
-    monkeypatch.setattr("app.api.collaboration._monotonic", lambda: next(ticks))
+    monkeypatch.setattr(time, "monotonic", lambda: next(ticks))
 
     async def no_wait(_seconds):
         return None
 
-    monkeypatch.setattr("app.api.collaboration.asyncio.sleep", no_wait)
+    monkeypatch.setattr(asyncio, "sleep", no_wait)
     with pytest.raises(HTTPException) as raised:
         asyncio.run(
             _acquire_companion_turn_lease(
@@ -149,14 +150,14 @@ def test_turn_lease_wait_is_clipped_to_remaining_companion_request_budget(monkey
     request = _request()
     # 16.5 seconds have elapsed: the four-second response reserve leaves
     # 1.5 seconds for lease acquisition, not the old 360-second default.
-    monkeypatch.setattr(collaboration._time, "perf_counter", lambda: 16.5)
+    monkeypatch.setattr(time, "perf_counter", lambda: 16.5)
     ticks = iter([100.0, 101.8])
-    monkeypatch.setattr(collaboration, "_monotonic", lambda: next(ticks))
+    monkeypatch.setattr(time, "monotonic", lambda: next(ticks))
 
     async def no_wait(_seconds):
         return None
 
-    monkeypatch.setattr("app.api.collaboration.asyncio.sleep", no_wait)
+    monkeypatch.setattr(asyncio, "sleep", no_wait)
     with pytest.raises(HTTPException) as raised:
         asyncio.run(
             _acquire_companion_turn_lease(
@@ -198,7 +199,7 @@ def test_companion_route_passes_original_deadline_to_both_turn_lease_acquisition
         node for node in ast.walk(tree)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
-        and node.func.id == "_acquire_companion_turn_lease"
+        and node.func.id == "acquire_companion_turn_lease"
     ]
 
     assert len(calls) == 2
