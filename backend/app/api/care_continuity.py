@@ -8230,9 +8230,14 @@ def list_resource(
         promoted_column = table.c.get("is_promoted_to_shared")
 
         profile_id = None
-        profiles_table = _table(db, "caregiver_profiles")
+        profiles_table = (
+            _table(db, "caregiver_profiles")
+            if inspect(db.connection()).has_table("caregiver_profiles")
+            else None
+        )
         if (
             owner_column is not None
+            and profiles_table is not None
             and {"id", "person_id", "session_caregiver_id"}.issubset(profiles_table.c.keys())
         ):
             profile_id = db.execute(
@@ -8288,9 +8293,14 @@ def list_resource(
         owner_column = table.c.get("caregiver_id")
         reported_by_column = table.c.get("reported_by_caregiver_id")
         profile_id = None
-        profiles_table = _table(db, "caregiver_profiles")
+        profiles_table = (
+            _table(db, "caregiver_profiles")
+            if inspect(db.connection()).has_table("caregiver_profiles")
+            else None
+        )
         if (
             owner_column is not None
+            and profiles_table is not None
             and {"id", "person_id", "session_caregiver_id"}.issubset(profiles_table.c.keys())
         ):
             profile_id = db.execute(
