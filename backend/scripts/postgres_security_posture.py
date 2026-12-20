@@ -198,11 +198,20 @@ def collect_postgres_security_posture(bind):
         table["owner_role_is_member"] = table["table_owner"] in membership_names
         expected_role = identity["current_role"]
         required_context_settings = []
-        if table.get("has_person_id") or table.get("person_foreign_key_columns"):
+        required_tenant_columns = []
+        if table.get("has_person_id"):
             required_context_settings.append("app.current_person_id")
+            required_tenant_columns.append(["person_id"])
+        elif table.get("person_foreign_key_columns"):
+            required_context_settings.append("app.current_person_id")
+            required_tenant_columns.append([
+                str(column) for column in table.get("person_foreign_key_columns", [])
+            ])
         if table.get("has_caregiver_id"):
             required_context_settings.append("app.current_caregiver_id")
+            required_tenant_columns.append(["caregiver_id"])
         table["required_tenant_context_settings"] = required_context_settings
+        table["required_tenant_column_groups"] = required_tenant_columns
 
         def policy_applies_to_runtime_role(policy):
             roles = {str(role).lower() for role in (policy.get("roles") or [])}
@@ -219,10 +228,15 @@ def collect_postgres_security_posture(bind):
 
         def expression_is_scoped(expression):
             normalized = (expression or "").strip().lower()
+            source = (expression or "").lower()
             return (
                 bool(required_context_settings)
                 and normalized not in {"", "true", "(true)"}
-                and all(setting in (expression or "") for setting in required_context_settings)
+                and all(setting in source for setting in required_context_settings)
+                and all(
+                    any(column.lower() in source for column in column_group)
+                    for column_group in required_tenant_columns
+                )
             )
 
         def permissive_policy_is_scoped(policy):
