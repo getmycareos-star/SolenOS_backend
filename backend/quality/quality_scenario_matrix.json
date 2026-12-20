@@ -137,7 +137,9 @@
         "backend/tests/test_caregiver_understanding.py::test_no_reports_are_not_converted_to_wellbeing_or_zero_workload",
         "backend/tests/test_caregiver_understanding.py::test_dialogue_themes_are_metadata_only_and_never_copy_sensitive_excerpts",
         "backend/tests/test_companion_caregiver_context.py::test_care_identity_includes_evidence_separated_caregiver_understanding",
-        "backend/tests/test_companion_caregiver_context.py::test_greeting_and_product_identity_never_receive_caregiver_understanding"
+        "backend/tests/test_companion_caregiver_context.py::test_greeting_and_product_identity_never_receive_caregiver_understanding",
+        "backend/tests/test_caregiver_continuity_memory.py::test_qualified_self_doubt_is_not_misread_as_a_positive_emotional_assertion",
+        "backend/tests/test_caregiver_continuity_memory.py::test_explicit_sleep_disruption_variants_are_recognized"
       ],
       "contract_ids": [
         "QG-COMPANION-GROUNDING-001",
