@@ -158,3 +158,33 @@ def test_context_compiler_marks_empty_candidate_set_separately():
     assert "No matching authorized care-record context was retrieved." in result.rendered_text
     assert result.manifest["no_candidate_context"] is True
     assert result.manifest["all_candidates_omitted"] is False
+
+def test_context_compiler_bounds_extremely_long_question_and_preserves_coverage_state():
+    result = compile_conversation_context(
+        caregiver_message="What changed? " * 5000,
+        retrieval_coverage={
+            "retrieval_completeness": "partial",
+            "missing_required_sources": ["appointments", "documents"],
+            "failed_sources": ["documents"],
+        },
+        evidence_lines=["Caregiver-reported sleep change; event date unknown."],
+        max_chars=900,
+    )
+    assert len(result.rendered_text) <= 900
+    assert result.manifest["caregiver_question_truncated"] is True
+    assert result.manifest["caregiver_question_original_chars"] > 900
+    assert "retrieval_completeness" in result.rendered_text
+    assert "partial" in result.rendered_text
+
+
+def test_context_compiler_minimum_budget_keeps_truthful_omission_notice():
+    result = compile_conversation_context(
+        caregiver_message="Question",
+        retrieval_coverage={"retrieval_completeness": "partial", "context_truncated": True},
+        evidence_lines=["OVERSIZED-" + ("x" * 5000)],
+        max_chars=512,
+    )
+    assert len(result.rendered_text) <= 512
+    assert "Matching authorized care context was retrieved" in result.rendered_text
+    assert "Some candidate context was omitted" in result.rendered_text
+    assert result.manifest["all_candidates_omitted"] is True
