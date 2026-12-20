@@ -15,18 +15,20 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    if bind.dialect.name != "postgresql":
-        raise RuntimeError("Companion dialogue search indexes require PostgreSQL.")
+    dialect_name = bind.dialect.name
+    if dialect_name not in {"postgresql", "sqlite"}:
+        raise RuntimeError("Companion dialogue search supports PostgreSQL production and SQLite local tests only.")
 
     inspector = sa.inspect(bind)
     if not inspector.has_table("conversation_messages") or not inspector.has_table("conversation_sessions"):
         raise RuntimeError("Conversation tables are required before dialogue search can be indexed.")
 
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS ix_conversation_messages_content_fts
-        ON conversation_messages
-        USING GIN (to_tsvector('english'::regconfig, coalesce(content, ''::text)))
-    """)
+    if dialect_name == "postgresql":
+        op.execute("""
+            CREATE INDEX IF NOT EXISTS ix_conversation_messages_content_fts
+            ON conversation_messages
+            USING GIN (to_tsvector('english'::regconfig, coalesce(content, ''::text)))
+        """)
     op.execute("""
         CREATE INDEX IF NOT EXISTS ix_conversation_messages_session_role_created
         ON conversation_messages (session_id, role, created_at DESC, id DESC)
@@ -37,18 +39,18 @@ def upgrade() -> None:
     """)
 
     indexes = {item["name"] for item in sa.inspect(bind).get_indexes("conversation_messages")}
-    required = {
-        "ix_conversation_messages_content_fts",
-        "ix_conversation_messages_session_role_created",
-    }
+    required = {"ix_conversation_messages_session_role_created"}
+    if dialect_name == "postgresql":
+        required.add("ix_conversation_messages_content_fts")
     if not required.issubset(indexes):
         raise RuntimeError("One or more Companion dialogue retrieval indexes were not created.")
 
 
 def downgrade() -> None:
     bind = op.get_bind()
-    if bind.dialect.name != "postgresql":
+    if bind.dialect.name not in {"postgresql", "sqlite"}:
         return
     op.execute("DROP INDEX IF EXISTS ix_conversation_sessions_person_caregiver")
     op.execute("DROP INDEX IF EXISTS ix_conversation_messages_session_role_created")
-    op.execute("DROP INDEX IF EXISTS ix_conversation_messages_content_fts")
+    if bind.dialect.name == "postgresql":
+        op.execute("DROP INDEX IF EXISTS ix_conversation_messages_content_fts")
