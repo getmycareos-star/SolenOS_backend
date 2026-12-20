@@ -1836,6 +1836,18 @@ def test_trajectory_direction_requires_explicit_wording_on_multiple_event_days()
 
     mixed = project("Mum is getting worse.", "She is getting better.")
     assert mixed["direction"] == "mixed_or_uncertain"
+    assert mixed["direction_basis"] == "explicit_direction_changed_over_time"
+    assert mixed["direction_sequence"] == [
+        {"event_day": "2026-12-01", "reported_directions": ["worsening"]},
+        {"event_day": "2026-12-02", "reported_directions": ["improvement"]},
+    ]
+
+    improved_then_worsened = project("Mum is getting better.", "She is getting worse.")
+    assert improved_then_worsened["direction_basis"] == "explicit_direction_changed_over_time"
+    assert improved_then_worsened["direction_sequence"] == [
+        {"event_day": "2026-12-01", "reported_directions": ["improvement"]},
+        {"event_day": "2026-12-02", "reported_directions": ["worsening"]},
+    ]
 
     negated = project("Mum is not getting worse.", "She is not improving.")
     assert negated["direction"] == "not_established"
