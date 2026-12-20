@@ -85,6 +85,31 @@ def test_negated_self_report_is_not_counted_as_current_theme():
     assert result["themes"] == []
 
 
+def test_negated_or_past_first_mention_does_not_hide_later_current_self_report():
+    messages = [
+        {
+            "id": "mixed-1",
+            "session_id": "mixed-session-1",
+            "role": "user",
+            "content": "I don't think I'm exhausted, but I am overwhelmed.",
+            "recorded_at": "2026-12-01T09:00:00+00:00",
+        },
+        {
+            "id": "mixed-2",
+            "session_id": "mixed-session-2",
+            "role": "user",
+            "content": "I used to feel overwhelmed, but I am exhausted now.",
+            "recorded_at": "2026-12-03T09:00:00+00:00",
+        },
+    ]
+
+    result = summarize_repeated_caregiver_themes(messages)
+    themes = {item["theme"]: item for item in result["themes"]}
+
+    assert themes["low_capacity"]["report_count"] == 2
+    assert themes["low_capacity"]["distinct_session_count"] == 2
+
+
 def test_third_person_care_recipient_state_is_not_caregiver_state():
     result = summarize_repeated_caregiver_themes([
         message("m1", "s1", "Dad is exhausted and overwhelmed.", "2026-12-01T09:00:00Z"),
