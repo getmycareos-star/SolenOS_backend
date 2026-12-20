@@ -203,20 +203,53 @@ def collect_postgres_security_posture(bind):
         if table.get("has_caregiver_id"):
             required_context_settings.append("app.current_caregiver_id")
         table["required_tenant_context_settings"] = required_context_settings
-        table["has_tenant_context_policy_signal"] = any(
-            expected_role in policy.get("roles", [])
-            and policy.get("command") in {"ALL", "SELECT", "INSERT", "UPDATE", "DELETE"}
-            and all(
-                setting in (
-                    (policy.get("using_expression") or "") + " "
-                    + (policy.get("check_expression") or "")
-                )
-                for setting in required_context_settings
+
+        def policy_applies_to_runtime_role(policy):
+            roles = {str(role).lower() for role in (policy.get("roles") or [])}
+            return expected_role.lower() in roles or "public" in roles
+
+        applicable_policies = [
+            policy for policy in table["policies"]
+            if policy_applies_to_runtime_role(policy)
+        ]
+        permissive_policies = [
+            policy for policy in applicable_policies
+            if str(policy.get("permissive", "PERMISSIVE")).upper() == "PERMISSIVE"
+        ]
+
+        def expression_is_scoped(expression):
+            normalized = (expression or "").strip().lower()
+            return (
+                bool(required_context_settings)
+                and normalized not in {"", "true", "(true)"}
+                and all(setting in (expression or "") for setting in required_context_settings)
             )
-            and bool(required_context_settings)
-            and (policy.get("using_expression") or "").strip().lower() not in {"true", "(true)"}
-            and (policy.get("check_expression") or "").strip().lower() not in {"true", "(true)"}
-            for policy in table["policies"]
+
+        def permissive_policy_is_scoped(policy):
+            command = str(policy.get("command") or "").upper()
+            if command not in {"ALL", "SELECT", "INSERT", "UPDATE", "DELETE"}:
+                return False
+            if command in {"ALL", "SELECT", "UPDATE", "DELETE"}:
+                if not expression_is_scoped(policy.get("using_expression")):
+                    return False
+            if command in {"ALL", "INSERT", "UPDATE"}:
+                if not expression_is_scoped(policy.get("check_expression")):
+                    return False
+            return True
+
+        # PostgreSQL OR-combines permissive policies. One broad permissive
+        # policy can defeat a second correctly scoped permissive policy.
+        # Require every permissive policy applying to this role to carry the
+        # appropriate USING/WITH CHECK scope signal for its command.
+        table["applicable_policy_count"] = len(applicable_policies)
+        table["permissive_policy_count"] = len(permissive_policies)
+        table["has_unscoped_permissive_policy"] = any(
+            not permissive_policy_is_scoped(policy)
+            for policy in permissive_policies
+        )
+        table["has_tenant_context_policy_signal"] = (
+            bool(permissive_policies)
+            and not table["has_unscoped_permissive_policy"]
         )
 
     unsafe_role_flags = any(identity[key] for key in (
@@ -298,7 +331,7 @@ def collect_postgres_security_posture(bind):
         "database_tables": tables,
         "tenant_table_count": len(tenant_tables),
         "tenant_inventory_basis": ["person_id_column", "caregiver_id_column", "foreign_key_to_public.persons"],
-        "tenant_inventory_is_conservative_candidate_set": True,
+        "tenant_inventory_is_conservative_candidate_set": True,\n        "rls_coverage_assessment": "static policy-shape signal only; PostgreSQL expression semantics and real-role bypass behavior require integration verification",
         "tenant_tables_owned_by_current_role": [
             table for table in tenant_tables if table["owner_is_current_role"]
         ],
