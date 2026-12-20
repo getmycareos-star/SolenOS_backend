@@ -543,3 +543,35 @@ def test_durable_active_topic_is_prioritized_before_recent_query_terms():
     assert lines[1].startswith("The caregiver previously discussed repeated nighttime wandering")
     assert "transport" in prioritized
     assert "shopping" in prioritized
+
+
+
+def test_dialogue_digest_discloses_incomplete_archive_coverage():
+    line, count = _build_companion_conversation_context_line(
+        [{
+            "id": "partial-archive-message",
+            "session_id": "archive-session",
+            "role": "user",
+            "content": "The caregiver previously described repeated nighttime waking.",
+            "recorded_at": "2026-12-01T09:00:00+00:00",
+            "retrieval_score": 10,
+            "matched_query_terms": ["nighttime", "waking"],
+            "matched_expansion_terms": [],
+        }],
+        retrieval_metadata={
+            "candidate_count": 110,
+            "returned_count": 96,
+            "candidate_scan_complete": True,
+            "has_more": True,
+            "caregiver_candidate_count": 110,
+            "caregiver_returned_count": 96,
+            "caregiver_has_more": True,
+        },
+    )
+
+    assert count == 1
+    payload = json.loads(line[line.index("{"):])
+    assert payload["record"]["archive_coverage"]["has_more"] is True
+    rendered = _humanize_model_context_line(line)
+    assert "Archive coverage is partial" in rendered
+    assert "Do not infer that an event or topic was absent" in rendered
