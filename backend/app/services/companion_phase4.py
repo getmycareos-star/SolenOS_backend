@@ -1910,7 +1910,7 @@ def build_longitudinal_care_context_line(
     trajectories = compact_rows(
         historical.get("trajectory_candidates"), 3,
         (
-            "status", "direction", "direction_basis", "direction_sequence", "directional_event_day_count",
+            "status", "direction", "direction_basis", "direction_sequence", "direction_sequence_count", "direction_sequence_truncated", "directional_event_day_count",
             "direction_evidence_record_count", "start_event_day", "end_event_day",
             "event_day_span", "maximum_adjacent_gap_days", "maximum_window_span_days",
             "distinct_event_days", "distinct_attributes",
