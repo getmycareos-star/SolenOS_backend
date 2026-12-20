@@ -55,11 +55,11 @@ def cookie_request_origin_is_valid(request: Request) -> bool:
         if not is_trusted_browser_origin(origin):
             return False
     else:
-        # Browser fetches from the same origin carry Fetch Metadata even when
-        # a safe GET omits Origin. Do not accept cookie auth from ambiguous or
-        # cross-site contexts with no trustworthy origin signal.
+        # SameSite=Lax keeps cookies off cross-site subresource requests. Safe
+        # reads may omit both Origin and Fetch Metadata in some browsers; reject
+        # an explicit cross-site signal, but require Origin for every mutation.
         fetch_site = request.headers.get("sec-fetch-site", "").lower()
-        if fetch_site not in {"same-origin", "same-site"}:
+        if fetch_site == "cross-site":
             return False
 
     if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
