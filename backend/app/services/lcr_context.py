@@ -670,7 +670,7 @@ _CURATED_TERM_EXPANSIONS: dict[str, tuple[str, ...]] = {
     "fall": ("fell", "slipped", "injury"),
     "fell": ("fall", "slipped", "injury"),
     "eating": ("food", "meal", "appetite", "intake"),
-    "appetite": ("eating", "food", "meal", "meals", "intake"),
+    "appetite": ("eating", "food", "meal", "meals", "intake", "breakfast", "lunch", "dinner", "supper"),
     "food": ("eating", "appetite", "meal", "meals", "intake"),
     "meal": ("meals", "food", "eating", "appetite", "intake"),
     "meals": ("meal", "food", "eating", "appetite", "intake"),
