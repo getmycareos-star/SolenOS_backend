@@ -571,8 +571,18 @@ def _daily_capture_candidate_source_text(
 def _require_worker_permission_or_cancel(db, job: QwenBackgroundJob, permission: str, lease_state: dict) -> bool:
     """Revalidate a queued job's authority and cancel it after membership revocation."""
     try:
+        try:
+            job_context = json.loads(job.context_text or "{}")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            job_context = {}
+        originating_request_id = (
+            str(job_context.get("originating_request_id"))
+            if isinstance(job_context, dict) and job_context.get("originating_request_id")
+            else None
+        )
         require_caregiver_permission(
-            db, str(job.person_id), str(job.caregiver_id), permission
+            db, str(job.person_id), str(job.caregiver_id), permission,
+            request_id=originating_request_id,
         )
         return True
     except HTTPException as exc:
@@ -1591,6 +1601,10 @@ async def process_one_qwen_job(job_id: str | None = None) -> bool:
         # It creates source-bound CaptureAnalysis candidates only; it never
         # creates LCR assertions or a QwenModelOutput.
         if job.workflow == "document_intake":
+            if not _require_worker_permission_or_cancel(
+                db, job, "view_documents", lease_state
+            ):
+                return True
             evidence_ids = json.loads(job.evidence_ids_json or "[]")
             if not isinstance(evidence_ids, list) or not evidence_ids or len(evidence_ids) > 10:
                 raise ValueError("document_intake_evidence_scope_invalid")
@@ -1615,6 +1629,10 @@ async def process_one_qwen_job(job_id: str | None = None) -> bool:
                     db.rollback()
                     return True
                 db.rollback()
+                if not _require_worker_permission_or_cancel(
+                    db, current_job, "view_documents", lease_state
+                ):
+                    return True
                 extraction, intelligence = await asyncio.to_thread(
                     _process_document_evidence,
                     evidence_id,
@@ -1635,6 +1653,10 @@ async def process_one_qwen_job(job_id: str | None = None) -> bool:
                     or not _qwen_job_lease_matches(current_job, lease_state)
                 ):
                     db.rollback()
+                    return True
+                if not _require_worker_permission_or_cancel(
+                    db, current_job, "view_documents", lease_state
+                ):
                     return True
                 job = current_job
                 completed.append({
