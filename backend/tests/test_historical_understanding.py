@@ -1843,7 +1843,9 @@ def test_trajectory_direction_requires_explicit_wording_on_multiple_event_days()
         "She has not yet improved.",
         "She is not back to her usual self.",
     ):
-        assert project(phrase, "Her appetite was recorded today.")[ "direction" ] == "not_established", phrase
+        candidate = project(phrase, "Her appetite was recorded today.")
+        assert candidate["direction"] == "not_established", phrase
+        assert candidate["directional_event_day_count"] == 0, phrase
 
 
 def test_authenticated_trajectory_projection_excludes_other_people_before_candidate_limits():
