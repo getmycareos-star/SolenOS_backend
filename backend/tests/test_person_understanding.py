@@ -2641,6 +2641,13 @@ def test_person_understanding_integrates_same_person_longitudinal_trajectory_can
     assert trajectory["candidates"][0]["relationship_established"] is False
     assert trajectory["candidates"][0]["causation_established"] is False
     assert "another-person" not in str(trajectory)
+    trajectory_quality = projection["quality"]["trajectory_projection"]
+    assert trajectory_quality["status"] == "complete"
+    assert trajectory_quality["authenticated_subject_scope_applied"] is True
+    assert trajectory_quality["out_of_scope_candidates_excluded"] == 1
+    assert trajectory_quality["source_truth_independently_verified"] is False
+    assert trajectory_quality["clinical_accuracy_validated"] is False
+    assert trajectory_quality["causation_assessed"] is False
 
 
 def test_trajectory_completeness_is_not_downgraded_by_unrelated_evidence_projection_truncation():
