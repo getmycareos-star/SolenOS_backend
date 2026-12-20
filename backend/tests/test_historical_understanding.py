@@ -1460,6 +1460,7 @@ def test_multi_day_trajectory_groups_same_subject_records_and_keeps_direction_un
             "subject_type": "person", "subject_id": "person-a",
             "occurred_at": "2026-12-02T12:00:00+00:00", "occurred_at_precision": "exact",
             "recorded_at": "2026-12-02T13:00:00+00:00",
+            "reported_by": "another-private-caregiver-account-id",
         },
         {
             "id": "mobility-other-person", "event_type": "mobility", "status": "recorded",
@@ -1487,7 +1488,11 @@ def test_multi_day_trajectory_groups_same_subject_records_and_keeps_direction_un
     assert trajectory["relationship_established"] is False
     assert trajectory["causation_established"] is False
     assert trajectory["supporting_records"][0]["reporter_attributed"] is True
+    assert [item["reporter_label"] for item in trajectory["supporting_records"]] == [
+        "Caregiver 1", "Caregiver 2",
+    ]
     assert "private-caregiver-account-id" not in str(trajectory)
+    assert "another-private-caregiver-account-id" not in str(trajectory)
 
 
 
