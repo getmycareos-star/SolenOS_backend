@@ -510,8 +510,8 @@ def test_retrieval_query_prioritizes_newest_prior_caregiver_topics():
     lines = query.splitlines()
 
     assert lines[0] == "What about that?"
-    assert lines[1].startswith("Older topic 1:")
-    assert lines[-1].startswith("Older topic 20:")
+    assert lines[1].startswith("Older topic 20:")
+    assert lines[-1].startswith("Older topic 1:")
 
 
 def test_durable_active_topic_is_prioritized_before_recent_query_terms():
