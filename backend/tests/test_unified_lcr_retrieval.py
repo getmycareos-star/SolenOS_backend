@@ -870,6 +870,12 @@ def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
         assert merged_source["returned_count"] == 110
         assert merged_source["caregiver_returned_count"] == 110
         assert merged_source["archive_coverage"]["complete"] is True
+        assert "active-session-history-message" not in {
+            item["id"] for item in merged_source["caregiver_items"]
+        }
+        assert "late-arriving-history-message" not in {
+            item["id"] for item in merged_source["caregiver_items"]
+        }
         assert len({item["id"] for item in merged_source["caregiver_items"]}) == 110
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
