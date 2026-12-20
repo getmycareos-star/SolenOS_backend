@@ -134,3 +134,27 @@ def test_context_compiler_skips_oversized_candidate_and_keeps_later_fitting_evid
     assert result.manifest["selected_line_count"] == 2
     assert result.manifest["omitted_line_count"] == 1
     assert result.rendered_text.index(later_one) < result.rendered_text.index(later_two)
+
+def test_context_compiler_distinguishes_retrieved_but_omitted_from_no_matches():
+    result = compile_conversation_context(
+        caregiver_message="What changed?",
+        retrieval_coverage={"retrieval_completeness": "complete"},
+        evidence_lines=["OVERSIZED-" + ("detail " * 500)],
+        max_chars=900,
+    )
+    assert "Matching authorized care context was retrieved" in result.rendered_text
+    assert "No matching authorized care-record context was retrieved." not in result.rendered_text
+    assert result.manifest["all_candidates_omitted"] is True
+    assert result.manifest["no_candidate_context"] is False
+
+
+def test_context_compiler_marks_empty_candidate_set_separately():
+    result = compile_conversation_context(
+        caregiver_message="Was there an appointment?",
+        retrieval_coverage={"retrieval_completeness": "complete"},
+        evidence_lines=[],
+        max_chars=900,
+    )
+    assert "No matching authorized care-record context was retrieved." in result.rendered_text
+    assert result.manifest["no_candidate_context"] is True
+    assert result.manifest["all_candidates_omitted"] is False

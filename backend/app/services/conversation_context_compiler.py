@@ -87,7 +87,10 @@ def compile_conversation_context(
     )
     empty_context_notice = "No matching authorized care-record context was retrieved."
     if normalized_lines:
-        reserve_notice = len(truncation_notice)
+        reserve_notice = len(
+            "Matching authorized care context was retrieved, but none of its candidate lines "
+            "fit within the available context budget."
+        ) + len(truncation_notice)
     elif receipt["context_truncated_before_compilation"]:
         reserve_notice = len(empty_context_notice) + len(truncation_notice)
     else:
@@ -110,7 +113,15 @@ def compile_conversation_context(
     ]
     omitted = len(omitted_indices)
     truncated = bool(receipt["context_truncated_before_compilation"] or omitted)
-    body = "\n".join(selected) if selected else "No matching authorized care-record context was retrieved."
+    if selected:
+        body = "\\n".join(selected)
+    elif normalized_lines:
+        body = (
+            "Matching authorized care context was retrieved, but none of its candidate lines "
+            "fit within the available context budget."
+        )
+    else:
+        body = "No matching authorized care-record context was retrieved."
     if truncated:
         body += truncation_notice
     rendered = header + body
@@ -127,6 +138,8 @@ def compile_conversation_context(
         "context_chars": len(rendered),
         "max_chars": max_chars,
         "context_truncated": truncated,
+        "no_candidate_context": not normalized_lines,
+        "all_candidates_omitted": bool(normalized_lines) and not selected,
         "selected_line_sha256": [
             hashlib.sha256(line.encode("utf-8")).hexdigest() for line in selected
         ],
