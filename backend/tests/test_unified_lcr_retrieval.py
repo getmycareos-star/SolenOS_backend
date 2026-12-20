@@ -19,6 +19,11 @@ from app.core.caregiver_enums import HandoffAcceptanceStatus
 from app.models.care_continuity import CareActionOutcome, CareAssertion, CareRecordRelationship, CareStateRevision, EvidenceObservation, EvidenceClaimAssessment, EvidenceClaimDependency
 from app.models.collaboration import ConversationMessage, ConversationSession, EvidenceUpload
 from app.models.ai_output_governance import AIOutputLCRProposal, AIOutputLCRDecision
+from app.models.cuaf import (
+    CuafActionProposal, CuafAssertionWriteReceipt, CuafAuditEvent,
+    CuafAuthorization, CuafClarification, CuafContextVerification,
+    CuafExecutionRecord, CuafInteraction, CuafInterpretation, CuafPermissionGrant,
+)
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput
 from app.services.lcr_context import _document_extraction_metadata, _apply_text_search_filter, _expanded_search_terms, _information_status, _load_source_schema, _query_search_terms, _retrieval_score, build_lcr_context, format_lcr_context_for_prompt, _temporal_window_predicate
 from app.api.collaboration import _lcr_retrieval_incomplete_notice
@@ -202,6 +207,11 @@ def _postgres_conversation_db():
             metadata.tables["care_fact_evidence"], EvidenceUpload.__table__,
             QwenBackgroundJob.__table__, QwenModelOutput.__table__,
             AIOutputLCRProposal.__table__, AIOutputLCRDecision.__table__,
+            CuafInteraction.__table__, CuafInterpretation.__table__,
+            CuafContextVerification.__table__, CuafClarification.__table__,
+            CuafActionProposal.__table__, CuafAuthorization.__table__,
+            CuafPermissionGrant.__table__, CuafExecutionRecord.__table__,
+            CuafAuditEvent.__table__, CuafAssertionWriteReceipt.__table__,
         ],
     )
     return engine, connection, schema
@@ -223,6 +233,11 @@ def _sqlite_retrieval_db():
         ConversationSession.__table__, ConversationMessage.__table__,
         QwenBackgroundJob.__table__, QwenModelOutput.__table__,
         AIOutputLCRProposal.__table__, AIOutputLCRDecision.__table__,
+        CuafInteraction.__table__, CuafInterpretation.__table__,
+        CuafContextVerification.__table__, CuafClarification.__table__,
+        CuafActionProposal.__table__, CuafAuthorization.__table__,
+        CuafPermissionGrant.__table__, CuafExecutionRecord.__table__,
+        CuafAuditEvent.__table__, CuafAssertionWriteReceipt.__table__,
     ])
     connection.commit()
     return engine, connection
