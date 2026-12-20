@@ -767,14 +767,14 @@ def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
             initial_context = build_unified_lcr_context(
                 db, "long-history-person", "long-history-caregiver",
                 query="historical observation",
-                conversation_query="historical observation",
+                conversation_query=None,
                 include_all_history=True,
                 conversation_limit=96,
             )
             complete_history = _collect_full_lcr_context_pages(
                 db, "long-history-person", "long-history-caregiver",
                 "historical observation", initial_context,
-                conversation_query="historical observation",
+                conversation_query=None,
                 limit_per_source=96,
                 max_pages=2,
                 can_view_documents=False,
