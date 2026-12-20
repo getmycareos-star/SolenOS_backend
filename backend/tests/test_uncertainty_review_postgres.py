@@ -303,7 +303,7 @@ def test_accepted_care_assertion_withdrawal_preserves_history_and_rejects_stale_
             assert revisions_after_retries == [1]
 
 @pytest.mark.session_security
-def test_person_assertion_history_keyset_pagination_preserves_all_baseline_revisions_on_postgres():
+def test_person_assertion_history_keyset_pagination_preserves_all_baseline_revisions_on_postgres(create_cuaf_authorized_assertion):
     suffix = uuid.uuid4().hex
     with TestClient(app) as client:
         session_response = client.post(
@@ -318,11 +318,11 @@ def test_person_assertion_history_keyset_pagination_preserves_all_baseline_revis
         now = datetime.now(timezone.utc)
         with SessionLocal() as db:
             for index in range(205):
-                db.add(CareAssertion(
-                    id=str(uuid.uuid4()),
+                create_cuaf_authorized_assertion(
+                    db,
                     person_id=person_id,
-                    subject_type="person",
-                    subject_id=person_id,
+                    caregiver_id=session["caregiver"]["id"],
+                    assertion_id=str(uuid.uuid4()),
                     field=f"dementia_profile.history_{index:03d}",
                     assertion_kind="current_state",
                     asserted_value=f"Test-only baseline history record {index}.",
@@ -331,24 +331,24 @@ def test_person_assertion_history_keyset_pagination_preserves_all_baseline_revis
                     evidence_ids=[],
                     assertion_status="accepted",
                     epistemic_state="reported",
-                    is_baseline=True,
-                    created_by_caregiver_id=session["caregiver"]["id"],
                     recorded_at=now - timedelta(seconds=index),
-                ))
-            db.add(CareAssertion(
-                id=str(uuid.uuid4()),
+                    is_baseline=True,
+                )
+            create_cuaf_authorized_assertion(
+                db,
                 person_id=person_id,
-                subject_type="person",
-                subject_id=person_id,
+                caregiver_id=session["caregiver"]["id"],
+                assertion_id=str(uuid.uuid4()),
                 field="general_note",
                 assertion_kind="current_state",
                 asserted_value="Unrelated non-profile test note.",
                 source_label="Pagination test fixture",
+                source_text="Synthetic unrelated note.",
                 evidence_ids=[],
                 assertion_status="reported",
                 epistemic_state="reported",
                 recorded_at=now + timedelta(seconds=1),
-            ))
+            )
             db.commit()
             expected_ids = [row.id for row in db.query(CareAssertion).filter(
                 CareAssertion.person_id == person_id,
