@@ -772,6 +772,7 @@ def _build_caregiver_perspective_understanding(sources: dict[str, Any]) -> dict[
 def _build_temporal_cooccurrence_candidates(
     evidence: list[dict[str, Any]],
     *,
+    subject_scope: tuple[str, str] | None = None,
     max_gap_days: int = 7,
     max_candidates: int = 8,
 ) -> list[dict[str, Any]]:
@@ -1684,7 +1685,10 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     if not scan or not complete: limits.append("The available history was not completely retrieved; absence conclusions are not supported.")
     if len(set(event_days)) < 2: limits.append("There is insufficient dated history across multiple event days to establish a change over time.")
     if any(x.get("event_time_precision") in {"unknown", "legacy_unverified"} for x in evidence): limits.append("Some records have unknown or unverified event timing and cannot be placed precisely in event chronology.")
-    temporal_cooccurrence_candidates = _build_temporal_cooccurrence_candidates(evidence)
+    temporal_cooccurrence_candidates = _build_temporal_cooccurrence_candidates(
+        evidence,
+        subject_scope=("person", person_scope) if person_scope else None,
+    )
     # Retain the full candidate count until the shared projection limiter runs.
     # Otherwise the helper's own top-N slice makes a capped result look complete.
     trajectory_candidates = _build_trajectory_candidates(
