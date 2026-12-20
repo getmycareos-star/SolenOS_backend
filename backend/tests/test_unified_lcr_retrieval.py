@@ -1848,7 +1848,7 @@ def test_postgres_document_topic_retrieval_returns_verbatim_passage_beyond_previ
         engine.dispose()
 
 
-def test_postgres_lcr_preserves_exact_document_quotation_for_companion():
+def test_postgres_lcr_preserves_exact_document_quotation_for_companion(create_cuaf_authorized_assertion):
     engine, connection, schema = _postgres_conversation_db()
     try:
         quote = "The exact wording from the scanned clinic letter. " * 75
@@ -1862,11 +1862,11 @@ def test_postgres_lcr_preserves_exact_document_quotation_for_companion():
             )
             db.add(caregiver)
             db.flush()
-            db.add(CareAssertion(
-                id="exact-document-quote-assertion",
+            create_cuaf_authorized_assertion(
+                db,
                 person_id=person.id,
-                subject_type="person",
-                subject_id=person.id,
+                caregiver_id=caregiver.id,
+                assertion_id="exact-document-quote-assertion",
                 field="clinic_letter_statement",
                 assertion_kind="document_reviewed_observation",
                 asserted_value="A source-backed statement",
@@ -1874,11 +1874,8 @@ def test_postgres_lcr_preserves_exact_document_quotation_for_companion():
                 source_text=quote,
                 evidence_ids=["exact-document-evidence"],
                 assertion_status="accepted",
-                epistemic_state="reported",
-                created_by_caregiver_id=caregiver.id,
-                updated_by_caregiver_id=caregiver.id,
-            ))
-            db.flush()
+                prevalidated_scope=True,
+            )
             context = build_lcr_context(
                 db, person.id, caregiver_id=caregiver.id, include_all_history=True,
             )
