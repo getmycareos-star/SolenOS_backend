@@ -4090,11 +4090,60 @@ def _build_companion_conversation_context_line(
             continue
         seen_content.add(deduplication_key)
         deduplicated.append(item)
+    selection_strategy = "relevance_ranked"
+    ordered_candidates = list(deduplicated)
+    has_relevance_signal = any(
+        int(item.get("retrieval_score") or 0) > 0
+        or bool(item.get("matched_query_terms"))
+        or bool(item.get("matched_expansion_terms"))
+        for item in deduplicated
+    )
+    if not has_relevance_signal and len(deduplicated) > 12:
+        # A broad "tell me the whole journey" request has no reliable lexical
+        # anchor. Do not let the newest messages monopolize the prompt: sample
+        # across the full retrieved time range, while preserving a soft
+        # three-message ceiling for any one session.
+        chronological = sorted(
+            deduplicated,
+            key=lambda item: (
+                str(item.get("recorded_at") or ""),
+                str(item.get("id") or ""),
+            ),
+        )
+        spread_target = min(12, len(chronological))
+        chosen: list[dict[str, Any]] = []
+        chosen_ids: set[str] = set()
+        chosen_session_counts: dict[str, int] = {}
+        for sample_index in range(spread_target):
+            ideal_index = round(
+                sample_index * (len(chronological) - 1) / max(1, spread_target - 1)
+            )
+            eligible_indices = [
+                index for index, candidate in enumerate(chronological)
+                if str(candidate.get("id") or "") not in chosen_ids
+                and chosen_session_counts.get(str(candidate.get("session_id") or "unknown"), 0) < 3
+            ]
+            if not eligible_indices:
+                break
+            selected_index = min(
+                eligible_indices,
+                key=lambda index: (abs(index - ideal_index), index),
+            )
+            candidate = chronological[selected_index]
+            chosen.append(candidate)
+            chosen_ids.add(str(candidate.get("id") or ""))
+            session_id = str(candidate.get("session_id") or "unknown")
+            chosen_session_counts[session_id] = chosen_session_counts.get(session_id, 0) + 1
+        ordered_candidates = chosen + [
+            item for item in deduplicated
+            if str(item.get("id") or "") not in chosen_ids
+        ]
+        selection_strategy = "temporal_spread"
     per_session_limit = 3
     session_counts: dict[str, int] = {}
     ordered: list[dict[str, Any]] = []
     deferred: list[dict[str, Any]] = []
-    for item in deduplicated:
+    for item in ordered_candidates:
         session_id = str(item.get("session_id") or "unknown")
         if session_counts.get(session_id, 0) >= per_session_limit:
             deferred.append(item)
@@ -4164,6 +4213,7 @@ def _build_companion_conversation_context_line(
             "coverage": {
                 "eligible_distinct_messages": len(deduplicated),
                 "selected_messages": len(selected),
+                "selection_strategy": selection_strategy,
                 "distinct_sessions_selected": len({
                     str(item.get("session_id") or "unknown") for item in selected
                 }),
