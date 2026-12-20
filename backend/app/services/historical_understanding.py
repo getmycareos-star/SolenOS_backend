@@ -18,7 +18,7 @@ RETIRED = {"historical_event", "historical_observation", "historical_evidence", 
 WITHDRAWN = {"withdrawn", "retracted", "superseded", "deleted", "deleted_by_caregiver", "rejected"}
 UNACCEPTED_REVIEW_STATES = {"pending", "pending_review", "proposed", "draft", "unreviewed", "awaiting_review", "declined"}
 DECISION_CLOSED_STATES = {"completed", "closed", "resolved", "cancelled", "canceled"}
-HISTORICAL_UNDERSTANDING_ALGORITHM_VERSION = "historical-understanding.v11-source-confidence"
+HISTORICAL_UNDERSTANDING_ALGORITHM_VERSION = "historical-understanding.v12-negated-direction-guard"
 
 
 def _canonical_json(value: Any) -> str:
