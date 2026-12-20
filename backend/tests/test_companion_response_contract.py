@@ -5595,6 +5595,38 @@ def test_companion_emergency_response_uses_distinct_deterministic_mode_without_i
 
 
 
+def test_companion_emergency_precedence_overrides_pause_and_overwhelm(monkeypatch):
+    client = setup_client(monkeypatch)
+    inference_calls = 0
+
+    def forbidden_inference(*args, **kwargs):
+        nonlocal inference_calls
+        inference_calls += 1
+        raise AssertionError("Critical emergency response must not depend on model inference")
+
+    monkeypatch.setattr(collaboration, "_ollama_url", lambda: ("http://ollama.test", "qwen-test"))
+    monkeypatch.setattr(collaboration, "_run_companion_inference_with_metrics", forbidden_inference)
+    try:
+        token, person_id, _ = create_session(client)
+        response = client.post(
+            "/api/v1/conversation/message",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "person_id": person_id,
+                "text": "Mum is not breathing. I'm overwhelmed. Please stop for now.",
+            },
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert inference_calls == 0
+        assert body["response_mode"] == "deterministic_emergency_safety"
+        assert body["ai_generated"] is False
+        assert body["written_to_lcr"] is False
+        assert body["reply"].startswith("This may be an emergency.")
+    finally:
+        teardown()
+
+
 def test_functional_follow_up_candidate_is_ephemeral_person_scoped_and_only_used_when_saved_queue_empty():
     Base.metadata.create_all(bind=engine)
     db = TestingSessionLocal()
