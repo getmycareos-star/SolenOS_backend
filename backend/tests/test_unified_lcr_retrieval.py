@@ -869,72 +869,6 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
                     evidence_ids=[], created_by_caregiver_id="caregiver-a",
                 ),
             ]
-            accepted = CareAssertion(
-                id="accepted-assertion", person_id="person-a", subject_type="person",
-                subject_id="person-a", field="sleep_pattern", assertion_kind="reported_state",
-                asserted_value="Wakes repeatedly overnight", source_label="Caregiver review",
-                source_text="Sleep is interrupted", evidence_ids=[], assertion_status="accepted",
-                source_context={
-                    "kind": "caregiver_reviewed_document_candidate",
-                    "authority": "caregiver_reviewed_report_not_independently_verified",
-                    "document_candidate": {
-                        "source_attribution": "professional_documented",
-                        "negation_status": "explicitly_negated",
-                        "modality": "tentative",
-                        "conditionality": "conditional",
-                        "temporal_context": "historical",
-                        "statement_kind": "recommendation",
-                        "page_number": 2,
-                    },
-                },
-                observed_at=now - timedelta(days=1), created_by_caregiver_id="caregiver-a",
-            )
-            rejected = CareAssertion(
-                id="rejected-assertion", person_id="person-a", subject_type="person",
-                subject_id="person-a", field="sleep_pattern", assertion_kind="reported_state",
-                asserted_value="Rejected sleep claim", source_label="Caregiver rejection",
-                source_text="Rejected assertion", evidence_ids=[], assertion_status="rejected",
-                observed_at=now - timedelta(days=1), created_by_caregiver_id="caregiver-a",
-            )
-            superseded = CareAssertion(
-                id="superseded-assertion", person_id="person-a", subject_type="person",
-                subject_id="person-a", field="sleep_pattern", assertion_kind="reported_state",
-                asserted_value="Earlier sleep report", source_label="Earlier caregiver report",
-                source_text="This report was replaced by a later caregiver correction.",
-                evidence_ids=[], assertion_status="superseded",
-                observed_at=now - timedelta(days=8), created_by_caregiver_id="caregiver-a",
-            )
-            withdrawn = CareAssertion(
-                id="withdrawn-assertion", person_id="person-a", subject_type="person",
-                subject_id="person-a", field="sleep_pattern", assertion_kind="reported_state",
-                asserted_value="Previously verified sleep claim", source_label="Caregiver withdrawal",
-                source_text="This previously verified sleep claim was withdrawn.",
-                evidence_ids=[], assertion_status="withdrawn", epistemic_state="verified",
-                observed_at=now - timedelta(days=2), created_by_caregiver_id="caregiver-a",
-            )
-            retracted = CareAssertion(
-                id="retracted-assertion", person_id="person-a", subject_type="person",
-                subject_id="person-a", field="sleep_pattern", assertion_kind="reported_state",
-                asserted_value="Previously accepted sleep claim", source_label="Caregiver retraction",
-                source_text="The caregiver later retracted this previously accepted claim.",
-                evidence_ids=[], assertion_status="retracted", epistemic_state="verified",
-                observed_at=now - timedelta(days=3), created_by_caregiver_id="caregiver-a",
-            )
-            caregiver_reviewed = CareAssertion(
-                id="caregiver-reviewed-assertion", person_id="person-a", subject_type="person",
-                subject_id="person-a", field="sleep_pattern", assertion_kind="caregiver_reviewed_daily_care_observation",
-                asserted_value="Caregiver reviewed interrupted sleep observation", source_label="Caregiver review",
-                source_text="Original daily care note and caregiver correction", evidence_ids=[],
-                assertion_status="caregiver_reviewed", observed_at=now - timedelta(days=1),
-                created_by_caregiver_id="caregiver-a",
-            )
-            pending = CareAssertion(
-                id="pending-assertion", person_id="person-a", subject_type="person",
-                subject_id="person-a", field="sleep_pattern", assertion_kind="reported_state",
-                asserted_value="Pending sleep claim", source_label="Unreviewed model proposal",
-                source_text="Sleep claim awaiting review", evidence_ids=[], assertion_status="reported",
-                observed_at=now - timedelta(days=1), created_by_caregiver_id=None,
-            )
             document_evidence = Evidence(
                 id="document-evidence", person_id="person-a", type="document",
                 source_text="Uploaded clinic letter", uploaded_by_caregiver_id="caregiver-a",
@@ -1008,13 +942,120 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
                 id="other-caregiver-session", person_id="person-a", caregiver_id="caregiver-b", status="active"
             )
             db.add_all([
-                event, *longitudinal_events, accepted, pending, rejected, superseded, withdrawn, retracted,
-                caregiver_reviewed, document_evidence, failed_document_evidence, daily_care_evidence,
+                event, *longitudinal_events, document_evidence, failed_document_evidence, daily_care_evidence,
                 extraction, other_caregiver_extraction, failed_extraction, daily_care_misclassified_extraction,
-                other_person_event, other_person_assertion,
-                other_person_extraction, prior_session, other_caregiver_session, other_person_session,
+                other_person_event, other_person_extraction, prior_session, other_caregiver_session, other_person_session,
             ])
             db.flush()
+            # Retrieval compatibility fixture: these terminal assertion states
+            # predate the current CUAF write contract. Seed them with PostgreSQL
+            # Core SQL (not ORM writes) so this test can verify historical read
+            # behavior without weakening the production assertion mutation guard.
+            db.execute(CareAssertion.__table__.insert(), [
+                {
+                    "id": "accepted-assertion", "person_id": "person-a",
+                    "subject_type": "person", "subject_id": "person-a",
+                    "field": "sleep_pattern", "assertion_kind": "reported_state",
+                    "asserted_value": "Wakes repeatedly overnight",
+                    "source_label": "Caregiver review", "source_text": "Sleep is interrupted",
+                    "evidence_ids": [], "assertion_status": "accepted",
+                    "epistemic_state": "reported",
+                    "source_context": {
+                        "kind": "caregiver_reviewed_document_candidate",
+                        "authority": "caregiver_reviewed_report_not_independently_verified",
+                        "document_candidate": {
+                            "source_attribution": "professional_documented",
+                            "negation_status": "explicitly_negated",
+                            "modality": "tentative", "conditionality": "conditional",
+                            "temporal_context": "historical", "statement_kind": "recommendation",
+                            "page_number": 2,
+                        },
+                    },
+                    "observed_at": now - timedelta(days=1),
+                    "created_by_caregiver_id": "caregiver-a",
+                },
+                {
+                    "id": "rejected-assertion", "person_id": "person-a",
+                    "subject_type": "person", "subject_id": "person-a",
+                    "field": "sleep_pattern", "assertion_kind": "reported_state",
+                    "asserted_value": "Rejected sleep claim",
+                    "source_label": "Caregiver rejection", "source_text": "Rejected assertion",
+                    "evidence_ids": [], "assertion_status": "rejected",
+                    "epistemic_state": "reported",
+                    "observed_at": now - timedelta(days=1),
+                    "created_by_caregiver_id": "caregiver-a",
+                },
+                {
+                    "id": "superseded-assertion", "person_id": "person-a",
+                    "subject_type": "person", "subject_id": "person-a",
+                    "field": "sleep_pattern", "assertion_kind": "reported_state",
+                    "asserted_value": "Earlier sleep report",
+                    "source_label": "Earlier caregiver report",
+                    "source_text": "This report was replaced by a later caregiver correction.",
+                    "evidence_ids": [], "assertion_status": "superseded",
+                    "epistemic_state": "reported",
+                    "observed_at": now - timedelta(days=8),
+                    "created_by_caregiver_id": "caregiver-a",
+                },
+                {
+                    "id": "withdrawn-assertion", "person_id": "person-a",
+                    "subject_type": "person", "subject_id": "person-a",
+                    "field": "sleep_pattern", "assertion_kind": "reported_state",
+                    "asserted_value": "Previously verified sleep claim",
+                    "source_label": "Caregiver withdrawal",
+                    "source_text": "This previously verified sleep claim was withdrawn.",
+                    "evidence_ids": [], "assertion_status": "withdrawn",
+                    "epistemic_state": "verified",
+                    "observed_at": now - timedelta(days=2),
+                    "created_by_caregiver_id": "caregiver-a",
+                },
+                {
+                    "id": "retracted-assertion", "person_id": "person-a",
+                    "subject_type": "person", "subject_id": "person-a",
+                    "field": "sleep_pattern", "assertion_kind": "reported_state",
+                    "asserted_value": "Previously accepted sleep claim",
+                    "source_label": "Caregiver retraction",
+                    "source_text": "The caregiver later retracted this previously accepted claim.",
+                    "evidence_ids": [], "assertion_status": "retracted",
+                    "epistemic_state": "verified",
+                    "observed_at": now - timedelta(days=3),
+                    "created_by_caregiver_id": "caregiver-a",
+                },
+                {
+                    "id": "caregiver-reviewed-assertion", "person_id": "person-a",
+                    "subject_type": "person", "subject_id": "person-a",
+                    "field": "sleep_pattern",
+                    "assertion_kind": "caregiver_reviewed_daily_care_observation",
+                    "asserted_value": "Caregiver reviewed interrupted sleep observation",
+                    "source_label": "Caregiver review",
+                    "source_text": "Original daily care note and caregiver correction",
+                    "evidence_ids": [], "assertion_status": "caregiver_reviewed",
+                    "epistemic_state": "reported",
+                    "observed_at": now - timedelta(days=1),
+                    "created_by_caregiver_id": "caregiver-a",
+                },
+                {
+                    "id": "pending-assertion", "person_id": "person-a",
+                    "subject_type": "person", "subject_id": "person-a",
+                    "field": "sleep_pattern", "assertion_kind": "reported_state",
+                    "asserted_value": "Pending sleep claim",
+                    "source_label": "Unreviewed model proposal",
+                    "source_text": "Sleep claim awaiting review",
+                    "evidence_ids": [], "assertion_status": "reported",
+                    "epistemic_state": "reported",
+                    "observed_at": now - timedelta(days=1),
+                    "created_by_caregiver_id": None,
+                },
+                {
+                    "id": "other-person-assertion", "person_id": "person-b",
+                    "subject_type": "person", "subject_id": "person-b",
+                    "field": "sleep_pattern", "assertion_kind": "reported_state",
+                    "asserted_value": "Private assertion", "source_label": "Other record",
+                    "source_text": "Private", "evidence_ids": [],
+                    "assertion_status": "accepted", "epistemic_state": "reported",
+                    "observed_at": now - timedelta(days=1),
+                },
+            ])
             db.add(EvidenceUpload(
                 evidence_id="document-evidence",
                 filename="clinic-letter.txt",
