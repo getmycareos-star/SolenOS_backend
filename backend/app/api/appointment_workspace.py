@@ -63,6 +63,7 @@ from app.services.healthcare_interaction_contract import (
     validate_healthcare_interaction_payload,
     validate_healthcare_interaction_evidence_references,
 )
+from app.services.document_access import document_evidence_predicate
 from app.services.lcr_context import build_lcr_context
 from app.services.cide_decision_engine import load_current_cide_decision_context
 
@@ -1595,14 +1596,9 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             Evidence.id.in_(sorted(referenced_evidence_ids)),
         )
         if not can_view_documents:
-            document_evidence_conditions = [
-                func.lower(Evidence.type) == "document",
-                func.lower(func.coalesce(Evidence.source_type, "")) == "document",
-                func.lower(func.coalesce(Evidence.evidence_kind, "")).in_(
-                    ("uploaded_document", "document_extraction")
-                ),
-            ]
-            evidence_query = evidence_query.filter(~or_(*document_evidence_conditions))
+            evidence_query = evidence_query.filter(
+                ~document_evidence_predicate(Evidence)
+            )
         evidence_rows = evidence_query.all()
         evidence_sources = {
             row.id: {
