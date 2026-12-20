@@ -351,9 +351,13 @@ def revoke_anonymous_session(request: Request, response: Response, db: Session =
         raise HTTPException(status_code=401, detail="Anonymous session is invalid or has already been refreshed")
     revoked_at = datetime.now(timezone.utc)
     session.revoked_at = revoked_at
-    session.upload_capability_hash = None
-    session.upload_capability_expires_at = None
-    session.upload_capability_consumed_at = None
+    db.query(SessionUploadCapability).filter(
+        SessionUploadCapability.session_id == session.id,
+        SessionUploadCapability.consumed_at.is_(None),
+    ).update(
+        {"consumed_at": revoked_at},
+        synchronize_session=False,
+    )
     db.add(AuditLogEvent(
         actor_id=session.caregiver_id,
         subject_id=session.person_id,
