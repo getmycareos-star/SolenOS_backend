@@ -4316,7 +4316,10 @@ def _humanize_model_context_line(line: str) -> str:
         if repeated_themes:
             rendered.append(
                 "Repeated caregiver-stated themes across separate sessions (historical reports only; "
-                "not a current emotional assessment, diagnosis, or care evidence):"
+                "not a current emotional assessment, diagnosis, or care evidence). Use only when directly "
+                "relevant to the current request. Do not infer the caregiver's current emotion or capacity, "
+                "do not repeat sensitive disclosures unnecessarily, and let the current message and explicit "
+                "caregiver preferences take precedence:"
             )
             for theme in repeated_themes[:4]:
                 if not isinstance(theme, dict):
