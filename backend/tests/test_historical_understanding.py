@@ -1723,6 +1723,8 @@ def test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time()
         "sources": {"events": {"status": "available", "items": rows}},
     })
     assert len(result["trajectory_candidates"]) == 1
+    assert result["evidence"][0]["confidence"] == 0.82
+    assert result["evidence"][1]["confidence"] is None
     support = result["trajectory_candidates"][0]["supporting_records"]
     same_day = [item for item in support if item["event_day"] == "2026-12-01"]
     assert [item["record_id"] for item in same_day] == [
