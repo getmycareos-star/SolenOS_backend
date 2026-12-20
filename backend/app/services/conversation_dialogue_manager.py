@@ -205,7 +205,7 @@ def advance_dialogue_state(
     }
 
 
-def load_latest_cross_session_active_topic(
+def load_latest_cross_session_referential_topic(
     db: Any,
     *,
     current_session_id: str,
@@ -214,14 +214,21 @@ def load_latest_cross_session_active_topic(
     now: str | None = None,
     session_scan_limit: int = 20,
 ) -> dict[str, Any] | None:
-    """Resolve a still-active topic pointer from another authorized session.
+    """Resolve a recent active or resolved topic from another authorized session.
 
     This is only a referential-dialogue aid. It reads a caregiver-authored
     message by its durable pointer, applies the existing 30-day topic expiry,
     and never copies assistant text or promotes dialogue into the LCR.
+    A recently resolved topic remains usable as historical context for a
+    recurrence question, but is never described as currently active.
     """
+    from datetime import datetime, timedelta, timezone
     from app.models.collaboration import ConversationMessage, ConversationSession
 
+    now_value = _parse_dialogue_timestamp(now) if now else datetime.now(timezone.utc)
+    if now_value is None:
+        return None
+    cutoff = now_value - timedelta(days=DIALOGUE_TOPIC_IDLE_DAYS)
     bounded_session_limit = max(1, min(int(session_scan_limit or 1), 50))
     sessions = (
         db.query(ConversationSession)
@@ -240,10 +247,37 @@ def load_latest_cross_session_active_topic(
     for prior_session in sessions:
         state = expire_stale_dialogue_state(
             load_dialogue_state(prior_session.dialogue_state_json),
-            now=now,
+            now=now_value.isoformat(),
         )
-        topic_id = state.get("active_topic_message_id")
-        if not topic_id or state.get("active_topic_status") != "active":
+        topic_id = None
+        topic_status = None
+        active_id = state.get("active_topic_message_id")
+        active_status = state.get("active_topic_status")
+        last_seen = (
+            _parse_dialogue_timestamp(state.get("active_topic_last_seen_at"))
+            or _parse_dialogue_timestamp(state.get("active_topic_started_at"))
+        )
+        if active_id and active_status == "active":
+            topic_id, topic_status = active_id, "active"
+        elif active_id and active_status == "resolved" and last_seen and last_seen >= cutoff:
+            topic_id, topic_status = active_id, "resolved"
+        if not topic_id:
+            topic_history = state.get("topic_history")
+            for historical_topic in reversed(topic_history if isinstance(topic_history, list) else []):
+                if not isinstance(historical_topic, dict):
+                    continue
+                status = str(historical_topic.get("status") or "").casefold()
+                ended_at = _parse_dialogue_timestamp(historical_topic.get("ended_at"))
+                historical_id = historical_topic.get("message_id")
+                if (
+                    historical_id
+                    and status in {"resolved", "superseded"}
+                    and ended_at is not None
+                    and ended_at >= cutoff
+                ):
+                    topic_id, topic_status = historical_id, status
+                    break
+        if not topic_id:
             continue
         message = (
             db.query(ConversationMessage)
@@ -260,6 +294,7 @@ def load_latest_cross_session_active_topic(
             "message": message,
             "state": state,
             "source_session_id": str(prior_session.id),
+            "topic_status": topic_status,
             "information_status": "conversation_context_only",
             "is_lcr_assertion": False,
             "is_care_evidence": False,
