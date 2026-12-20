@@ -805,12 +805,18 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
     assert trajectory_support["recorded_at"] == "2026-12-01T18:00:00+00:00"
     assert trajectory_support["chronology_order"] == "exact_timestamp"
     assert record["multi_day_trajectory_candidates"][0]["causation_established"] is False
-    assert "maximum 90-day window" in record["interpretation_rules"][4]
+    assert any("maximum 90-day window" in rule for rule in record["interpretation_rules"])
+    proactive_rule = next(
+        rule for rule in record["interpretation_rules"]
+        if "proactively bring the specific observations and dates together" in rule
+    )
+    assert "established personal baseline" in proactive_rule
+    assert "never infer urgency from timing alone" in proactive_rule
     assert record["coverage"]["retrieval_scan_complete"] is True
     assert record["coverage"]["trajectory_candidate_count"] == 1
     assert record["coverage"]["trajectory_candidate_limit"] == 12
     assert record["coverage"]["trajectory_candidates_truncated"] is False
-    assert "does not establish cause" in record["interpretation_rules"][4]
+    assert any("does not establish cause" in rule for rule in record["interpretation_rules"])
     assert "do not invent an exact within-day sequence" in record["interpretation_rules"][1]
     assert "not a probability of diagnosis" in record["interpretation_rules"][2]
     from app.services.companion_phase4 import build_companion_phase4_context_manifest
