@@ -522,7 +522,8 @@
         "broad_care_journey_paginates_caregiver_dialogue_not_only_lcr_sources",
         "dialogue_archive_page_ceiling_preserves_partial_coverage",
         "merged_recent_and_relevant_dialogue_paginates_without_losing_older_matches",
-        "active_conversation_session_excluded_from_every_dialogue_history_page"
+        "active_conversation_session_excluded_from_every_dialogue_history_page",
+        "dialogue_archive_pages_share_one_request_time_snapshot"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -847,6 +848,9 @@
           "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_keeps_a_bounded_96_message_window"
         ],
         "active_conversation_session_excluded_from_every_dialogue_history_page": [
+          "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_keeps_a_bounded_96_message_window"
+        ],
+        "dialogue_archive_pages_share_one_request_time_snapshot": [
           "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_keeps_a_bounded_96_message_window"
         ]
       },
