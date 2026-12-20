@@ -281,11 +281,14 @@ def _source(evidence_id: str, person_id: str, caregiver_id: str, db: Session):
     ).first()
     if evidence is None or evidence.evidence_status == "deleted_by_caregiver":
         raise HTTPException(status_code=404, detail="Saved document not found in this caregiver's care record")
-    upload = db.query(EvidenceUpload).filter(EvidenceUpload.evidence_id == evidence_id).first()
+    upload = db.query(EvidenceUpload).filter(
+        EvidenceUpload.evidence_id == evidence_id,
+        EvidenceUpload.person_id == person_id,
+    ).first()
     if upload is None:
         raise HTTPException(status_code=409, detail="The original uploaded document is unavailable")
     try:
-        read_document_binary(upload)
+        read_document_binary(upload, expected_person_id=person_id)
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Stored evidence failed its integrity check") from exc
     return evidence, upload
