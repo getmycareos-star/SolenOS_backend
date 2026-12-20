@@ -7660,6 +7660,7 @@ async def qwen_support_assist(payload: QwenAssistRequest, request: Request, db: 
             include_all_history=payload.workflow in full_history_workflows and not focused_event_assist,
             conversation_limit=1 if focused_event_assist else MAX_CONVERSATION_CONTEXT_ITEMS,
             only_sources=focused_event_sources if focused_event_assist else None,
+            can_view_documents=can_view_documents,
         )
         if not focused_event_assist:
             shared_lcr_context = _attach_caregiver_question_queue(db, person_id, shared_lcr_context)
