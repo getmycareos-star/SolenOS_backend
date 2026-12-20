@@ -350,7 +350,10 @@ def main():
     parser.add_argument(
         "--require-rls-coverage",
         action="store_true",
-        help="Fail unless every discovered person_id table has forced RLS and a non-trivial policy for the connected role referencing transaction-local person context. This static gate is not semantic proof.",
+        help=("Fail unless every conservative tenant candidate (person_id, caregiver_id, "
+              "or FK to public.persons) has forced RLS and every applicable permissive "
+              "policy carries the required transaction-local tenant context. This is "
+              "a static policy-shape gate, not proof of SQL expression semantics."),
     )
     args = parser.parse_args()
     report = collect_postgres_security_posture(engine)
