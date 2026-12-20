@@ -74,7 +74,7 @@ the PostgreSQL URL and all three providers' server-side credentials/model settin
 
 ```powershell
 $env:DATABASE_URL = "postgresql://..."
-.ackendscriptsun_live_companion_provider_matrix.ps1
+.\backend\scripts\run_live_companion_provider_matrix.ps1
 ```
 
 The runner fails on the first provider that is unconfigured or fails acceptance. It
