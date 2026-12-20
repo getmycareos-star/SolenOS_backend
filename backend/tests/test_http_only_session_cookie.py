@@ -405,3 +405,50 @@ def test_session_cookie_security_attributes_are_strict_in_production(monkeypatch
     assert "samesite=strict" in cookie
     assert "path=/" in cookie
     assert "domain=" not in cookie
+
+
+
+def test_session_refresh_invalidates_every_outstanding_upload_capability(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "test")
+    client = TestClient(app, base_url=TRUSTED_ORIGIN)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Rotation recipient", "caregiver_name": "Rotation caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    token = created.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    first = client.post(
+        "/api/v1/sessions/document-upload-capability",
+        headers=headers,
+    )
+    second = client.post(
+        "/api/v1/sessions/document-upload-capability",
+        headers=headers,
+    )
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+
+    refreshed = client.post("/api/v1/sessions/refresh", headers=headers)
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["access_token"] != token
+
+    with TestSessionLocal() as db:
+        capabilities = db.query(SessionUploadCapability).filter_by(
+            session_id=created.json()["session_id"]
+        ).all()
+        assert len(capabilities) == 2
+        assert all(item.consumed_at is not None for item in capabilities)
+
+    stale_capability = client.post(
+        "/api/v1/upload",
+        headers={"Authorization": f"Bearer {first.json()['upload_token']}"},
+        data={
+            "person_id": created.json()["person"]["id"],
+            "caregiver_id": created.json()["caregiver"]["id"],
+            "evidence_type": "document",
+        },
+        files={"file": ("stale.txt", b"Must not be accepted.", "text/plain")},
+    )
+    assert stale_capability.status_code == 401
