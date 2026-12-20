@@ -4306,6 +4306,10 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
 
     personhood = value.get("personhood") if isinstance(value.get("personhood"), dict) else {}
     quality = value.get("quality") if isinstance(value.get("quality"), dict) else {}
+    trajectory_quality = (
+        quality.get("trajectory_projection")
+        if isinstance(quality.get("trajectory_projection"), dict) else {}
+    )
     relationships = value.get("relationships") if isinstance(value.get("relationships"), dict) else {}
     functional = value.get("functional_ability_intelligence")
     functional = functional if isinstance(functional, dict) else {}
@@ -4526,6 +4530,21 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
             "conflict_count": quality.get("conflict_count", 0),
             "baseline_status": quality.get("baseline_status", "unknown"),
             "unclassified_record_count": quality.get("unclassified_record_count", 0),
+            "trajectory_projection": {
+                key: trajectory_quality.get(key)
+                for key in (
+                    "status", "authenticated_subject_scope_applied",
+                    "out_of_scope_candidates_excluded", "history_scan_complete",
+                    "source_projection_complete", "trajectory_section_complete",
+                    "candidate_projection_truncated",
+                    "supporting_record_projection_truncated",
+                    "direction_sequence_truncated",
+                    "source_truth_independently_verified",
+                    "clinical_accuracy_validated", "causation_assessed",
+                )
+                if key in trajectory_quality
+            } if isinstance(quality.get("trajectory_projection"), dict)
+            else {"status": "unknown"},
         },
         "interpretation_boundary": str(value.get("interpretation_boundary") or "")[:500],
     }
