@@ -1,0 +1,85 @@
+from app.services.caregiver_understanding import build_caregiver_understanding
+
+
+def test_understanding_keeps_structured_capacity_and_dialogue_as_separate_sources():
+    result = build_caregiver_understanding(
+        {
+            "caregiver_capacity": {
+                "kind": "capacity_report",
+                "capacity": "limited",
+                "available_time": "limited",
+                "source": "caregiver_report",
+                "reported_at": "2026-12-01T09:00:00+00:00",
+            },
+            "caregiver_capacity_assessment": {
+                "state": "emerging_pressure",
+                "state_is_diagnostic": False,
+                "thresholds_validated": False,
+                "reason_codes": ["sleep_disruption_reported"],
+                "pressure_dimensions": ["sleep"],
+                "persistent_pressure_dimensions": [],
+                "severe_pressure_dimensions": [],
+                "dimensions": {
+                    "sleep": {
+                        "status": "reported",
+                        "latest_value": "disrupted",
+                        "latest_reported_at": "2026-12-01T09:00:00+00:00",
+                        "persistent_pressure_reported": False,
+                    }
+                },
+                "evidence": {"partial": False, "sample_truncated": False},
+                "source_policy": "explicit_caregiver_reports_only",
+            },
+            "adaptation_preferences": {"response_length": "short", "interaction_density": "reduced"},
+            "caregiver_demand_reconciliation": {
+                "status": "partial",
+                "partial": True,
+                "scope": "caregiver_scoped",
+                "unresolved_responsibility_count": 2,
+                "limitations": ["No rows does not prove no care work."],
+            },
+        },
+        historical_dialogue_themes={
+            "status": "available",
+            "themes": [{
+                "theme": "low_capacity",
+                "report_count": 3,
+                "distinct_session_count": 2,
+                "reported_span_days": 10,
+            }],
+        },
+    )
+
+    assert result["structured_capacity_report"]["capacity"] == "limited"
+    assert result["structured_capacity_assessment"]["state"] == "emerging_pressure"
+    assert result["historical_dialogue_patterns"]["themes"][0]["theme"] == "low_capacity"
+    assert result["historical_dialogue_patterns"]["current_state_established"] is False
+    assert result["composite_wellbeing_score"] is None
+    assert result["lcr_write"] is False
+
+
+def test_no_reports_are_not_converted_to_wellbeing_or_zero_workload():
+    result = build_caregiver_understanding({})
+    assert result["status"] == "insufficient_information"
+    assert result["structured_capacity_assessment"]["state"] == "insufficient_information"
+    assert result["caregiving_demand_reconciliation"]["partial"] is True
+    assert result["structured_capacity_report"]["source"] == "not_reported"
+
+
+def test_dialogue_themes_are_metadata_only_and_never_copy_sensitive_excerpts():
+    result = build_caregiver_understanding(
+        {},
+        historical_dialogue_themes={
+            "status": "available",
+            "themes": [{
+                "theme": "grief_or_loss",
+                "report_count": 2,
+                "distinct_session_count": 2,
+                "reported_span_days": 3,
+                "examples": [{"excerpt": "Private caregiver statement"}],
+            }],
+        },
+    )
+    theme = result["historical_dialogue_patterns"]["themes"][0]
+    assert "examples" not in theme
+    assert "Private caregiver statement" not in str(result)
