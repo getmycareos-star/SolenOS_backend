@@ -2593,6 +2593,8 @@ def test_person_understanding_companion_context_carries_trajectory_provenance():
                     {"event_day": "2026-12-01", "reported_directions": ["improvement"]},
                     {"event_day": "2026-12-21", "reported_directions": ["worsening"]},
                 ],
+                "direction_sequence_count": 2,
+                "direction_sequence_truncated": False,
                 "start_event_day": "2026-12-01",
                 "end_event_day": "2026-12-21",
                 "event_day_span": 20,
@@ -2631,6 +2633,8 @@ def test_person_understanding_companion_context_carries_trajectory_provenance():
         {"event_day": "2026-12-01", "reported_directions": ["improvement"]},
         {"event_day": "2026-12-21", "reported_directions": ["worsening"]},
     ]
+    assert trajectory["candidates"][0]["direction_sequence_count"] == 2
+    assert trajectory["candidates"][0]["direction_sequence_truncated"] is False
     assert trajectory["candidates"][0]["relationship_established"] is False
     assert {"sleep-1", "appetite-2", "mobility-3"}.issubset(
         set(record["supporting_source_ids"])
