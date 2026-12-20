@@ -201,6 +201,8 @@ MAX_COMPANION_DIALOGUE_PROMPT_CHARS = 2100
 MAX_COMPANION_DIALOGUE_MESSAGE_CHARS = 200
 MAX_COMPANION_LONGITUDINAL_EVIDENCE_ITEMS = 18
 MAX_COMPANION_LONGITUDINAL_EVIDENCE_CHARS = 1600
+MAX_COMPANION_PERSON_VOICE_ITEMS = 16
+MAX_COMPANION_PERSON_VOICE_CHARS = 1600
 COMPANION_MAX_OUTPUT_TOKENS = 256
 COMPANION_INTERACTION_INTERPRETATION_CONTRACT = (
     "INTERACTION: Answer the actual question; chat history is not proof. Acknowledge emotion without diagnosing "
@@ -4038,6 +4040,21 @@ def _humanize_model_context_line(line: str) -> str:
             for item in value[:limit] if isinstance(item, dict)
         ]
 
+    if source_type == "person_voice_context":
+        record = dict(record)
+        record["records"] = _clean_rows(
+            record.get("records"),
+            (
+                "source_type", "source_id", "person_voice_status", "preference_currentness",
+                "category", "source_kind", "contributor_label", "communication_method",
+                "support_used", "decision_record_kind", "decision_under_consideration",
+                "decision_context", "participation", "decision_outcome",
+                "relationship_to_wishes", "decision_rationale", "unresolved_decision_questions",
+                "caregiver_recorded_person_expression", "explicit_speaker_expression",
+                "support_provided", "expression", "expression_form", "occurred_at", "recorded_at",
+            ),
+            MAX_COMPANION_PERSON_VOICE_ITEMS,
+        )
     if source_type == "longitudinal_care_understanding":
         record = dict(record)
         record["retrieved_historical_evidence"] = _clean_rows(
@@ -4444,7 +4461,73 @@ def _humanize_model_context_line(line: str) -> str:
         value = record.get(key)
         if value is None or value == "" or value == [] or value == {}:
             continue
-        if source_type == "longitudinal_care_understanding" and key == "retrieved_historical_evidence" and isinstance(value, list):
+        if source_type == "person_voice_context" and key == "records" and isinstance(value, list):
+            voice_lines = []
+            for voice_item in value[:MAX_COMPANION_PERSON_VOICE_ITEMS]:
+                if not isinstance(voice_item, dict):
+                    continue
+                explicit_expression = str(
+                    voice_item.get("explicit_speaker_expression")
+                    or voice_item.get("expression") or ""
+                ).strip()
+                caregiver_expression = str(
+                    voice_item.get("caregiver_recorded_person_expression") or ""
+                ).strip()
+                if explicit_expression:
+                    expression_kind, expression = "person's recorded words", explicit_expression
+                elif caregiver_expression:
+                    expression_kind, expression = "caregiver-recorded expression", caregiver_expression
+                else:
+                    expression_kind = "recorded decision context"
+                    expression = str(
+                        voice_item.get("decision_context")
+                        or voice_item.get("decision_under_consideration")
+                        or voice_item.get("decision_rationale")
+                        or ""
+                    ).strip()
+                if not expression:
+                    continue
+                occurred_at = str(voice_item.get("occurred_at") or "date not recorded")
+                occurred_date = occurred_at[:10]
+                recorded_at = str(voice_item.get("recorded_at") or "")
+                recorded_label = (
+                    f" (recorded {recorded_at[:10]})"
+                    if recorded_at and recorded_at[:10] != occurred_date else ""
+                )
+                category = str(
+                    voice_item.get("category") or voice_item.get("source_kind") or "category not recorded"
+                ).replace("_", " ")
+                currentness = str(
+                    voice_item.get("preference_currentness")
+                    or voice_item.get("person_voice_status")
+                    or "currentness not established"
+                ).replace("_", " ")
+                contributor = str(
+                    voice_item.get("contributor_label") or "contributor not identified"
+                )
+                support = str(
+                    voice_item.get("support_used") or voice_item.get("support_provided") or ""
+                ).strip()
+                outcome = str(voice_item.get("decision_outcome") or "").strip()
+                rendered_line = (
+                    f"- {occurred_date}{recorded_label} | {category} | {currentness} | "
+                    f"{contributor}: {expression_kind}: {expression[:130]}"
+                )
+                if support:
+                    rendered_line += f" | support: {support[:55]}"
+                if outcome:
+                    rendered_line += f" | outcome: {outcome[:55]}"
+                proposed = "\n".join([*voice_lines, rendered_line])
+                if len(proposed) > MAX_COMPANION_PERSON_VOICE_CHARS - 100:
+                    break
+                voice_lines.append(rendered_line)
+            if len(voice_lines) < len(value):
+                voice_lines.append(
+                    f"… {len(voice_lines)} of {len(value)} retrieved Person's Voice records "
+                    "shown within the prompt budget."
+                )
+            value_text = "\n".join(voice_lines)
+        elif source_type == "longitudinal_care_understanding" and key == "retrieved_historical_evidence" and isinstance(value, list):
             evidence_lines = []
             for evidence_item in value[:MAX_COMPANION_LONGITUDINAL_EVIDENCE_ITEMS]:
                 if not isinstance(evidence_item, dict):
@@ -4503,7 +4586,9 @@ def _humanize_model_context_line(line: str) -> str:
             flags=re.IGNORECASE,
         )
         value_limit = (
-            MAX_COMPANION_LONGITUDINAL_EVIDENCE_CHARS
+            MAX_COMPANION_PERSON_VOICE_CHARS
+            if source_type == "person_voice_context" and key == "records"
+            else MAX_COMPANION_LONGITUDINAL_EVIDENCE_CHARS
             if source_type == "longitudinal_care_understanding" and key == "retrieved_historical_evidence"
             else 700 if source_type == "semantic_relationship_context"
             else 220 if source_type in {
