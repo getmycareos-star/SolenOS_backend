@@ -237,7 +237,7 @@ def test_broad_lcr_history_scan_keeps_question_for_cross_session_dialogue_search
 
     assert lcr_request["query"] is None
     assert [request["query"] for request in conversation_requests] == [None, question]
-    assert [request["limit"] for request in conversation_requests] == [24, 12]
+    assert [request["limit"] for request in conversation_requests] == [48, 24]
     dialogue = result["sources"]["companion_conversation"]
     assert {item["id"] for item in dialogue["items"]} == {
         "recent-caregiver-message", "older-appetite-message",
