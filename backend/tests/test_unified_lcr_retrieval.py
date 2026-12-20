@@ -3679,6 +3679,11 @@ def test_postgres_companion_retrieval_withholds_document_sources_without_documen
                 only_sources={"evidence", "document_extractions"},
                 can_view_documents=False,
             )
+            default_restricted = build_unified_lcr_context(
+                db, person.id, caregiver.id,
+                query="appetite discharge document",
+                only_sources={"evidence", "document_extractions"},
+            )
             permitted = build_unified_lcr_context(
                 db, person.id, caregiver.id,
                 query="appetite discharge document",
@@ -3686,7 +3691,12 @@ def test_postgres_companion_retrieval_withholds_document_sources_without_documen
                 can_view_documents=True,
             )
         restricted_evidence = restricted["sources"]["evidence"]["items"]
+        default_restricted_evidence = default_restricted["sources"]["evidence"]["items"]
         permitted_evidence = permitted["sources"]["evidence"]["items"]
+        assert [item["id"] for item in default_restricted_evidence] == [
+            "document-permission-daily"
+        ]
+        assert default_restricted["sources"]["document_extractions"]["status"] == "not_authorized"
         assert [item["id"] for item in restricted_evidence] == ["document-permission-daily"]
         assert {item["id"] for item in permitted_evidence} == {
             "document-permission-upload", "document-permission-daily",
