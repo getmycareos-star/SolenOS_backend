@@ -201,8 +201,6 @@ def _postgres_conversation_db():
         tables=[
             Person.__table__, Caregiver.__table__, CareEvent.__table__, Appointment.__table__,
             AppointmentWorkspaceRecord.__table__, AppointmentWorkspaceRevision.__table__,
-            CareAssertion.__table__, EvidenceClaimAssessment.__table__, EvidenceClaimDependency.__table__, CareStateRevision.__table__, CareActionOutcome.__table__, EvidenceObservation.__table__,
-            CareRecordRelationship.__table__, Correction.__table__, CaptureAnalysis.__table__,
             ConversationSession.__table__, ConversationMessage.__table__,
             CaregiverProfile.__table__, CaregiverHandoff.__table__,
             metadata.tables["care_facts"], metadata.tables["evidence"],
@@ -214,7 +212,12 @@ def _postgres_conversation_db():
             CuafContextVerification.__table__, CuafClarification.__table__,
             CuafActionProposal.__table__, CuafAuthorization.__table__,
             CuafPermissionGrant.__table__, CuafExecutionRecord.__table__,
-            CuafAuditEvent.__table__, CuafAssertionWriteReceipt.__table__,
+            CuafAuditEvent.__table__,
+            CareAssertion.__table__, EvidenceClaimAssessment.__table__,
+            EvidenceClaimDependency.__table__, CareStateRevision.__table__,
+            CareActionOutcome.__table__, EvidenceObservation.__table__,
+            CareRecordRelationship.__table__, Correction.__table__,
+            CaptureAnalysis.__table__, CuafAssertionWriteReceipt.__table__,
         ],
     )
     return engine, connection, schema
