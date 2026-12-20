@@ -439,16 +439,19 @@ def _resource_family(path: str) -> str:
     normalized = path.lower()
     families = (
         ("privacy", ("privacy", "export")),
+        ("security_operations", ("security-incident", "security_incident")),
         ("document", ("document", "upload", "extract", "analysis")),
         ("conversation_or_ai", ("conversation", "companion", "assistant", "reasoning")),
         ("caregiver_access", ("caregiver-access", "caregiver", "care-network", "responsibility")),
-        ("handoff_or_sharing", ("handoff", "share-intake")),
+        ("handoff_or_sharing", ("handoff", "share-intake", "sharing")),
         ("appointment", ("appointment",)),
-        ("identity_or_session", ("session", "account", "identity", "device", "recovery")),
-        ("care_record_or_evidence", ("care-continuity", "evidence", "lcr", "daily", "event", "observation", "correction", "insight")),
-        ("safety", ("safety", "causal", "uncertainty", "change", "situation")),
+        ("identity_or_session", ("session", "account", "identity", "device", "recovery", "person", "care-recipient")),
+        ("care_record_or_evidence", ("care-continuity", "evidence", "lcr", "daily", "event", "observation", "correction", "insight", "situation")),
+        ("safety", ("safety", "causal", "uncertainty", "change")),
         ("notification_or_reminder", ("notification", "reminder", "open-loop", "registered-action")),
-        ("utility_or_health", ("time", "health", "ready", "status")),
+        ("learning_or_feedback", ("learning", "feedback", "reasoning-memory")),
+        ("audit_or_transparency", ("transparency", "audit")),
+        ("utility_or_health", ("time", "parse-time", "health", "ready", "status")),
     )
     for family, markers in families:
         if any(marker in normalized for marker in markers):
