@@ -59,8 +59,8 @@ def build_caregiver_understanding(
                 if item.get("latest_value") is not None else None
             ),
             "reported_at": (
-                str(item.get("latest_reported_at"))[:64]
-                if item.get("latest_reported_at") else None
+                str(item.get("occurred_at"))[:64]
+                if item.get("occurred_at") else None
             ),
             "persistent_pressure_reported": (
                 item.get("persistent_pressure_reported")
@@ -71,7 +71,7 @@ def build_caregiver_understanding(
 
     evidence = assessment.get("evidence")
     evidence = evidence if isinstance(evidence, dict) else {}
-    demand_status = str(demand.get("status") or "not_available")[:48]
+    demand_status = str(demand.get("state") or "not_available")[:48]
     demand_partial = bool(demand.get("partial", True))
     dialogue = historical_dialogue_themes if isinstance(historical_dialogue_themes, dict) else {}
     themes = dialogue.get("themes") if isinstance(dialogue.get("themes"), list) else []
@@ -142,9 +142,15 @@ def build_caregiver_understanding(
             "status": demand_status,
             "partial": demand_partial,
             "scope": str(demand.get("scope") or "unknown")[:80],
-            "unresolved_responsibility_count": _count(demand.get("unresolved_responsibility_count")),
-            "unresolved_open_loop_count": _count(demand.get("unresolved_open_loop_count")),
-            "open_gap_count": _count(demand.get("open_gap_count")),
+            "explicitly_accepted_responsibilities": _count(demand.get("explicitly_accepted_responsibilities")),
+            "unconfirmed_or_inferred_responsibilities": _count(demand.get("unconfirmed_or_inferred_responsibilities")),
+            "responsibility_gaps_or_rejections": _count(demand.get("responsibility_gaps_or_rejections")),
+            "assigned_unresolved_open_loops": _count(demand.get("assigned_unresolved_open_loops")),
+            "high_or_urgent_open_loops": _count(demand.get("high_or_urgent_open_loops")),
+            "past_deadline_open_loops": _count(demand.get("past_deadline_open_loops")),
+            "accepted_or_executed_handoffs": _count(demand.get("accepted_or_executed_handoffs")),
+            "pending_handoffs": _count(demand.get("pending_handoffs")),
+            "open_or_partially_covered_responsibility_gaps": _count(demand.get("open_or_partially_covered_responsibility_gaps")),
             "limitations": _bounded_strings(demand.get("limitations"), limit=5, item_limit=220),
         },
         "caregiver_selected_preferences": {
