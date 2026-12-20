@@ -685,7 +685,8 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
                         text(
                             "SELECT set_config('app.current_person_id', :person_id, true), "
                             "set_config('app.current_caregiver_id', :caregiver_id, true), "
-                            "set_config('app.upload_capability_hash', '', true)"
+                            "set_config('app.upload_capability_hash', '', true), "
+                            "set_config('app.current_session_token_hash', '', true)"
                         ),
                         {
                             "person_id": str(upload_capability.person_id),
