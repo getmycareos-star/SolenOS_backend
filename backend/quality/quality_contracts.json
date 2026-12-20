@@ -969,7 +969,8 @@
         "lcr_prompt_metadata_preserves_trajectory_candidate_count_and_completeness",
         "authenticated_trajectory_projection_excludes_other_people_before_presentation_limits",
         "trajectory_section_completeness_is_independent_of_unrelated_evidence_presentation_truncation",
-        "trajectory_evidence_preserves_source_confidence_and_status"
+        "trajectory_evidence_preserves_source_confidence_and_status",
+        "non_finite_or_structured_source_confidence_never_enters_longitudinal_prompt_evidence"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -1110,6 +1111,9 @@
           "backend/tests/test_person_understanding.py::test_trajectory_completeness_is_not_downgraded_by_unrelated_evidence_projection_truncation"
         ],
         "trajectory_evidence_preserves_source_confidence_and_status": [
+          "backend/tests/test_historical_understanding.py::test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time"
+        ],
+        "non_finite_or_structured_source_confidence_never_enters_longitudinal_prompt_evidence": [
           "backend/tests/test_historical_understanding.py::test_same_day_trajectory_support_orders_exact_event_time_not_recorded_time"
         ]
       },
