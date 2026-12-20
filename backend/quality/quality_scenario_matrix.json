@@ -132,7 +132,12 @@
         "backend/tests/test_companion_conversation_memory.py::test_prompt_includes_repeated_explicit_caregiver_themes_with_historical_limits",
         "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_does_not_promote_negated_or_third_person_emotions",
         "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_does_not_treat_hypothetical_or_past_state_as_current",
-        "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_reports_historical_span_without_claiming_persistence"
+        "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_reports_historical_span_without_claiming_persistence",
+        "backend/tests/test_caregiver_understanding.py::test_understanding_keeps_structured_capacity_and_dialogue_as_separate_sources",
+        "backend/tests/test_caregiver_understanding.py::test_no_reports_are_not_converted_to_wellbeing_or_zero_workload",
+        "backend/tests/test_caregiver_understanding.py::test_dialogue_themes_are_metadata_only_and_never_copy_sensitive_excerpts",
+        "backend/tests/test_companion_caregiver_context.py::test_care_identity_includes_evidence_separated_caregiver_understanding",
+        "backend/tests/test_companion_caregiver_context.py::test_greeting_and_product_identity_never_receive_caregiver_understanding"
       ],
       "contract_ids": [
         "QG-COMPANION-GROUNDING-001",
