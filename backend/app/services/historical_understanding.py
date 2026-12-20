@@ -1012,14 +1012,20 @@ def _build_trajectory_candidates(
             "source_status": row.get("source_status"),
             "confidence": row.get("confidence"),
             "interpretation_limit": str(row.get("interpretation_limit") or "")[:240],
+            "reporter_key": str(
+                row.get("reported_by") or row.get("recorded_by")
+                or row.get("reported_by_caregiver_id") or row.get("caregiver_id")
+                or row.get("created_by_caregiver_id") or row.get("uploaded_by_caregiver_id")
+                or ""
+            ).strip() or None,
             "reporter_attributed": bool(
                 row.get("reported_by") or row.get("recorded_by")
                 or row.get("reported_by_caregiver_id") or row.get("caregiver_id")
-                or row.get("created_by_caregiver_id")
+                or row.get("created_by_caregiver_id") or row.get("uploaded_by_caregiver_id")
+                or row.get("reported_by_label") or row.get("observer_label") or row.get("source_label")
             ),
-            "reporter_label": (
-                row.get("reported_by_label") or row.get("observer_label")
-                or row.get("source_label")
+            "reporter_label_source_present": bool(
+                row.get("reported_by_label") or row.get("observer_label") or row.get("source_label")
             ),
         })
 
@@ -1135,6 +1141,31 @@ def _build_trajectory_candidates(
             else:
                 direction_label = "not_established"
                 direction_basis = "insufficient_explicit_direction_evidence"
+            reporter_labels: dict[str, str] = {}
+            supporting_records = []
+            for item in ordered[:12]:
+                reporter_key = item.get("reporter_key")
+                if reporter_key:
+                    if reporter_key not in reporter_labels:
+                        reporter_labels[reporter_key] = f"Caregiver {len(reporter_labels) + 1}"
+                    reporter_label = reporter_labels[reporter_key]
+                elif item.get("reporter_label_source_present"):
+                    reporter_label = "Reporter identified"
+                else:
+                    reporter_label = "Reporter not identified"
+                supporting_record = {
+                    field: item.get(field)
+                    for field in (
+                        "record_id", "source_type", "attribute", "content",
+                        "event_day", "event_time", "event_time_precision",
+                        "event_timezone", "recorded_at", "chronology_order",
+                        "epistemic_status", "information_status", "source_status",
+                        "confidence", "interpretation_limit",
+                        "reporter_attributed",
+                    )
+                }
+                supporting_record["reporter_label"] = reporter_label
+                supporting_records.append(supporting_record)
             candidates.append({
                 "subject_type": subject_type,
                 "subject_id": subject_id,
@@ -1148,17 +1179,7 @@ def _build_trajectory_candidates(
                 "distinct_event_days": len(days),
                 "distinct_attributes": attributes,
                 "supporting_record_ids": sorted(unique),
-                "supporting_records": [{
-                    field: item.get(field)
-                    for field in (
-                        "record_id", "source_type", "attribute", "content",
-                        "event_day", "event_time", "event_time_precision",
-                        "event_timezone", "recorded_at", "chronology_order",
-                        "epistemic_status", "information_status", "source_status",
-                        "confidence", "interpretation_limit",
-                        "reporter_attributed", "reporter_label",
-                    )
-                } for item in ordered[:12]],
+                "supporting_records": supporting_records,
                 "supporting_records_truncated": len(ordered) > 12,
                 "supporting_record_count": len(ordered),
                 "status": "multi_domain_change_window_candidate",
