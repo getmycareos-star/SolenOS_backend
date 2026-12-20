@@ -8,6 +8,7 @@ from app.api.collaboration import (
     _context_record_refs,
     _humanize_model_context_line,
 )
+from app.services.unified_lcr_retrieval import _merge_recent_and_relevant_conversation_context
 
 
 def test_retrieval_query_uses_more_than_eight_prior_caregiver_messages():
@@ -98,3 +99,46 @@ def test_longitudinal_prompt_renders_more_than_six_historical_caregiver_reports(
     assert rendered.count("Caregiver historical report number") == 12
     assert "caregiver-attributed" in rendered
     assert "2026-12-12" in rendered
+
+def test_relevant_cross_session_messages_are_ranked_before_recent_filler():
+    relevant = [
+        {
+            "id": "old-high-relevance",
+            "role": "user",
+            "content": "Earlier appetite discussion",
+            "recorded_at": "2026-01-01T09:00:00+00:00",
+            "retrieval_score": 90,
+        },
+        {
+            "id": "middle-relevance",
+            "role": "user",
+            "content": "Another appetite note",
+            "recorded_at": "2026-05-01T09:00:00+00:00",
+            "retrieval_score": 40,
+        },
+        {
+            "id": "weak-relevance",
+            "role": "user",
+            "content": "Incidental appetite mention",
+            "recorded_at": "2026-11-01T09:00:00+00:00",
+            "retrieval_score": 1,
+        },
+    ]
+    merged = _merge_recent_and_relevant_conversation_context(
+        {"items": [], "caregiver_items": [], "has_more": False},
+        {
+            "items": relevant,
+            "caregiver_items": relevant,
+            "candidate_count": 3,
+            "candidate_scan_complete": True,
+            "caregiver_candidate_count": 3,
+            "caregiver_candidate_scan_complete": True,
+            "search_mode": "postgres_full_text",
+        },
+        limit=4,
+    )
+
+    selected = {item["id"] for item in merged["caregiver_items"]}
+    assert "old-high-relevance" in selected
+    assert "middle-relevance" in selected
+    assert "weak-relevance" not in selected
