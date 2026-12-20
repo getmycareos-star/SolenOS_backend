@@ -1,0 +1,169 @@
+"""Browser-session cookie behavior and CSRF/origin boundary tests."""
+import hashlib
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import app.main as main_module
+from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
+from app.main import app
+from app.models.anonymous_session import AnonymousSession
+
+
+engine = create_engine(
+    "sqlite:///:memory:",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+TRUSTED_ORIGIN = "https://solenosai.netlify.app"
+
+
+def override_get_db():
+    db = TestSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def setup_function():
+    Base.metadata.create_all(bind=engine)
+    app.dependency_overrides[get_db] = override_get_db
+    main_module.SessionLocal = TestSessionLocal
+
+
+def teardown_function():
+    app.dependency_overrides.clear()
+    main_module.SessionLocal = DefaultSessionLocal
+    Base.metadata.drop_all(bind=engine)
+
+
+def test_browser_session_is_http_only_rotatable_and_never_returned_in_json(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "test")
+    client = TestClient(app, base_url=TRUSTED_ORIGIN)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        headers={"Origin": TRUSTED_ORIGIN, "Sec-Fetch-Site": "same-origin"},
+        json={"name": "Cookie recipient", "caregiver_name": "Cookie caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["auth_mode"] == "http_only_cookie"
+    assert "access_token" not in body
+    set_cookie = created.headers.get("set-cookie", "")
+    assert "solenos_session=" in set_cookie
+    assert "httponly" in set_cookie.lower()
+    assert "samesite=lax" in set_cookie.lower()
+
+    original_cookie = client.cookies.get("solenos_session")
+    assert original_cookie
+    current = client.get(
+        "/api/v1/sessions/current",
+        headers={
+            "Authorization": "Bearer cookie-session",
+            "Origin": TRUSTED_ORIGIN,
+            "Sec-Fetch-Site": "same-origin",
+        },
+    )
+    assert current.status_code == 200, current.text
+    current_body = current.json()
+    assert current_body["auth_mode"] == "http_only_cookie"
+    assert current_body["person"]["id"] == body["person"]["id"]
+    assert current_body["caregiver"]["id"] == body["caregiver"]["id"]
+    assert "access_token" not in current_body
+
+    refreshed = client.post(
+        "/api/v1/sessions/refresh",
+        headers={
+            "Authorization": "Bearer cookie-session",
+            "Origin": TRUSTED_ORIGIN,
+            "Sec-Fetch-Site": "same-origin",
+        },
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    refreshed_body = refreshed.json()
+    assert refreshed_body["auth_mode"] == "http_only_cookie"
+    assert "access_token" not in refreshed_body
+    rotated_cookie = client.cookies.get("solenos_session")
+    assert rotated_cookie and rotated_cookie != original_cookie
+
+    with TestSessionLocal() as db:
+        row = db.query(AnonymousSession).filter_by(id=body["session_id"]).one()
+        assert row.token_hash == hashlib.sha256(rotated_cookie.encode("utf-8")).hexdigest()
+        assert row.token_hash != hashlib.sha256(original_cookie.encode("utf-8")).hexdigest()
+
+    stale_bearer = client.get(
+        f"/api/v1/persons/{body['person']['id']}",
+        headers={"Authorization": f"Bearer {original_cookie}"},
+    )
+    assert stale_bearer.status_code == 401, stale_bearer.text
+
+    revoked = client.post(
+        "/api/v1/sessions/revoke",
+        headers={
+            "Authorization": "Bearer cookie-session",
+            "Origin": TRUSTED_ORIGIN,
+            "Sec-Fetch-Site": "same-origin",
+        },
+    )
+    assert revoked.status_code == 200, revoked.text
+    assert "solenos_session=" in revoked.headers.get("set-cookie", "")
+    assert client.cookies.get("solenos_session") is None
+
+
+def test_cookie_auth_rejects_cross_site_and_missing_origin_mutations(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "test")
+    client = TestClient(app, base_url=TRUSTED_ORIGIN)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        headers={"Origin": TRUSTED_ORIGIN, "Sec-Fetch-Site": "same-origin"},
+        json={"name": "Origin recipient", "caregiver_name": "Origin caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    assert client.cookies.get("solenos_session")
+
+    cross_site = client.post(
+        "/api/v1/sessions/refresh",
+        headers={
+            "Authorization": "Bearer cookie-session",
+            "Origin": "https://evil.example",
+            "Sec-Fetch-Site": "cross-site",
+        },
+    )
+    assert cross_site.status_code == 403, cross_site.text
+
+    missing_origin = client.post(
+        "/api/v1/sessions/refresh",
+        headers={
+            "Authorization": "Bearer cookie-session",
+            "Sec-Fetch-Site": "same-origin",
+        },
+    )
+    assert missing_origin.status_code == 403, missing_origin.text
+
+    cross_site_read = client.get(
+        "/api/v1/sessions/current",
+        headers={
+            "Authorization": "Bearer cookie-session",
+            "Sec-Fetch-Site": "cross-site",
+        },
+    )
+    assert cross_site_read.status_code == 403, cross_site_read.text
+
+
+def test_non_browser_bearer_clients_keep_compatibility_without_cookie_issuance(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "test")
+    client = TestClient(app, base_url="http://testserver")
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Bearer recipient", "caregiver_name": "Bearer caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["auth_mode"] == "bearer"
+    assert body["access_token"]
+    assert "solenos_session=" not in created.headers.get("set-cookie", "")
