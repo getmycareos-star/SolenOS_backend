@@ -523,7 +523,8 @@
         "dialogue_archive_page_ceiling_preserves_partial_coverage",
         "merged_recent_and_relevant_dialogue_paginates_without_losing_older_matches",
         "active_conversation_session_excluded_from_every_dialogue_history_page",
-        "dialogue_archive_pages_share_one_request_time_snapshot"
+        "dialogue_archive_pages_share_one_request_time_snapshot",
+        "broad_unanchored_dialogue_recall_preserves_timeline_spread"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -605,7 +606,8 @@
         "backend/tests/test_companion_conversation_memory.py::test_retrieval_query_prioritizes_newest_prior_caregiver_topics",
         "backend/tests/test_companion_conversation_memory.py::test_durable_active_topic_is_prioritized_before_recent_query_terms",
         "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_discloses_incomplete_archive_coverage",
-        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_skips_oversized_candidate_and_keeps_later_fitting_evidence"
+        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_skips_oversized_candidate_and_keeps_later_fitting_evidence",
+        "backend/tests/test_companion_conversation_memory.py::test_broad_dialogue_recall_spreads_unanchored_messages_across_time"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -852,6 +854,9 @@
         ],
         "dialogue_archive_pages_share_one_request_time_snapshot": [
           "backend/tests/test_unified_lcr_retrieval.py::test_companion_cross_session_history_keeps_a_bounded_96_message_window"
+        ],
+        "broad_unanchored_dialogue_recall_preserves_timeline_spread": [
+          "backend/tests/test_companion_conversation_memory.py::test_broad_dialogue_recall_spreads_unanchored_messages_across_time"
         ]
       },
       "uncovered_failure_modes": []
