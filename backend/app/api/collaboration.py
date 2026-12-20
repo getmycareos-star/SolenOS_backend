@@ -2112,6 +2112,7 @@ async def upload_evidence(
         "mime_type": mime_type,
         "sha256": digest,
         "persisted": True,
+        "idempotent_replay": False,
         "document_processing_job_id": document_job_id,
         "processing_status": document_job_status,
         "duplicate_detected": duplicate_upload is not None,
