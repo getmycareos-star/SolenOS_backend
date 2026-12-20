@@ -184,13 +184,13 @@ def test_daily_care_structured_measurement_and_medicine_validation_postgres():
 def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monkeypatch):
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     suffix = uuid.uuid4().hex
-    person_id = f"daily-person-{suffix}"
-    caregiver_id = f"daily-caregiver-{suffix}"
-    other_person_id = f"daily-other-person-{suffix}"
-    other_caregiver_id = f"daily-other-caregiver-{suffix}"
-    event_id = f"daily-event-{suffix}"
-    evidence_id = f"daily-evidence-{suffix}"
-    analysis_id = f"daily-analysis-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    other_person_id = str(uuid.uuid4())
+    other_caregiver_id = str(uuid.uuid4())
+    event_id = str(uuid.uuid4())
+    evidence_id = str(uuid.uuid4())
+    analysis_id = str(uuid.uuid4())
     original_text = "Caregiver reported that Mum woke twice overnight."
     original_observation = "Mum woke twice overnight."
     corrected_observation = "Mum woke three times overnight."
@@ -514,10 +514,10 @@ def test_completed_daily_capture_job_without_analysis_is_not_reported_as_queued_
     """A completed worker with no saved analysis must remain visibly incomplete."""
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     suffix = uuid.uuid4().hex
-    person_id = f"daily-missing-analysis-person-{suffix}"
-    caregiver_id = f"daily-missing-analysis-caregiver-{suffix}"
-    event_id = f"daily-missing-analysis-event-{suffix}"
-    job_id = f"daily-missing-analysis-job-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    event_id = str(uuid.uuid4())
+    job_id = str(uuid.uuid4())
     now = datetime.now(UTC)
 
     try:
@@ -589,12 +589,12 @@ def test_daily_care_qwen_proposal_acceptance_deduplicates_across_analyses_postgr
     """The same source-backed Qwen proposal must not create duplicate LCR assertions."""
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     suffix = uuid.uuid4().hex
-    person_id = f"daily-proposal-dedupe-person-{suffix}"
-    caregiver_id = f"daily-proposal-dedupe-caregiver-{suffix}"
-    event_id = f"daily-proposal-dedupe-event-{suffix}"
-    evidence_id = f"daily-proposal-dedupe-evidence-{suffix}"
-    second_event_id = f"daily-proposal-dedupe-event-two-{suffix}"
-    second_evidence_id = f"daily-proposal-dedupe-evidence-two-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    event_id = str(uuid.uuid4())
+    evidence_id = str(uuid.uuid4())
+    second_event_id = str(uuid.uuid4())
+    second_evidence_id = str(uuid.uuid4())
     analysis_ids = [f"daily-proposal-dedupe-analysis-{suffix}-{index}" for index in range(3)]
     token = secrets.token_urlsafe(32)
     now = datetime.now(UTC)
@@ -828,10 +828,10 @@ def test_daily_capture_delta_does_not_promote_server_recorded_time_to_event_time
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     monkeypatch.setattr(worker, "SessionLocal", Session)
     suffix = uuid.uuid4().hex
-    person_id = f"daily-time-person-{suffix}"
-    caregiver_id = f"daily-time-caregiver-{suffix}"
-    evidence_id = f"daily-time-evidence-{suffix}"
-    event_id = f"daily-time-event-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    evidence_id = str(uuid.uuid4())
+    event_id = str(uuid.uuid4())
     recorded_at = datetime.now(UTC)
     server_assigned_occurred_at = recorded_at
 
