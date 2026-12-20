@@ -142,7 +142,8 @@
         "backend/tests/test_caregiver_continuity_memory.py::test_explicit_sleep_disruption_variants_are_recognized",
         "backend/tests/test_caregiver_understanding.py::test_information_need_adapts_explanation_without_misclassifying_capacity",
         "backend/tests/test_caregiver_understanding.py::test_explicit_reduced_interaction_preference_is_preserved_without_capacity_report",
-        "backend/tests/test_companion_conversation_memory.py::test_emotional_continuity_uses_full_bounded_retrieval_not_only_prompt_selected_messages"
+        "backend/tests/test_companion_conversation_memory.py::test_emotional_continuity_uses_full_bounded_retrieval_not_only_prompt_selected_messages",
+        "backend/tests/test_caregiver_continuity_memory.py::test_negated_or_past_first_mention_does_not_hide_later_current_self_report"
       ],
       "contract_ids": [
         "QG-COMPANION-GROUNDING-001",
