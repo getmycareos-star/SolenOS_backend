@@ -355,3 +355,15 @@ def test_lcr_retrieval_requires_caregiver_scope_when_database_session_is_pinned(
 
     with pytest.raises(PermissionError, match="SCAL LCR retrieval scope"):
         build_lcr_context(DB(), "person-bound")
+
+
+def test_rls_identity_listener_covers_independent_sessionmaker_factories():
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+
+    from app.core.database import _set_session_rls_identity
+
+    # Every default or independently constructed sessionmaker uses the same
+    # Session class. A listener attached only to SessionLocal leaves custom
+    # request/worker factories unscoped after their first transaction.
+    assert event.contains(Session, "after_begin", _set_session_rls_identity)
