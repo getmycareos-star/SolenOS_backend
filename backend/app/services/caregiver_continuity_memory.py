@@ -81,14 +81,14 @@ def _is_explicit_current_first_person_match(text: str, match: re.Match[str]) -> 
     # Scope negation and past-tense cues to the current clause. A negated first
     # mention must not suppress a later, independently asserted self-report.
     clauses = re.split(
-        r"[.!?;]\\s*|\\b(?:but|however|although|yet|and now|now)\\b",
+        r"[.!?;]\s*|\b(?:but|however|although|yet|and now|now)\b",
         prefix,
         flags=re.I,
     )
     clause_prefix = clauses[-1] if clauses else prefix
     if _NEGATION_PREFIX.search(clause_prefix):
         return False
-    if re.search(r"\\b(?:used to|back then|last year|years ago|in the past)\\b", clause_prefix, re.I):
+    if re.search(r"\b(?:used to|back then|last year|years ago|in the past)\b", clause_prefix, re.I):
         return False
     return True
 
