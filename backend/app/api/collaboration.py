@@ -3610,9 +3610,18 @@ def _collect_full_lcr_context_pages(
         if isinstance(initial_context.get("retrieval_contract"), dict) else {}
     )
     snapshot_value = retrieval_contract.get("reference_time")
+    dialogue_source = (
+        initial_context.get("sources", {}).get("companion_conversation")
+        if isinstance(initial_context.get("sources"), dict) else None
+    )
     if not isinstance(snapshot_value, str):
-        raise ValueError("Dialogue history pagination requires the original request reference time.")
-    reference_time = datetime.fromisoformat(snapshot_value)
+        if isinstance(dialogue_source, dict) and dialogue_source.get("has_more") is True:
+            raise ValueError("Dialogue history pagination requires the original request reference time.")
+        # Backward compatibility for canonical-LCR-only page callers that
+        # predate the request-snapshot field; no dialogue archive is paged.
+        reference_time = datetime.now(timezone.utc)
+    else:
+        reference_time = datetime.fromisoformat(snapshot_value)
     if reference_time.tzinfo is None or reference_time.utcoffset() is None:
         raise ValueError("Dialogue history pagination requires a timezone-aware request reference time.")
     offsets = {
