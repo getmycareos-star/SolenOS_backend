@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import get_db
@@ -23,8 +24,16 @@ from app.models.appointment_workspace import AppointmentWorkspaceRecord, Appoint
 from app.models.time_location import Appointment
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
+def _is_local_disposable_postgres(url: str) -> bool:
+    try:
+        return make_url(url).host in {"localhost", "127.0.0.1", "::1"}
+    except Exception:
+        return False
+
+
 pytestmark = pytest.mark.skipif(
     not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://")),
+    or not _is_local_disposable_postgres(DATABASE_URL),
     reason="requires the disposable PostgreSQL integration database",
 )
 
