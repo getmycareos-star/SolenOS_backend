@@ -506,7 +506,9 @@
         "historical_lcr_prompt_preserves_more_than_six_caregiver_reports",
         "relevance_ranking_preserves_older_high_match_caregiver_messages",
         "dialogue_memory_remains_context_only_and_never_becomes_lcr_provenance",
-        "vague_follow_up_uses_prior_caregiver_topics_when_available"
+        "vague_follow_up_uses_prior_caregiver_topics_when_available",
+        "long_historical_message_excerpts_preserve_the_actual_query_match",
+        "new_sessions_recover_only_unexpired_active_topics_from_prior_sessions"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -573,7 +575,10 @@
         "backend/tests/test_unified_lcr_retrieval.py::test_postgres_full_text_dialogue_search_matches_inflected_care_language",
         "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_line_keeps_more_than_six_historical_reports",
         "backend/tests/test_companion_conversation_memory.py::test_vague_follow_up_uses_prior_caregiver_topic_for_cross_session_search",
-        "backend/tests/test_companion_conversation_memory.py::test_vague_follow_up_without_prior_topic_keeps_unfiltered_retrieval"
+        "backend/tests/test_companion_conversation_memory.py::test_vague_follow_up_without_prior_topic_keeps_unfiltered_retrieval",
+        "backend/tests/test_companion_conversation_memory.py::test_long_message_retrieval_excerpt_keeps_a_match_beyond_the_initial_text_window",
+        "backend/tests/test_companion_conversation_memory.py::test_prompt_digest_prefers_the_full_text_match_excerpt_over_truncated_message_prefix",
+        "backend/tests/test_companion_conversation_memory.py::test_new_session_recovers_only_a_still_active_prior_session_topic"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -763,6 +768,13 @@
         "vague_follow_up_uses_prior_caregiver_topics_when_available": [
           "backend/tests/test_companion_conversation_memory.py::test_vague_follow_up_uses_prior_caregiver_topic_for_cross_session_search",
           "backend/tests/test_companion_conversation_memory.py::test_vague_follow_up_without_prior_topic_keeps_unfiltered_retrieval"
+        ],
+        "long_historical_message_excerpts_preserve_the_actual_query_match": [
+          "backend/tests/test_companion_conversation_memory.py::test_long_message_retrieval_excerpt_keeps_a_match_beyond_the_initial_text_window",
+          "backend/tests/test_companion_conversation_memory.py::test_prompt_digest_prefers_the_full_text_match_excerpt_over_truncated_message_prefix"
+        ],
+        "new_sessions_recover_only_unexpired_active_topics_from_prior_sessions": [
+          "backend/tests/test_companion_conversation_memory.py::test_new_session_recovers_only_a_still_active_prior_session_topic"
         ]
       },
       "uncovered_failure_modes": []
