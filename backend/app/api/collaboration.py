@@ -3581,6 +3581,7 @@ def _collect_full_lcr_context_pages(
     initial_context: dict[str, Any],
     *,
     temporal_query: str | None = None,
+    conversation_query: str | None = None,
     limit_per_source: int = 50,
     max_pages: int = 4,
     can_view_documents: bool = True,
@@ -3619,6 +3620,7 @@ def _collect_full_lcr_context_pages(
                 caregiver_id,
                 limit_per_source=limit_per_source,
                 query=query,
+                conversation_query=conversation_query,
                 temporal_query=temporal_query,
                 conversation_limit=limit_per_source if "companion_conversation" in active_source_names else 0,
                 conversation_offset=int(offsets.get("companion_conversation") or 0),
@@ -11630,6 +11632,7 @@ async def companion_message(
                 shared_lcr_context = _collect_full_lcr_context_pages(
                     db, person_id, caregiver_id, trend_retrieval_query, shared_lcr_context,
                     temporal_query=user_text,
+                    conversation_query=_companion_conversation_retrieval_query(user_text, retrieval_query),
                     limit_per_source=200 if care_journey_request else 50,
                     max_pages=_lcr_history_page_limit(care_journey_request),
                     can_view_documents=can_view_documents,
