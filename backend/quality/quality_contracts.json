@@ -513,7 +513,8 @@
         "person_voice_prompt_renders_more_than_six_attributed_records",
         "new_sessions_recall_recently_resolved_topics_as_historical_context",
         "person_voice_context_precedes_optional_dialogue_under_prompt_budget_pressure",
-        "care_language_synonyms_retrieve_older_caregiver_dialogue"
+        "care_language_synonyms_retrieve_older_caregiver_dialogue",
+        "cross_session_active_topic_pointer_survives_new_session_history_window"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -588,7 +589,9 @@
         "backend/tests/test_companion_conversation_memory.py::test_person_voice_prompt_renders_more_than_six_attributed_records",
         "backend/tests/test_companion_conversation_memory.py::test_new_session_can_recall_a_recently_resolved_topic_as_historical_context",
         "backend/tests/test_companion_conversation_memory.py::test_person_voice_context_precedes_optional_dialogue_when_prompt_budget_is_tight",
-        "backend/tests/test_unified_lcr_retrieval.py::test_postgres_full_text_dialogue_search_expands_appetite_to_meal_language"
+        "backend/tests/test_unified_lcr_retrieval.py::test_postgres_full_text_dialogue_search_expands_appetite_to_meal_language",
+        "backend/tests/test_companion_conversation_memory.py::test_active_prior_session_topic_pointer_is_carried_into_new_session_state",
+        "backend/tests/test_companion_conversation_memory.py::test_resolved_prior_session_topic_is_not_reactivated_in_new_session"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -801,6 +804,10 @@
         "care_language_synonyms_retrieve_older_caregiver_dialogue": [
           "backend/tests/test_unified_lcr_retrieval.py::test_postgres_full_text_dialogue_search_expands_appetite_to_meal_language",
           "backend/tests/test_unified_lcr_retrieval.py::test_postgres_full_text_dialogue_search_matches_inflected_care_language"
+        ],
+        "cross_session_active_topic_pointer_survives_new_session_history_window": [
+          "backend/tests/test_companion_conversation_memory.py::test_active_prior_session_topic_pointer_is_carried_into_new_session_state",
+          "backend/tests/test_companion_conversation_memory.py::test_resolved_prior_session_topic_is_not_reactivated_in_new_session"
         ]
       },
       "uncovered_failure_modes": []
