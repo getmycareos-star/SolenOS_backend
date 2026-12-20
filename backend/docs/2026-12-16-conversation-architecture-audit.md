@@ -237,3 +237,8 @@ The response strategy now carries the turn classifier's sentence limit into gene
 The prompt sections for dialogue control and response intelligence are separated with actual newline characters. The Quality Engine now maps the sentence-budget and pause-autonomy regressions to the adaptation and Companion grounding contracts.
 
 This remains deterministic policy coverage, not evidence that every provider follows the policy without repair. GitHub Actions and live provider parity remain unverified until their runs complete.
+
+
+### Live-route pause-policy regression — 2026-12-20
+
+A route-level regression now drives the Companion endpoint with a generated answer that attempts to reopen a paused workflow, then verifies that the backend rejects it, asks for a repair, and only accepts a compliant response. The test also checks the actual model prompt carries the pause mode, zero-question budget, sentence cap, and no-forced-workflow instruction, and that the accepted response is not written to the LCR.
