@@ -532,7 +532,12 @@
         "context_budget_exclusion_not_misrepresented_as_no_match",
         "unbounded_question_cannot_starve_evidence",
         "emotional_signal_language_variants",
-        "postgres_full_text_relevance_survives_later_prompt_selection"
+        "postgres_full_text_relevance_survives_later_prompt_selection",
+        "negated_caregiver_state_not_promoted",
+        "third_person_state_not_misattributed_to_caregiver",
+        "hypothetical_or_superseded_past_not_promoted_as_current",
+        "historical_recurrence_not_misrepresented_as_continuous_state",
+        "historical_dialogue_not_promoted_to_lcr_evidence"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -547,7 +552,9 @@
         "backend/tests/test_conversation_context_compiler.py",
         "backend/tests/test_companion_conversation_memory.py",
         "backend/tests/test_conversation_orchestrator.py",
-        "backend/tests/test_companion_emotional_language_variants.py"
+        "backend/tests/test_companion_emotional_language_variants.py",
+        "backend/app/services/caregiver_continuity_memory.py",
+        "backend/tests/test_caregiver_continuity_memory.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -645,7 +652,16 @@
         "backend/tests/test_companion_emotional_language_variants.py::test_emotional_language_variants_activate_specific_response_guidance[distress_frustration]",
         "backend/tests/test_companion_emotional_language_variants.py::test_emotional_language_variants_activate_specific_response_guidance[distress_heartbroken]",
         "backend/tests/test_companion_emotional_language_variants.py::test_emotional_language_variants_activate_specific_response_guidance[distress_low]",
-        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_minimum_budget_handles_oversized_question_and_candidate_together"
+        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_minimum_budget_handles_oversized_question_and_candidate_together",
+        "backend/tests/test_caregiver_continuity_memory.py::test_negated_self_report_is_not_counted_as_current_theme",
+        "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_does_not_promote_negated_or_third_person_emotions",
+        "backend/tests/test_caregiver_continuity_memory.py::test_third_person_care_recipient_state_is_not_caregiver_state",
+        "backend/tests/test_caregiver_continuity_memory.py::test_past_tense_and_hypothetical_language_do_not_establish_current_theme",
+        "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_does_not_treat_hypothetical_or_past_state_as_current",
+        "backend/tests/test_caregiver_continuity_memory.py::test_repeated_explicit_theme_requires_distinct_sessions_and_preserves_sources",
+        "backend/tests/test_caregiver_continuity_memory.py::test_repeated_explicit_reports_include_time_span_without_claiming_continuity",
+        "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_reports_historical_span_without_claiming_persistence",
+        "backend/tests/test_companion_conversation_memory.py::test_prompt_includes_repeated_explicit_caregiver_themes_with_historical_limits"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -941,6 +957,26 @@
         ],
         "postgres_full_text_relevance_survives_later_prompt_selection": [
           "backend/tests/test_unified_lcr_retrieval.py::test_conversation_search_scans_past_recent_candidate_window"
+        ],
+        "negated_caregiver_state_not_promoted": [
+          "backend/tests/test_caregiver_continuity_memory.py::test_negated_self_report_is_not_counted_as_current_theme",
+          "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_does_not_promote_negated_or_third_person_emotions"
+        ],
+        "third_person_state_not_misattributed_to_caregiver": [
+          "backend/tests/test_caregiver_continuity_memory.py::test_third_person_care_recipient_state_is_not_caregiver_state",
+          "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_does_not_promote_negated_or_third_person_emotions"
+        ],
+        "hypothetical_or_superseded_past_not_promoted_as_current": [
+          "backend/tests/test_caregiver_continuity_memory.py::test_past_tense_and_hypothetical_language_do_not_establish_current_theme",
+          "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_does_not_treat_hypothetical_or_past_state_as_current"
+        ],
+        "historical_recurrence_not_misrepresented_as_continuous_state": [
+          "backend/tests/test_caregiver_continuity_memory.py::test_repeated_explicit_theme_requires_distinct_sessions_and_preserves_sources",
+          "backend/tests/test_caregiver_continuity_memory.py::test_repeated_explicit_reports_include_time_span_without_claiming_continuity",
+          "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_reports_historical_span_without_claiming_persistence"
+        ],
+        "historical_dialogue_not_promoted_to_lcr_evidence": [
+          "backend/tests/test_companion_conversation_memory.py::test_prompt_includes_repeated_explicit_caregiver_themes_with_historical_limits"
         ]
       },
       "uncovered_failure_modes": []
