@@ -1,4 +1,4 @@
-"""Add single-use, short-lived document upload capability storage.
+"""Create one-use, short-lived document upload capability storage.
 
 Revision ID: 20261220_02_upload_capability
 Revises: 20261220_01_cuaf_trigger_search_path
@@ -14,41 +14,68 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "anonymous_sessions",
-        sa.Column("upload_capability_hash", sa.String(length=64), nullable=True),
-    )
-    op.add_column(
-        "anonymous_sessions",
-        sa.Column("upload_capability_expires_at", sa.DateTime(timezone=True), nullable=True),
-    )
-    op.add_column(
-        "anonymous_sessions",
-        sa.Column("upload_capability_consumed_at", sa.DateTime(timezone=True), nullable=True),
+    op.create_table(
+        "session_upload_capabilities",
+        sa.Column("id", sa.String(), nullable=False),
+        sa.Column("session_id", sa.String(), nullable=False),
+        sa.Column("person_id", sa.String(), nullable=False),
+        sa.Column("caregiver_id", sa.String(), nullable=False),
+        sa.Column("token_hash", sa.String(length=64), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("consumed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.ForeignKeyConstraint(["session_id"], ["anonymous_sessions.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["person_id"], ["persons.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["caregiver_id"], ["caregivers.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
-        "ix_anonymous_sessions_upload_capability_hash",
-        "anonymous_sessions",
-        ["upload_capability_hash"],
+        "ix_session_upload_capabilities_session_id",
+        "session_upload_capabilities",
+        ["session_id"],
+    )
+    op.create_index(
+        "ix_session_upload_capabilities_person_id",
+        "session_upload_capabilities",
+        ["person_id"],
+    )
+    op.create_index(
+        "ix_session_upload_capabilities_caregiver_id",
+        "session_upload_capabilities",
+        ["caregiver_id"],
+    )
+    op.create_index(
+        "ix_session_upload_capabilities_token_hash",
+        "session_upload_capabilities",
+        ["token_hash"],
         unique=True,
     )
     op.create_index(
-        "ix_anonymous_sessions_upload_capability_expires_at",
-        "anonymous_sessions",
-        ["upload_capability_expires_at"],
-        unique=False,
+        "ix_session_upload_capabilities_expires_at",
+        "session_upload_capabilities",
+        ["expires_at"],
     )
 
 
 def downgrade() -> None:
     op.drop_index(
-        "ix_anonymous_sessions_upload_capability_expires_at",
-        table_name="anonymous_sessions",
+        "ix_session_upload_capabilities_expires_at",
+        table_name="session_upload_capabilities",
     )
     op.drop_index(
-        "ix_anonymous_sessions_upload_capability_hash",
-        table_name="anonymous_sessions",
+        "ix_session_upload_capabilities_token_hash",
+        table_name="session_upload_capabilities",
     )
-    op.drop_column("anonymous_sessions", "upload_capability_consumed_at")
-    op.drop_column("anonymous_sessions", "upload_capability_expires_at")
-    op.drop_column("anonymous_sessions", "upload_capability_hash")
+    op.drop_index(
+        "ix_session_upload_capabilities_caregiver_id",
+        table_name="session_upload_capabilities",
+    )
+    op.drop_index(
+        "ix_session_upload_capabilities_person_id",
+        table_name="session_upload_capabilities",
+    )
+    op.drop_index(
+        "ix_session_upload_capabilities_session_id",
+        table_name="session_upload_capabilities",
+    )
+    op.drop_table("session_upload_capabilities")
