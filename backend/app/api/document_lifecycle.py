@@ -1032,7 +1032,10 @@ def _lock_active_document_source(db: Session, evidence_id: str, person_id: str, 
     if evidence is None or evidence.evidence_status == "deleted_by_caregiver":
         raise HTTPException(status_code=404, detail="Saved document not found in this caregiver's care record")
     require_caregiver_permission(db, person_id, caregiver_id, "view_documents")
-    upload = db.query(EvidenceUpload).filter(EvidenceUpload.evidence_id == evidence_id).populate_existing().first()
+    upload = db.query(EvidenceUpload).filter(
+        EvidenceUpload.evidence_id == evidence_id,
+        EvidenceUpload.person_id == person_id,
+    ).populate_existing().first()
     if upload is None:
         raise HTTPException(status_code=404, detail="Original document bytes are unavailable")
     return evidence, upload
@@ -1050,7 +1053,10 @@ def extract_saved_document(evidence_id: str, request: Request, db: Session = Dep
     ).first()
     if evidence is None or evidence.evidence_status == "deleted_by_caregiver":
         raise HTTPException(status_code=404, detail="Saved document not found in this care record")
-    upload = db.query(EvidenceUpload).filter(EvidenceUpload.evidence_id == evidence_id).first()
+    upload = db.query(EvidenceUpload).filter(
+        EvidenceUpload.evidence_id == evidence_id,
+        EvidenceUpload.person_id == person_id,
+    ).first()
     if upload is None:
         raise HTTPException(status_code=404, detail="Original document bytes are unavailable")
 
@@ -1284,7 +1290,8 @@ def get_document_extraction(analysis_id: str, request: Request, db: Session = De
     if evidence is None:
         raise HTTPException(status_code=404, detail="Document extraction not found")
     upload = db.query(EvidenceUpload).filter(
-        EvidenceUpload.evidence_id == analysis.source_evidence_id
+        EvidenceUpload.evidence_id == analysis.source_evidence_id,
+        EvidenceUpload.person_id == person_id,
     ).first()
     if upload is None:
         raise HTTPException(status_code=404, detail="Original document is unavailable")
