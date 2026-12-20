@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from fastapi import HTTPException
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import get_db
@@ -38,11 +39,13 @@ from app.services.care_continuity import create_assertion
 
 
 def _postgres_url() -> str:
-    value = os.environ.get("DATABASE_URL", "").strip()
+    value = (os.environ.get("TEST_POSTGRES_URL") or os.environ.get("DATABASE_URL") or "").strip()
     if value.startswith("postgresql+psycopg://"):
         value = value.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     if not value.startswith(("postgresql://", "postgresql+psycopg2://")):
         pytest.skip("Unified care spine integration requires PostgreSQL DATABASE_URL")
+    if make_url(value).host not in {"localhost", "127.0.0.1", "::1"}:
+        pytest.skip("Unified care spine integration requires a disposable local PostgreSQL service")
     return value
 
 
