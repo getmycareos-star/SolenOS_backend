@@ -74,10 +74,10 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                 ).one()
                 now = datetime.now(timezone.utc)
                 medication_name = "Synthetic medicine " + suffix[:8]
-                medication_id = "med-" + suffix
-                appointment_id = "appointment-" + suffix
-                workspace_id = "workspace-" + suffix
-                discharge_evidence_id = "synthetic-discharge-evidence-" + suffix
+                medication_id = str(uuid.uuid4())
+                appointment_id = str(uuid.uuid4())
+                workspace_id = str(uuid.uuid4())
+                discharge_evidence_id = str(uuid.uuid4())
                 workspace_payload = {
                     "medicationReconciliation": "Caregiver reports discharge paperwork lists a changed medicine dose.",
                     "medicationQuestions": "Confirm whether the previous dose was discontinued.",
@@ -133,7 +133,7 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                     CareAssertion(
                         person_id=other_person_id,
                         subject_type="medication",
-                        subject_id="other-med-" + suffix,
+                        subject_id=str(uuid.uuid4()),
                         field="medication_name",
                         assertion_kind="current_state",
                         asserted_value="PRIVATE OTHER PERSON MEDICINE " + suffix[:8],
@@ -166,7 +166,7 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                         idempotency_key="medication-context-" + suffix,
                     ),
                     AppointmentWorkspaceRevision(
-                        id="workspace-revision-" + suffix,
+                        id=str(uuid.uuid4()),
                         record_id=workspace_id,
                         person_id=owner_person_id,
                         revision_number=1,
