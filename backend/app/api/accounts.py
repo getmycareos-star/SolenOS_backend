@@ -4,11 +4,15 @@ import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.session_cookies import (
+    clear_session_cookie, cookie_request_origin_is_valid,
+    request_session_token, set_session_cookie,
+)
 from app.models.anonymous_session import AnonymousSession
 from app.services.caregiver_profile_identity import ensure_caregiver_profile_for_session
 from app.models.caregiver_account import CaregiverAccount
@@ -79,11 +83,12 @@ def _verify_password(password: str, stored: str) -> bool:
 def _scoped_ids(request: Request, db: Session) -> tuple[str, str]:
     # Account endpoints independently resolve the server-issued bearer. Do not
     # rely on request.state being propagated by an outer ASGI middleware layer.
-    authorization = request.headers.get("authorization", "")
-    scheme, _, raw_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not raw_token.strip():
+    raw_token, authentication_source = request_session_token(request)
+    if raw_token is None:
         raise HTTPException(status_code=401, detail="A valid care-record session is required")
-    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    if authentication_source == "cookie" and not cookie_request_origin_is_valid(request):
+        raise HTTPException(status_code=403, detail="The browser session request origin could not be verified.")
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     session = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.revoked_at.is_(None),
@@ -186,7 +191,7 @@ def create_account(payload: AccountCreate, request: Request, db: Session = Depen
 
 
 @router.post("/login")
-def login(payload: AccountLogin, request: Request, db: Session = Depends(get_db)):
+def login(payload: AccountLogin, request: Request, response: Response, db: Session = Depends(get_db)):
     email = _email(payload.email)
     ip = request.client.host if request.client else "unknown"
     key_hash = hashlib.sha256(("login:" + ip + ":" + email).encode("utf-8")).hexdigest()
@@ -250,17 +255,21 @@ def login(payload: AccountLogin, request: Request, db: Session = Depends(get_db)
     )
     db.add(session)
     db.commit()
-    return {
+    cookie_issued = set_session_cookie(response, request, raw_token, expires_at)
+    result = {
         "account": _account_json(account),
         "session_id": session.id,
         "person_id": account.person_id,
         "caregiver_id": account.caregiver_id,
         "caregiver_profile_id": caregiver_profile.id,
-        "access_token": raw_token,
         "token_type": "Bearer",
         "expires_at": expires_at.isoformat(),
         "expires_in_seconds": SESSION_TTL_DAYS * 24 * 60 * 60,
+        "auth_mode": "http_only_cookie" if cookie_issued else "bearer",
     }
+    if not cookie_issued:
+        result["access_token"] = raw_token
+    return result
 
 
 @router.post("/recovery-code")
