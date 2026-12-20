@@ -4245,6 +4245,9 @@ def _humanize_model_context_line(line: str) -> str:
             ("question_intent", "question type"),
             ("status", "voice record availability"),
             ("records", "source-linked expressions"),
+            ("retrieval_coverage", "retrieval coverage and limits"),
+            ("historical_person_voice_retrieval", "historical statement retrieval coverage"),
+            ("identity_context_retrieval", "identity context retrieval coverage"),
             ("interpretation_limit", "important limitation"),
         )
     elif source_type == "significance_assessment_coverage":
