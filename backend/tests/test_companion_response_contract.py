@@ -5973,6 +5973,26 @@ def test_longitudinal_and_person_understanding_context_are_humanized_for_model_i
                 "distinct_attributes": ["sleep", "appetite"],
                 "status": "multi_domain_change_window_candidate",
                 "direction": "not_established",
+                "maximum_adjacent_gap_days": 14,
+                "maximum_window_span_days": 90,
+                "supporting_records": [{
+                    "source_type": "events",
+                    "attribute": "sleep",
+                    "content": "Mum slept much more than usual.",
+                    "event_day": "2026-12-01",
+                    "event_time": "2026-12-01T08:00:00+00:00",
+                    "event_time_precision": "exact",
+                    "event_timezone": "Africa/Lagos",
+                    "recorded_at": "2026-12-04T10:00:00+00:00",
+                    "chronology_order": "exact_timestamp",
+                    "epistemic_status": "reported",
+                    "information_status": "source_record",
+                    "source_status": "recorded",
+                    "confidence": 0.91,
+                    "interpretation_limit": "Caregiver report, not independent verification.",
+                    "reporter_attributed": True,
+                    "reporter_label": "Daughter",
+                }],
             }],
             "interpretation_rules": ["Timing together does not establish causation."],
         },
@@ -6002,6 +6022,17 @@ def test_longitudinal_and_person_understanding_context_are_humanized_for_model_i
     assert "no relationship is established" in longitudinal_rendered
     assert "[truncated]" in longitudinal_rendered
     assert "Direction is not established by explicit wording" in longitudinal_rendered
+    humanized_payload = json.loads(longitudinal_rendered.split(": ", 1)[1])
+    trajectory = humanized_payload["record"]["multi_day_trajectory_candidates"][0]
+    support = trajectory["supporting_records"][0]
+    assert trajectory["maximum_adjacent_gap_days"] == 14
+    assert trajectory["maximum_window_span_days"] == 90
+    assert support["event_time"] == "2026-12-01T08:00:00+00:00"
+    assert support["event_timezone"] == "Africa/Lagos"
+    assert support["recorded_at"] == "2026-12-04T10:00:00+00:00"
+    assert support["chronology_order"] == "exact_timestamp"
+    assert support["source_status"] == "recorded"
+    assert support["confidence"] == 0.91
     assert "ate half the meal" in longitudinal_rendered
     assert "ate none of the meal" in longitudinal_rendered
     assert "ate only a few bites" in longitudinal_rendered
