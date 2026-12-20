@@ -27,7 +27,10 @@ from app.models.cuaf import (
 )
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput
 from app.services.lcr_context import _document_extraction_metadata, _apply_text_search_filter, _expanded_search_terms, _information_status, _load_source_schema, _query_search_terms, _retrieval_score, build_lcr_context, format_lcr_context_for_prompt, _temporal_window_predicate
-from app.api.collaboration import _lcr_retrieval_incomplete_notice
+from app.api.collaboration import (
+    _collect_full_lcr_context_pages,
+    _lcr_retrieval_incomplete_notice,
+)
 from app.schemas.care_continuity import EvidenceClaimAssessmentCreate
 import app.api.care_continuity as care_continuity_api
 from app.services.retrieval_quality_evaluation import evaluate_retrieval_case
@@ -761,6 +764,29 @@ def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
                 caregiver_id="long-history-caregiver", query="historical observation",
                 limit=96, offset=result["next_offset"],
             )
+            initial_context = build_unified_lcr_context(
+                db, "long-history-person", "long-history-caregiver",
+                query="historical observation",
+                conversation_query="historical observation",
+                include_all_history=True,
+                conversation_limit=96,
+            )
+            complete_history = _collect_full_lcr_context_pages(
+                db, "long-history-person", "long-history-caregiver",
+                "historical observation", initial_context,
+                conversation_query="historical observation",
+                limit_per_source=96,
+                max_pages=2,
+                can_view_documents=False,
+            )
+            partial_history = _collect_full_lcr_context_pages(
+                db, "long-history-person", "long-history-caregiver",
+                "historical observation", initial_context,
+                conversation_query="historical observation",
+                limit_per_source=96,
+                max_pages=1,
+                can_view_documents=False,
+            )
         assert result["limit"] == 96
         assert result["returned_count"] == 96
         assert result["has_more"] is True
@@ -777,6 +803,16 @@ def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
         }) == 110
         assert all(item["information_status"] == "conversation_context_only" for item in result["items"] + second_page["items"])
         assert all(item["is_lcr_assertion"] is False and item["is_care_evidence"] is False for item in result["items"] + second_page["items"])
+        complete_source = complete_history["sources"]["companion_conversation"]
+        assert complete_source["returned_count"] == 110
+        assert complete_source["caregiver_returned_count"] == 110
+        assert complete_source["has_more"] is False
+        assert complete_source["archive_coverage"]["complete"] is True
+        assert complete_source["archive_coverage"]["pages_fetched"] == 2
+        partial_source = partial_history["sources"]["companion_conversation"]
+        assert partial_source["archive_coverage"]["has_more"] is True
+        assert partial_source["archive_coverage"]["complete"] is False
+        assert partial_source["archive_coverage"]["page_limit_reached"] is True
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
 
