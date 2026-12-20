@@ -1902,3 +1902,26 @@ def test_trajectory_candidates_are_bounded_and_report_presentation_truncation():
     assert len(result["trajectory_candidates"]) == 12
     assert result["coverage"]["projection_counts"]["trajectory_candidates"] == 15
     assert "trajectory_candidates" in result["coverage"]["truncated_sections"]
+
+
+def test_temporal_cooccurrence_candidates_respect_person_scope():
+    from app.services.historical_understanding import _build_temporal_cooccurrence_candidates
+
+    evidence = [
+        {"subject_type": "person", "subject_id": "person-a", "record_id": "a-1", "event_day": "2026-12-01", "field": "mobility", "content": "Used a walker"},
+        {"subject_type": "person", "subject_id": "person-a", "record_id": "a-2", "event_day": "2026-12-02", "field": "sleep", "content": "Woke overnight"},
+        {"subject_type": "person", "subject_id": "person-b", "record_id": "b-1", "event_day": "2026-12-01", "field": "mobility", "content": "Walked with help"},
+        {"subject_type": "person", "subject_id": "person-b", "record_id": "b-2", "event_day": "2026-12-02", "field": "sleep", "content": "Slept poorly"},
+    ]
+
+    scoped = _build_temporal_cooccurrence_candidates(
+        evidence,
+        subject_scope=("person", "person-a"),
+    )
+
+    assert scoped
+    assert all(
+        record["record_id"].startswith("a-")
+        for candidate in scoped
+        for record in candidate["records"]
+    )
