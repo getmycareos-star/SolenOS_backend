@@ -604,3 +604,25 @@ def test_broad_dialogue_recall_spreads_unanchored_messages_across_time():
     assert dates[0] == "2025-01"
     assert dates[-1] == "2026-12"
     assert len(set(dates)) == 12
+
+
+
+def test_prompt_excerpt_truncation_is_disclosed_without_inventing_archive_status():
+    line, count = _build_companion_conversation_context_line([
+        {
+            "id": f"budget-message-{index}",
+            "session_id": f"budget-session-{index}",
+            "role": "user",
+            "content": f"Caregiver report {index}: " + ("A detailed historical observation. " * 12),
+            "recorded_at": f"2026-12-{index + 1:02d}T09:00:00+00:00",
+            "retrieval_score": 100 - index,
+            "matched_query_terms": ["historical"],
+            "matched_expansion_terms": [],
+        }
+        for index in range(20)
+    ])
+
+    assert count < 20
+    rendered = _humanize_model_context_line(line)
+    assert "Only selected caregiver-dialogue excerpts fit this response context" in rendered
+    assert "Archive coverage is partial" not in rendered
