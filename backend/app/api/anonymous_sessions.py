@@ -6,6 +6,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -165,6 +166,23 @@ def issue_document_upload_capability(request: Request, db: Session = Depends(get
         required_permission,
         request_id=getattr(request.state, "request_id", None),
     )
+
+    # Bound outstanding upload authority per caregiver/session and prune
+    # expired capabilities opportunistically without touching live concurrent uploads.
+    db.query(SessionUploadCapability).filter(
+        SessionUploadCapability.session_id == session.id,
+        SessionUploadCapability.expires_at <= now,
+    ).delete(synchronize_session=False)
+    outstanding = db.query(func.count(SessionUploadCapability.id)).filter(
+        SessionUploadCapability.session_id == session.id,
+        SessionUploadCapability.expires_at > now,
+        SessionUploadCapability.consumed_at.is_(None),
+    ).scalar() or 0
+    if outstanding >= 10:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many document uploads are already being prepared. Try again shortly.",
+        )
 
     raw_capability = secrets.token_urlsafe(32)
     expires_at = now + timedelta(seconds=120)
