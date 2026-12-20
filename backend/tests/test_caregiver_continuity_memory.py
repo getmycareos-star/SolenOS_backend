@@ -98,7 +98,7 @@ def test_negated_or_past_first_mention_does_not_hide_later_current_self_report()
             "id": "mixed-2",
             "session_id": "mixed-session-2",
             "role": "user",
-            "content": "I used to feel overwhelmed, but I am exhausted now.",
+            "content": "I used to feel overwhelmed and I am exhausted now.",
             "recorded_at": "2026-12-03T09:00:00+00:00",
         },
     ]
