@@ -726,6 +726,9 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
                 "recorded_at": "2026-12-01T18:00:00+00:00",
                 "epistemic_status": "reported",
                 "information_status": "reported",
+                "reporter_attributed": True,
+                "source_status": "accepted",
+                "confidence": 0.82,
                 "chronology_order": "date_group_only",
             }],
             "patterns": [{
@@ -791,6 +794,9 @@ def test_longitudinal_context_exposes_dated_lcr_history_and_its_limits():
     assert record["current_message_is_lcr_evidence"] is False
     assert record["retrieved_historical_evidence"][0]["event_time"] == "2026-12-01"
     assert record["retrieved_historical_evidence"][0]["recorded_at"].startswith("2026-12-01T18")
+    assert record["retrieved_historical_evidence"][0]["reporter_attributed"] is True
+    assert record["retrieved_historical_evidence"][0]["source_status"] == "accepted"
+    assert record["retrieved_historical_evidence"][0]["confidence"] == 0.82
     assert record["documented_recurrence_candidates"][0]["supporting_record_ids"] == [
         "assertion-sleep-1", "assertion-sleep-2", "assertion-sleep-3"
     ]
