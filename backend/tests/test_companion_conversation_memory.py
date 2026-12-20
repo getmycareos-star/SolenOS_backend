@@ -2,6 +2,9 @@
 from types import SimpleNamespace
 import json
 
+from app.models.collaboration import ConversationMessage, ConversationSession
+from app.services.conversation_dialogue_manager import load_latest_cross_session_active_topic
+
 from app.api.collaboration import (
     _build_companion_conversation_context_line,
     _context_query_with_history,
@@ -188,3 +191,74 @@ def test_prompt_digest_prefers_the_full_text_match_excerpt_over_truncated_messag
 
     assert count == 1
     assert "appetite has been lower" in _humanize_model_context_line(line)
+
+def test_new_session_recovers_only_a_still_active_prior_session_topic():
+    class FakeQuery:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def filter(self, *args, **kwargs):
+            return self
+
+        def order_by(self, *args, **kwargs):
+            return self
+
+        def limit(self, value):
+            return self
+
+        def all(self):
+            return self.rows
+
+        def first(self):
+            return self.rows[0] if self.rows else None
+
+    now = "2026-12-20T12:00:00+00:00"
+    expired_session = SimpleNamespace(
+        id="expired-session",
+        dialogue_state_json=json.dumps({
+            "schema_version": 2,
+            "active_topic_message_id": "expired-topic",
+            "active_topic_status": "active",
+            "active_topic_started_at": "2026-10-01T09:00:00+00:00",
+            "active_topic_last_seen_at": "2026-10-01T09:00:00+00:00",
+        }),
+    )
+    valid_session = SimpleNamespace(
+        id="valid-session",
+        dialogue_state_json=json.dumps({
+            "schema_version": 2,
+            "active_topic_message_id": "prior-topic",
+            "active_topic_status": "active",
+            "active_topic_started_at": "2026-12-18T09:00:00+00:00",
+            "active_topic_last_seen_at": "2026-12-19T09:00:00+00:00",
+        }),
+    )
+    prior_message = SimpleNamespace(
+        id="prior-topic",
+        session_id="valid-session",
+        role="user",
+        content="Earlier caregiver topic about appetite and lunch.",
+    )
+
+    class FakeDB:
+        def query(self, model):
+            if model is ConversationSession:
+                return FakeQuery([expired_session, valid_session])
+            if model is ConversationMessage:
+                return FakeQuery([prior_message])
+            raise AssertionError(f"Unexpected model query: {model}")
+
+    result = load_latest_cross_session_active_topic(
+        FakeDB(),
+        current_session_id="new-session",
+        person_id="person-1",
+        caregiver_id="caregiver-1",
+        now=now,
+    )
+
+    assert result is not None
+    assert result["message"].id == "prior-topic"
+    assert result["source_session_id"] == "valid-session"
+    assert result["information_status"] == "conversation_context_only"
+    assert result["is_lcr_assertion"] is False
+    assert result["is_care_evidence"] is False
