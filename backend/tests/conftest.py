@@ -277,7 +277,18 @@ def create_cuaf_authorized_assertion():
             str(bound_person) != person_id
             or str(bound_caregiver) != caregiver_id
         ):
-            raise AssertionError("A test session cannot seed assertions across caregiver scopes")
+            if not prevalidated_scope or db.info.get("scal_request_bound"):
+                raise AssertionError("A request-bound test session cannot switch caregiver scopes")
+            from sqlalchemy import text
+            db.info["scal_person_id"] = person_id
+            db.info["scal_caregiver_id"] = caregiver_id
+            db.execute(
+                text(
+                    "SELECT set_config('app.current_person_id', :person_id, true), "
+                    "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                ),
+                {"person_id": person_id, "caregiver_id": caregiver_id},
+            )
         db.info["cuaf_enforcement_enabled"] = True
 
         assertion_payload = CareAssertionCreate(
