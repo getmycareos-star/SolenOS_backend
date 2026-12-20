@@ -26,7 +26,7 @@ class AnonymousSessionCreate(BaseModel):
 
 
 @router.post("/anonymous", status_code=201)
-def create_anonymous_session(payload: AnonymousSessionCreate, db: Session = Depends(get_db)):
+def create_anonymous_session(payload: AnonymousSessionCreate, request: Request, db: Session = Depends(get_db)):
     """Create a care recipient, anonymous caregiver, and scoped bearer capability.
 
     No account or email is required. The opaque token is returned once; only its
@@ -92,7 +92,7 @@ def create_anonymous_session(payload: AnonymousSessionCreate, db: Session = Depe
         target_id=session.id,
         occurred_at=datetime.now(timezone.utc),
         outcome="success",
-        request_id=str(uuid.uuid4()),
+        request_id=str(getattr(request.state, "request_id", None) or uuid.uuid4()),
         policy_version="anonymous-session-lifecycle-v1",
         record_metadata={
             "expires_at": expires_at.isoformat(),
@@ -178,7 +178,7 @@ def refresh_anonymous_session(request: Request, db: Session = Depends(get_db)):
         target_id=session.id,
         occurred_at=refreshed_at,
         outcome="success",
-        request_id=str(uuid.uuid4()),
+        request_id=str(getattr(request.state, "request_id", None) or uuid.uuid4()),
         policy_version="anonymous-session-lifecycle-v1",
         record_metadata={"expires_at": expires_at.isoformat(), "token_rotated": True},
     ))
@@ -232,7 +232,7 @@ def revoke_anonymous_session(request: Request, db: Session = Depends(get_db)):
         target_id=session.id,
         occurred_at=revoked_at,
         outcome="success",
-        request_id=str(uuid.uuid4()),
+        request_id=str(getattr(request.state, "request_id", None) or uuid.uuid4()),
         policy_version="anonymous-session-lifecycle-v1",
         record_metadata={"reason": "self_service_revocation"},
     ))
