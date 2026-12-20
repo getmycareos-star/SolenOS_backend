@@ -647,6 +647,11 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
     now = datetime.now(timezone.utc)
     upload_capability_used = False
     with SessionLocal() as db:
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(
+                text("SELECT set_config('app.current_session_token_hash', :token_hash, true)"),
+                {"token_hash": token_hash},
+            )
         session = (
             db.query(AnonymousSession)
             .filter(
@@ -679,7 +684,8 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
                     db.execute(
                         text(
                             "SELECT set_config('app.current_person_id', :person_id, true), "
-                            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                            "set_config('app.current_caregiver_id', :caregiver_id, true), "
+                            "set_config('app.upload_capability_hash', '', true)"
                         ),
                         {
                             "person_id": str(upload_capability.person_id),
@@ -731,6 +737,18 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
                 upload_capability_used = True
                 authentication_source = "upload_capability"
 
+        if session is not None and not upload_capability_used and db.get_bind().dialect.name == "postgresql":
+            db.execute(
+                text(
+                    "SELECT set_config('app.current_person_id', :person_id, true), "
+                    "set_config('app.current_caregiver_id', :caregiver_id, true), "
+                    "set_config('app.current_session_token_hash', '', true)"
+                ),
+                {
+                    "person_id": str(session.person_id),
+                    "caregiver_id": str(session.caregiver_id),
+                },
+            )
         if session is None:
             headers = {"WWW-Authenticate": "Bearer"}
             if authentication_source == "cookie":
