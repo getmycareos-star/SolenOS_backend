@@ -367,3 +367,57 @@ def test_rls_identity_listener_covers_independent_sessionmaker_factories():
     # Session class. A listener attached only to SessionLocal leaves custom
     # request/worker factories unscoped after their first transaction.
     assert event.contains(Session, "after_begin", _set_session_rls_identity)
+
+
+
+def test_postgres_request_binder_uses_only_middleware_validated_upload_capability_scope():
+    import app.core.database as database
+    from types import SimpleNamespace
+
+    class Dialect:
+        name = "postgresql"
+
+    class Bind:
+        dialect = Dialect()
+
+    class Query:
+        def filter(self, *criteria):
+            return self
+        def first(self):
+            return SimpleNamespace(id="active-grant")
+
+    class DB:
+        def __init__(self):
+            self.info = {}
+            self.statements = []
+        def get_bind(self):
+            return Bind()
+        def query(self, model):
+            return Query()
+        def execute(self, statement, params):
+            self.statements.append((str(statement), params))
+
+    request = SimpleNamespace(
+        headers={"authorization": "Bearer one-use-upload-capability"},
+        state=SimpleNamespace(
+            authentication_source="upload_capability",
+            scoped_person_id="upload-person",
+            scoped_caregiver_id="upload-caregiver",
+        ),
+    )
+    db = DB()
+    database._bind_request_rls_identity(db, request)
+
+    assert db.info == {
+        "scal_person_id": "upload-person",
+        "scal_caregiver_id": "upload-caregiver",
+        "scal_request_bound": True,
+    }
+    assert len(db.statements) == 1
+    statement, params = db.statements[0]
+    assert "set_config('app.current_person_id'" in statement
+    assert "set_config('app.current_caregiver_id'" in statement
+    assert params == {
+        "person_id": "upload-person",
+        "caregiver_id": "upload-caregiver",
+    }
