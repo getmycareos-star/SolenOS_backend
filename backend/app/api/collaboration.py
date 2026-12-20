@@ -3605,6 +3605,16 @@ def _collect_full_lcr_context_pages(
     }
     page_count = 1
     page_contexts: list[dict[str, Any]] = []
+    retrieval_contract = (
+        initial_context.get("retrieval_contract")
+        if isinstance(initial_context.get("retrieval_contract"), dict) else {}
+    )
+    snapshot_value = retrieval_contract.get("reference_time")
+    if not isinstance(snapshot_value, str):
+        raise ValueError("Dialogue history pagination requires the original request reference time.")
+    reference_time = datetime.fromisoformat(snapshot_value)
+    if reference_time.tzinfo is None or reference_time.utcoffset() is None:
+        raise ValueError("Dialogue history pagination requires a timezone-aware request reference time.")
     offsets = {
         name: source.get("next_offset")
         for name, source in merged_sources.items()
@@ -3627,6 +3637,7 @@ def _collect_full_lcr_context_pages(
                 query=query,
                 conversation_query=conversation_query,
                 temporal_query=temporal_query,
+                reference_time=reference_time,
                 conversation_limit=limit_per_source if "companion_conversation" in active_source_names else 0,
                 conversation_offset=int(offsets.get("companion_conversation") or 0),
                 exclude_conversation_session_id=exclude_conversation_session_id,
