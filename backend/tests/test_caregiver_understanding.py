@@ -140,6 +140,29 @@ def test_explicit_limited_capacity_and_reported_pressure_select_short_response_l
     assert pressure["response_adaptation"]["response_length"] == "short"
     assert pressure["response_adaptation"]["safety_information_must_not_be_omitted"] is True
 
+    from app.services.response_length_policy import (
+        resolve_companion_response_strategy,
+        resolve_response_length_policy,
+    )
+
+    ordinary_policy = resolve_response_length_policy("Explain the care history.")
+    adapted = resolve_companion_response_strategy(
+        ordinary_policy,
+        limited,
+    )
+    assert adapted["length_policy"].max_words == 110
+    assert adapted["interaction_density"] == "reduced"
+
+    emergency_policy = resolve_response_length_policy("Mum is not breathing.")
+    emergency = resolve_companion_response_strategy(
+        emergency_policy,
+        limited,
+        interaction_signals=("critical_safety",),
+        interaction_mode="emergency",
+    )
+    assert emergency["length_policy"] == emergency_policy
+    assert emergency["critical_safety_budget_immutable"] is True
+
 
 def test_explicit_reduced_interaction_preference_is_preserved_without_capacity_report():
     result = build_caregiver_understanding({
