@@ -25,7 +25,7 @@ pytestmark = pytest.mark.session_security
 
 
 def _postgres_url() -> str:
-    value = (os.environ.get("DATABASE_URL") or os.environ.get("TEST_POSTGRES_URL") or "").strip()
+    value = (os.environ.get("TEST_POSTGRES_URL") or os.environ.get("DATABASE_URL") or "").strip()
     if value.startswith("postgresql+psycopg://"):
         value = value.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     if not value.startswith(("postgresql://", "postgresql+psycopg2://")):
