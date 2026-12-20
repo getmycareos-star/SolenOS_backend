@@ -135,13 +135,23 @@ jobs:
             python scripts/export_registered_routes.py \
               --output /workspace/reports/security/registered-routes.json \
               --markdown-output /workspace/reports/security/registered-routes.md
+          docker run --rm --network host \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace/backend solenos-backend-ci-tests \
+            python scripts/security_enforcement_inventory.py \
+              --output /workspace/reports/security/security-enforcement-inventory.json
+          docker run --rm --network host \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace/backend solenos-backend-ci-tests \
+            python scripts/mounted_route_authorization_inventory.py \
+              --output /workspace/reports/security/mounted-route-authorization-inventory.json
 
       - name: Upload runtime API security inventory
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: solenos-runtime-api-security-inventory-${{ github.sha }}
-          path: reports/security/registered-routes.*
+          path: reports/security/*
           if-no-files-found: error
           retention-days: 90
 
