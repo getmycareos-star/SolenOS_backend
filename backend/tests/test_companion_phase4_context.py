@@ -1,5 +1,6 @@
 """Phase 4 Companion context tests: attribution, intent and derived assessment boundaries."""
 from datetime import datetime, timezone
+import json
 from types import SimpleNamespace
 from app.services.companion_phase4 import (
     classify_companion_question_intent,
@@ -2805,4 +2806,36 @@ def test_semantic_relationship_context_connects_reports_without_promoting_them_t
     not_evaluated = json.loads(not_evaluated_line[not_evaluated_line.index("{"):])
     assert not_evaluated["record"]["scan_complete"] is False
 
+def test_longitudinal_context_line_keeps_more_than_six_historical_reports():
+    evidence = [
+        {
+            "record_id": f"historical-report-{index}",
+            "source_type": "events",
+            "content": f"Caregiver historical report {index}",
+            "event_day": f"2026-12-{index:02d}",
+            "event_time": f"2026-12-{index:02d}",
+            "epistemic_status": "reported",
+            "information_status": "caregiver_report",
+            "reported_by": "caregiver-1",
+        }
+        for index in range(1, 13)
+    ]
+    line = build_longitudinal_care_context_line(
+        person_id="person-1",
+        shared_lcr_context={
+            "retrieval_contract": {"person_scope": "person-1"},
+            "historical_understanding": {
+                "retrieval_status": "available",
+                "evidence": evidence,
+                "coverage": {
+                    "retrieval_scan_complete": True,
+                    "retrieval_projection_complete": True,
+                },
+            },
+        },
+    )
 
+    assert line is not None
+    payload = json.loads(line[line.index("{"):])
+    assert len(payload["record"]["retrieved_historical_evidence"]) == 12
+    assert payload["record"]["retrieved_historical_evidence"][0]["reporter_attributed"] is True
