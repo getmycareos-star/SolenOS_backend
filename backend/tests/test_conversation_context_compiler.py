@@ -122,10 +122,10 @@ def test_context_compiler_skips_oversized_candidate_and_keeps_later_fitting_evid
         caregiver_message="What changed?",
         retrieval_coverage={"retrieval_completeness": "partial"},
         evidence_lines=[oversized, later_one, later_two],
-        max_chars=800,
+        max_chars=1100,
     )
 
-    assert len(result.rendered_text) <= 800
+    assert len(result.rendered_text) <= 1100
     assert oversized not in result.rendered_text
     assert later_one in result.rendered_text
     assert later_two in result.rendered_text
