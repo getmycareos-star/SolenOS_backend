@@ -3,7 +3,7 @@
 **Repository:** `getmycareos-star/SolenOS_backend`  
 **Target branch:** `main` only  
 **Initial baseline HEAD:** `df4ba5de1e0abaeffff14ae0f1f1e300d82a0283`  
-**Latest tracker HEAD:** `72defd0eeb27360ed4d4fdf18f4b55d0a99cd54e`  
+**Latest tracker HEAD:** `8ee641146a3ddab5974e534ec1df27b015b876bc`  
 **Latest inventory/test HEAD:** `596046a96169a8dc3801f0b2ae207def15bb4580`  
 **Started:** 2026-12-20  
 **Deployment:** Not authorized.  
@@ -138,6 +138,21 @@ Implementation committed directly to `main`:
 **Important limitation:** HTTP verbs do not establish the handler's real business action. A POST may be a command, upload, review, or share operation. Resource-family labels do not prove row ownership or required permission. These fields are discovery aids only; every route remains unverified until handler/resource review and negative tests establish the boundary.
 
 **Verification:** Source and test additions were re-fetched from `main`. Exact-HEAD GitHub Actions runs were subsequently found for `596046a96169a8dc3801f0b2ae207def15bb4580`: Backend validation run `50613742879`, PostgreSQL migration validation `50613742863`, Backend tests — main validation `50613742873`, Document lifecycle PostgreSQL integration `50613742932`, and Backup and recovery verification `50613742906`. All were **queued** at the last observation, not passing. Therefore no Phase 1 checkbox has been marked complete. The next gate is execution of `test_registered_route_inventory.py` and the existing authorization-perimeter/security-inventory suites, followed by review of the generated runtime JSON/Markdown artifact.
+
+
+### Phase 1 implementation increment — 2026-12-20 (continued)
+
+Additional direct-to-main commits:
+
+- `e3cf17c4f8c4de26b7a1d5419439cb3406090848` — added a machine-readable authentication perimeter class to every exported route-method row. Classes distinguish public health probes, legacy handler bearer checks, CI workflow credentials, privacy reviewer credentials, explicit public allowlist entries, anonymous-session bootstrap, share-token bootstrap/read, global bearer middleware, and unresolved legacy/non-API boundaries. Narrow exception reasons are recorded separately. Every row still requires operation-level authorization review.
+- `ff69a4cf3755b2393f861fcd360f4807aa965fa9` — added regression tests requiring an explicit perimeter class for every registered operation and requiring documented reasons for all exceptional boundaries.
+- `c9c959cdff74173438214f724cf5779c135439b0` — added action-candidate extraction for read/create/update/delete plus share, export, binary-content, upload, review/approval, and command/transition indicators from HTTP method, route path, and OpenAPI operation metadata. Every candidate is explicitly unverified and requires handler review.
+- `d9ada622deaa2b92bace2bbeaf762288a244a054` — added focused tests for share, export, and binary-content candidate detection and the unverified boundary.
+- `8ee641146a3ddab5974e534ec1df27b015b876bc` — changed the backend main-validation workflow to generate and retain JSON and Markdown runtime route inventory artifacts for 90 days, including on failed test runs.
+
+**Verification status:** The exact-HEAD push runs observed for `8ee641146a3ddab5974e534ec1df27b015b876bc` are queued: Backend tests — main validation `50613966336`, PostgreSQL migration validation `50613966398`, Document lifecycle PostgreSQL integration `50613966316`, and Backend validation `50613966319`. No passing result or generated artifact has been observed yet. The earlier five runs on `596046a96169a8dc3801f0b2ae207def15bb4580` also remained queued at last poll. No Phase 1 checkbox is checked.
+
+**Known gap remains:** Action candidates are not yet handler-level action truth. They do not prove every object read/write, streaming response, indirect disclosure, person ownership, SCAL permission, or negative HTTP behavior. The runtime inventory artifact and CI result must be inspected before Phase 1 can exit.
 
 ## Execution log
 
