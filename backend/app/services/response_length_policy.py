@@ -470,7 +470,7 @@ def resolve_companion_response_strategy(
         None if critical else
         max(1, min(int(sentence_limit), 2))
         if isinstance(sentence_limit, int) and not isinstance(sentence_limit, bool)
-        else 2 if current_low_capacity else None
+        else 2 if reduced_load else None
     )
     max_list_items = None if critical else 0 if pause else 2 if reduced_load else 5
     max_optional_steps = None if critical else 0 if pause else 1 if reduced_load else 2
