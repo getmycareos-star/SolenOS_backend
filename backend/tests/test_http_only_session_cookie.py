@@ -210,3 +210,51 @@ def test_account_login_issues_cookie_without_returning_browser_bearer(monkeypatc
     assert current.json()["person"]["id"] == anonymous["person"]["id"]
     assert current.json()["caregiver"]["id"] == anonymous["caregiver"]["id"]
     assert "access_token" not in current.json()
+
+
+
+def test_invitation_acceptance_issues_http_only_cookie_without_browser_bearer(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "test")
+    client = TestClient(app, base_url=TRUSTED_ORIGIN)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Invitation recipient", "caregiver_name": "Primary caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    primary = created.json()
+    primary_headers = {"Authorization": f"Bearer {primary['access_token']}"}
+
+    invitation = client.post(
+        "/api/v1/caregiver-access/invitations",
+        headers=primary_headers,
+        json={"email": "invited-cookie@example.test", "expires_in_days": 7},
+    )
+    assert invitation.status_code == 201, invitation.text
+
+    accepted = client.post(
+        "/api/v1/caregiver-access/invitations/accept",
+        headers={"Origin": TRUSTED_ORIGIN, "Sec-Fetch-Site": "same-origin"},
+        json={
+            "token": invitation.json()["invitation_token"],
+            "email": "invited-cookie@example.test",
+            "password": "Strong-invited-password-2026!",
+            "name": "Invited caregiver",
+        },
+    )
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["auth_mode"] == "http_only_cookie"
+    assert "access_token" not in accepted.json()
+    assert "httponly" in accepted.headers.get("set-cookie", "").lower()
+
+    current = client.get(
+        "/api/v1/sessions/current",
+        headers={
+            "Authorization": "Bearer cookie-session",
+            "Origin": TRUSTED_ORIGIN,
+            "Sec-Fetch-Site": "same-origin",
+        },
+    )
+    assert current.status_code == 200, current.text
+    assert current.json()["person"]["id"] == primary["person"]["id"]
+    assert current.json()["caregiver"]["id"] == accepted.json()["caregiver_id"]
+    assert "access_token" not in current.json()
