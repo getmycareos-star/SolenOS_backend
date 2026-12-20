@@ -123,7 +123,7 @@ def test_generic_record_understanding_question_does_not_become_lexical_filter():
 
 
 def _postgres_conversation_db():
-    database_url = os.environ.get("DATABASE_URL", "")
+    database_url = os.environ.get("TEST_POSTGRES_URL") or os.environ.get("DATABASE_URL", "")
     if database_url.startswith("postgresql+psycopg://"):
         database_url = database_url.replace(
             "postgresql+psycopg://", "postgresql+psycopg2://", 1
