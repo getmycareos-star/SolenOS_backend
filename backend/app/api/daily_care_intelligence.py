@@ -16,7 +16,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -221,7 +221,20 @@ def _history_bundle(
         EvidenceModel.evidence_status.is_(None) | (EvidenceModel.evidence_status != "deleted_by_caregiver"),
     )
     if not can_view_documents:
-        evidence_q = evidence_q.filter(EvidenceModel.type != "document")
+        document_conditions = [
+            func.lower(EvidenceModel.type) == "document",
+        ]
+        if hasattr(EvidenceModel, "source_type"):
+            document_conditions.append(
+                func.lower(func.coalesce(EvidenceModel.source_type, "")) == "document"
+            )
+        if hasattr(EvidenceModel, "evidence_kind"):
+            document_conditions.append(
+                func.lower(func.coalesce(EvidenceModel.evidence_kind, "")).in_(
+                    ("uploaded_document", "document_extraction")
+                )
+            )
+        evidence_q = evidence_q.filter(~or_(*document_conditions))
     if query:
         terms = _expanded_search_terms(re.findall(r"[A-Za-z0-9_-]{3,}", query.casefold()))[:24]
         if terms:
