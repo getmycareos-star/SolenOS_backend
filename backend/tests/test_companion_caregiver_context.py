@@ -806,3 +806,34 @@ def test_companion_reconciles_reported_capacity_with_explicit_assigned_care_dema
     assert identity["caregiver_responsibility_time_summary"]["reported_intensity_weekly_task_minutes_by_level"]["high"] == 420
     greeting = build_companion_prompt_identity_context(context, "Mum", greeting_only=True)
     assert "caregiver_demand_reconciliation" not in greeting
+
+
+def test_care_identity_includes_evidence_separated_caregiver_understanding():
+    context = build_companion_caregiver_context(
+        _caregiver(),
+        _grant(),
+        adaptation_profile=SimpleNamespace(preferences={
+            "response_length": "short",
+            "interaction_density": "reduced",
+        }),
+    )
+    identity = build_companion_prompt_identity_context(context, "Margaret Williams")
+    understanding = identity["caregiver_understanding"]
+
+    assert understanding["schema_version"] == 1
+    assert understanding["caregiver_selected_preferences"]["response_length"] == "short"
+    assert understanding["composite_wellbeing_score"] is None
+    assert understanding["lcr_write"] is False
+    assert "historical_dialogue_patterns" in understanding
+
+
+def test_greeting_and_product_identity_never_receive_caregiver_understanding():
+    context = build_companion_caregiver_context(_caregiver(), _grant())
+    greeting = build_companion_prompt_identity_context(
+        context, "Margaret Williams", greeting_only=True
+    )
+    product = build_companion_prompt_identity_context(
+        context, "Margaret Williams", identity_question=True
+    )
+    assert "caregiver_understanding" not in greeting
+    assert "caregiver_understanding" not in product
