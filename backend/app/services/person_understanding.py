@@ -648,11 +648,15 @@ def build_person_understanding_projection(
         )
     except (TypeError, ValueError):
         trajectory_candidate_count = 0
+    raw_trajectory_candidates = _rows(historical.get("trajectory_candidates"))
     trajectory_candidates = [
-        row for row in _rows(historical.get("trajectory_candidates"))
+        row for row in raw_trajectory_candidates
         if str(row.get("subject_type") or "").casefold() == "person"
         and str(row.get("subject_id") or "") == str(person_id)
     ]
+    out_of_scope_trajectory_candidate_count = (
+        len(raw_trajectory_candidates) - len(trajectory_candidates)
+    )
     trajectory_projection_complete = (
         historical_coverage.get("history_coverage") == "complete"
         and historical_coverage.get("retrieval_scan_complete") is True
@@ -716,6 +720,34 @@ def build_person_understanding_projection(
             "or that the person is worsening or recovering. Direction is included only when repeated "
             "explicit source wording supports it. An incomplete retrieval cannot establish that no "
             "additional trajectory candidate exists."
+        ),
+    }
+    trajectory_projection_quality = {
+        "status": (
+            "complete" if trajectory_projection_complete and not trajectory_understanding["truncated"]
+            else "partial" if trajectory_candidates_safe or trajectory_understanding["truncated"]
+            else "unknown"
+        ),
+        "authenticated_subject_scope_applied": bool(person_id),
+        "out_of_scope_candidates_excluded": out_of_scope_trajectory_candidate_count,
+        "history_scan_complete": historical_coverage.get("retrieval_scan_complete") is True,
+        "source_projection_complete": historical_coverage.get("retrieval_projection_complete") is True,
+        "trajectory_section_complete": trajectory_projection_complete,
+        "candidate_projection_truncated": trajectory_understanding["truncated"],
+        "supporting_record_projection_truncated": any(
+            candidate.get("supporting_records_truncated") is True
+            for candidate in trajectory_candidates_safe
+        ),
+        "direction_sequence_truncated": any(
+            candidate.get("direction_sequence_truncated") is True
+            for candidate in trajectory_candidates_safe
+        ),
+        "source_truth_independently_verified": False,
+        "clinical_accuracy_validated": False,
+        "causation_assessed": False,
+        "interpretation_limit": (
+            "These checks describe subject scoping, retrieval coverage and projection limits. "
+            "They do not independently verify source truth, clinical accuracy or causation."
         ),
     }
     return {
@@ -989,6 +1021,7 @@ def build_person_understanding_projection(
                 1 for item in dimensions.values() if item.get("status") == "unknown"
             ),
             "baseline_status": baseline_understanding.get("status", "unknown"),
+            "trajectory_projection": trajectory_projection_quality,
             "behavioural_history_truncated": behavioural_history_truncated,
             "behavioural_observation_count": behavioural_coverage.get("source_observation_count"),
             "personhood_record_count": personhood_record_count,
