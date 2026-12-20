@@ -11473,7 +11473,13 @@ async def companion_message(
                 },
             }
             lcr_context_coverage["conversation_history"] = {
-                "status": conversation_source.get("status", "unknown"),
+                "status": conversation_source.get(
+                    "caregiver_status", conversation_source.get("status", "unknown")
+                ),
+                "search_mode": conversation_source.get("search_mode", "unknown"),
+                "retrieval_strategy": conversation_source.get("retrieval_strategy", "unknown"),
+                "recent_candidate_count": conversation_source.get("recent_candidate_count"),
+                "relevant_candidate_count": conversation_source.get("relevant_candidate_count"),
                 "candidate_count": conversation_source.get(
                     "caregiver_candidate_count", conversation_source.get("candidate_count")
                 ),
