@@ -78,8 +78,8 @@ def test_s3_storage_writes_reads_verifies_and_deletes_original_binary(monkeypatc
         size_bytes=stored["size_bytes"],
         sha256=stored["sha256"],
     )
-    assert storage.read_document_binary(row) == payload
-    storage.delete_document_binary(row)
+    assert storage.read_document_binary(row, expected_person_id=row.person_id) == payload
+    storage.delete_document_binary(row, expected_person_id=row.person_id)
     assert client.delete_calls == [{
         "Bucket": "solenos-care-documents",
         "Key": stored["storage_key"],
@@ -108,11 +108,11 @@ def test_s3_object_can_be_restored_from_the_postgresql_recovery_copy(monkeypatch
         size_bytes=stored["size_bytes"],
         sha256=stored["sha256"],
     )
-    storage.delete_document_binary(row)
+    storage.delete_document_binary(row, expected_person_id=row.person_id)
     assert ("solenos-care-documents", stored["storage_key"]) not in client.objects
     restored = storage.restore_document_binary_from_database(row, expected_person_id=row.person_id)
     assert restored == payload
-    assert storage.read_document_binary(row) == payload
+    assert storage.read_document_binary(row, expected_person_id=row.person_id) == payload
 
 
 def test_s3_missing_object_is_recovered_automatically_from_verified_postgres_copy(monkeypatch):
@@ -138,8 +138,8 @@ def test_s3_missing_object_is_recovered_automatically_from_verified_postgres_cop
         sha256=stored["sha256"],
     )
 
-    storage.delete_document_binary(row)
-    assert storage.read_document_binary(row) == payload
+    storage.delete_document_binary(row, expected_person_id=row.person_id)
+    assert storage.read_document_binary(row, expected_person_id=row.person_id) == payload
     assert client.objects[("solenos-care-documents", stored["storage_key"])] == payload
     assert len(client.put_calls) == 2
 
@@ -164,7 +164,7 @@ def test_s3_network_errors_do_not_trigger_database_object_recreation(monkeypatch
         sha256=hashlib.sha256(b"valid recovery copy").hexdigest(),
     )
     with pytest.raises(ConnectionError, match="temporarily unavailable"):
-        storage.read_document_binary(row)
+        storage.read_document_binary(row, expected_person_id=row.person_id)
 
 
 def test_s3_storage_fails_closed_when_bucket_credentials_are_missing(monkeypatch):
@@ -203,7 +203,7 @@ def test_s3_storage_rejects_corrupt_original_bytes(monkeypatch):
         content=None,
     )
     with pytest.raises(RuntimeError, match="checksum"):
-        storage.read_document_binary(row)
+        storage.read_document_binary(row, expected_person_id=row.person_id)
 
 
 def test_read_only_verification_never_repairs_a_missing_s3_object(monkeypatch):
@@ -235,12 +235,13 @@ def test_read_only_verification_checks_postgres_copy_without_mutation(monkeypatc
     payload = b"postgres original"
     row = SimpleNamespace(
         storage_backend="postgres",
+        person_id="person-postgres",
         content=payload,
         size_bytes=len(payload),
         sha256=hashlib.sha256(payload).hexdigest(),
     )
 
-    assert storage.verify_document_binary(row) == payload
+    assert storage.verify_document_binary(row, expected_person_id=row.person_id) == payload
 
 
 def test_s3_primary_object_and_postgres_recovery_copy_are_verified_independently(monkeypatch):
@@ -266,21 +267,21 @@ def test_s3_primary_object_and_postgres_recovery_copy_are_verified_independently
         sha256=stored["sha256"],
     )
 
-    assert storage.verify_document_binary(row) == payload
+    assert storage.verify_document_binary(row, expected_person_id=row.person_id) == payload
     assert storage.verify_document_recovery_copy(row, expected_person_id=row.person_id) == payload
 
     # A valid object must not conceal a missing/corrupt PostgreSQL recovery copy.
     row.content = b"corrupt recovery copy"
-    assert storage.verify_document_binary(row) == payload
+    assert storage.verify_document_binary(row, expected_person_id=row.person_id) == payload
     with pytest.raises(RuntimeError, match="checksum"):
-        storage.verify_document_recovery_copy(row)
+        storage.verify_document_recovery_copy(row, expected_person_id=row.person_id)
 
     # Conversely, a valid recovery copy does not make a corrupt primary object pass.
     row.content = payload
     client.objects[("solenos-care-documents", stored["storage_key"])] = b"corrupt primary object"
     with pytest.raises(RuntimeError, match="checksum"):
-        storage.verify_document_binary(row)
-    assert storage.verify_document_recovery_copy(row) == payload
+        storage.verify_document_binary(row, expected_person_id=row.person_id)
+    assert storage.verify_document_recovery_copy(row, expected_person_id=row.person_id) == payload
 
     # Both verification paths are read-only; only the initial store wrote an object.
     assert len(client.put_calls) == 1
@@ -308,8 +309,8 @@ def test_s3_zero_byte_recovery_copy_is_valid_when_metadata_matches(monkeypatch):
         sha256=stored["sha256"],
     )
 
-    assert storage.verify_document_binary(row) == b""
-    assert storage.verify_document_recovery_copy(row) == b""
+    assert storage.verify_document_binary(row, expected_person_id=row.person_id) == b""
+    assert storage.verify_document_recovery_copy(row, expected_person_id=row.person_id) == b""
 
 
 def test_s3_storage_key_is_bound_to_evidence_and_expected_person(monkeypatch):
@@ -374,4 +375,4 @@ def test_s3_storage_key_is_bound_to_evidence_and_expected_person(monkeypatch):
 
     row.storage_key = "care-records/person-owner/documents/different-evidence"
     with pytest.raises(RuntimeError, match="evidence identifier"):
-        storage.verify_document_binary(row)
+        storage.verify_document_binary(row, expected_person_id=row.person_id)
