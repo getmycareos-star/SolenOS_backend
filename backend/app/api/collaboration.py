@@ -3365,9 +3365,6 @@ _LCR_CONTEXT_SOURCE_PRIORITY = (
     # summaries, gaps, and interpretations. These are the evidence the model
     # must cite and distinguish from later analysis.
     "events", "evidence", "document_extractions", "assertions",
-    # Person-attributed wishes and preferences are source-linked and must not
-    # be lost behind derived care summaries when this context is requested.
-    "person_voice_context",
     "conflicts", "reconciliations", "information_gaps", "missing_information",
     "uncertainties", "uncertainty_assessments", "open_questions",
     "decision_outcomes", "decisions", "appointments", "appointment_workspaces",
@@ -3381,7 +3378,7 @@ _LCR_CONTEXT_SOURCE_PRIORITY = (
     "longitudinal_care_understanding", "care_journey_communication_rules",
     "semantic_relationship_context", "person_understanding_context",
     "care_intelligence_decisions",
-    "significance_assessments", "significance_assessment_coverage",
+    "significance_assessments", "significance_assessment_coverage", "person_voice_context",
 )
 
 
@@ -8477,10 +8474,25 @@ def _fit_model_context_lines_across_sources(
         )
 
     priority_order = list(_LCR_CONTEXT_SOURCE_PRIORITY)
-    if "person_voice_context" in grouped:
-        # Person-attributed wishes/preferences are the authoritative source for
-        # those questions. Do not let optional dialogue recall consume their
-        # prompt budget before the source-linked Person's Voice records.
+    person_voice_is_primary = False
+    for _, raw_line, _ in grouped.get("person_voice_context", []):
+        brace = (raw_line or "").find("{")
+        if brace < 0:
+            continue
+        try:
+            payload = json.loads(raw_line[brace:])
+            record = payload.get("record") if isinstance(payload, dict) else None
+            if isinstance(record, dict) and record.get("question_intent") in {
+                "person_preferences", "person_wishes", "person_identity",
+            }:
+                person_voice_is_primary = True
+                break
+        except (TypeError, ValueError, json.JSONDecodeError):
+            continue
+    if person_voice_is_primary:
+        # When the caregiver explicitly asks about the person's wishes or
+        # preferences, source-linked Person's Voice records outrank optional
+        # cross-session dialogue. For care-journey requests they remain optional.
         priority_order.remove("person_voice_context")
         insert_at = 1 if priority_order and priority_order[0] == "entity_resolution" else 0
         priority_order.insert(insert_at, "person_voice_context")
