@@ -492,3 +492,18 @@ def test_lcr_document_retrieval_is_default_denied_and_each_document_capable_rout
     document_source = inspect.getsource(document_intelligence)
     assert 'require_caregiver_permission(db, str(person_id), str(caregiver_id), "view_documents")' in document_source
     assert document_source.count("can_view_documents=True") >= 2
+
+
+
+def test_every_legacy_evidence_projection_uses_the_shared_document_classifier():
+    import inspect
+    from app.api import daily_care_intelligence, appointment_workspace, care_continuity, v1
+
+    surfaces = {
+        "daily_care_history": inspect.getsource(daily_care_intelligence._history_bundle),
+        "appointment_preparation": inspect.getsource(appointment_workspace.get_appointment_preparation_brief),
+        "generic_care_continuity_resource": inspect.getsource(care_continuity.list_resource),
+        "legacy_person_evidence_list": inspect.getsource(v1.list_evidence),
+    }
+    for name, source in surfaces.items():
+        assert "document_evidence_predicate" in source, name
