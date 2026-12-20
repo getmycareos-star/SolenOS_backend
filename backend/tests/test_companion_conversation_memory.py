@@ -62,6 +62,7 @@ def test_companion_digest_includes_more_than_six_relevant_caregiver_messages():
     assert "historical context only" in rendered
     assert "not current instructions" in rendered
     assert "care evidence" in rendered
+    assert "Archive coverage is partial" not in rendered
     assert _context_record_refs([line]) == []
 
 
