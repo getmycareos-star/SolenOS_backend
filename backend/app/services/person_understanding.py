@@ -572,9 +572,6 @@ def build_person_understanding_projection(
             "The earliest observation is provisional and unobserved activities remain unknown."
         )
     any_dimension_data = any_dimension_data or bool(functional_profiles)
-    # A dated multi-domain trajectory is meaningful person-scoped information
-    # even when no single domain projection has enough evidence to stand alone.
-    any_dimension_data = any_dimension_data or bool(trajectory_candidates_safe)
     source_snapshot = historical.get("reproducibility")
     if not isinstance(source_snapshot, dict):
         source_snapshot = {}
@@ -636,16 +633,6 @@ def build_person_understanding_projection(
             and not behavioural_history_truncated
         )
     )
-    global_status = (
-        "available"
-        if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
-        and behavioural_retrieval_complete and any_dimension_data
-        else "unknown"
-        if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
-        and behavioural_retrieval_complete
-        else "partial"
-    )
-
     # A trajectory projection is a source-backed navigation layer over dated
     # observations. It is intentionally kept separate from the seven domain
     # dimensions: a multi-domain window does not prove that its observations
@@ -695,6 +682,19 @@ def build_person_understanding_projection(
             "relationship_established": False,
             "causation_established": False,
         })
+    # Trajectory candidates count as person-scoped understanding only after
+    # they have been filtered to the authenticated recipient above.
+    any_dimension_data = any_dimension_data or bool(trajectory_candidates_safe)
+    global_status = (
+        "available"
+        if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
+        and behavioural_retrieval_complete and any_dimension_data
+        else "unknown"
+        if retrieval_complete and functional_retrieval_complete and wellbeing_retrieval_complete
+        and behavioural_retrieval_complete
+        else "partial"
+    )
+
     trajectory_understanding = {
         "status": (
             "available" if trajectory_candidates_safe and trajectory_projection_complete
