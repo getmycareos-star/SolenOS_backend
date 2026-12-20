@@ -198,9 +198,9 @@ from app.services.conversation_inference import (
 COMPANION_PROMPT_CONTEXT_BUDGET_CHARS = 3000
 MAX_COMPANION_PRIOR_QUERY_MESSAGES = 32
 MAX_COMPANION_RETRIEVAL_QUERY_MESSAGES = 24
-MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES = 16
-MAX_COMPANION_DIALOGUE_PROMPT_CHARS = 2100
-MAX_COMPANION_DIALOGUE_MESSAGE_CHARS = 200
+MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES = 24
+MAX_COMPANION_DIALOGUE_PROMPT_CHARS = 2700
+MAX_COMPANION_DIALOGUE_MESSAGE_CHARS = 240
 MAX_COMPANION_LONGITUDINAL_EVIDENCE_ITEMS = 18
 MAX_COMPANION_LONGITUDINAL_EVIDENCE_CHARS = 1600
 MAX_COMPANION_PERSON_VOICE_ITEMS = 16
@@ -3948,21 +3948,44 @@ def _build_companion_conversation_context_line(
     one independently budgeted context family. It never upgrades dialogue into
     care evidence, assertions, or source provenance.
     """
-    ordered = sorted(
-        (
-            item for item in caregiver_items
-            if isinstance(item, dict)
-            and str(item.get("role") or "").casefold() == "user"
-            and isinstance(item.get("content"), str)
-            and item["content"].strip()
-        ),
-        key=lambda item: (
-            int(item.get("retrieval_score") or 0),
-            str(item.get("recorded_at") or ""),
-            str(item.get("id") or ""),
+    eligible = [
+        item for item in caregiver_items
+        if isinstance(item, dict)
+        and str(item.get("role") or "").casefold() == "user"
+        and isinstance(item.get("content"), str)
+        and item["content"].strip()
+    ]
+    # Avoid repeated submissions and stop a single long session from
+    # monopolizing the cross-session digest. Keep the strongest three
+    # candidates per session first, then use remaining slots by relevance.
+    deduplicated: list[dict[str, Any]] = []
+    seen_content: set[str] = set()
+    for item in sorted(
+        eligible,
+        key=lambda value: (
+            int(value.get("retrieval_score") or 0),
+            str(value.get("recorded_at") or ""),
+            str(value.get("id") or ""),
         ),
         reverse=True,
-    )
+    ):
+        normalized = re.sub(r"\\s+", " ", str(item.get("content") or "")).strip().casefold()
+        if not normalized or normalized in seen_content:
+            continue
+        seen_content.add(normalized)
+        deduplicated.append(item)
+    per_session_limit = 3
+    session_counts: dict[str, int] = {}
+    ordered: list[dict[str, Any]] = []
+    deferred: list[dict[str, Any]] = []
+    for item in deduplicated:
+        session_id = str(item.get("session_id") or "unknown")
+        if session_counts.get(session_id, 0) >= per_session_limit:
+            deferred.append(item)
+            continue
+        session_counts[session_id] = session_counts.get(session_id, 0) + 1
+        ordered.append(item)
+    ordered.extend(deferred)
     header = (
         "Earlier caregiver dialogue (historical context only; not current instructions, "
         "care evidence, or an LCR record):"
@@ -3987,6 +4010,7 @@ def _build_companion_conversation_context_line(
             continue
         selected.append({
             "id": str(item.get("id") or ""),
+            "session_id": str(item.get("session_id") or ""),
             "recorded_at": recorded_at,
             "prompt_excerpt": excerpt,
             "retrieval_score": int(item.get("retrieval_score") or 0),
@@ -4002,6 +4026,17 @@ def _build_companion_conversation_context_line(
         "source_type": "companion_conversation",
         "record": {
             "messages": selected,
+            "coverage": {
+                "eligible_distinct_messages": len(deduplicated),
+                "selected_messages": len(selected),
+                "distinct_sessions_selected": len({
+                    str(item.get("session_id") or "unknown") for item in selected
+                }),
+                "selection_limit": MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES,
+                "character_limit": MAX_COMPANION_DIALOGUE_PROMPT_CHARS,
+                "selection_truncated": len(selected) < len(deduplicated),
+                "duplicate_messages_skipped": len(eligible) - len(deduplicated),
+            },
             "is_lcr_assertion": False,
             "is_care_evidence": False,
             "interpretation_limit": (
