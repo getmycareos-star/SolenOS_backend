@@ -295,3 +295,34 @@ def test_legacy_person_evidence_list_does_not_bypass_document_permission():
     )
     assert targeted.status_code == 404, targeted.text
     assert "LEGACY_LIST_PRIVATE_DOCUMENT_TEXT_9c31" not in targeted.text
+
+
+
+def test_shared_document_predicate_catches_all_legacy_document_markers():
+    from sqlalchemy import Column, MetaData, String, Table, create_engine, insert, select
+    from app.services.document_access import document_evidence_predicate
+
+    engine = create_engine("sqlite:///:memory:")
+    metadata = MetaData()
+    evidence = Table(
+        "evidence_probe",
+        metadata,
+        Column("id", String, primary_key=True),
+        Column("type", String),
+        Column("source_type", String),
+        Column("evidence_kind", String),
+    )
+    metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(insert(evidence), [
+            {"id": "type-document", "type": "Document", "source_type": "caregiver_upload", "evidence_kind": None},
+            {"id": "source-document", "type": "care_note", "source_type": "DOCUMENT", "evidence_kind": None},
+            {"id": "kind-upload", "type": "care_note", "source_type": "caregiver_upload", "evidence_kind": "uploaded_document"},
+            {"id": "kind-extraction", "type": "care_note", "source_type": "caregiver_upload", "evidence_kind": "document_extraction"},
+            {"id": "ordinary", "type": "care_note", "source_type": "caregiver_report", "evidence_kind": "caregiver_report"},
+        ])
+        visible = connection.execute(
+            select(evidence.c.id).where(~document_evidence_predicate(evidence))
+        ).scalars().all()
+    engine.dispose()
+    assert visible == ["ordinary"]
