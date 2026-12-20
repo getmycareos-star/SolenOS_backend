@@ -4789,7 +4789,25 @@ def _context_query_with_history(current_text: str, prior_messages: list) -> str:
         and (message.content or "").strip()
         and (message.content or "").strip().casefold() != current_key
     ][-MAX_COMPANION_RETRIEVAL_QUERY_MESSAGES:]
-    return "\n".join([current, *recent_user_questions]) if recent_user_questions else current
+    return "\n".join([current, *reversed(recent_user_questions)]) if recent_user_questions else current
+
+
+def _prioritize_active_topic_query(
+    current_text: str,
+    retrieval_query: str,
+    active_topic_text: str | None,
+) -> str:
+    """Place the durable topic anchor before incidental recent dialogue terms."""
+    current = str(current_text or "").strip()
+    topic = str(active_topic_text or "").strip()[:500]
+    if not topic or topic.casefold() == current.casefold():
+        return retrieval_query
+    lines = [line.strip() for line in str(retrieval_query or "").splitlines() if line.strip()]
+    remainder = [
+        line for line in lines
+        if line.casefold() not in {current.casefold(), topic.casefold()}
+    ]
+    return "\\n".join([value for value in (current, topic, *remainder) if value])
 
 
 def _ordered_context_search_terms(current_text: str, retrieval_query: str, limit: int = 24) -> list[str]:
@@ -11301,8 +11319,9 @@ async def companion_message(
         # is never used as a retrieval query or care evidence.
         if is_referential_follow_up and active_topic is not None:
             active_topic_text = (active_topic.content or "").strip()[:500]
-            if active_topic_text and active_topic_text.casefold() not in retrieval_query.casefold():
-                retrieval_query = (retrieval_query + " " + active_topic_text).strip()
+            retrieval_query = _prioritize_active_topic_query(
+                user_text, retrieval_query, active_topic_text,
+            )
 
         # Recent-only retrieval can hide an older but directly relevant observation
         # behind a burst of unrelated daily notes. Supplement the recency window with
