@@ -5062,7 +5062,7 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                         for key in (
                             "status", "start_event_day", "end_event_day", "event_day_span",
                             "distinct_event_days", "distinct_attributes", "direction",
-                            "direction_basis", "supporting_record_count",
+                            "direction_basis", "direction_sequence", "supporting_record_count",
                         )
                         if key in item
                     } | {
