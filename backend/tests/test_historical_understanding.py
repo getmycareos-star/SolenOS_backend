@@ -1923,5 +1923,5 @@ def test_temporal_cooccurrence_candidates_respect_person_scope():
     assert all(
         record["record_id"].startswith("a-")
         for candidate in scoped
-        for record in candidate["records"]
+        for record in candidate["supporting_records"]
     )
