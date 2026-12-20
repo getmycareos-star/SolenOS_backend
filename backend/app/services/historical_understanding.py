@@ -1129,13 +1129,20 @@ def _build_trajectory_candidates(
                 direction for directions in direction_by_day.values() for direction in directions
             }
             directional_days = sum(bool(directions) for directions in direction_by_day.values())
-            direction_sequence = [
+            full_direction_sequence = [
                 {
                     "event_day": event_day,
                     "reported_directions": sorted(directions),
                 }
                 for event_day, directions in sorted(direction_by_day.items())
             ]
+            direction_sequence_count = len(full_direction_sequence)
+            direction_sequence_truncated = direction_sequence_count > 12
+            direction_sequence = (
+                full_direction_sequence
+                if not direction_sequence_truncated
+                else full_direction_sequence[:6] + full_direction_sequence[-6:]
+            )
             same_day_direction_conflict = any(
                 len(directions) > 1 or "mixed" in directions
                 for directions in direction_by_day.values()
@@ -1209,6 +1216,8 @@ def _build_trajectory_candidates(
                 "direction": direction_label,
                 "direction_basis": direction_basis,
                 "direction_sequence": direction_sequence,
+                "direction_sequence_count": direction_sequence_count,
+                "direction_sequence_truncated": direction_sequence_truncated,
                 "directional_event_day_count": directional_days,
                 "direction_evidence_record_count": len(direction_record_ids),
                 "relationship_established": False,
