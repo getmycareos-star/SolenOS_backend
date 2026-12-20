@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import Base, get_db
+from app.core.session_cookies import require_request_session_token
 from app.services.document_binary_storage import read_document_binary
 from app.services.document_binary_storage import delete_document_object
 from app.models.anonymous_session import AnonymousSession
@@ -66,11 +67,8 @@ class PrivacyDeletionFulfilment(BaseModel):
 
 def _scope(request: Request, db: Session) -> tuple[str, str]:
     """Revalidate bearer identity and authorize only the caller's own privacy requests."""
-    authorization = request.headers.get("authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        raise HTTPException(status_code=401, detail="A valid SolenOS session is required")
-    token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    token = require_request_session_token(request)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     session = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.revoked_at.is_(None),
