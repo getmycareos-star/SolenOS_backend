@@ -236,7 +236,7 @@ def get_current_anonymous_session(request: Request, db: Session = Depends(get_db
         query = query.filter(AnonymousSession.id == session_id)
     else:
         query = query.filter(AnonymousSession.token_hash == token_hash)
-    session = query.with_for_update().first()
+    session = query.first()
     if not session or not secrets.compare_digest(session.token_hash, token_hash):
         raise HTTPException(status_code=401, detail="Anonymous session is invalid or has expired")
     person = db.query(Person).filter(Person.id == session.person_id).one_or_none()
