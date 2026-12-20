@@ -662,7 +662,7 @@ def test_prompt_includes_repeated_explicit_caregiver_themes_with_historical_limi
     rendered = _humanize_model_context_line(line)
     assert "Repeated caregiver-stated themes across separate sessions" in rendered
     assert "not a current emotional assessment" in rendered
-    assert "This does not establish that the caregiver feels this way now." in rendered
+    assert "Repeated historical reports do not establish a continuous or current state." in rendered
 
 
 def test_dialogue_digest_does_not_promote_negated_or_third_person_emotions():
