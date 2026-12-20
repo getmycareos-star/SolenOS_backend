@@ -5083,6 +5083,8 @@ def test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates()
             "trajectory-sleep", "trajectory-appetite",
         }
         assert trajectories[0]["direction_sequence"] == []
+        assert trajectories[0]["direction_sequence_count"] == 0
+        assert trajectories[0]["direction_sequence_truncated"] is False
         first_trajectory_source = trajectories[0]["supporting_records"][0]
         assert first_trajectory_source["event_time"] is not None
         assert first_trajectory_source["recorded_at"] is not None
@@ -5094,6 +5096,8 @@ def test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates()
         assert "trajectory-sleep" in prompt
         assert "trajectory-appetite" in prompt
         assert '"direction_sequence":[]' in prompt
+        assert '"direction_sequence_count":0' in prompt
+        assert '"direction_sequence_truncated":false' in prompt
 
         from app.services.companion_phase4 import build_longitudinal_care_context_line
         import json
@@ -5111,6 +5115,8 @@ def test_postgres_lcr_prompt_metadata_includes_multi_day_trajectory_candidates()
         assert trajectory_candidates[0]["relationship_established"] is False
         assert trajectory_candidates[0]["causation_established"] is False
         assert trajectory_candidates[0]["direction_sequence"] == []
+        assert trajectory_candidates[0]["direction_sequence_count"] == 0
+        assert trajectory_candidates[0]["direction_sequence_truncated"] is False
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
 
