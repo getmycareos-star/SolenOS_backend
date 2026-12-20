@@ -362,7 +362,7 @@ def test_tenant_inventory_includes_caregiver_columns_and_indirect_person_foreign
         "permissive": "PERMISSIVE",
         "roles": ["solenos_app"],
         "command": "ALL",
-        "using_expression": "recipient_ref IS NOT NULL AND current_setting('app.current_person_id', true) <> ''",
+        "using_expression": "recipient_ref = current_setting('app.current_person_id', true)",
         "check_expression": "recipient_ref IS NOT NULL AND current_setting('app.current_person_id', true) <> ''",
     }]
     report = collect_postgres_security_posture(
