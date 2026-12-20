@@ -1126,12 +1126,32 @@ def _build_trajectory_candidates(
                 direction for directions in direction_by_day.values() for direction in directions
             }
             directional_days = sum(bool(directions) for directions in direction_by_day.values())
-            if (
-                "mixed" in observed_directions
-                or {"improvement", "worsening"}.issubset(observed_directions)
-            ):
+            direction_sequence = [
+                {
+                    "event_day": event_day,
+                    "reported_directions": sorted(directions),
+                }
+                for event_day, directions in sorted(direction_by_day.items())
+            ]
+            same_day_direction_conflict = any(
+                len(directions) > 1 or "mixed" in directions
+                for directions in direction_by_day.values()
+            )
+            ordered_single_directions = [
+                (event_day, next(iter(directions)))
+                for event_day, directions in sorted(direction_by_day.items())
+                if len(directions) == 1 and "mixed" not in directions
+            ]
+            direction_changed_over_time = (
+                any(direction == "improvement" for _, direction in ordered_single_directions)
+                and any(direction == "worsening" for _, direction in ordered_single_directions)
+            )
+            if same_day_direction_conflict:
                 direction_label = "mixed_or_uncertain"
-                direction_basis = "conflicting_explicit_direction_wording"
+                direction_basis = "conflicting_explicit_direction_wording_on_same_event_day"
+            elif direction_changed_over_time:
+                direction_label = "mixed_or_uncertain"
+                direction_basis = "explicit_direction_changed_over_time"
             elif directional_days >= 2 and observed_directions == {"improvement"}:
                 direction_label = "explicitly_reported_improvement"
                 direction_basis = "same_explicit_direction_on_multiple_event_days"
@@ -1185,6 +1205,7 @@ def _build_trajectory_candidates(
                 "status": "multi_domain_change_window_candidate",
                 "direction": direction_label,
                 "direction_basis": direction_basis,
+                "direction_sequence": direction_sequence,
                 "directional_event_day_count": directional_days,
                 "direction_evidence_record_count": len(direction_record_ids),
                 "relationship_established": False,
