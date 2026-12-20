@@ -3,7 +3,7 @@
 **Repository:** `getmycareos-star/SolenOS_backend`  
 **Target branch:** `main` only  
 **Initial baseline HEAD:** `df4ba5de1e0abaeffff14ae0f1f1e300d82a0283`  
-**Latest tracker HEAD:** `1482fc6dc9694499a17a666b5874c768e88fead4`  
+**Latest tracker HEAD:** `735458665cdfd5b2e374fc84ea9a0788a91ca0ed`  
 **Latest inventory/test HEAD:** `1482fc6dc9694499a17a666b5874c768e88fead4`  
 **Started:** 2026-12-20  
 **Deployment:** Not authorized.  
@@ -31,18 +31,18 @@ The following work has been committed directly to `main`. These are implementati
 
 ### Phase 3 and Phase 5 — SCAL operation and document/retrieval isolation increments
 
-- `285c31b` and `7e47e9`: LCR and unified retrieval now default to `can_view_documents=False`; document-derived context is opt-in rather than granted by omission.
-- `00ad0f`, `80d9b5`, `5bb23c`, `975866f6069dd0ac885f509b4be13009a5fc4e05`: document-capable document-review, appointment, Companion orientation, and focused Companion retrieval call paths explicitly carry the separately authorized document permission.
+- `285c31b1d4be90101a7db5d96336495c21a9d22b` and `7e47e9a134fb3ab22ca77b67688347b4cade3748`: LCR and unified retrieval now default to `can_view_documents=False`; document-derived context is opt-in rather than granted by omission.
+- `00ad0f3e01b3b3af9459500d07457ec3d6744c0d`, `80d9b5`, `5bb23cc0d6c92349e941a4686d4858bb83157c2d`, `975866f6069dd0ac885f509b4be13009a5fc4e05`: document-capable document-review, appointment, Companion orientation, and focused Companion retrieval call paths explicitly carry the separately authorized document permission.
 - `3399449d7e58171b9acd432b0f67a70b3d839b4c`, `4776bdfabec9cf81ae1794e321d712580ce25344`: Daily Care history filters document evidence by type, source type, and evidence kind; regression coverage includes misclassified document rows.
 - `e2b06b02a5294e3a6210ace444771928f2e9a81a`, `6963fa1fd0664edf2a5fecf4a469612bcb46b3fa`: appointment preparation no longer returns document-backed evidence source passages when the caregiver lacks `view_documents`; a regression test covers the linked-source disclosure path.
 - `c00b55798cf2a519bcc352186281e99cbdc5f3f7`, `d418fc7dd5c09bf543faab07a68829294d6cc79c`: generic care-continuity evidence listing now applies the document permission boundary; tests cover ordinary evidence and document rows, including misclassified documents.
 - `79d628d79363b62ad40f46f7c7f61537db070e51`, `4dc5221f4948f00b7b7aa689d74cc5961a668574`, `a393980d96e3fef9a8938d50b44417feb1f92e17`: generic caregiver-context, caregiver-perspective, and caregiver-observation resources now preserve owner-private visibility and explicit shared-promotion rules; missing caregiver-profile mapping fails closed. Tests cover owner-private, peer-private, and explicitly shared rows.
-- `040776`, `338ee4d9d49f240d0b633236178fc9d08e0f749d`, `9fe9c2ca6d1e4b07a29bc236796ed35362013a12`, `55a2033827f43e0f8757603b99ee65e4958fdb8a`, `ebe92c8af73ac1cb5c03b9829d4edf3d7675404e`: static call-path assertions and existing retrieval tests updated to require explicit document permission when document content is intentionally in scope.
+- `04077699e1ac329290e6a002e516f0f6ba50eb0b`, `338ee4d9d49f240d0b633236178fc9d08e0f749d`, `9fe9c2ca6d1e4b07a29bc236796ed35362013a12`, `55a2033827f43e0f8757603b99ee65e4958fdb8a`, `ebe92c8af73ac1cb5c03b9829d4edf3d7675404e`: static call-path assertions and existing retrieval tests updated to require explicit document permission when document content is intentionally in scope.
 - **Still incomplete:** exhaustive document storage/signed URL review, all evidence reference routes, all AI/provider/cache/embedding paths, cross-person negative coverage for every derived identifier, and end-to-end browser/provider verification.
 
 ### Phase 4 — PostgreSQL tenant/RLS assessment increment
 
-- `9f02936` (runtime test file creation): added a real PostgreSQL RLS behavior test using a disposable table and a non-owner, non-superuser, non-BYPASSRLS role. It exercises cross-person SELECT filtering, UPDATE/DELETE filtering, INSERT WITH CHECK denial, and missing transaction-local identity denial.
+- `9f02936a99f6726cf0994019ab66f543a9251d8c` (runtime test file creation): added a real PostgreSQL RLS behavior test using a disposable table and a non-owner, non-superuser, non-BYPASSRLS role. It exercises cross-person SELECT filtering, UPDATE/DELETE filtering, INSERT WITH CHECK denial, and missing transaction-local identity denial.
 - `ed9902a681571396272f4616bc6e74afa43b03e9`, `9b2e1cb0817046b2f2f7b47bc4e525672f8141cf`, `6fc3adba99a20c0b438f10111736e63702d16bc7`, `1482fc6dc9694499a17a666b5874c768e88fead4`: posture inventory now includes caregiver-keyed tables and indirect foreign keys to persons; it requires tenant key/context binding signals and detects broad permissive policies that can OR-bypass a scoped policy.
 - `65fdd25a19c2687949637711d245447724482c3f`: updated the RLS coverage gate description to match the expanded conservative candidate set and its static-only limitations.
 - PostgreSQL migration CI now runs the restricted-role RLS behavior test and retains the tenant/RLS posture report.
