@@ -75,12 +75,12 @@ def test_postgres_completed_and_cancelled_document_jobs_without_analysis_remain_
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
-    person_id = f"doc-terminal-gap-person-{suffix}"
-    caregiver_id = f"doc-terminal-gap-caregiver-{suffix}"
-    completed_evidence_id = f"doc-terminal-completed-evidence-{suffix}"
-    cancelled_evidence_id = f"doc-terminal-cancelled-evidence-{suffix}"
-    completed_job_id = f"doc-terminal-completed-job-{suffix}"
-    cancelled_job_id = f"doc-terminal-cancelled-job-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    completed_evidence_id = str(uuid.uuid4())
+    cancelled_evidence_id = str(uuid.uuid4())
+    completed_job_id = str(uuid.uuid4())
+    cancelled_job_id = str(uuid.uuid4())
     try:
         with Session() as db:
             db.add(Person(id=person_id, name="Terminal document status fixture"))
@@ -162,11 +162,11 @@ def test_postgres_completed_document_analysis_outside_visible_limit_is_not_marke
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
-    person_id = f"doc-list-limit-person-{suffix}"
-    caregiver_id = f"doc-list-limit-caregiver-{suffix}"
-    visible_evidence_id = f"doc-list-limit-visible-{suffix}"
-    hidden_evidence_id = f"doc-list-limit-hidden-{suffix}"
-    job_id = f"doc-list-limit-job-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    visible_evidence_id = str(uuid.uuid4())
+    hidden_evidence_id = str(uuid.uuid4())
+    job_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc)
     try:
         with Session() as db:
@@ -1708,9 +1708,9 @@ def test_postgres_caregiver_reviewed_document_persists_structured_wellbeing_obse
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex
-    person_id = f"doc-wellbeing-person-{suffix}"
-    caregiver_id = f"doc-wellbeing-caregiver-{suffix}"
-    evidence_id = f"doc-wellbeing-evidence-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    evidence_id = str(uuid.uuid4())
     source_text = (
         "[Page 1]\nPatient drank 500 ml of water on 2026-12-04.\n"
         "Spouse drank 250 ml of water on 2026-12-04.\n"
