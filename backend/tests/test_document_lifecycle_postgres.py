@@ -1105,7 +1105,7 @@ def test_postgres_document_deletion_refuses_to_orphan_companion_conversation_sou
         engine.dispose()
 
 
-def test_postgres_document_deletion_refuses_to_orphan_lcr_assertions():
+def test_postgres_document_deletion_refuses_to_orphan_lcr_assertions(create_cuaf_authorized_assertion):
     """A source document cannot be erased while a live LCR assertion depends on it."""
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -1125,10 +1125,10 @@ def test_postgres_document_deletion_refuses_to_orphan_lcr_assertions():
                 b"Source document supports a care assertion.",
             )
             evidence_id = uploaded["evidence_id"]
-            db.add(CareAssertion(
+            create_cuaf_authorized_assertion(
+                db,
                 person_id=person_id,
-                subject_type="person",
-                subject_id=person_id,
+                caregiver_id=caregiver_id,
                 field="observation",
                 assertion_kind="document_reviewed_observation",
                 asserted_value="A source-grounded assertion.",
@@ -1136,9 +1136,8 @@ def test_postgres_document_deletion_refuses_to_orphan_lcr_assertions():
                 source_text="Source document supports a care assertion.",
                 evidence_ids=[evidence_id],
                 assertion_status="accepted",
-                created_by_caregiver_id=caregiver_id,
-                updated_by_caregiver_id=caregiver_id,
-            ))
+                prevalidated_scope=True,
+            )
             db.commit()
 
         with Session() as db:
