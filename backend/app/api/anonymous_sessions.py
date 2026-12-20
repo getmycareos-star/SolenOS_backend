@@ -167,8 +167,8 @@ def issue_document_upload_capability(request: Request, db: Session = Depends(get
         request_id=getattr(request.state, "request_id", None),
     )
 
-    # Bound outstanding upload authority per caregiver/session and prune
-    # expired capabilities opportunistically without touching live concurrent uploads.
+    # Bound outstanding upload authority per caregiver/session while allowing
+    # multiple independent files to upload concurrently from separate tabs.
     outstanding = db.query(func.count(SessionUploadCapability.id)).filter(
         SessionUploadCapability.session_id == session.id,
         SessionUploadCapability.expires_at > now,
