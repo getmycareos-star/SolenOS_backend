@@ -902,7 +902,8 @@ def _build_temporal_cooccurrence_candidates(
 
 
 _EXPLICIT_IMPROVEMENT_LANGUAGE = re.compile(
-    r"\b(?:improving|improved|getting better|becoming better|back to (?:usual|normal)|recovered|resolved)\b",
+    r"\b(?:improving|improved|improvement|recovering|recovery|getting better|"
+    r"becoming better|back to (?:usual|normal)|recovered|resolved)\b",
     re.I,
 )
 _EXPLICIT_WORSENING_LANGUAGE = re.compile(
@@ -919,7 +920,9 @@ _NEGATED_DIRECTION_LANGUAGE = re.compile(
     r"|\bwithout\s+(?:clear\s+)?(?:improvement|improving|recovery)\b"
     r"|\bno\s+(?:clear\s+)?(?:sign|evidence|indication)\s+of\s+"
     r"(?:improvement|improving|worsening|deterioration|recovery)\b"
-    r"|\b(?:no|little)\s+(?:meaningful\s+)?improvement\b",
+    r"|\b(?:no|little)\s+(?:meaningful\s+)?improvement\b"
+    r"|\bnot\s+(?:much|enough|any)\s+improvement\b"
+    r"|\bno\s+(?:meaningful\s+)?recovery\b",
     re.I,
 )
 
