@@ -207,3 +207,131 @@ def legacy_route_tests_without_session_middleware(request):
     finally:
         app.user_middleware = original_middleware
         app.middleware_stack = None
+
+
+@pytest.fixture
+def create_cuaf_authorized_assertion():
+    """Seed real PostgreSQL assertions through the same CUAF write path as the app."""
+    import uuid
+
+    from app.schemas.care_continuity import CareAssertionCreate
+    from app.services.caregiver_permissions import require_caregiver_permission
+    from app.services.care_continuity import create_assertion
+    from app.services.cuaf import record_caregiver_authored_operation
+
+    def create(
+        db,
+        *,
+        person_id,
+        caregiver_id,
+        field,
+        asserted_value,
+        source_label,
+        source_text=None,
+        subject_type="person",
+        subject_id=None,
+        assertion_kind="current_state",
+        source_context=None,
+        evidence_ids=None,
+        source_event_id=None,
+        source_message_id=None,
+        source_conversation_id=None,
+        source_proposal_id=None,
+        event_time_text=None,
+        observed_at=None,
+        review_after_days=None,
+        epistemic_state="reported",
+        assertion_status="reported",
+        recorded_at=None,
+    ):
+        person_id = str(person_id)
+        caregiver_id = str(caregiver_id)
+        subject_id = str(subject_id or person_id)
+        evidence_ids = list(evidence_ids or [])
+        source_text = source_text if source_text is not None else str(asserted_value)
+
+        bound_person = db.info.get("scal_person_id")
+        bound_caregiver = db.info.get("scal_caregiver_id")
+        if bound_person is None and bound_caregiver is None:
+            require_caregiver_permission(
+                db, person_id, caregiver_id, "correct_records",
+            )
+        elif (
+            str(bound_person) != person_id
+            or str(bound_caregiver) != caregiver_id
+        ):
+            raise AssertionError("A test session cannot seed assertions across caregiver scopes")
+        db.info["cuaf_enforcement_enabled"] = True
+
+        assertion_payload = CareAssertionCreate(
+            person_id=person_id,
+            subject_type=subject_type,
+            subject_id=subject_id,
+            field=field,
+            assertion_kind=assertion_kind,
+            epistemic_state=epistemic_state,
+            asserted_value=asserted_value,
+            source_event_id=source_event_id,
+            source_label=source_label,
+            source_text=source_text,
+            evidence_ids=evidence_ids,
+            observed_at=observed_at,
+            review_after_days=review_after_days,
+            created_by_caregiver_id=caregiver_id,
+            updated_by_caregiver_id=caregiver_id,
+            source_conversation_id=source_conversation_id,
+            source_message_id=source_message_id,
+            source_proposal_id=source_proposal_id,
+            event_time_text=event_time_text,
+        )
+        approved_payload = {
+            "subject_id": subject_id,
+            "subject_type": subject_type,
+            "field": field,
+            "assertion_kind": assertion_kind,
+            "asserted_value": asserted_value,
+            "source_event_id": source_event_id,
+            "source_message_id": source_message_id,
+            "source_conversation_id": source_conversation_id,
+            "source_proposal_id": source_proposal_id,
+            "evidence_ids": evidence_ids,
+            "epistemic_state": epistemic_state,
+            "assertion_status": assertion_status,
+            "event_time_text": event_time_text,
+            "source_kind": "caregiver_report",
+        }
+        action_key = "test-fixture-assertion:" + uuid.uuid4().hex
+        action_args = {
+            "person_id": person_id,
+            "caregiver_id": caregiver_id,
+            "channel": "integration_test",
+            "intent": "seed_cuaf_governed_assertion",
+            "operation": "lcr.assertion.create",
+            "source_text": "Synthetic integration fixture approved by the caregiver.",
+            "payload": approved_payload,
+            "idempotency_key": action_key,
+            "context_status": "retrieved_partial",
+            "execute_now": False,
+        }
+        record_caregiver_authored_operation(db, **action_args)
+        assertion = create_assertion(
+            db,
+            assertion_payload,
+            commit=False,
+            source_context=source_context,
+            assertion_status=assertion_status,
+        )
+        if recorded_at is not None:
+            assertion.recorded_at = recorded_at
+        db.flush()
+        record_caregiver_authored_operation(
+            db,
+            **{
+                **action_args,
+                "execute_now": True,
+                "result": {"assertion_id": str(assertion.id)},
+            },
+        )
+        return assertion
+
+    return create
