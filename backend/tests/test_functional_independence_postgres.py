@@ -369,12 +369,12 @@ def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr
 
 
 
-def test_document_reviewed_functional_evidence_requires_source_date_and_preserves_attribution():
+def test_document_reviewed_functional_evidence_requires_source_date_and_preserves_attribution(create_cuaf_authorized_assertion):
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_id = f"functional-document-person-{suffix}"
-    caregiver_id = f"functional-document-caregiver-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
     now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
     quote = "The patient needs assistance with bathing on 2026-11-30."
 
@@ -411,11 +411,10 @@ def test_document_reviewed_functional_evidence_requires_source_date_and_preserve
             db.add_all([dated_evidence, undated_evidence])
             db.flush()
 
-            dated = CareAssertion(
-                id=f"functional-document-assertion-dated-{suffix}",
+            create_cuaf_authorized_assertion(
+                db,
                 person_id=person_id,
-                subject_type="person",
-                subject_id=person_id,
+                caregiver_id=caregiver_id,
                 field="observation",
                 assertion_kind="time_bound_observation",
                 asserted_value="The patient needs assistance with bathing.",
@@ -438,13 +437,12 @@ def test_document_reviewed_functional_evidence_requires_source_date_and_preserve
                 assertion_status="accepted",
                 epistemic_state="reported",
                 observed_at=datetime(2026, 11, 30, tzinfo=timezone.utc),
-                created_by_caregiver_id=caregiver_id,
+                prevalidated_scope=True,
             )
-            undated = CareAssertion(
-                id=f"functional-document-assertion-undated-{suffix}",
+            create_cuaf_authorized_assertion(
+                db,
                 person_id=person_id,
-                subject_type="person",
-                subject_id=person_id,
+                caregiver_id=caregiver_id,
                 field="observation",
                 assertion_kind="document_reviewed_observation",
                 asserted_value="The patient needs help dressing.",
@@ -464,13 +462,12 @@ def test_document_reviewed_functional_evidence_requires_source_date_and_preserve
                 assertion_status="accepted",
                 epistemic_state="reported",
                 observed_at=None,
-                created_by_caregiver_id=caregiver_id,
+                prevalidated_scope=True,
             )
-            pending = CareAssertion(
-                id=f"functional-document-assertion-pending-{suffix}",
+            create_cuaf_authorized_assertion(
+                db,
                 person_id=person_id,
-                subject_type="person",
-                subject_id=person_id,
+                caregiver_id=caregiver_id,
                 field="observation",
                 assertion_kind="document_reviewed_observation",
                 asserted_value="The patient is fully dependent for eating.",
@@ -485,11 +482,8 @@ def test_document_reviewed_functional_evidence_requires_source_date_and_preserve
                 assertion_status="reported",
                 epistemic_state="reported",
                 observed_at=now,
-                created_by_caregiver_id=caregiver_id,
+                prevalidated_scope=True,
             )
-            db.add_all([dated, undated, pending])
-            db.flush()
-
             rows, truncated = load_functional_independence_observations(db, person_id)
             intelligence = build_functional_independence_intelligence(
                 rows, person_id=person_id, as_of=now, truncated=truncated,
