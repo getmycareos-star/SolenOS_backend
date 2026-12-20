@@ -77,12 +77,18 @@ _NEGATION_PREFIX = re.compile(
 
 
 def _is_explicit_current_first_person_match(text: str, match: re.Match[str]) -> bool:
-    prefix = text[max(0, match.start() - 42):match.start()]
-    if _NEGATION_PREFIX.search(prefix):
+    prefix = text[max(0, match.start() - 120):match.start()]
+    # Scope negation and past-tense cues to the current clause. A negated first
+    # mention must not suppress a later, independently asserted self-report.
+    clauses = re.split(
+        r"[.!?;]\\s*|\\b(?:but|however|although|yet|and now|now)\\b",
+        prefix,
+        flags=re.I,
+    )
+    clause_prefix = clauses[-1] if clauses else prefix
+    if _NEGATION_PREFIX.search(clause_prefix):
         return False
-    # "I used to..." and explicitly time-bounded past descriptions are not
-    # presented as current self-reports.
-    if re.search(r"\b(?:used to|back then|last year|years ago|in the past)\b", prefix, re.I):
+    if re.search(r"\\b(?:used to|back then|last year|years ago|in the past)\\b", clause_prefix, re.I):
         return False
     return True
 
@@ -129,8 +135,12 @@ def summarize_repeated_caregiver_themes(
             continue
         seen_message_ids.add(message_id)
         for theme, pattern in _THEME_PATTERNS.items():
-            match = pattern.search(content)
-            if match and _is_explicit_current_first_person_match(content.casefold(), match):
+            # Examine every occurrence: an earlier negated/hypothetical mention
+            # must not hide a later valid first-person report in the same turn.
+            if any(
+                _is_explicit_current_first_person_match(content.casefold(), match)
+                for match in pattern.finditer(content)
+            ):
                 grouped[theme].append({
                     "message_id": message_id,
                     "session_id": session_id,
