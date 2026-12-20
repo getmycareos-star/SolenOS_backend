@@ -4379,7 +4379,7 @@ def _prompt_safe_person_understanding(value: Any) -> dict[str, Any]:
         trajectory_candidates.append({
             key: candidate.get(key)
             for key in (
-                "status", "direction", "direction_basis",
+                "status", "direction", "direction_basis", "direction_sequence",
                 "directional_event_day_count", "direction_evidence_record_count",
                 "start_event_day", "end_event_day", "event_day_span",
                 "maximum_adjacent_gap_days", "maximum_window_span_days",
