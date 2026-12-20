@@ -868,3 +868,68 @@ def test_session_dialogue_loader_persists_expiry_before_returning_pending_questi
     assert state["active_topic_status"] == "expired"
     assert state["pending_clarification"]["status"] == "expired"
     assert json.loads(session.dialogue_state_json)["pending_clarification"]["status"] == "expired"
+
+
+def test_mixed_caregiver_signals_resolve_to_a_bounded_provider_neutral_interaction_policy():
+    from app.services.conversation_dialogue_manager import build_dialogue_policy_envelope
+
+    cases = [
+        (
+            "I'm exhausted. You keep asking me to repeat myself. Please stop for now.",
+            "pause", {"pause", "low_capacity", "continuity_repair"}, 0, 2, False, True,
+            "respect_pause",
+        ),
+        (
+            "Mum is not breathing. Please stop asking questions.",
+            "emergency", {"critical_safety", "pause"}, 0, None, False, False,
+            "prioritize_immediate_safety",
+        ),
+        (
+            "I'm exhausted and grieving the person Dad used to be.",
+            "listen", {"low_capacity", "grief"}, 1, 2, False, True, None,
+        ),
+        (
+            "You forgot what I told you. I meant Wednesday, not Tuesday.",
+            "continuity_repair", {"continuity_repair", "correction"}, 1, None, True, False, None,
+        ),
+        (
+            "Something feels different.",
+            "clarify", {"vague_concern"}, 1, None, True, False, None,
+        ),
+        (
+            "Mum had a good day and I'm relieved.",
+            "acknowledge_positive", {"positive_moment"}, 1, None, False, True, None,
+        ),
+        (
+            "What does the saved record say about her last appointment?",
+            "answer", set(), 1, None, False, False, "ask_saved_question",
+        ),
+    ]
+
+    for message, mode, expected_signals, question_budget, sentence_limit, retrieve, no_workflow, expected_action in cases:
+        intent = classify_turn_intent(message)
+        assert intent.interaction_mode == mode, message
+        assert expected_signals.issubset(set(intent.interaction_signals)), message
+        assert intent.interaction_question_budget == question_budget, message
+        assert intent.interaction_sentence_limit == sentence_limit, message
+        assert intent.interaction_history_retrieval_required is retrieve, message
+        assert intent.interaction_do_not_force_workflow is no_workflow, message
+        assert intent.interaction_critical_safety is (mode == "emergency"), message
+
+        decision = decide_dialogue(
+            intent, evidence_count=0, retrieval_complete=False,
+            required_question_pending=True,
+        )
+        if expected_action is not None:
+            assert decision.action == expected_action, message
+        elif no_workflow or retrieve:
+            assert decision.action != "ask_saved_question", message
+
+        envelope = build_dialogue_policy_envelope(intent, decision, {}, None)
+        policy = envelope["interaction_policy"]
+        assert policy["mode"] == mode
+        assert set(policy["signals"]) == set(intent.interaction_signals)
+        assert policy["turn_local"] is True
+        assert policy["diagnostic"] is False
+        assert envelope["lcr_write_permitted"] is False
+        assert message not in str(envelope)

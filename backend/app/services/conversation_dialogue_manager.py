@@ -365,6 +365,21 @@ def build_dialogue_policy_envelope(intent: Any, decision: Any, state: Mapping[st
         "active_topic_status": state.get("active_topic_status"),
         "pending_clarification_status": pending.get("status") if isinstance(pending, dict) else "none",
         "pending_clarification_text": pending_text,
+        "interaction_policy": {
+            "mode": getattr(intent, "interaction_mode", "answer"),
+            "signals": list(getattr(intent, "interaction_signals", ()) or ()),
+            "critical_safety": bool(getattr(intent, "interaction_critical_safety", False)),
+            "question_budget": getattr(intent, "interaction_question_budget", 1),
+            "sentence_limit": getattr(intent, "interaction_sentence_limit", None),
+            "history_retrieval_required": bool(
+                getattr(intent, "interaction_history_retrieval_required", False)
+            ),
+            "do_not_force_workflow": bool(
+                getattr(intent, "interaction_do_not_force_workflow", False)
+            ),
+            "turn_local": True,
+            "diagnostic": False,
+        },
         "do_not_repeat_pending_question": bool(
             pending_text and isinstance(pending, dict)
             and pending.get("status") in {"awaiting_response", "response_received"}

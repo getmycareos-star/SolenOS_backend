@@ -27,6 +27,7 @@ from app.services.solenos_communication_contract import (
 )
 from app.services.solenos_workflow_instructions import apply_specialized_intelligence
 from app.services.conversation_response_validator import validate_provider_response_envelope
+from app.services.response_length_policy import is_critical_safety_message, is_low_capacity_caregiver_message
 from app.services.conversation_dialogue_manager import load_dialogue_state, advance_dialogue_state
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,13 @@ class TurnIntent:
     requires_review: bool = False
     historical_retrieval: bool = False
     conversational_only: bool = True
+    interaction_mode: str = "answer"
+    interaction_signals: tuple[str, ...] = ()
+    interaction_critical_safety: bool = False
+    interaction_question_budget: int = 1
+    interaction_sentence_limit: int | None = None
+    interaction_history_retrieval_required: bool = False
+    interaction_do_not_force_workflow: bool = False
 
 
 @dataclass(frozen=True)
@@ -61,11 +69,103 @@ class ConversationTurnResult:
     duration_ms: int
 
 
+_INTERACTION_SIGNAL_PATTERNS = (
+    ("pause", r"\b(?:please stop|stop for now|enough for now|i need to stop|i want to stop|i need a pause|i want a pause|i need to pause|i want to pause|let's pause|not now|i don't want to talk(?: about this)?|i do not want to talk(?: about this)?|leave it for now|that's enough)\b"),
+    ("continuity_repair", r"\b(?:you keep asking|i already told you|i've already told you|i have already told you|stop asking|why do i have to repeat|why are you asking me that again|i said this already|you forgot|please use (?:the information|what) i already (?:gave you|told you)|you are not listening|you keep getting [^,.!?]{1,50} wrong|this keeps failing)\b"),
+    ("grief", r"\b(?:i miss (?:her|him|them)|i(?:'m| am) grieving|i feel like i(?:'m| am) losing (?:her|him|them)|since (?:she|he|they) died|after (?:she|he|they) died|(?:she|he|they) passed away|i can't believe (?:she|he|they) (?:are|is) gone)\b"),
+    ("self_blame", r"\b(?:i feel like i(?:'m| am) failing|i should be doing more|i lost my temper|i don't think i(?:'m| am) a good caregiver|it's my fault|it is my fault|i let (?:her|him|them) down|i feel (?:so |really |very )?guilty|i blame myself|i failed (?:her|him|them))\b"),
+    ("loneliness", r"\b(?:i feel (?:so |very |really |completely )?(?:alone|lonely|isolated)|i have nobody to talk to|there is nobody i can talk to|no one understands what this is like|i have no one helping me)\b"),
+    ("anger", r"\b(?:i(?:'m| am) (?:angry|furious|fed up) (?:with|at)|i hate how (?:the doctor|the hospital|the care team|solenos) handled this|this makes me furious)\b"),
+    ("distress", r"\b(?:i(?:'m| am) (?:really |very |so )?(?:sad|upset|helpless|hopeless)|i feel (?:really |very |so )?(?:sad|upset|helpless|hopeless)|i(?:'ve| have) been crying|i can't stop crying|i feel like crying)\b"),
+    ("fear_or_uncertainty", r"\b(?:i(?:'m| am) (?:afraid|scared|frightened|worried) about (?:what happens|the future|what will happen)|i don't know what to expect|i do not know what to expect|i don't know if this is normal|i do not know if this is normal|i'm not sure whether (?:this|the medication|the medicine) is safe|i am not sure whether (?:this|the medication|the medicine) is safe|i'm concerned about|i am concerned about)\b"),
+    ("correction", r"\b(?:no,? that's not|that isn't what happened|you got that wrong|that's incorrect|that is incorrect|i meant|to correct that|the earlier entry is wrong|the earlier report is wrong|please correct (?:that|the time|the entry|the record)|i(?:'m| am) correcting|that report was withdrawn|this report was withdrawn|show both versions)\b"),
+    ("positive_moment", r"\b(?:what a relief|i feel relieved|i(?:'m| am) relieved|i(?:'m| am) hopeful|i feel hopeful|we had a good day|she had a good day|he had a good day|that went well|i(?:'m| am) proud of|i(?:'m| am) grateful|i feel grateful|we got through today)\b"),
+    ("vague_concern", r"^\s*(?:something(?:'s| is| isn't| is not) (?:not )?right|something is wrong|something feels different|i'm worried|i am worried|i don't know what's happening)[.!? ]*\s*$"),
+)
+
+
+def _classify_interaction_policy(value: str) -> dict[str, Any]:
+    """Resolve explicit, turn-local caregiver signals without persisting emotion."""
+    signals = [
+        code for code, pattern in _INTERACTION_SIGNAL_PATTERNS
+        if re.search(pattern, value, re.IGNORECASE)
+    ]
+    low_capacity = is_low_capacity_caregiver_message(value)
+    critical_safety = is_critical_safety_message(value)
+    if low_capacity:
+        signals.append("low_capacity")
+    if critical_safety:
+        signals.append("critical_safety")
+
+    signal_set = set(signals)
+    listening = bool(
+        signal_set & {"grief", "self_blame", "loneliness", "distress", "anger"}
+    )
+    pause = "pause" in signal_set
+    continuity = "continuity_repair" in signal_set
+    vague = "vague_concern" in signal_set
+
+    if critical_safety:
+        mode = "emergency"
+    elif pause:
+        mode = "pause"
+    elif continuity:
+        mode = "continuity_repair"
+    elif listening:
+        mode = "listen"
+    elif low_capacity:
+        mode = "low_demand_support"
+    elif "fear_or_uncertainty" in signal_set:
+        mode = "cautious_explanation"
+    elif "correction" in signal_set:
+        mode = "correction"
+    elif vague:
+        mode = "clarify"
+    elif "positive_moment" in signal_set:
+        mode = "acknowledge_positive"
+    else:
+        mode = "answer"
+
+    return {
+        "interaction_mode": mode,
+        "interaction_signals": tuple(signals),
+        "interaction_critical_safety": critical_safety,
+        "interaction_question_budget": 0 if critical_safety or pause else 1,
+        "interaction_sentence_limit": None if critical_safety else (2 if pause or low_capacity else None),
+        "interaction_history_retrieval_required": bool(
+            not critical_safety and not pause and (continuity or vague)
+        ),
+        "interaction_do_not_force_workflow": bool(
+            not critical_safety and (
+                pause or listening or low_capacity
+                or "fear_or_uncertainty" in signal_set
+                or "positive_moment" in signal_set
+            )
+        ),
+    }
+
+
+def _build_turn_intent(
+    category: str,
+    confidence: str,
+    matched_rule: str,
+    interaction: dict[str, Any],
+    requires_review: bool = False,
+    historical_retrieval: bool = False,
+    conversational_only: bool = True,
+) -> TurnIntent:
+    return TurnIntent(
+        category, confidence, matched_rule, requires_review,
+        historical_retrieval, conversational_only, **interaction,
+    )
+
+
 def classify_turn_intent(text: str) -> TurnIntent:
     """Classify explicit linguistic signals; ambiguous messages remain unknown."""
     value = (text or "").strip().casefold()
+    interaction = _classify_interaction_policy(value)
     if not value:
-        return TurnIntent("unknown", "none", "empty_message")
+        return _build_turn_intent("unknown", "none", "empty_message", interaction)
     rules: tuple[tuple[str, str, str, bool, bool], ...] = (
         ("courtesy", r"^(?:thanks|thank you|thanks so much|got it|okay|ok|alright|understood|that helps)[.! ]*$", "standalone_courtesy", False, False),
         ("topic_switch", r"\b(?:new topic|different question|separate question|unrelated question|on another topic|on a separate note|by the way|moving on to|let'?s move on|let'?s switch topics|switching topics|changing the subject|another topic|something else)\b", "explicit_topic_switch", False, False),
@@ -84,8 +184,12 @@ def classify_turn_intent(text: str) -> TurnIntent:
     )
     for category, pattern, rule, requires_review, historical in rules:
         if re.search(pattern, value, re.IGNORECASE):
-            return TurnIntent(category, "rule_based", rule, requires_review, historical)
-    return TurnIntent("general", "low", "no_specific_signal")
+            return _build_turn_intent(
+                category, "rule_based", rule, interaction,
+                requires_review=requires_review,
+                historical_retrieval=historical,
+            )
+    return _build_turn_intent("general", "low", "no_specific_signal", interaction)
 
 
 def has_active_retrieved_conflict(context: Mapping[str, Any] | None) -> bool:
@@ -144,6 +248,20 @@ def decide_dialogue(
     required_question_pending: bool = False,
 ) -> DialogueDecision:
     """Choose a bounded dialogue posture from backend-observed evidence state."""
+    if getattr(intent, "interaction_critical_safety", False):
+        return DialogueDecision(
+            "prioritize_immediate_safety",
+            "An explicit immediate-safety signal takes precedence over ordinary dialogue and pending questions.",
+            ask_saved_question=False,
+            preserve_uncertainty=True,
+        )
+    if getattr(intent, "interaction_mode", "answer") == "pause":
+        return DialogueDecision(
+            "respect_pause",
+            "The caregiver explicitly asked to pause; do not reopen a workflow or ask a pending question.",
+            ask_saved_question=False,
+            preserve_uncertainty=True,
+        )
     if intent.category == "courtesy":
         return DialogueDecision(
             "conversational_acknowledgement",
@@ -158,7 +276,14 @@ def decide_dialogue(
             ask_saved_question=False,
             preserve_uncertainty=True,
         )
-    if required_question_pending:
+    if (
+        required_question_pending
+        and not getattr(intent, "interaction_do_not_force_workflow", False)
+        and not (
+            getattr(intent, "interaction_history_retrieval_required", False)
+            and not retrieval_complete
+        )
+    ):
         return DialogueDecision(
             "ask_saved_question",
             "A backend-approved question is pending for this caregiver.",
