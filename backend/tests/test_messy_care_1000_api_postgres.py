@@ -958,7 +958,7 @@ def test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time(
         main_module.SessionLocal = original_session_local
         engine.dispose()
 
-def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_history():
+def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_history(create_cuaf_authorized_assertion, withdraw_cuaf_authorized_assertion):
     from app.models.care import CareEvent, Evidence
     from app.models.care_continuity import (
         CareAssertion,
@@ -1192,10 +1192,75 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
             )
             db.add_all([
                 evidence, foreign_evidence, freshness_policy, foreign_freshness_policy,
-                completeness_policy, foreign_completeness_policy, claim, claim_v2,
-                conflict_claim, foreign_reviewer_claim, foreign_claim, owner_event, foreign_event,
+                completeness_policy, foreign_completeness_policy, owner_event, foreign_event,
             ])
             db.flush()
+            claim = create_cuaf_authorized_assertion(
+                db, person_id=person_id, caregiver_id=caregiver_id,
+                assertion_id=f"asof-claim-{suffix}", subject_type="care_recipient",
+                subject_id=person_id, field="sleep", assertion_kind="current_state",
+                asserted_value="Caregiver reported waking twice overnight.",
+                source_label="Caregiver report",
+                source_text="Caregiver reported that Mum woke twice overnight.",
+                evidence_ids=[evidence.id], assertion_status="reported",
+                recorded_at=before, prevalidated_scope=True,
+            )
+            claim_v2 = create_cuaf_authorized_assertion(
+                db, person_id=person_id, caregiver_id=caregiver_id,
+                assertion_id=f"asof-claim-v2-{suffix}", subject_type="care_recipient",
+                subject_id=person_id, field="sleep", assertion_kind="current_state",
+                asserted_value="Earlier caregiver report withdrawn after correction.",
+                source_label="Caregiver correction",
+                source_text="The caregiver withdrew the earlier sleep report.",
+                evidence_ids=[evidence.id], assertion_status="reported",
+                recorded_at=before + timedelta(minutes=30), prevalidated_scope=True,
+            )
+            withdraw_cuaf_authorized_assertion(
+                db, claim_v2, person_id=person_id, caregiver_id=caregiver_id,
+                prevalidated_scope=True,
+            )
+            foreign_reviewer_claim = create_cuaf_authorized_assertion(
+                db, person_id=person_id, caregiver_id=caregiver_id,
+                assertion_id=f"asof-foreign-reviewer-claim-{suffix}",
+                subject_type="care_recipient", subject_id=person_id,
+                field="mobility", assertion_kind="current_state",
+                asserted_value="Caregiver reported that Mum walked independently.",
+                source_label="Caregiver report",
+                source_text="Caregiver reported that Mum walked independently.",
+                evidence_ids=[evidence.id], assertion_status="reported",
+                recorded_at=before, prevalidated_scope=True,
+            )
+            conflict_claim = create_cuaf_authorized_assertion(
+                db, person_id=person_id, caregiver_id=caregiver_id,
+                assertion_id=f"asof-conflict-claim-{suffix}",
+                subject_type="care_recipient", subject_id=person_id,
+                field="mobility", assertion_kind="current_state",
+                asserted_value="Caregiver reported that Mum felt unsteady near the kitchen.",
+                source_label="Caregiver report",
+                source_text="Caregiver reported that Mum felt unsteady near the kitchen.",
+                evidence_ids=[evidence.id], assertion_status="reported",
+                recorded_at=before, prevalidated_scope=True,
+            )
+            foreign_claim = create_cuaf_authorized_assertion(
+                db, person_id=other_person_id, caregiver_id=other_caregiver_id,
+                assertion_id=f"asof-foreign-claim-{suffix}",
+                subject_type="care_recipient", subject_id=other_person_id,
+                field="sleep", assertion_kind="current_state",
+                asserted_value="Other caregiver report.",
+                source_label="Other caregiver report",
+                source_text="Other caregiver reported a sleep change.",
+                evidence_ids=[foreign_evidence.id], assertion_status="reported",
+                recorded_at=before, prevalidated_scope=True,
+            )
+            db.info["scal_person_id"] = person_id
+            db.info["scal_caregiver_id"] = caregiver_id
+            db.execute(
+                text(
+                    "SELECT set_config('app.current_person_id', :person_id, true), "
+                    "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                ),
+                {"person_id": person_id, "caregiver_id": caregiver_id},
+            )
             db.add_all([
                 EvidenceReviewRecord(
                     id=f"asof-review-before-{suffix}",
