@@ -364,6 +364,7 @@ def _conversation_context(
     temporal_window: dict[str, str] | None = None,
     exclude_session_id: str | None = None,
     offset: int = 0,
+    count_all_candidates: bool = False,
 ) -> dict[str, Any]:
     """Retrieve a bounded, relevance-ranked page of authorized prior dialogue.
 
@@ -460,10 +461,10 @@ def _conversation_context(
         ConversationMessage.id.desc(),
     )
 
-    if terms or temporal_window:
-        # Count every authorized match, but transfer only the best bounded
-        # candidates. This keeps coverage complete without materializing an
-        # unbounded archive in application memory.
+    if terms or temporal_window or count_all_candidates:
+        # Count every authorized match, but transfer only the requested
+        # bounded page. This keeps archive coverage complete without
+        # materializing an unbounded conversation history in application memory.
         candidate_count = int(
             statement.with_entities(func.count(ConversationMessage.id)).scalar() or 0
         )
@@ -475,9 +476,9 @@ def _conversation_context(
         caregiver_rows = caregiver_statement.offset(bounded_offset).limit(bounded_limit + 1).all()
         candidate_scan_complete = True
     else:
-        # An unfiltered request is intentionally a bounded recent window. The
-        # extra row is a sentinel for has_more, not a claim that the archive
-        # was exhaustively scanned.
+        # An ordinary unfiltered request is intentionally a bounded recent
+        # window. The extra row is a sentinel for has_more, not a claim that
+        # the archive was exhaustively scanned.
         rows = ordered_statement.offset(bounded_offset).limit(bounded_limit + 1).all()
         caregiver_rows = caregiver_statement.offset(bounded_offset).limit(bounded_limit + 1).all()
         candidate_count = bounded_offset + len(rows)
@@ -537,6 +538,7 @@ def _conversation_context(
         else "postgres_full_text" if terms and dialect_name == "postgresql"
         else "local_lexical_fallback" if terms
         else "temporal_scan" if temporal_window
+        else "full_archive_scan" if count_all_candidates
         else "recent_window"
     )
     return {
@@ -556,18 +558,32 @@ def _conversation_context(
         "caregiver_candidate_scan_complete": candidate_scan_complete,
         "caregiver_has_more": (
             caregiver_candidate_count > bounded_offset + len(caregiver_items)
-            if terms or temporal_window else len(caregiver_rows) > bounded_limit
+            if terms or temporal_window or count_all_candidates
+            else len(caregiver_rows) > bounded_limit
         ),
         "caregiver_limit": bounded_limit,
-        "has_more": candidate_count > bounded_offset + len(items) if terms or temporal_window else len(rows) > bounded_limit,
+        "has_more": (
+            candidate_count > bounded_offset + len(items)
+            if terms or temporal_window or count_all_candidates
+            else len(rows) > bounded_limit
+        ),
         "offset": bounded_offset,
-        "next_offset": bounded_offset + len(items) if len(rows) > bounded_limit else None,
+        "next_offset": (
+            bounded_offset + len(items)
+            if (
+                candidate_count > bounded_offset + len(items)
+                if terms or temporal_window or count_all_candidates
+                else len(rows) > bounded_limit
+            )
+            else None
+        ),
         "limit": bounded_limit,
         "search_mode": search_mode,
         "retrieval_strategy": (
             "indexed_full_text_relevance" if terms and dialect_name == "postgresql"
             else "local_lexical_fallback" if terms
             else "bounded_temporal_window" if temporal_window
+            else "full_archive_offset_page" if count_all_candidates
             else "bounded_recent_window"
         ),
         "interpretation_limit": (
@@ -1419,7 +1435,6 @@ def build_unified_lcr_context(
     context["historical_understanding"] = build_historical_understanding(context, query=query)
     if (
         include_all_history
-        and conversation_query
         and int(conversation_limit or 0) > 0
     ):
         # Broad longitudinal requests use a single stable relevance-ranked
@@ -1434,6 +1449,7 @@ def build_unified_lcr_context(
             temporal_window=temporal_window,
             exclude_session_id=exclude_conversation_session_id,
             offset=conversation_offset,
+            count_all_candidates=True,
         )
     elif (
         include_recent_conversation_context
