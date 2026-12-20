@@ -95,7 +95,7 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                     source_label="caregiver_report",
                     source_text="Synthetic PostgreSQL integration fixture",
                     assertion_status="accepted",
-                    epistemic_state="caregiver_reviewed",
+                    epistemic_state="reported",
                     observed_at=now,
                     recorded_at=now,
                 )
@@ -128,7 +128,7 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                     source_label="caregiver_report",
                     source_text="Synthetic PostgreSQL integration fixture",
                     assertion_status="accepted",
-                    epistemic_state="caregiver_reviewed",
+                    epistemic_state="reported",
                     observed_at=now,
                     recorded_at=now,
                 )
@@ -257,7 +257,7 @@ def test_postgres_medication_continuity_endpoint_reads_and_isolates_person_data(
                     source_label="caregiver_report",
                     source_text="Synthetic isolation fixture",
                     assertion_status="accepted",
-                    epistemic_state="caregiver_reviewed",
+                    epistemic_state="reported",
                     observed_at=now,
                     recorded_at=now,
                 )
