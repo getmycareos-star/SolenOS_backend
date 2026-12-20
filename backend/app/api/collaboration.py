@@ -107,7 +107,7 @@ from app.services.conversation_orchestrator import (
 )
 from app.services.conversation_dialogue_manager import (
     build_dialogue_policy_envelope,
-    load_latest_cross_session_active_topic,
+    load_latest_cross_session_referential_topic,
 )
 from app.services.conversation_context_compiler import compile_conversation_context
 from app.services.unified_lcr_retrieval import (
@@ -11204,7 +11204,7 @@ async def companion_message(
             # latest still-active topic from another session belonging to this
             # same caregiver and recipient, subject to the existing 30-day
             # dialogue expiry policy.
-            prior_session_topic = load_latest_cross_session_active_topic(
+            prior_session_topic = load_latest_cross_session_referential_topic(
                 db,
                 current_session_id=str(session.id),
                 person_id=person_id,
