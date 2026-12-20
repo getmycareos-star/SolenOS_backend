@@ -89,3 +89,18 @@ def test_http_verb_classification_does_not_overclaim_post_semantics():
     assert _operation_action_class("POST") == "create_or_command"
     assert _operation_action_class("PATCH") == "update_or_command"
     assert _operation_action_class("DELETE") == "delete"
+
+
+def test_resource_family_classifier_covers_sensitive_domains_without_authorizing_them():
+    from scripts.export_registered_routes import _resource_family
+
+    assert _resource_family("/api/v1/documents/analyses/{analysis_id}") == "document"
+    assert _resource_family("/api/v1/conversation/message") == "conversation_or_ai"
+    assert _resource_family("/api/v1/caregiver-access/invitations") == "caregiver_access"
+    assert _resource_family("/api/v1/handoffs/{handoff_id}") == "handoff_or_sharing"
+    assert _resource_family("/api/v1/appointments/{appointment_id}") == "appointment"
+    assert _resource_family("/api/v1/persons/{person_id}") == "identity_or_session"
+    assert _resource_family("/api/v1/care-continuity/context") == "care_record_or_evidence"
+    assert _resource_family("/api/v1/security-incidents") == "security_operations"
+    assert _resource_family("/api/v1/privacy/requests") == "privacy"
+    assert _resource_family("/api/v1/learning-events/{person_id}") == "learning_or_feedback"
