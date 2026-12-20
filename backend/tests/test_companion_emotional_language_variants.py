@@ -23,6 +23,7 @@ from app.api.collaboration import _caregiver_interaction_guidance
         ("Mum smiled at lunch.", "POSITIVE MOMENT RESPONSE"),
         ("Dad enjoyed breakfast with me.", "POSITIVE MOMENT RESPONSE"),
         ("I'm angry at my sister about the care arrangements.", "ANGER RESPONSE"),
+        ("I'm frustrated with this whole situation.", "ANGER RESPONSE"),
         ("I'm frustrated with this whole situation.", "DISTRESS RESPONSE"),
         ("I'm heartbroken today.", "DISTRESS RESPONSE"),
         ("I feel low today.", "DISTRESS RESPONSE"),

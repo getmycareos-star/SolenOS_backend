@@ -10165,7 +10165,7 @@ def _caregiver_interaction_guidance(user_text: str) -> str:
         text,
     )
     anger = re.search(
-        r"\b(?:i(?:'m| am) (?:angry|furious|fed up) (?:with|at) (?:the doctor|the doctors|my (?:sister|brother|family|relative)|the family|anyone|everyone|this situation|this whole situation|"
+        r"\b(?:i(?:'m| am) (?:angry|furious|frustrated|fed up) (?:with|at) (?:the doctor|the doctors|my (?:sister|brother|family|relative)|the family|anyone|everyone|this|the situation|this situation|this whole situation|everything|what happened|"
         r"the nurse|the nurses|the hospital|the care team|solenos|this app)|"
         r"i hate how (?:the doctor|the hospital|the care team|solenos) handled this|"
         r"this makes me furious|i(?:'m| am) (?:angry|furious) (?:about|because of|that) [^,.!?]{1,100})\b",
