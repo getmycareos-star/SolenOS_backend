@@ -176,7 +176,7 @@ def test_accepted_clarification_review_persists_immutable_receipt_on_postgres(cr
             db.rollback()
 
 @pytest.mark.session_security
-def test_accepted_care_assertion_withdrawal_preserves_history_and_rejects_stale_or_foreign_requests_on_postgres():
+def test_accepted_care_assertion_withdrawal_preserves_history_and_rejects_stale_or_foreign_requests_on_postgres(create_cuaf_authorized_assertion):
     suffix = uuid.uuid4().hex
     with TestClient(app) as client:
         session_response = client.post(
@@ -193,9 +193,11 @@ def test_accepted_care_assertion_withdrawal_preserves_history_and_rejects_stale_
         original_value = "Caregiver reports the person walks independently."
         original_source = "The caregiver's original report: walks independently."
         with SessionLocal() as db:
-            db.add(CareAssertion(
-                id=assertion_id,
+            create_cuaf_authorized_assertion(
+                db,
                 person_id=person_id,
+                caregiver_id=caregiver_id,
+                assertion_id=assertion_id,
                 subject_type="functional",
                 subject_id=f"mobility-{suffix}",
                 field="mobility",
@@ -207,8 +209,7 @@ def test_accepted_care_assertion_withdrawal_preserves_history_and_rejects_stale_
                 assertion_status="accepted",
                 epistemic_state="reported",
                 review_after_days=30,
-                created_by_caregiver_id=caregiver_id,
-            ))
+            )
             db.commit()
 
         withdrawn = client.patch(
