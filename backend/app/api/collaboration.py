@@ -12554,7 +12554,8 @@ async def companion_message(
                     "This preference never suppresses an urgent safety concern."
                 )
         caregiver_capacity = caregiver_context.get("caregiver_capacity")
-        if not greeting_only and isinstance(caregiver_capacity, dict):
+        # Presentation adaptations never narrow the response when acute or emergency safety guidance is active.
+        if not greeting_only and not (emergency or urgent_change) and isinstance(caregiver_capacity, dict):
             if caregiver_capacity.get("kind") == "burden_report":
                 system_prompt += (
                     " CAREGIVER CAPACITY: The caregiver recently reported a meaningful burden source. "
@@ -12578,20 +12579,20 @@ async def companion_message(
         caregiver_understanding = caregiver_understanding if isinstance(caregiver_understanding, dict) else {}
         response_adaptation = caregiver_understanding.get("response_adaptation")
         response_adaptation = response_adaptation if isinstance(response_adaptation, dict) else {}
-        if not greeting_only and response_adaptation.get("interaction_mode") == "reduced_load":
+        if not greeting_only and not (emergency or urgent_change) and response_adaptation.get("interaction_mode") == "reduced_load":
             system_prompt += (
                 " CAREGIVER UNDERSTANDING ADAPTATION: Explicit caregiver reports or selected preferences "
                 "support a lower-interaction response. Keep the answer focused, ask no more than one follow-up "
                 "question, and offer no more than one optional next step. Do not turn this into a diagnosis or "
                 "claim the caregiver is unable to cope. Never omit urgent safety information."
             )
-        if not greeting_only and response_adaptation.get("offer_explanation_when_information_need_reported") is True:
+        if not greeting_only and not (emergency or urgent_change) and response_adaptation.get("offer_explanation_when_information_need_reported") is True:
             system_prompt += (
                 " CAREGIVER UNDERSTANDING ADAPTATION: The caregiver has explicitly reported an information or "
                 "confidence gap. Answer the actual question in plain language, explain one concept at a time, "
                 "and do not mistake uncertainty for incapacity."
             )
-        if not greeting_only and response_adaptation.get("consider_optional_practical_support") is True:
+        if not greeting_only and not (emergency or urgent_change) and response_adaptation.get("consider_optional_practical_support") is True:
             system_prompt += (
                 " CAREGIVER UNDERSTANDING ADAPTATION: A voluntary capacity report indicates that practical "
                 "support may be relevant. Offer at most one optional, concrete support route only when it fits "
