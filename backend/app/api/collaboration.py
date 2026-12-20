@@ -3932,9 +3932,11 @@ def _build_companion_conversation_context_line(
     for item in ordered[:MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES]:
         recorded_at = str(item.get("recorded_at") or "")
         date_label = recorded_at[:10] if recorded_at else "date not recorded"
+        direct_matches = item.get("matched_query_terms")
+        expanded_matches = item.get("matched_expansion_terms")
         matched_terms = [
-            *list(item.get("matched_query_terms") or []),
-            *list(item.get("matched_expansion_terms") or []),
+            *(direct_matches if isinstance(direct_matches, list) else []),
+            *(expanded_matches if isinstance(expanded_matches, list) else []),
         ]
         excerpt = _conversation_memory_excerpt(
             item["content"], matched_terms,
@@ -3949,7 +3951,7 @@ def _build_companion_conversation_context_line(
             "prompt_excerpt": excerpt,
             "retrieval_score": int(item.get("retrieval_score") or 0),
             "retrieval_reasons": list(item.get("retrieval_reasons") or []),
-            "matched_query_terms": matched_terms[:MAX_QUERY_TERMS] if "MAX_QUERY_TERMS" in globals() else matched_terms[:8],
+            "matched_query_terms": matched_terms[:8],
             "is_lcr_assertion": False,
             "is_care_evidence": False,
         })
@@ -11206,6 +11208,7 @@ async def companion_message(
         # Greetings intentionally skip historical retrieval. Keep the prompt
         # context contract initialized so the no-retrieval path is safe too.
         conversation_context_lines: list[str] = []
+        conversation_prompt_message_count = 0
         evidence_lineage_context: dict[str, Any] = {
             "status": "not_assessed",
             "groups": [],
@@ -11275,6 +11278,7 @@ async def companion_message(
                 ),
                 only_sources=set() if social_only else None,
                 can_view_documents=can_view_documents,
+                exclude_conversation_session_id=str(session.id),
             )
             # An explicit date window is a complete scan of that requested
             # period, not a request for only the first ranked page. Fetch
@@ -11339,13 +11343,13 @@ async def companion_message(
                 and str(item.get("role") or "").casefold() == "user"
                 and isinstance(item.get("content"), str)
                 and item["content"].strip()
-            ][-24:]
-            conversation_context_lines = [
-                "Prior caregiver message from another Companion session "
-                "(conversation context only; not care evidence or an LCR record): "
-                + item["content"].strip()[:600]
-                for item in conversation_items
             ]
+            conversation_digest_line, conversation_prompt_message_count = (
+                _build_companion_conversation_context_line(conversation_items)
+            )
+            conversation_context_lines = (
+                [conversation_digest_line] if conversation_digest_line else []
+            )
             if not shared_lcr_context.get("temporal_window"):
                 shared_lcr_lines = _rank_lcr_context_lines(retrieval_query, shared_lcr_lines, 200)
 
@@ -11444,11 +11448,14 @@ async def companion_message(
                 "has_more": conversation_source.get(
                     "caregiver_has_more", conversation_source.get("has_more", False)
                 ),
-                "selected_for_context_assembly": len(conversation_context_lines),
+                "selected_for_context_assembly": conversation_prompt_message_count,
+                "prompt_message_limit": MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES,
+                "prompt_message_count": conversation_prompt_message_count,
+                "prompt_char_limit": MAX_COMPANION_DIALOGUE_PROMPT_CHARS,
                 "limit": conversation_source.get("caregiver_limit", conversation_source.get("limit")),
                 "interpretation_limit": "Caregiver dialogue is contextual memory only, not care evidence or an accepted LCR assertion.",
             }
-            lcr_context_coverage["prior_caregiver_messages_included"] = len(conversation_context_lines)
+            lcr_context_coverage["prior_caregiver_messages_included"] = conversation_prompt_message_count
 
         # Select context by the current question and, for referential follow-ups,
         # the recent dialogue. Keep source IDs aligned with records sent to Qwen.
@@ -12063,8 +12070,10 @@ async def companion_message(
         # Report caregiver dialogue only when it survived the final prompt-budget
         # selection. Retrieval alone does not mean the model actually received it.
         included_model_context_set = set(included_model_context_lines)
-        included_conversation_count = sum(
-            1 for line in conversation_context_lines if line in included_model_context_set
+        included_conversation_count = (
+            conversation_prompt_message_count
+            if any(line in included_model_context_set for line in conversation_context_lines)
+            else 0
         )
         conversation_history_coverage = lcr_context_coverage.get("conversation_history")
         if isinstance(conversation_history_coverage, dict):
@@ -12075,7 +12084,7 @@ async def companion_message(
                 or bool(conversation_history_coverage.get("has_more"))
             )
             conversation_history_coverage["context_budget_excluded"] = (
-                len(conversation_context_lines) > included_conversation_count
+                conversation_prompt_message_count > included_conversation_count
             )
         trend_assessment = _apply_trend_retrieval_guard(
             trend_assessment,
@@ -12232,6 +12241,7 @@ async def companion_message(
             "more_available_sources": more_available_source_names[:8],
             "selection_truncated_sources": selection_truncated_source_names[:8],
             "source_limits": source_limit_details,
+            "conversation_history": lcr_context_coverage.get("conversation_history", {}),
         }
         context_package = None
         if identity_question or social_only:
@@ -12256,6 +12266,7 @@ async def companion_message(
             shared_lcr_lines = []
             phase4_context_lines = []
             conversation_context_lines = []
+            conversation_prompt_message_count = 0
             caregiver_question_queue_lines = []
             included_model_context_lines = []
             bounded_context = []
