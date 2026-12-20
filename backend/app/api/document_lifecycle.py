@@ -1292,7 +1292,6 @@ def get_document_extraction(analysis_id: str, request: Request, db: Session = De
         raise HTTPException(status_code=404, detail="Document extraction not found")
     upload = db.query(EvidenceUpload).filter(
         EvidenceUpload.evidence_id == analysis.source_evidence_id,
-        EvidenceUpload.person_id == person_id,
     ).first()
     if upload is None:
         raise HTTPException(status_code=404, detail="Original document is unavailable")
