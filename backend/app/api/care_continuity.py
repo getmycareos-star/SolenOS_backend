@@ -8192,6 +8192,34 @@ def list_resource(
     require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     table = _table(db, RESOURCES[resource])
     query = select(table).where(table.c.person_id == person_id)
+    if resource == "evidence":
+        can_view_documents = True
+        try:
+            require_caregiver_permission(
+                db, person_id, caregiver_id, "view_documents",
+                request_id=getattr(request.state, "request_id", None),
+            )
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+            can_view_documents = False
+        if not can_view_documents:
+            document_conditions = []
+            for column_name in ("type", "source_type"):
+                column = table.c.get(column_name)
+                if column is not None:
+                    document_conditions.append(
+                        func.lower(cast(column, SQLText)) == "document"
+                    )
+            evidence_kind = table.c.get("evidence_kind")
+            if evidence_kind is not None:
+                document_conditions.append(
+                    func.lower(cast(evidence_kind, SQLText)).in_(
+                        ("uploaded_document", "document_extraction")
+                    )
+                )
+            if document_conditions:
+                query = query.where(~or_(*document_conditions))
     ordering = []
     # Decision history is paged oldest-first on immutable keys. Caregiver
     # updates cannot move a decision across an offset page boundary.
