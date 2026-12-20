@@ -789,6 +789,17 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
             # has been re-read under the same tenant GUC transaction. Copy all
             # ORM-backed scope values first because commit expires ORM objects.
             db.commit()
+            if db.get_bind().dialect.name == "postgresql":
+                db.execute(
+                    text(
+                        "SELECT set_config('app.current_person_id', :person_id, true), "
+                        "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                    ),
+                    {
+                        "person_id": scoped_person_id,
+                        "caregiver_id": scoped_caregiver_id,
+                    },
+                )
         if access_scope == "documents_only":
             path = request.url.path
             allowed_document_prefixes = (
