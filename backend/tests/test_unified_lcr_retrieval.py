@@ -1161,7 +1161,7 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
 
 
 
-def test_postgres_lcr_context_blocks_temporally_stale_claim_lineage_and_preserves_alternative_support():
+def test_postgres_lcr_context_blocks_temporally_stale_claim_lineage_and_preserves_alternative_support(create_cuaf_authorized_assertion):
     engine, connection, schema = _postgres_conversation_db()
     try:
         now = datetime.now(UTC)
@@ -1175,16 +1175,21 @@ def test_postgres_lcr_context_blocks_temporally_stale_claim_lineage_and_preserve
             db.flush()
 
             def assertion(claim_id, recorded_days_ago, value):
-                return CareAssertion(
-                    id=claim_id, person_id="temporal-lineage-person",
-                    subject_type="person", subject_id="temporal-lineage-person",
-                    field="sleep_pattern", assertion_kind="reported_state",
-                    asserted_value=value, source_label="Caregiver report",
-                    source_text=f"Caregiver reported: {value}.", evidence_ids=[],
-                    assertion_status="accepted", epistemic_state="reported",
+                return create_cuaf_authorized_assertion(
+                    db,
+                    person_id="temporal-lineage-person",
+                    caregiver_id="temporal-lineage-caregiver",
+                    assertion_id=claim_id,
+                    field="sleep_pattern",
+                    assertion_kind="reported_state",
+                    asserted_value=value,
+                    source_label="Caregiver report",
+                    source_text=f"Caregiver reported: {value}.",
+                    evidence_ids=[],
+                    assertion_status="accepted",
                     observed_at=now - timedelta(days=recorded_days_ago),
                     recorded_at=now - timedelta(days=recorded_days_ago),
-                    created_by_caregiver_id="temporal-lineage-caregiver",
+                    prevalidated_scope=True,
                 )
 
             db.add_all([
