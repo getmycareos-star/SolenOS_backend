@@ -77,7 +77,6 @@ def test_10000_postgres_longitudinal_cases_survive_fresh_session_reconstruction(
         connection.execute(text(f'CREATE SCHEMA "{schema_name}"'))
     connect_args = {"options": f"-csearch_path={schema_name}"}
     engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args=connect_args)
-    Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex[:8]
     reference = datetime(2026, 10, 30, 12, 0, tzinfo=timezone.utc)
@@ -94,6 +93,7 @@ def test_10000_postgres_longitudinal_cases_survive_fresh_session_reconstruction(
     expected = {}
 
     try:
+        Base.metadata.create_all(bind=engine)
         with Session() as db:
             for history_index in range(HISTORY_COUNT):
                 compact = f"{suffix}{history_index:04d}"
