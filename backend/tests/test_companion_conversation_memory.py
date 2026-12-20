@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import json
 
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.services.conversation_dialogue_manager import load_latest_cross_session_active_topic
+from app.services.conversation_dialogue_manager import load_latest_cross_session_referential_topic
 from app.services.companion_phase4 import summarize_person_voice_expressions
 
 from app.api.collaboration import (
@@ -250,7 +250,7 @@ def test_new_session_recovers_only_a_still_active_prior_session_topic():
                 return FakeQuery([prior_message])
             raise AssertionError(f"Unexpected model query: {model}")
 
-    result = load_latest_cross_session_active_topic(
+    result = load_latest_cross_session_referential_topic(
         FakeDB(),
         current_session_id="new-session",
         person_id="person-1",
@@ -313,3 +313,61 @@ def test_person_voice_prompt_renders_more_than_six_attributed_records():
     assert rendered.count("person's recorded words") == 10
     assert "historical currentness not established" in rendered
     assert "10 of 10" not in rendered
+
+def test_new_session_can_recall_a_recently_resolved_topic_as_historical_context():
+    class FakeQuery:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def filter(self, *args, **kwargs):
+            return self
+
+        def order_by(self, *args, **kwargs):
+            return self
+
+        def limit(self, value):
+            return self
+
+        def all(self):
+            return self.rows
+
+        def first(self):
+            return self.rows[0] if self.rows else None
+
+    prior_session = SimpleNamespace(
+        id="resolved-session",
+        dialogue_state_json=json.dumps({
+            "schema_version": 2,
+            "active_topic_message_id": "resolved-topic",
+            "active_topic_status": "resolved",
+            "active_topic_started_at": "2026-12-10T09:00:00+00:00",
+            "active_topic_last_seen_at": "2026-12-12T09:00:00+00:00",
+        }),
+    )
+    prior_message = SimpleNamespace(
+        id="resolved-topic",
+        session_id="resolved-session",
+        role="user",
+        content="Earlier caregiver discussion about repeated night waking.",
+    )
+
+    class FakeDB:
+        def query(self, model):
+            if model is ConversationSession:
+                return FakeQuery([prior_session])
+            if model is ConversationMessage:
+                return FakeQuery([prior_message])
+            raise AssertionError(f"Unexpected model query: {model}")
+
+    result = load_latest_cross_session_referential_topic(
+        FakeDB(),
+        current_session_id="new-session",
+        person_id="person-1",
+        caregiver_id="caregiver-1",
+        now="2026-12-20T12:00:00+00:00",
+    )
+
+    assert result is not None
+    assert result["message"].id == "resolved-topic"
+    assert result["topic_status"] == "resolved"
+    assert result["is_care_evidence"] is False
