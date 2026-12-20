@@ -505,7 +505,8 @@
         "caregiver_dialogue_prompt_contains_more_than_six_relevant_messages",
         "historical_lcr_prompt_preserves_more_than_six_caregiver_reports",
         "relevance_ranking_preserves_older_high_match_caregiver_messages",
-        "dialogue_memory_remains_context_only_and_never_becomes_lcr_provenance"
+        "dialogue_memory_remains_context_only_and_never_becomes_lcr_provenance",
+        "vague_follow_up_uses_prior_caregiver_topics_when_available"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -570,7 +571,9 @@
         "backend/tests/test_companion_conversation_memory.py::test_relevant_cross_session_messages_are_ranked_before_recent_filler",
         "backend/tests/test_unified_lcr_retrieval.py::test_cross_session_dialogue_search_excludes_active_session_but_keeps_other_sessions",
         "backend/tests/test_unified_lcr_retrieval.py::test_postgres_full_text_dialogue_search_matches_inflected_care_language",
-        "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_line_keeps_more_than_six_historical_reports"
+        "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_line_keeps_more_than_six_historical_reports",
+        "backend/tests/test_companion_conversation_memory.py::test_vague_follow_up_uses_prior_caregiver_topic_for_cross_session_search",
+        "backend/tests/test_companion_conversation_memory.py::test_vague_follow_up_without_prior_topic_keeps_unfiltered_retrieval"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -756,6 +759,10 @@
         ],
         "dialogue_memory_remains_context_only_and_never_becomes_lcr_provenance": [
           "backend/tests/test_companion_conversation_memory.py::test_companion_digest_includes_more_than_six_relevant_caregiver_messages"
+        ],
+        "vague_follow_up_uses_prior_caregiver_topics_when_available": [
+          "backend/tests/test_companion_conversation_memory.py::test_vague_follow_up_uses_prior_caregiver_topic_for_cross_session_search",
+          "backend/tests/test_companion_conversation_memory.py::test_vague_follow_up_without_prior_topic_keeps_unfiltered_retrieval"
         ]
       },
       "uncovered_failure_modes": []
