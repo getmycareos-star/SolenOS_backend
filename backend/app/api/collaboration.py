@@ -4807,7 +4807,7 @@ def _prioritize_active_topic_query(
         line for line in lines
         if line.casefold() not in {current.casefold(), topic.casefold()}
     ]
-    return "\\n".join([value for value in (current, topic, *remainder) if value])
+    return "\n".join([value for value in (current, topic, *remainder) if value])
 
 
 def _ordered_context_search_terms(current_text: str, retrieval_query: str, limit: int = 24) -> list[str]:
