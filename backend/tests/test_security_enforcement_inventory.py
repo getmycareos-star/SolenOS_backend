@@ -460,3 +460,35 @@ def test_caregiver_intelligence_writes_use_operation_specific_permissions():
     for name, permission in expected.items():
         source = inspect.getsource(getattr(caregiver_intelligence, name))
         assert f'"{permission}"' in source, name
+
+
+
+def test_lcr_document_retrieval_is_default_denied_and_each_document_capable_route_is_explicit():
+    import inspect
+    from app.services.lcr_context import build_lcr_context
+    from app.services.unified_lcr_retrieval import build_unified_lcr_context
+    from app.api import daily_care_intelligence, appointment_workspace, document_intelligence
+    from app.main import generate_lcr_orientation
+
+    assert inspect.signature(build_lcr_context).parameters["can_view_documents"].default is False
+    assert inspect.signature(build_unified_lcr_context).parameters["can_view_documents"].default is False
+
+    # These caregiver-facing routes can return document-derived material only
+    # after a separate SCAL view_documents decision, not merely view_lcr.
+    daily_source = inspect.getsource(daily_care_intelligence._history_bundle)
+    assert '"view_documents"' in daily_source
+    assert "can_view_documents=can_view_documents" in daily_source
+
+    appointment_source = inspect.getsource(appointment_workspace.get_appointment_preparation_brief)
+    assert '"view_documents"' in appointment_source
+    assert "can_view_documents=can_view_documents" in appointment_source
+
+    orientation_source = inspect.getsource(generate_lcr_orientation)
+    assert '"view_documents"' in orientation_source
+    assert "can_view_documents=can_view_documents" in orientation_source
+
+    # Document review endpoints explicitly opt in only after _identity()
+    # enforces view_documents for the authenticated person/caregiver pair.
+    document_source = inspect.getsource(document_intelligence)
+    assert 'require_caregiver_permission(db, str(person_id), str(caregiver_id), "view_documents")' in document_source
+    assert document_source.count("can_view_documents=True") >= 2
