@@ -1247,7 +1247,7 @@ def test_postgres_exact_duplicate_detection_ignores_deleted_and_other_type_sourc
         engine.dispose()
 
 
-def test_postgres_exact_duplicate_documents_reuse_one_lcr_assertion():
+def test_postgres_exact_duplicate_documents_reuse_one_lcr_assertion(create_cuaf_authorized_assertion):
     """Exact duplicate uploads cannot create a second assertion for the same source passage."""
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -1276,10 +1276,10 @@ def test_postgres_exact_duplicate_documents_reuse_one_lcr_assertion():
             assert first["sha256"] == second["sha256"]
             assert second["duplicate_detected"] is True
             assert second["duplicate_of_evidence_id"] == first["evidence_id"]
-            db.add(CareAssertion(
+            create_cuaf_authorized_assertion(
+                db,
                 person_id=person_id,
-                subject_type="person",
-                subject_id=person_id,
+                caregiver_id=caregiver_id,
                 field="appointment",
                 assertion_kind="document_reviewed_observation",
                 asserted_value="Subject: Follow-up clinic review\nStatement: " + source_quote + "\nEvent date: Not stated or unresolved\nSource-recorded date: Not stated in document",
@@ -1287,9 +1287,8 @@ def test_postgres_exact_duplicate_documents_reuse_one_lcr_assertion():
                 source_text=source_quote,
                 evidence_ids=[first["evidence_id"]],
                 assertion_status="accepted",
-                created_by_caregiver_id=caregiver_id,
-                updated_by_caregiver_id=caregiver_id,
-            ))
+                prevalidated_scope=True,
+            )
             db.commit()
 
         with Session() as db:
