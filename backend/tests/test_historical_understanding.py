@@ -1554,6 +1554,10 @@ def test_four_day_caregiver_scenario_reconstructs_one_uncertain_care_journey():
         "day-3-mobility", "day-4-appetite",
     }
     assert trajectory["direction"] == "not_established"
+    assert trajectory["directional_event_day_count"] == 1
+    assert trajectory["direction_sequence"] == [
+        {"event_day": "2026-12-04", "reported_directions": ["improvement"]},
+    ]
     assert trajectory["relationship_established"] is False
     assert trajectory["causation_established"] is False
     assert result["evidence"][0]["event_time"] != result["evidence"][0]["recorded_at"]
