@@ -14,6 +14,7 @@ from app.core.session_cookies import (
     request_session_token, require_request_session_token, set_session_cookie,
 )
 from app.models.anonymous_session import AnonymousSession
+from app.models.session_upload_capability import SessionUploadCapability
 from app.models.care import Caregiver, Person
 from app.models.caregiver_intelligence import CaregiverProfile
 from app.models.privacy_delivery import AuditLogEvent
@@ -167,11 +168,13 @@ def issue_document_upload_capability(request: Request, db: Session = Depends(get
 
     raw_capability = secrets.token_urlsafe(32)
     expires_at = now + timedelta(seconds=120)
-    session.upload_capability_hash = hashlib.sha256(
-        raw_capability.encode("utf-8")
-    ).hexdigest()
-    session.upload_capability_expires_at = expires_at
-    session.upload_capability_consumed_at = None
+    db.add(SessionUploadCapability(
+        session_id=str(session.id),
+        person_id=str(session.person_id),
+        caregiver_id=str(session.caregiver_id),
+        token_hash=hashlib.sha256(raw_capability.encode("utf-8")).hexdigest(),
+        expires_at=expires_at,
+    ))
     db.commit()
     return {
         "upload_token": raw_capability,
@@ -226,9 +229,13 @@ def refresh_anonymous_session(request: Request, response: Response, db: Session 
     expires_at = datetime.now(timezone.utc) + timedelta(days=SESSION_TTL_DAYS)
     session.token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     session.expires_at = expires_at
-    session.upload_capability_hash = None
-    session.upload_capability_expires_at = None
-    session.upload_capability_consumed_at = None
+    db.query(SessionUploadCapability).filter(
+        SessionUploadCapability.session_id == session.id,
+        SessionUploadCapability.consumed_at.is_(None),
+    ).update(
+        {"consumed_at": now},
+        synchronize_session=False,
+    )
     refreshed_at = datetime.now(timezone.utc)
     db.add(AuditLogEvent(
         actor_id=session.caregiver_id,
