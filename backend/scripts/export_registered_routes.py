@@ -478,6 +478,54 @@ def _operation_action_class(method: str) -> str:
     }.get(method.upper(), "manual_method_review_required")
 
 
+def _operation_action_candidates(method: str, path: str, operation: dict[str, Any] | None) -> dict[str, Any]:
+    """Emit action candidates from route contract metadata, explicitly unverified."""
+    method = method.upper()
+    searchable = " ".join([
+        path.lower(),
+        str((operation or {}).get("operationId", "")).lower(),
+        str((operation or {}).get("summary", "")).lower(),
+        str((operation or {}).get("description", "")).lower(),
+    ])
+    candidates: set[str] = set()
+    if method == "GET":
+        candidates.add("read")
+    elif method == "POST":
+        candidates.add("create_or_command")
+    elif method == "PUT":
+        candidates.add("replace_or_command")
+    elif method == "PATCH":
+        candidates.add("update_or_command")
+    elif method == "DELETE":
+        candidates.add("delete")
+    else:
+        candidates.add("manual_method_review_required")
+
+    keyword_actions = {
+        "share": ("share",),
+        "export": ("export", "download-export"),
+        "binary_content": ("download", "file", "blob", "preview", "content", "extract"),
+        "review_or_approval": ("review", "approve", "reject", "decision", "accept", "acknowledge"),
+        "upload": ("upload", "attach"),
+        "command_or_transition": ("complete", "execute", "revoke", "rotate", "refresh", "fulfil", "fulfill", "cancel"),
+    }
+    for action, markers in keyword_actions.items():
+        if any(marker in searchable for marker in markers):
+            candidates.add(action)
+    return {
+        "candidates": sorted(candidates),
+        "source_fields": ["http_method", "path", "openapi_operation_id", "openapi_summary", "openapi_description"],
+        "verified_business_action": False,
+        "manual_handler_review_required": True,
+        "limitations": [
+            "route names and OpenAPI descriptions may be incomplete or stale",
+            "one handler may perform multiple side effects or disclose multiple resource types",
+            "binary_content candidate does not prove storage authorization or response streaming safety",
+            "candidate labels do not establish SCAL permission or resource ownership",
+        ],
+    }
+
+
 def _resource_family(path: str) -> str:
     """Conservative route-family label; this is not a resource ownership decision."""
     normalized = path.lower()
@@ -538,6 +586,7 @@ def build_inventory() -> dict[str, Any]:
                 "endpoint": effective_path,
                 "method": method,
                 "operation_action_class": _operation_action_class(method),
+                "action_review": _operation_action_candidates(method, effective_path, operation),
                 "resource_family": _resource_family(effective_path),
                 "authorization_review": {
                     "static_scan_status": operation_scan["status"],
