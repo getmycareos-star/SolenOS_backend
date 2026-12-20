@@ -209,8 +209,9 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "")
 if DATABASE_URL.startswith("postgresql+psycopg://"):
     DATABASE_URL = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
 pytestmark = pytest.mark.skipif(
-    not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://")),
-    reason="requires real PostgreSQL DATABASE_URL",
+    not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://"))
+    or not _is_local_disposable_postgres(DATABASE_URL),
+    reason="requires a disposable local PostgreSQL DATABASE_URL",
 )
 
 
