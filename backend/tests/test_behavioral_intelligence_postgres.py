@@ -104,7 +104,7 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped(create_cu
             db.add(pain_evidence)
             db.flush()
             db.add(EvidenceObservation(
-                id=f"behaviour-pain-observation-{suffix}", person_id=person_id,
+                id=f"beh-pain-obs-{suffix}", person_id=person_id,
                 evidence_id=pain_evidence.id, observation_kind="caregiver_report",
                 epistemic_status="reported", subject_label="Mum", attribute="pain",
                 value_text="Hip pain when standing", context={},
@@ -117,7 +117,7 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped(create_cu
             ))
             negative_passage = "No agitation was observed during the visit."
             negative_evidence = Evidence(
-                id=f"behaviour-negative-evidence-{suffix}", person_id=person_id,
+                id=f"beh-neg-ev-{suffix}", person_id=person_id,
                 type="note", source_text=negative_passage,
                 uploaded_by_caregiver_id=caregiver_id,
                 reported_by_caregiver_id=caregiver_id, evidence_status="active",
@@ -125,7 +125,7 @@ def test_behavioural_intelligence_is_source_grounded_and_person_scoped(create_cu
             db.add(negative_evidence)
             db.flush()
             db.add(EvidenceObservation(
-                id=f"behaviour-negative-observation-{suffix}", person_id=person_id,
+                id=f"beh-neg-obs-{suffix}", person_id=person_id,
                 evidence_id=negative_evidence.id, observation_kind="caregiver_report",
                 epistemic_status="reported", subject_label="Mum", attribute="agitation",
                 value_text="No agitation", context={}, occurred_at=now - timedelta(days=1),
