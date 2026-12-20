@@ -3955,7 +3955,7 @@ def _build_companion_conversation_context_line(
             *(expanded_matches if isinstance(expanded_matches, list) else []),
         ]
         excerpt = _conversation_memory_excerpt(
-            item["content"], matched_terms,
+            str(item.get("retrieval_excerpt") or item["content"]), matched_terms,
         )
         rendered_line = f"- {date_label}: {excerpt}"
         candidate_chars = len(rendered_line) + 1
