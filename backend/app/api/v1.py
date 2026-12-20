@@ -29,6 +29,7 @@ from app.services.capture_review import (
 from app.services.uncertainty import persist_source_clarification_questions
 from app.services.care_continuity_execution import execute_care_continuity_reconciliation, has_unresolved_care_dependency_reassessment, record_care_dependency_reassessment_review
 from app.services.cuaf import record_caregiver_authored_operation
+from app.services.document_access import document_evidence_predicate
 from app.services.lcr_context import build_lcr_context
 from app.services.temporal import parse_occurred_at
 from app.services.caregiver_permissions import require_request_caregiver_permission
@@ -578,14 +579,7 @@ def list_evidence(
     if access_scope == "documents_only":
         query = query.filter(EvidenceModel.type == "document")
     elif not can_view_documents:
-        document_conditions = [
-            func.lower(func.coalesce(EvidenceModel.type, "")) == "document",
-            func.lower(func.coalesce(EvidenceModel.source_type, "")) == "document",
-            func.lower(func.coalesce(EvidenceModel.evidence_kind, "")).in_(
-                ("uploaded_document", "document_extraction")
-            ),
-        ]
-        query = query.filter(~or_(*document_conditions))
+        query = query.filter(~document_evidence_predicate(EvidenceModel))
     if ids is not None:
         # An explicit filter is always bounded and never falls back to the
         # full evidence collection. Empty/blank filters mean no rows.
