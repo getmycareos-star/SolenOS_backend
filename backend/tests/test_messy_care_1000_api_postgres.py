@@ -1933,7 +1933,7 @@ def test_postgres_information_integrity_surfaces_exact_duplicate_candidates_with
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex[:10]
     person_id = f"integrity-duplicate-person-{suffix}"
-    caregiver_id = f"integrity-duplicate-caregiver-{suffix}"
+    caregiver_id = str(uuid.uuid4())
     source_text = "Caregiver reports that the person seemed unusually tired after lunch."
     try:
         with Session() as db:
@@ -2135,8 +2135,8 @@ def test_postgres_integrity_overview_marks_care_event_truncation_as_attention_re
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex[:10]
-    person_id = f"integrity-truncation-person-{suffix}"
-    caregiver_id = f"integrity-truncation-caregiver-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
     try:
         with Session() as db:
             db.add(Person(id=person_id, name="Truncation test person"))
