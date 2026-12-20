@@ -363,8 +363,9 @@ def _conversation_context(
     limit: int,
     temporal_window: dict[str, str] | None = None,
     exclude_session_id: str | None = None,
+    offset: int = 0,
 ) -> dict[str, Any]:
-    """Retrieve a bounded, relevance-ranked window of authorized prior dialogue.
+    """Retrieve a bounded, relevance-ranked page of authorized prior dialogue.
 
     PostgreSQL performs indexed candidate matching and ranking. Separate counts
     preserve honest coverage without loading every matching message into Python.
@@ -420,6 +421,7 @@ def _conversation_context(
         )
 
     bounded_limit = max(1, min(int(limit), MAX_CONVERSATION_CONTEXT_ITEMS))
+    bounded_offset = max(0, int(offset or 0))
     search_vector = None
     search_query = None
     rank_expression = None
@@ -469,17 +471,17 @@ def _conversation_context(
             statement.filter(ConversationMessage.role == "user")
             .with_entities(func.count(ConversationMessage.id)).scalar() or 0
         )
-        rows = ordered_statement.limit(bounded_limit + 1).all()
-        caregiver_rows = caregiver_statement.limit(bounded_limit + 1).all()
+        rows = ordered_statement.offset(bounded_offset).limit(bounded_limit + 1).all()
+        caregiver_rows = caregiver_statement.offset(bounded_offset).limit(bounded_limit + 1).all()
         candidate_scan_complete = True
     else:
         # An unfiltered request is intentionally a bounded recent window. The
         # extra row is a sentinel for has_more, not a claim that the archive
         # was exhaustively scanned.
-        rows = ordered_statement.limit(bounded_limit + 1).all()
-        caregiver_rows = caregiver_statement.limit(bounded_limit + 1).all()
-        candidate_count = len(rows)
-        caregiver_candidate_count = len(caregiver_rows)
+        rows = ordered_statement.offset(bounded_offset).limit(bounded_limit + 1).all()
+        caregiver_rows = caregiver_statement.offset(bounded_offset).limit(bounded_limit + 1).all()
+        candidate_count = bounded_offset + len(rows)
+        caregiver_candidate_count = bounded_offset + len(caregiver_rows)
         candidate_scan_complete = False
 
     expanded_only = [term for term in terms if term not in direct_terms]
@@ -554,7 +556,9 @@ def _conversation_context(
         "caregiver_candidate_scan_complete": candidate_scan_complete,
         "caregiver_has_more": caregiver_candidate_count > len(caregiver_items),
         "caregiver_limit": bounded_limit,
-        "has_more": candidate_count > len(items),
+        "has_more": candidate_count > bounded_offset + len(items) if terms or temporal_window else len(rows) > bounded_limit,
+        "offset": bounded_offset,
+        "next_offset": bounded_offset + len(items) if len(rows) > bounded_limit else None,
         "limit": bounded_limit,
         "search_mode": search_mode,
         "retrieval_strategy": (
@@ -1336,6 +1340,7 @@ def build_unified_lcr_context(
     event_ids: set[str] | None = None,
     can_view_documents: bool = False,
     exclude_conversation_session_id: str | None = None,
+    conversation_offset: int = 0,
 ) -> dict[str, Any]:
     """Compose canonical care sources and authorized prior Companion dialogue.
 
@@ -1410,6 +1415,24 @@ def build_unified_lcr_context(
     from app.services.historical_understanding import build_historical_understanding
     context["historical_understanding"] = build_historical_understanding(context, query=query)
     if (
+        include_all_history
+        and conversation_query
+        and int(conversation_limit or 0) > 0
+    ):
+        # Broad longitudinal requests use a single stable relevance-ranked
+        # dialogue stream. Mixing a recent-window union into page one would
+        # make later SQL offsets skip or duplicate archive rows.
+        conversation = _conversation_context(
+            db,
+            person_id=str(person_id),
+            caregiver_id=str(caregiver_id),
+            query=conversation_query,
+            limit=conversation_limit,
+            temporal_window=temporal_window,
+            exclude_session_id=exclude_conversation_session_id,
+            offset=conversation_offset,
+        )
+    elif (
         include_recent_conversation_context
         and conversation_query
         and int(conversation_limit or 0) > 0
@@ -1422,6 +1445,7 @@ def build_unified_lcr_context(
             limit=conversation_limit,
             temporal_window=None,
             exclude_session_id=exclude_conversation_session_id,
+            offset=0,
         )
         relevant_dialogue = _conversation_context(
             db,
