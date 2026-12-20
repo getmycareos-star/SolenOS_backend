@@ -169,16 +169,14 @@ def _bind_request_rls_identity(db, request: Request) -> None:
     if db.get_bind().dialect.name != "postgresql":
         return
     from app.core.session_cookies import cookie_request_origin_is_valid, request_session_token
-    raw_token, authentication_source = request_session_token(request)
-    if raw_token is None:
-        return
-    if authentication_source == "cookie" and not cookie_request_origin_is_valid(request):
-        return
+    request_authentication_source = getattr(
+        getattr(request, "state", None), "authentication_source", None
+    )
     from datetime import datetime, timezone
     from app.models.anonymous_session import AnonymousSession
     from app.models.caregiver_access import CaregiverAccessGrant
 
-    if authentication_source == "upload_capability":
+    if request_authentication_source == "upload_capability":
         person_id = str(getattr(request.state, "scoped_person_id", "") or "")
         caregiver_id = str(getattr(request.state, "scoped_caregiver_id", "") or "")
         if not person_id or not caregiver_id:
@@ -205,6 +203,12 @@ def _bind_request_rls_identity(db, request: Request) -> None:
             ),
             {"person_id": person_id, "caregiver_id": caregiver_id},
         )
+        return
+
+    raw_token, authentication_source = request_session_token(request)
+    if raw_token is None:
+        return
+    if authentication_source == "cookie" and not cookie_request_origin_is_valid(request):
         return
 
     import hashlib
