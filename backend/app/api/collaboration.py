@@ -112,6 +112,7 @@ from app.services.conversation_dialogue_manager import (
     load_latest_cross_session_referential_topic,
 )
 from app.services.conversation_context_compiler import compile_conversation_context
+from app.services.caregiver_continuity_memory import summarize_repeated_caregiver_themes
 from app.services.unified_lcr_retrieval import (
     MAX_CONVERSATION_CONTEXT_ITEMS,
     build_unified_lcr_context,
@@ -4237,11 +4238,13 @@ def _build_companion_conversation_context_line(
                 if caregiver_coverage_known else None
             ),
         }
+    repeated_explicit_themes = summarize_repeated_caregiver_themes(selected)
     payload = {
         "source_type": "companion_conversation",
         "record": {
             "messages": selected,
             "archive_coverage": archive_coverage,
+            "repeated_explicit_themes": repeated_explicit_themes,
             "coverage": {
                 "eligible_distinct_messages": len(deduplicated),
                 "selected_messages": len(selected),
@@ -4306,6 +4309,34 @@ def _humanize_model_context_line(line: str) -> str:
             rendered.append(
                 "The matching caregiver-dialogue search was fully retrieved, but only the selected excerpts below fit this response context."
             )
+        continuity = record.get("repeated_explicit_themes")
+        continuity = continuity if isinstance(continuity, dict) else {}
+        repeated_themes = continuity.get("themes") if isinstance(continuity.get("themes"), list) else []
+        if repeated_themes:
+            rendered.append(
+                "Repeated caregiver-stated themes across separate sessions (historical reports only; "
+                "not a current emotional assessment, diagnosis, or care evidence):"
+            )
+            for theme in repeated_themes[:4]:
+                if not isinstance(theme, dict):
+                    continue
+                theme_name = str(theme.get("theme") or "unspecified").replace("_", " ")
+                sessions = int(theme.get("distinct_session_count") or 0)
+                count = int(theme.get("report_count") or 0)
+                rendered.append(
+                    f"- {theme_name}: explicitly reported in {count} messages across {sessions} separate sessions."
+                )
+                examples = theme.get("examples") if isinstance(theme.get("examples"), list) else []
+                for example in examples[:2]:
+                    if not isinstance(example, dict):
+                        continue
+                    excerpt = re.sub(r"\\s+", " ", str(example.get("excerpt") or "")).strip()
+                    if excerpt:
+                        date = str(example.get("recorded_at") or "date not recorded")[:10]
+                        rendered.append(f"  - {date}: {excerpt[:180]}")
+                rendered.append(
+                    "  This does not establish that the caregiver feels this way now."
+                )
         for item in messages[:MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES]:
             if not isinstance(item, dict):
                 continue
