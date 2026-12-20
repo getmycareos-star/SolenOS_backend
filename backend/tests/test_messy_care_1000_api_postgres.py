@@ -1057,7 +1057,7 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
                 created_by_caregiver_id=caregiver_id,
             )
             foreign_freshness_policy = EvidenceFreshnessPolicy(
-                id=f"asof-foreign-freshness-policy-{suffix}",
+                id=f"asof-ffp-{suffix}",
                 person_id=other_person_id,
                 domain_key="sleep",
                 policy_version="freshness-v1",
@@ -1077,7 +1077,7 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
                 created_by_caregiver_id=caregiver_id,
             )
             foreign_completeness_policy = EvidenceCompletenessPolicy(
-                id=f"asof-foreign-completeness-policy-{suffix}",
+                id=f"asof-fcp-{suffix}",
                 person_id=other_person_id,
                 domain_key="sleep",
                 purpose_key="companion_response",
@@ -1141,7 +1141,7 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
             )
             foreign_reviewer_claim = create_cuaf_authorized_assertion(
                 db, person_id=person_id, caregiver_id=caregiver_id,
-                assertion_id=f"asof-foreign-reviewer-claim-{suffix}",
+                assertion_id=f"asof-frc-{suffix}",
                 subject_type="care_recipient", subject_id=person_id,
                 field="mobility", assertion_kind="current_state",
                 asserted_value="Caregiver reported that Mum walked independently.",
@@ -1196,7 +1196,7 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
                     created_at=before,
                 ),
                 EvidenceReviewRecord(
-                    id=f"asof-review-foreign-reviewer-{suffix}",
+                    id=f"asof-rfr-{suffix}",
                     person_id=person_id,
                     evidence_id=evidence.id,
                     review_type="reliability",
@@ -1235,7 +1235,7 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
                     created_at=before + timedelta(minutes=2),
                 ),
                 EvidenceClaimAssessment(
-                    id=f"asof-claim-assessment-before-{suffix}",
+                    id=f"asof-cab-{suffix}",
                     person_id=person_id,
                     claim_id=claim.id,
                     claim_version=1,
@@ -1250,7 +1250,7 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
                     created_at=before,
                 ),
                 EvidenceClaimAssessment(
-                    id=f"asof-claim-assessment-before-v2-{suffix}",
+                    id=f"asof-cab2-{suffix}",
                     person_id=person_id,
                     claim_id=claim.id,
                     claim_version=2,
@@ -1259,12 +1259,12 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
                     policy_version="claim-v1",
                     evidence_links=[{"evidence_id": evidence.id, "relationship": "supersedes"}],
                     reviewed_by_caregiver_id=caregiver_id,
-                    supersedes_assessment_id=f"asof-claim-assessment-before-{suffix}",
+                    supersedes_assessment_id=f"asof-cab-{suffix}",
                     superseded_by_claim_id=claim_v2.id,
                     created_at=before + timedelta(minutes=30),
                 ),
                 EvidenceClaimAssessment(
-                    id=f"asof-conflict-claim-assessment-{suffix}",
+                    id=f"asof-cca-{suffix}",
                     person_id=person_id,
                     claim_id=conflict_claim.id,
                     claim_version=1,
@@ -1276,7 +1276,7 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
                     created_at=before + timedelta(minutes=10),
                 ),
                 EvidenceClaimAssessment(
-                    id=f"asof-foreign-reviewer-claim-assessment-{suffix}",
+                    id=f"asof-frca-{suffix}",
                     person_id=person_id,
                     claim_id=foreign_reviewer_claim.id,
                     claim_version=1,
@@ -1288,7 +1288,7 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
                     created_at=before + timedelta(minutes=10),
                 ),
                 EvidenceClaimAssessment(
-                    id=f"asof-claim-assessment-after-{suffix}",
+                    id=f"asof-caa-{suffix}",
                     person_id=person_id,
                     claim_id=claim.id,
                     claim_version=3,
@@ -1300,7 +1300,7 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
                     created_at=after,
                 ),
                 EvidenceClaimAssessment(
-                    id=f"asof-claim-assessment-foreign-{suffix}",
+                    id=f"asof-caf-{suffix}",
                     person_id=other_person_id,
                     claim_id=foreign_claim.id,
                     claim_version=1,
@@ -1392,7 +1392,7 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
                     assessed_at=after,
                 ),
                 EvidenceCompletenessAssessment(
-                    id=f"asof-completeness-foreign-subject-{suffix}",
+                    id=f"asof-cfs-{suffix}",
                     person_id=person_id,
                     policy_id=completeness_policy.id,
                     policy_version="completeness-v1",
@@ -1444,7 +1444,7 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
             review_rows = history["evidence_reviews"]
             assert [row["review_id"] for row in review_rows] == [
                 f"asof-review-before-{suffix}",
-                f"asof-review-foreign-reviewer-{suffix}",
+                f"asof-rfr-{suffix}",
             ]
             assert review_rows[0]["source_attribution_snapshot"] == "{}"
             assert review_rows[1]["reviewed_by_caregiver_id"] is None
@@ -1453,17 +1453,17 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
             assert history["claim_assessments_status"] == "available"
             claim_rows = history["claim_assessments"]
             assert [row["assessment_id"] for row in claim_rows] == [
-                f"asof-claim-assessment-before-{suffix}",
-                f"asof-conflict-claim-assessment-{suffix}",
-                f"asof-foreign-reviewer-claim-assessment-{suffix}",
-                f"asof-claim-assessment-before-v2-{suffix}",
+                f"asof-cab-{suffix}",
+                f"asof-cca-{suffix}",
+                f"asof-frca-{suffix}",
+                f"asof-cab2-{suffix}",
             ]
             # Same-person conflict history remains visible; a reviewer from a
             # different care recipient is retained as unverified, not trusted.
             assert claim_rows[1]["status"] == "conflicting"
             assert claim_rows[2]["reviewed_by_caregiver_id"] is None
             assert claim_rows[2]["reviewer_scope_validation"] == "reviewer_not_verified"
-            assert claim_rows[3]["supersedes_assessment_id"] == f"asof-claim-assessment-before-{suffix}"
+            assert claim_rows[3]["supersedes_assessment_id"] == f"asof-cab-{suffix}"
             assert claim_rows[3]["superseded_by_claim_id"] == claim_v2.id
             assert [link["evidence_id"] for link in claim_rows[0]["evidence_links"]] == [evidence.id]
 
@@ -1484,12 +1484,12 @@ def test_postgres_as_of_projection_preserves_person_scoped_review_and_freshness_
             for forbidden_id in (
                 f"asof-review-after-{suffix}",
                 f"asof-review-foreign-{suffix}",
-                f"asof-claim-assessment-after-{suffix}",
-                f"asof-claim-assessment-foreign-{suffix}",
+                f"asof-caa-{suffix}",
+                f"asof-caf-{suffix}",
                 f"asof-freshness-after-{suffix}",
                 f"asof-freshness-foreign-{suffix}",
                 f"asof-completeness-after-{suffix}",
-                f"asof-completeness-foreign-subject-{suffix}",
+                f"asof-cfs-{suffix}",
                 f"asof-completeness-foreign-{suffix}",
             ):
                 assert forbidden_id not in response.text
@@ -1741,7 +1741,7 @@ def test_postgres_information_integrity_overview_and_history_are_session_scoped(
             ])
             db.flush()
             db.add(Evidence(
-                id=f"integrity-foreign-evidence-{suffix}", person_id=other_id,
+                id=f"int-fe-{suffix}", person_id=other_id,
                 type="text", source_text="Private information from another care record.",
                 uploaded_by_caregiver_id=other_caregiver_id,
             ))
@@ -1755,7 +1755,7 @@ def test_postgres_information_integrity_overview_and_history_are_session_scoped(
                 asserted_value="possible change",
                 source_label="Caregiver report",
                 source_text="A caregiver reported a possible change.",
-                evidence_ids=[f"integrity-foreign-evidence-{suffix}"],
+                evidence_ids=[f"int-fe-{suffix}"],
                 assertion_status="reported",
                 recorded_at=datetime(2026, 12, 1, 9, tzinfo=timezone.utc),
             )
@@ -1782,7 +1782,7 @@ def test_postgres_information_integrity_overview_and_history_are_session_scoped(
             assert payload["trust_score"] is None
             assert payload["assertions"]["missing_or_cross_person_evidence_references"] == 1
             assert payload["evidence_reference_integrity"]["unresolvable_references_by_source_family"]["assertions"] == 1
-            assert f"integrity-foreign-evidence-{suffix}" not in overview.text
+            assert f"int-fe-{suffix}" not in overview.text
 
             history = client.get(
                 "/api/v1/care-continuity/information-integrity/history",
@@ -1932,7 +1932,7 @@ def test_postgres_information_integrity_surfaces_exact_duplicate_candidates_with
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     suffix = uuid.uuid4().hex[:10]
-    person_id = f"integrity-duplicate-person-{suffix}"
+    person_id = f"int-dup-person-{suffix}"
     caregiver_id = str(uuid.uuid4())
     source_text = "Caregiver reports that the person seemed unusually tired after lunch."
     try:
@@ -1998,17 +1998,17 @@ def test_postgres_information_integrity_excludes_foreign_reviewer_from_source_in
             ])
             db.flush()
             evidence_a = Evidence(
-                id=f"integrity-review-evidence-a-{suffix}", person_id=person_id,
+                id=f"int-rev-ea-{suffix}", person_id=person_id,
                 type="text", source_text="First report.", uploaded_by_caregiver_id=caregiver_id,
             )
             evidence_b = Evidence(
-                id=f"integrity-review-evidence-b-{suffix}", person_id=person_id,
+                id=f"int-rev-eb-{suffix}", person_id=person_id,
                 type="text", source_text="Second report.", uploaded_by_caregiver_id=caregiver_id,
             )
             db.add_all([evidence_a, evidence_b])
             db.flush()
             foreign_evidence = Evidence(
-                id=f"integrity-review-foreign-evidence-{suffix}", person_id=foreign_person_id,
+                id=f"int-rev-fe-{suffix}", person_id=foreign_person_id,
                 type="text", source_text="Foreign care record source.",
                 uploaded_by_caregiver_id=foreign_caregiver_id,
             )
@@ -2037,7 +2037,7 @@ def test_postgres_information_integrity_excludes_foreign_reviewer_from_source_in
                     reviewed_by_caregiver_id=foreign_caregiver_id,
                 ),
                 EvidenceClaimAssessment(
-                    id=f"integrity-review-claim-assessment-{suffix}",
+                    id=f"int-rev-ca-{suffix}",
                     person_id=person_id, claim_id=claim.id, claim_version=1,
                     status="supported", rationale="Deliberately invalid foreign lineage fixture.",
                     policy_version="test-v1",
@@ -2091,7 +2091,7 @@ def test_postgres_information_integrity_rejects_foreign_evidence_inside_claim_as
             ])
             db.flush()
             db.add(Evidence(
-                id=f"integrity-foreign-evidence-{suffix}", person_id=foreign_id,
+                id=f"int-fe-{suffix}", person_id=foreign_id,
                 type="text", source_text="Private evidence for another person.",
                 uploaded_by_caregiver_id=foreign_caregiver_id,
             ))
@@ -2110,11 +2110,11 @@ def test_postgres_information_integrity_rejects_foreign_evidence_inside_claim_as
             )
             db.flush()
             db.add(EvidenceClaimAssessment(
-                id=f"integrity-claim-assessment-{suffix}", person_id=owner_id,
+                id=f"int-ca-{suffix}", person_id=owner_id,
                 claim_id=claim.id, claim_version=1, status="reviewed",
                 rationale="Adversarial cross-person evidence-link fixture.",
                 policy_version="test.v1",
-                evidence_links=[{"evidence_id": f"integrity-foreign-evidence-{suffix}", "role": "support"}],
+                evidence_links=[{"evidence_id": f"int-fe-{suffix}", "role": "support"}],
                 reviewed_by_caregiver_id=owner_caregiver_id,
             ))
             db.commit()
@@ -2125,7 +2125,7 @@ def test_postgres_information_integrity_rejects_foreign_evidence_inside_claim_as
             assert references["unresolvable_reference_total_across_families"] == 1
             assert result["claim_assessments"]["unresolvable_or_cross_person_claim_references"] == 0
             assert result["claim_assessments"]["unresolvable_or_cross_person_reviewer_references"] == 0
-            assert f"integrity-foreign-evidence-{suffix}" not in str(result)
+            assert f"int-fe-{suffix}" not in str(result)
     finally:
         engine.dispose()
 
@@ -2191,7 +2191,7 @@ def test_postgres_integrity_overview_marks_claim_assessment_truncation(create_cu
                 db,
                 person_id=person_id,
                 caregiver_id=caregiver_id,
-                assertion_id=f"integrity-assessment-bound-claim-{suffix}",
+                assertion_id=f"int-ab-{suffix}",
                 field="reported_change",
                 asserted_value="possible change",
                 source_label="Caregiver report",
@@ -2201,7 +2201,7 @@ def test_postgres_integrity_overview_marks_claim_assessment_truncation(create_cu
             )
             db.flush()
             first = EvidenceClaimAssessment(
-                id=f"integrity-assessment-bound-v1-{suffix}",
+                id=f"int-ab-v1-{suffix}",
                 person_id=person_id, claim_id=claim.id, claim_version=1,
                 status="reviewed", rationale="Initial review.",
                 policy_version="test.v1", evidence_links=[],
@@ -2210,7 +2210,7 @@ def test_postgres_integrity_overview_marks_claim_assessment_truncation(create_cu
             db.add(first)
             db.flush()
             db.add(EvidenceClaimAssessment(
-                id=f"integrity-assessment-bound-v2-{suffix}",
+                id=f"int-ab-v2-{suffix}",
                 person_id=person_id, claim_id=claim.id, claim_version=2,
                 status="reviewed", rationale="Second review.",
                 policy_version="test.v1", evidence_links=[],
