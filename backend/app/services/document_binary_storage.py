@@ -295,8 +295,8 @@ def delete_document_object(
     storage_backend: str,
     storage_key: str | None,
     *,
-    expected_person_id: str | None = None,
-    expected_evidence_id: str | None = None,
+    expected_person_id: str,
+    expected_evidence_id: str,
 ) -> None:
     """Delete an object only within the expected care-recipient/evidence namespace."""
     if storage_backend == "postgres":
