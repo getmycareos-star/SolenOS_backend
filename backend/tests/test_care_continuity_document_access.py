@@ -7,7 +7,11 @@ from sqlalchemy.pool import StaticPool
 import app.main as main_module
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
-from app.models.care import Evidence
+from app.models.care import Caregiver, Evidence
+from app.models.caregiver_intelligence import (
+    CaregiverContext, CaregiverObservation, CaregiverPerspective, CaregiverProfile,
+)
+from app.core.caregiver_enums import ClaimType, InformationVisibility
 from app.models.caregiver_access import CaregiverAccessGrant
 
 
@@ -101,3 +105,134 @@ def test_generic_evidence_resource_requires_document_permission_for_document_row
     assert misclassified_id not in visible_ids
     assert "PRIVATE_DISCHARGE_SOURCE_TEXT_7f4c" not in response.text
     assert "PRIVATE_MISCLASSIFIED_DOCUMENT_TEXT_8b2a" not in response.text
+
+
+
+def test_generic_caregiver_resources_preserve_private_owner_scope_and_explicit_sharing():
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Care recipient", "caregiver_name": "Primary caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    session = created.json()
+
+    db = TestSessionLocal()
+    try:
+        peer = Caregiver(
+            id="peer-caregiver-for-private-resource-test",
+            person_id=session["person"]["id"],
+            name="Peer caregiver",
+            relationship="family",
+        )
+        db.add(peer)
+        db.flush()
+        own_profile = CaregiverProfile(
+            person_id=session["person"]["id"],
+            session_caregiver_id=session["caregiver"]["id"],
+            name="Primary caregiver",
+            relationship="family",
+        )
+        peer_profile = CaregiverProfile(
+            person_id=session["person"]["id"],
+            session_caregiver_id=peer.id,
+            name="Peer caregiver",
+            relationship="family",
+        )
+        db.add_all([own_profile, peer_profile])
+        db.flush()
+
+        db.add_all([
+            CaregiverPerspective(
+                id="own-private-perspective",
+                person_id=session["person"]["id"],
+                caregiver_id=own_profile.id,
+                claim_type=ClaimType.OBSERVATION,
+                claim_content="My private perspective.",
+                information_visibility=InformationVisibility.PRIVATE,
+                is_promoted_to_shared=False,
+            ),
+            CaregiverPerspective(
+                id="peer-private-perspective",
+                person_id=session["person"]["id"],
+                caregiver_id=peer_profile.id,
+                claim_type=ClaimType.OBSERVATION,
+                claim_content="Peer private perspective must not leak.",
+                information_visibility=InformationVisibility.PRIVATE,
+                is_promoted_to_shared=False,
+            ),
+            CaregiverPerspective(
+                id="peer-shared-perspective",
+                person_id=session["person"]["id"],
+                caregiver_id=peer_profile.id,
+                claim_type=ClaimType.OBSERVATION,
+                claim_content="Peer perspective explicitly shared.",
+                information_visibility=InformationVisibility.SHARED,
+                is_promoted_to_shared=True,
+            ),
+            CaregiverObservation(
+                id="own-private-observation",
+                person_id=session["person"]["id"],
+                caregiver_id=own_profile.id,
+                observation_content="My private observation.",
+                information_visibility=InformationVisibility.PRIVATE,
+                is_promoted_to_shared=False,
+            ),
+            CaregiverObservation(
+                id="peer-private-observation",
+                person_id=session["person"]["id"],
+                caregiver_id=peer_profile.id,
+                observation_content="Peer private observation must not leak.",
+                information_visibility=InformationVisibility.PRIVATE,
+                is_promoted_to_shared=False,
+            ),
+            CaregiverObservation(
+                id="peer-shared-observation",
+                person_id=session["person"]["id"],
+                caregiver_id=peer_profile.id,
+                observation_content="Peer observation explicitly shared.",
+                information_visibility=InformationVisibility.SHARED,
+                is_promoted_to_shared=True,
+            ),
+            CaregiverContext(
+                id="own-caregiver-context",
+                person_id=session["person"]["id"],
+                caregiver_id=own_profile.id,
+                reported_by_caregiver_id=session["caregiver"]["id"],
+                availability_notes="My private availability note.",
+            ),
+            CaregiverContext(
+                id="peer-caregiver-context",
+                person_id=session["person"]["id"],
+                caregiver_id=peer_profile.id,
+                reported_by_caregiver_id=peer.id,
+                availability_notes="Peer private availability note must not leak.",
+            ),
+        ])
+        db.commit()
+    finally:
+        db.close()
+
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    perspectives = client.get(
+        "/api/v1/care-continuity/caregiver-perspectives", headers=headers
+    )
+    observations = client.get(
+        "/api/v1/care-continuity/caregiver-observations", headers=headers
+    )
+    contexts = client.get(
+        "/api/v1/care-continuity/caregiver-contexts", headers=headers
+    )
+    assert perspectives.status_code == 200, perspectives.text
+    assert observations.status_code == 200, observations.text
+    assert contexts.status_code == 200, contexts.text
+
+    perspective_ids = {row["id"] for row in perspectives.json()}
+    observation_ids = {row["id"] for row in observations.json()}
+    context_ids = {row["id"] for row in contexts.json()}
+    assert perspective_ids == {"own-private-perspective", "peer-shared-perspective"}
+    assert observation_ids == {"own-private-observation", "peer-shared-observation"}
+    assert context_ids == {"own-caregiver-context"}
+    assert "Peer private perspective must not leak." not in perspectives.text
+    assert "Peer private observation must not leak." not in observations.text
+    assert "Peer private availability note must not leak." not in contexts.text
