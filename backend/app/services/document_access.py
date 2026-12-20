@@ -9,9 +9,8 @@ from sqlalchemy import Text, cast, func, or_, true
 def document_evidence_predicate(source):
     """Return a SQL expression matching document evidence across legacy fields.
 
-    Accepts either an ORM model class or a reflected SQLAlchemy Table. Missing
-    optional columns are ignored; callers should use this predicate only on
-    evidence-shaped resources and fail closed if the schema is incomplete.
+    Accepts either an ORM model class or a reflected SQLAlchemy Table. If any classification column is missing, the predicate matches every row so
+    callers fail closed until the evidence schema can classify document rows.
     """
     columns = getattr(source, "c", None)
     if columns is None:
