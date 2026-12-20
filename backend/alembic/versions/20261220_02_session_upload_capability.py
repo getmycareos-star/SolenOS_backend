@@ -83,6 +83,11 @@ def upgrade() -> None:
         AS $
         BEGIN
             IF TG_OP = 'DELETE' THEN
+                -- Direct deletion is forbidden; parent-session/person cleanup
+                -- may still cascade through the declared foreign keys.
+                IF pg_trigger_depth() > 1 THEN
+                    RETURN OLD;
+                END IF;
                 RAISE EXCEPTION 'session upload capability records are retained for audit';
             END IF;
             IF OLD.consumed_at IS NOT NULL
