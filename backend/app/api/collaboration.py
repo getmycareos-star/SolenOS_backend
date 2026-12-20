@@ -1306,7 +1306,13 @@ def _scope(
     if grant.access_scope == "documents_only" and not allow_documents_only:
         raise HTTPException(status_code=403, detail="This caregiver's access is limited to documents.")
     required = "view_documents" if grant.access_scope == "documents_only" else required_permission
-    require_caregiver_permission(db, str(person_id), str(caregiver_id), required)
+    require_caregiver_permission(
+        db,
+        str(person_id),
+        str(caregiver_id),
+        required,
+        request_id=getattr(request.state, "request_id", None),
+    )
     request.state.scoped_person_id = str(person_id)
     request.state.scoped_caregiver_id = str(caregiver_id)
     request.state.caregiver_access_scope = grant.access_scope
