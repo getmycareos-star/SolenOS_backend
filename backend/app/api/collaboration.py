@@ -11212,7 +11212,6 @@ async def companion_message(
             ).filter(
                 ConversationMessage.id == active_topic_id,
                 ConversationMessage.role == "user",
-                ConversationSession.id == str(session.id),
                 ConversationSession.person_id == person_id,
                 ConversationSession.caregiver_id == caregiver_id,
             ).first()
@@ -11220,9 +11219,9 @@ async def companion_message(
                 prior_messages = [active_topic, *prior_messages[:MAX_COMPANION_PRIOR_QUERY_MESSAGES - 1]]
         if is_referential_follow_up and active_topic is None:
             # A new Companion session has no local topic pointer. Reuse the
-            # latest still-active topic from another session belonging to this
-            # same caregiver and recipient, subject to the existing 30-day
-            # dialogue expiry policy.
+            # latest active or recently resolved topic from another session
+            # belonging to this same caregiver and recipient, subject to the
+            # existing 30-day dialogue expiry policy.
             prior_session_topic = load_latest_cross_session_referential_topic(
                 db,
                 current_session_id=str(session.id),
@@ -11236,6 +11235,20 @@ async def companion_message(
                         active_topic,
                         *prior_messages[:MAX_COMPANION_PRIOR_QUERY_MESSAGES - 1],
                     ]
+                    if prior_session_topic.get("topic_status") == "active":
+                        # Carry the authorized prior-session pointer into this
+                        # session. It remains a conversation pointer, not LCR
+                        # provenance, and survives the 32-turn query window.
+                        prior_state = prior_session_topic.get("state") or {}
+                        dialogue_state["active_topic_message_id"] = str(active_topic.id)
+                        dialogue_state["active_topic_status"] = "active"
+                        dialogue_state["active_topic_started_at"] = (
+                            prior_state.get("active_topic_started_at")
+                            or prior_state.get("active_topic_last_seen_at")
+                        )
+                        dialogue_state["active_topic_last_seen_at"] = (
+                            prior_state.get("active_topic_last_seen_at")
+                        )
         retrieval_query = _context_query_with_history(user_text, prior_messages)
         # Pin the last distinct user topic for referential follow-ups even when
         # it falls outside the ordinary recent-message window. Assistant text
