@@ -58,7 +58,9 @@ from app.services.care_continuity import (
     has_valid_caregiver_necessity,
     prioritize_caregiver_questions,
 )
-from app.core.session_cookies import cookie_request_origin_is_valid, request_session_token
+from app.core.session_cookies import (
+    cookie_request_origin_is_valid, request_session_token, require_request_session_token,
+)
 from app.core.config import get_settings
 from app.core.database import Base, database_schema_differences, get_db, SessionLocal
 from app.core.runtime_role_certification import collect_runtime_role_certification
@@ -1061,11 +1063,8 @@ def get_situation(
     # Resolve the bearer capability at the route boundary as well as in
     # middleware. This avoids relying on request.state propagation between ASGI
     # middleware layers and ensures the database scope always comes from the token.
-    authorization = request.headers.get("authorization", "")
-    scheme, _, raw_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not raw_token.strip():
-        raise HTTPException(status_code=401, detail="A valid anonymous session is required")
-    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    raw_token = require_request_session_token(request)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     authorized_session = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.revoked_at.is_(None),
@@ -1692,11 +1691,8 @@ def update_situation_display_name(
 ):
     # The submitted person/caregiver IDs are references, not credentials.
     # Resolve the record scope exclusively from the server-issued bearer session.
-    authorization = request.headers.get("authorization", "")
-    scheme, _, raw_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not raw_token.strip():
-        raise HTTPException(status_code=401, detail="A valid anonymous session is required")
-    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    raw_token = require_request_session_token(request)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     authorized_session = (
         db.query(AnonymousSession)
         .filter(
@@ -1785,11 +1781,8 @@ async def generate_lcr_orientation(
     This endpoint never writes care evidence or Companion conversation history.
     The bearer session, not caller-supplied identity, defines the care record.
     """
-    authorization = request.headers.get("authorization", "")
-    scheme, _, raw_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not raw_token.strip():
-        raise HTTPException(status_code=401, detail="A valid anonymous session is required")
-    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    raw_token = require_request_session_token(request)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     authorized_session = (
         db.query(AnonymousSession)
         .filter(
@@ -2123,11 +2116,8 @@ async def post_situation(
     # Revalidate the bearer capability at the route boundary instead of relying
     # solely on middleware request.state propagation. This also protects this
     # write path if middleware behavior changes in a future framework upgrade.
-    authorization = request.headers.get("authorization", "")
-    scheme, _, raw_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not raw_token.strip():
-        raise HTTPException(status_code=401, detail="A valid anonymous session is required")
-    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    raw_token = require_request_session_token(request)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     authorized_session = (
         db.query(AnonymousSession)
         .filter(
