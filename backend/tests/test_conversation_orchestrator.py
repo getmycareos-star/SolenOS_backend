@@ -940,3 +940,34 @@ def test_mixed_caregiver_signals_resolve_to_a_bounded_provider_neutral_interacti
         assert policy["diagnostic"] is False
         assert envelope["lcr_write_permitted"] is False
         assert message not in str(envelope)
+
+
+def test_dialogue_envelope_carries_response_strategy_without_serializing_length_policy():
+    import json
+    from app.services.conversation_dialogue_manager import build_dialogue_policy_envelope
+
+    intent = classify_turn_intent("I'm exhausted and overwhelmed.")
+    decision = decide_dialogue(
+        intent, evidence_count=0, retrieval_complete=True,
+        required_question_pending=False,
+    )
+    envelope = build_dialogue_policy_envelope(
+        intent,
+        decision,
+        {},
+        None,
+        response_strategy={
+            "mode": "low_demand_support",
+            "max_questions": 1,
+            "max_list_items": 2,
+            "lcr_write_permitted": False,
+            "length_policy": object(),
+        },
+    )
+    assert envelope["response_strategy"] == {
+        "mode": "low_demand_support",
+        "max_questions": 1,
+        "max_list_items": 2,
+        "lcr_write_permitted": False,
+    }
+    json.dumps(envelope)

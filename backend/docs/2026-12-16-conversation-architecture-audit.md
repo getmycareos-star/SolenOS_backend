@@ -211,3 +211,20 @@ This is a material extraction, but it is not the full requested extraction. The 
 - Response-schema validation also rejects numeric bounds that overflow the validator's finite-number check, with a dedicated regression case.
 
 - Persisted-response replay authorization now runs through conversation_lifecycle.py. It rechecks active membership, conversation/LCR/document permissions, the exact saved assistant message, current source availability, and the live bearer session before replay. The route supplies source-resolution callbacks because the source registry still belongs to the retrieval/history layer.
+
+
+## 13. Companion response intelligence and enforceable caregiver adaptation — 2026-12-20
+
+The Companion route now resolves a provider-neutral response strategy from the current turn's deterministic interaction mode/signals and the existing evidence-separated caregiver-understanding projection. The strategy consumes only caregiver-selected response preferences, explicit capacity reports, and explicit information/confidence needs. It does not infer capacity from product activity, silence, or usage patterns.
+
+The strategy applies bounded generation budgets:
+- A selected short-response preference caps ordinary responses without deleting source attribution or safety content.
+- An expanded preference increases only eligible long-form explanation/history workflows; it does not pad simple factual answers.
+- A current pause or low-capacity signal overrides an expanded preference for that turn.
+- Critical-safety budgets remain unbounded by generic word ceilings and cannot be reduced by caregiver presentation preferences.
+- Reduced interaction density constrains follow-up questions, list density, and optional next steps.
+- Information-support needs change explanation posture without being classified as inability to cope.
+
+The selected strategy is carried in the provider-neutral dialogue policy envelope and added to the model instruction. Deterministic output checks enforce question-count and list-density limits on the generated answer, repair candidates, and final composed response before persistence. A candidate that still violates the contract is not saved. The strategy does not authorize LCR writes.
+
+New unit tests and Quality Engine mappings cover preference selection, pause precedence, critical-safety immutability, information-need handling, output-format enforcement, and envelope serialization. GitHub Actions results must be checked before describing these tests as passing; no live-provider behavioural parity is implied by deterministic unit coverage.

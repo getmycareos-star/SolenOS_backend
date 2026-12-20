@@ -13996,6 +13996,9 @@ async def companion_message(
                 failed_rules.append("internal_caregiver_language")
             if _caregiver_response_needs_revision(user_text, reply):
                 failed_rules.append("caregiver_interaction_contract")
+            response_strategy_failures = response_strategy_violations(reply, response_strategy)
+            if response_strategy_failures:
+                failed_rules.extend(response_strategy_failures)
             deterministic_source_answer = bool(
                 emergency
                 or urgent_change

@@ -149,6 +149,25 @@
         "QG-PRIVACY-001",
         "QG-LCR-PROMOTION-001"
       ]
+    },
+    {
+      "id": "companion_response_intelligence_and_capacity_adaptation",
+      "domain": "companion_interaction_and_adaptation",
+      "criticality": "high",
+      "purpose": "Prove explicit caregiver preferences, voluntary capacity/understanding reports, and turn-local interaction signals determine bounded response length, question budgets, list density and safety overrides through the provider-neutral Companion path.",
+      "test_nodeids": [
+        "backend/tests/test_response_length_policy.py::test_companion_response_strategy_honors_short_and_reduced_interaction_preferences",
+        "backend/tests/test_response_length_policy.py::test_expanded_preference_increases_only_complex_answer_budget",
+        "backend/tests/test_response_length_policy.py::test_current_pause_overrides_expanded_preference_and_forbids_questions_and_lists",
+        "backend/tests/test_response_length_policy.py::test_critical_safety_response_budget_is_immutable_under_preferences",
+        "backend/tests/test_response_length_policy.py::test_information_need_changes_explanation_posture_not_capacity_classification",
+        "backend/tests/test_response_length_policy.py::test_response_strategy_validator_enforces_question_and_list_limits",
+        "backend/tests/test_conversation_orchestrator.py::test_dialogue_envelope_carries_response_strategy_without_serializing_length_policy"
+      ],
+      "contract_ids": [
+        "QG-ADAPTATION-001",
+        "QG-COMPANION-GROUNDING-001"
+      ]
     }
   ]
 }

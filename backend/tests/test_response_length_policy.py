@@ -467,7 +467,7 @@ def test_current_pause_overrides_expanded_preference_and_forbids_questions_and_l
     assert strategy["max_list_items"] == 0
     assert strategy["max_optional_steps"] == 0
     assert response_strategy_violations("Would you like a checklist?", strategy) == ["question_budget_exceeded"]
-    assert response_strategy_violations("- First step\\n- Second step", strategy) == ["list_density_exceeded"]
+    assert response_strategy_violations("- First step\n- Second step", strategy) == ["list_density_exceeded"]
 
 
 def test_critical_safety_response_budget_is_immutable_under_preferences():
@@ -505,4 +505,4 @@ def test_response_strategy_validator_enforces_question_and_list_limits():
     strategy = {"max_questions": 1, "max_list_items": 2}
     assert response_strategy_violations("One question? Fine.", strategy) == []
     assert response_strategy_violations("First? Second?", strategy) == ["question_budget_exceeded"]
-    assert response_strategy_violations("- One\\n- Two\\n- Three", strategy) == ["list_density_exceeded"]
+    assert response_strategy_violations("- One\n- Two\n- Three", strategy) == ["list_density_exceeded"]
