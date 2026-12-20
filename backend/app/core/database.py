@@ -174,11 +174,40 @@ def _bind_request_rls_identity(db, request: Request) -> None:
         return
     if authentication_source == "cookie" and not cookie_request_origin_is_valid(request):
         return
-    import hashlib
     from datetime import datetime, timezone
     from app.models.anonymous_session import AnonymousSession
     from app.models.caregiver_access import CaregiverAccessGrant
 
+    if authentication_source == "upload_capability":
+        person_id = str(getattr(request.state, "scoped_person_id", "") or "")
+        caregiver_id = str(getattr(request.state, "scoped_caregiver_id", "") or "")
+        if not person_id or not caregiver_id:
+            return
+        grant = (
+            db.query(CaregiverAccessGrant.id)
+            .filter(
+                CaregiverAccessGrant.person_id == person_id,
+                CaregiverAccessGrant.caregiver_id == caregiver_id,
+                CaregiverAccessGrant.status == "active",
+                CaregiverAccessGrant.revoked_at.is_(None),
+            )
+            .first()
+        )
+        if grant is None:
+            return
+        db.info["scal_person_id"] = person_id
+        db.info["scal_caregiver_id"] = caregiver_id
+        db.info["scal_request_bound"] = True
+        db.execute(
+            text(
+                "SELECT set_config('app.current_person_id', :person_id, true), "
+                "set_config('app.current_caregiver_id', :caregiver_id, true)"
+            ),
+            {"person_id": person_id, "caregiver_id": caregiver_id},
+        )
+        return
+
+    import hashlib
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
     session = (
