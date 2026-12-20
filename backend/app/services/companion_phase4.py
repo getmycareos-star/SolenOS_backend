@@ -1991,6 +1991,18 @@ def build_longitudinal_care_context_line(
                 "days apart, within a maximum 90-day window. Direction and relationships remain "
                 "unestablished unless separately supported."
             ),
+            (
+                "When a caregiver shares a new care update, compare it with relevant prior dated "
+                "Living Care Record evidence and any established personal baseline before answering. "
+                "When several changes are documented in the same period, proactively bring the "
+                "specific observations and dates together so the caregiver does not have to remember "
+                "or reconstruct them. State that they were recorded around the same period; do not "
+                "claim they are related or share a cause unless a separate source-backed relationship "
+                "candidate supports cautious possible-connection wording. Use the existing Care "
+                "Significance assessment and safety response policy for urgency; never infer urgency "
+                "from timing alone. If history is incomplete, say so. Ask only clarifying questions "
+                "that could materially change the interpretation or next step."
+            ),
             "Keep contradictory reports and corrections visible. A retired or corrected version is history, not current accepted truth.",
             "If coverage is partial, truncated, or event timing is unknown, state that limitation. Missing documentation is not evidence that nothing happened.",
             "Prior Companion dialogue is conversational context only and is not included here as care evidence.",
