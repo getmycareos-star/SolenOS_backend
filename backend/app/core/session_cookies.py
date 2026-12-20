@@ -83,7 +83,10 @@ def request_session_token(request: Request, *, allow_cookie: bool = True) -> tup
 
 
 def set_session_cookie(response: Response, request: Request, token: str, expires_at: datetime) -> bool:
-    if not is_trusted_browser_origin(request.headers.get("origin")):
+    origin = request.headers.get("origin")
+    # Only HTTPS first-party origins can receive the browser cookie. Local
+    # development keeps the explicit bearer compatibility path.
+    if not origin or not origin.startswith("https://") or not is_trusted_browser_origin(origin):
         return False
     now = datetime.now(timezone.utc)
     normalized_expiry = expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=timezone.utc)
