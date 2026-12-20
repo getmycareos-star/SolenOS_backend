@@ -11046,7 +11046,7 @@ async def companion_message(
                 ConversationSession.caregiver_id == caregiver_id,
             ).first()
             if active_topic is not None:
-                prior_messages = [active_topic, *prior_messages[:7]]
+                prior_messages = [active_topic, *prior_messages[:MAX_COMPANION_PRIOR_QUERY_MESSAGES - 1]]
         retrieval_query = _context_query_with_history(user_text, prior_messages)
         # Pin the last distinct user topic for referential follow-ups even when
         # it falls outside the ordinary recent-message window. Assistant text
