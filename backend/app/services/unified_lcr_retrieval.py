@@ -365,6 +365,7 @@ def _conversation_context(
     exclude_session_id: str | None = None,
     offset: int = 0,
     count_all_candidates: bool = False,
+    snapshot_before: datetime | None = None,
 ) -> dict[str, Any]:
     """Retrieve a bounded, relevance-ranked page of authorized prior dialogue.
 
@@ -415,6 +416,10 @@ def _conversation_context(
     terms = _expanded_search_terms(direct_terms)
     if exclude_session_id:
         statement = statement.filter(ConversationSession.id != str(exclude_session_id))
+    if snapshot_before is not None:
+        if snapshot_before.tzinfo is None or snapshot_before.utcoffset() is None:
+            raise ValueError("Conversation history snapshots require a timezone-aware timestamp.")
+        statement = statement.filter(ConversationMessage.created_at <= snapshot_before)
     if temporal_window:
         statement = statement.filter(
             ConversationMessage.created_at >= datetime.fromisoformat(temporal_window["start"]),
@@ -1450,6 +1455,7 @@ def build_unified_lcr_context(
             exclude_session_id=exclude_conversation_session_id,
             offset=conversation_offset,
             count_all_candidates=True,
+            snapshot_before=trusted_reference_time,
         )
     elif (
         include_recent_conversation_context
@@ -1465,6 +1471,7 @@ def build_unified_lcr_context(
             temporal_window=None,
             exclude_session_id=exclude_conversation_session_id,
             offset=0,
+            snapshot_before=trusted_reference_time,
         )
         relevant_dialogue = _conversation_context(
             db,
@@ -1474,6 +1481,7 @@ def build_unified_lcr_context(
             limit=min(24, max(1, int(conversation_limit or 1) // 2)),
             temporal_window=None,
             exclude_session_id=exclude_conversation_session_id,
+            snapshot_before=trusted_reference_time,
         )
         conversation = _merge_recent_and_relevant_conversation_context(
             recent_dialogue, relevant_dialogue, limit=conversation_limit,
@@ -1487,6 +1495,7 @@ def build_unified_lcr_context(
             limit=conversation_limit,
             temporal_window=temporal_window,
             exclude_session_id=exclude_conversation_session_id,
+            snapshot_before=trusted_reference_time,
         )
     context.setdefault("sources", {})["companion_conversation"] = conversation
     context["source_status"] = {
@@ -1507,5 +1516,6 @@ def build_unified_lcr_context(
         "retrieval_strategy": context.get("retrieval_strategy") or ("person_scoped_full_source_scan" if include_all_history else "person_scoped_lexical_temporal"),
         "temporal_window": temporal_window,
         "caregiver_timezone_status": "configured" if timezone_configured else "not_configured",
+        "reference_time": trusted_reference_time.isoformat(),
     }
     return context
