@@ -302,6 +302,29 @@ def load_latest_cross_session_referential_topic(
     return None
 
 
+def carry_forward_cross_session_topic(
+    current_state: Mapping[str, Any] | None,
+    prior_topic: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Carry an authorized active topic pointer into a new session's state."""
+    state = load_dialogue_state(current_state)
+    if not isinstance(prior_topic, Mapping) or prior_topic.get("topic_status") != "active":
+        return state
+    message = prior_topic.get("message")
+    message_id = str(getattr(message, "id", "") or "")
+    prior_state = prior_topic.get("state")
+    if not message_id or not isinstance(prior_state, Mapping):
+        return state
+    state["active_topic_message_id"] = message_id
+    state["active_topic_status"] = "active"
+    state["active_topic_started_at"] = (
+        prior_state.get("active_topic_started_at")
+        or prior_state.get("active_topic_last_seen_at")
+    )
+    state["active_topic_last_seen_at"] = prior_state.get("active_topic_last_seen_at")
+    return state
+
+
 def load_session_dialogue_state(db: Any, session: Any, *, person_id: str, caregiver_id: str) -> tuple[dict[str, Any], str | None]:
     """Load state and its pending question only inside the authenticated session scope."""
     from app.models.collaboration import ConversationMessage, ConversationSession
