@@ -26,7 +26,7 @@ def _is_local_disposable_postgres(url: str) -> bool:
 
 
 pytestmark = pytest.mark.skipif(
-    not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://")),
+    not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://"))
     or not _is_local_disposable_postgres(DATABASE_URL),
     reason="requires the disposable PostgreSQL integration database",
 )
