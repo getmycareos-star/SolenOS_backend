@@ -1203,7 +1203,10 @@ def _draft_source_freshness(db: Session, draft: HandoffDraft) -> dict:
                     Evidence.type == "document",
                     Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
                 ).first()
-                upload = db.query(EvidenceUpload).filter(EvidenceUpload.evidence_id == source_id).first()
+                upload = db.query(EvidenceUpload).filter(
+                    EvidenceUpload.evidence_id == source_id,
+                    EvidenceUpload.person_id == draft.person_id,
+                ).first()
                 if document is None or upload is None:
                     stale.append(f"{source_table}:{source_id}")
                     continue
@@ -2260,7 +2263,10 @@ def _verified_document_source(db: Session, person_id: str, caregiver_id: str) ->
                 "created_by_caregiver_id": row.created_by_caregiver_id,
             } for row in document_assertions]
             observation_snapshot = _evidence_observation_snapshot(db, person_id, [str(document.id)])
-            upload = db.query(EvidenceUpload).filter(EvidenceUpload.evidence_id == document.id).first()
+            upload = db.query(EvidenceUpload).filter(
+                EvidenceUpload.evidence_id == document.id,
+                EvidenceUpload.person_id == person_id,
+            ).first()
             if upload is None:
                 missing_originals += 1
                 continue
