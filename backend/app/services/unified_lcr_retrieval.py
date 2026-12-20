@@ -455,16 +455,34 @@ def _conversation_context(
             ConversationMessage.content.ilike(f"%{term}%") for term in terms
         ]))
 
-    ordered_statement = statement.order_by(
-        rank_expression.desc() if rank_expression is not None else ConversationMessage.created_at.desc(),
-        ConversationMessage.created_at.desc(),
-        ConversationMessage.id.desc(),
-    )
-    caregiver_statement = statement.filter(ConversationMessage.role == "user").order_by(
-        rank_expression.desc() if rank_expression is not None else ConversationMessage.created_at.desc(),
-        ConversationMessage.created_at.desc(),
-        ConversationMessage.id.desc(),
-    )
+    if rank_expression is not None:
+        ordered_statement = statement.add_columns(
+            rank_expression.label("retrieval_rank")
+        ).order_by(
+            rank_expression.desc(),
+            ConversationMessage.created_at.desc(),
+            ConversationMessage.id.desc(),
+        )
+        caregiver_statement = statement.filter(
+            ConversationMessage.role == "user"
+        ).add_columns(
+            rank_expression.label("retrieval_rank")
+        ).order_by(
+            rank_expression.desc(),
+            ConversationMessage.created_at.desc(),
+            ConversationMessage.id.desc(),
+        )
+    else:
+        ordered_statement = statement.order_by(
+            ConversationMessage.created_at.desc(),
+            ConversationMessage.id.desc(),
+        )
+        caregiver_statement = statement.filter(
+            ConversationMessage.role == "user"
+        ).order_by(
+            ConversationMessage.created_at.desc(),
+            ConversationMessage.id.desc(),
+        )
 
     if terms or temporal_window or count_all_candidates:
         # Count every authorized match, but transfer only the requested
@@ -492,7 +510,11 @@ def _conversation_context(
 
     expanded_only = [term for term in terms if term not in direct_terms]
 
-    def _build_item(message: ConversationMessage, conversation: ConversationSession) -> dict[str, Any]:
+    def _build_item(
+        message: ConversationMessage,
+        conversation: ConversationSession,
+        retrieval_rank: float | None = None,
+    ) -> dict[str, Any]:
         full_content = (message.content or "")[:MAX_CONVERSATION_SEARCH_CHARS]
         item = {
             "id": str(message.id),
@@ -518,6 +540,14 @@ def _conversation_context(
             _retrieval_score(scoring_item, query or "", direct_terms, expanded_only)
             if direct_terms else 0
         )
+        if retrieval_rank is not None:
+            try:
+                # PostgreSQL ts_rank_cd is a normalized relevance signal.
+                # Scale it into the existing integer score field so prompt
+                # selection preserves database relevance across later pages.
+                score = max(int(score or 0), int(round(float(retrieval_rank) * 1_000_000)))
+            except (TypeError, ValueError, OverflowError):
+                pass
         content_terms = set(re.findall(r"[a-z0-9_-]{3,}", full_content.casefold()))
         item["retrieval_score"] = score
         item["matched_query_terms"] = [term for term in direct_terms if term in content_terms]
@@ -527,14 +557,12 @@ def _conversation_context(
         )
         return item
 
-    items = [
-        _build_item(message, conversation)
-        for message, conversation in rows[:bounded_limit]
-    ]
-    caregiver_items = [
-        _build_item(message, conversation)
-        for message, conversation in caregiver_rows[:bounded_limit]
-    ]
+    def _item_from_row(row: Any) -> dict[str, Any]:
+        retrieval_rank = row[2] if len(row) > 2 else None
+        return _build_item(row[0], row[1], retrieval_rank)
+
+    items = [_item_from_row(row) for row in rows[:bounded_limit]]
+    caregiver_items = [_item_from_row(row) for row in caregiver_rows[:bounded_limit]]
     items.sort(key=lambda item: (item.get("recorded_at") or "", item["id"]))
     caregiver_items.sort(key=lambda item: (item.get("recorded_at") or "", item["id"]))
 
