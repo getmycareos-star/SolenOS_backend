@@ -4327,6 +4327,11 @@ def _humanize_model_context_line(line: str) -> str:
                 rendered.append(
                     f"- {theme_name}: explicitly reported in {count} messages across {sessions} separate sessions."
                 )
+                span_days = theme.get("reported_span_days")
+                if isinstance(span_days, int) and not isinstance(span_days, bool) and span_days >= 0:
+                    rendered.append(
+                        f"  Reports span {span_days} days; this is not evidence of a continuous state."
+                    )
                 examples = theme.get("examples") if isinstance(theme.get("examples"), list) else []
                 for example in examples[:2]:
                     if not isinstance(example, dict):
@@ -4336,7 +4341,7 @@ def _humanize_model_context_line(line: str) -> str:
                         date = str(example.get("recorded_at") or "date not recorded")[:10]
                         rendered.append(f"  - {date}: {excerpt[:180]}")
                 rendered.append(
-                    "  This does not establish that the caregiver feels this way now."
+                    "  Repeated historical reports do not establish a continuous or current state."
                 )
         for item in messages[:MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES]:
             if not isinstance(item, dict):
