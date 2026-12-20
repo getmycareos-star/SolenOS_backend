@@ -1017,7 +1017,8 @@
         "trajectory_evidence_preserves_source_confidence_and_status",
         "non_finite_or_structured_source_confidence_never_enters_longitudinal_prompt_evidence",
         "negated_or_qualified_direction_language_never_establishes_improvement_or_worsening",
-        "longitudinal_evidence_preserves_distinct_reporters_without_exposing_account_identifiers"
+        "longitudinal_evidence_preserves_distinct_reporters_without_exposing_account_identifiers",
+        "longitudinal_direction_changes_preserve_the_ordered_event_day_sequence"
       ],
       "test_files": [
         "backend/tests/test_behavioral_intelligence.py",
@@ -1168,6 +1169,11 @@
         ],
         "longitudinal_evidence_preserves_distinct_reporters_without_exposing_account_identifiers": [
           "backend/tests/test_historical_understanding.py::test_multi_day_trajectory_groups_same_subject_records_and_keeps_direction_unknown"
+        ],
+        "longitudinal_direction_changes_preserve_the_ordered_event_day_sequence": [
+          "backend/tests/test_historical_understanding.py::test_trajectory_direction_requires_explicit_wording_on_multiple_event_days",
+          "backend/tests/test_person_understanding.py::test_person_understanding_integrates_same_person_longitudinal_trajectory_candidates",
+          "backend/tests/test_companion_phase4_context.py::test_longitudinal_context_exposes_dated_lcr_history_and_its_limits"
         ]
       },
       "uncovered_failure_modes": []
