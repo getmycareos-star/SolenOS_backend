@@ -1205,7 +1205,6 @@ def _draft_source_freshness(db: Session, draft: HandoffDraft) -> dict:
                 ).first()
                 upload = db.query(EvidenceUpload).filter(
                     EvidenceUpload.evidence_id == source_id,
-                    EvidenceUpload.person_id == draft.person_id,
                 ).first()
                 if document is None or upload is None:
                     stale.append(f"{source_table}:{source_id}")
