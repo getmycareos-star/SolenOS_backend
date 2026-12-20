@@ -117,6 +117,29 @@
         "QG-COMPANION-GROUNDING-001",
         "QG-POSTGRES-001"
       ]
+    },
+    {
+      "id": "caregiver_continuity_memory_truth_and_non_inference",
+      "domain": "companion_contextual_continuity",
+      "criticality": "high",
+      "purpose": "Prove Companion derives repeated caregiver themes only from explicit first-person user messages across distinct authorized sessions, rejects negated, third-person, hypothetical and superseded-past statements, preserves temporal span, and never promotes dialogue into current state or LCR evidence.",
+      "test_nodeids": [
+        "backend/tests/test_caregiver_continuity_memory.py::test_repeated_explicit_theme_requires_distinct_sessions_and_preserves_sources",
+        "backend/tests/test_caregiver_continuity_memory.py::test_repetition_within_one_session_does_not_establish_continuity",
+        "backend/tests/test_caregiver_continuity_memory.py::test_negated_self_report_is_not_counted_as_current_theme",
+        "backend/tests/test_caregiver_continuity_memory.py::test_third_person_care_recipient_state_is_not_caregiver_state",
+        "backend/tests/test_caregiver_continuity_memory.py::test_past_tense_and_hypothetical_language_do_not_establish_current_theme",
+        "backend/tests/test_companion_conversation_memory.py::test_prompt_includes_repeated_explicit_caregiver_themes_with_historical_limits",
+        "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_does_not_promote_negated_or_third_person_emotions",
+        "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_does_not_treat_hypothetical_or_past_state_as_current",
+        "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_reports_historical_span_without_claiming_persistence"
+      ],
+      "contract_ids": [
+        "QG-COMPANION-GROUNDING-001",
+        "QG-HISTORY-001",
+        "QG-PRIVACY-001",
+        "QG-LCR-PROMOTION-001"
+      ]
     }
   ]
 }
