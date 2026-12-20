@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import logging
 from app.core.database import get_db
+from app.core.session_cookies import require_request_session_token
 from app.models.anonymous_session import AnonymousSession
 from app.models.privacy_delivery import AuditLogEvent
 from app.models.care import Caregiver as SessionCaregiverModel, Person as SessionPersonModel
@@ -155,11 +156,8 @@ def _resolve_scoped_session(request: Request, db: Session) -> tuple[str, str]:
         require_caregiver_permission(db, str(person_id), str(session_caregiver_id), "view_lcr")
         return str(person_id), str(session_caregiver_id)
 
-    authorization = request.headers.get("authorization", "")
-    scheme, _, raw_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not raw_token.strip():
-        raise HTTPException(status_code=401, detail="A valid care-record session is required")
-    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    raw_token = require_request_session_token(request)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     session = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.revoked_at.is_(None),
