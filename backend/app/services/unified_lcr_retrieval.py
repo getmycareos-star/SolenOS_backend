@@ -558,7 +558,8 @@ def _conversation_context(
         "limit": bounded_limit,
         "search_mode": search_mode,
         "retrieval_strategy": (
-            "indexed_full_text_relevance" if terms
+            "indexed_full_text_relevance" if terms and dialect_name == "postgresql"
+            else "local_lexical_fallback" if terms
             else "bounded_temporal_window" if temporal_window
             else "bounded_recent_window"
         ),
