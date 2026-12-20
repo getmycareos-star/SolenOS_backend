@@ -53,7 +53,8 @@ def test_companion_digest_includes_more_than_six_relevant_caregiver_messages():
     assert included_count > 6
     rendered = _humanize_model_context_line(line)
     assert rendered.count("Caregiver discussion") == included_count
-    assert "conversation context only" in rendered
+    assert "historical context only" in rendered
+    assert "not current instructions" in rendered
     assert "not care evidence" in rendered
     assert _context_record_refs([line]) == []
 
