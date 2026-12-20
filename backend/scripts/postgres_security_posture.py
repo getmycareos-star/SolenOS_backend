@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 
 from sqlalchemy import text
@@ -232,10 +233,23 @@ def collect_postgres_security_posture(bind):
             return (
                 bool(required_context_settings)
                 and normalized not in {"", "true", "(true)"}
-                and all(setting in source for setting in required_context_settings)
                 and all(
-                    any(column.lower() in source for column in column_group)
-                    for column_group in required_tenant_columns
+                    any(
+                        re.search(
+                            rf"\\b{re.escape(column.lower())}\\b\\s*(?:::\\s*[a-z0-9_]+)?\\s*=.*"
+                            rf"current_setting\\(\\s*'{re.escape(setting)}'",
+                            source,
+                        )
+                        or re.search(
+                            rf"current_setting\\(\\s*'{re.escape(setting)}'[^)]*\\)\\s*=.*"
+                            rf"\\b{re.escape(column.lower())}\\b",
+                            source,
+                        )
+                        for column in column_group
+                    )
+                    for setting, column_group in zip(
+                        required_context_settings, required_tenant_columns
+                    )
                 )
             )
 
