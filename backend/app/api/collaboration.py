@@ -3595,7 +3595,11 @@ def _collect_full_lcr_context_pages(
     """
     merged = dict(initial_context)
     merged_sources = {
-        name: {**source, "items": list(source.get("items", []))}
+        name: {
+            **source,
+            "items": list(source.get("items", [])),
+            "pages_fetched": 1,
+        }
         for name, source in initial_context.get("sources", {}).items()
     }
     page_count = 1
@@ -3720,6 +3724,7 @@ def _collect_full_lcr_context_pages(
                     page_source.get("caregiver_candidate_scan_complete") is True
                 )
                 source["caregiver_has_more"] = bool(page_source.get("caregiver_has_more"))
+            source["pages_fetched"] = int(source.get("pages_fetched") or 1) + 1
             source["candidate_count"] = page_source.get(
                 "candidate_count", source.get("candidate_count")
             )
@@ -3790,6 +3795,35 @@ def _collect_full_lcr_context_pages(
         name: source.get("next_offset")
         for name, source in merged_sources.items()
         if name != "companion_conversation" and source.get("has_more")
+    }
+    dialogue_source = merged_sources.get("companion_conversation")
+    if isinstance(dialogue_source, dict):
+        dialogue_source["archive_coverage"] = {
+            "candidate_count": int(dialogue_source.get("candidate_count") or 0),
+            "returned_count": int(dialogue_source.get("returned_count") or 0),
+            "candidate_scan_complete": dialogue_source.get("candidate_scan_complete") is True,
+            "has_more": dialogue_source.get("has_more") is True,
+            "next_offset": dialogue_source.get("next_offset"),
+            "pages_fetched": int(dialogue_source.get("pages_fetched") or 1),
+            "page_limit": max_pages,
+            "page_limit_reached": bool(dialogue_source.get("has_more")),
+            "complete": bool(
+                dialogue_source.get("candidate_scan_complete") is True
+                and not dialogue_source.get("has_more")
+                and int(dialogue_source.get("returned_count") or 0)
+                    >= int(dialogue_source.get("candidate_count") or 0)
+            ),
+            "caregiver_candidate_count": int(dialogue_source.get("caregiver_candidate_count") or 0),
+            "caregiver_returned_count": int(dialogue_source.get("caregiver_returned_count") or 0),
+            "caregiver_has_more": dialogue_source.get("caregiver_has_more") is True,
+            "caregiver_candidate_scan_complete": dialogue_source.get("caregiver_candidate_scan_complete") is True,
+        }
+    merged["retrieval_contract"] = {
+        **merged.get("retrieval_contract", {}),
+        "conversation_archive_coverage": (
+            dialogue_source.get("archive_coverage")
+            if isinstance(dialogue_source, dict) else None
+        ),
     }
     scan_sources = [
         source for name, source in merged_sources.items()
@@ -3975,6 +4009,7 @@ def _conversation_memory_excerpt(
 
 def _build_companion_conversation_context_line(
     caregiver_items: list[dict[str, Any]],
+    retrieval_metadata: dict[str, Any] | None = None,
 ) -> tuple[str | None, int]:
     """Build one compact, source-attributed memory digest for the model prompt.
 
@@ -4059,10 +4094,29 @@ def _build_companion_conversation_context_line(
         rendered_chars += candidate_chars
     if not selected:
         return None, 0
+    retrieval_metadata = retrieval_metadata if isinstance(retrieval_metadata, dict) else {}
+    archive_coverage = retrieval_metadata.get("archive_coverage")
+    if not isinstance(archive_coverage, dict):
+        archive_coverage = {
+            "candidate_count": retrieval_metadata.get("candidate_count"),
+            "returned_count": retrieval_metadata.get("returned_count"),
+            "candidate_scan_complete": retrieval_metadata.get("candidate_scan_complete") is True,
+            "has_more": retrieval_metadata.get("has_more") is True,
+            "complete": bool(
+                retrieval_metadata.get("candidate_scan_complete") is True
+                and not retrieval_metadata.get("has_more")
+                and int(retrieval_metadata.get("returned_count") or 0)
+                    >= int(retrieval_metadata.get("candidate_count") or 0)
+            ),
+            "caregiver_candidate_count": retrieval_metadata.get("caregiver_candidate_count"),
+            "caregiver_returned_count": retrieval_metadata.get("caregiver_returned_count"),
+            "caregiver_has_more": retrieval_metadata.get("caregiver_has_more") is True,
+        }
     payload = {
         "source_type": "companion_conversation",
         "record": {
             "messages": selected,
+            "archive_coverage": archive_coverage,
             "coverage": {
                 "eligible_distinct_messages": len(deduplicated),
                 "selected_messages": len(selected),
@@ -4111,6 +4165,16 @@ def _humanize_model_context_line(line: str) -> str:
             "care evidence, or an LCR record):"
         )
         rendered = [header]
+        archive_coverage = record.get("archive_coverage") if isinstance(record.get("archive_coverage"), dict) else {}
+        if archive_coverage.get("has_more") or archive_coverage.get("complete") is False:
+            rendered.append(
+                "Archive coverage is partial: additional matching caregiver messages were not included. "
+                "Do not infer that an event or topic was absent because it is not shown here."
+            )
+        elif archive_coverage.get("complete") is True:
+            rendered.append(
+                "The matching caregiver-dialogue search was fully retrieved, but only the selected excerpts below fit this response context."
+            )
         for item in messages[:MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES]:
             if not isinstance(item, dict):
                 continue
@@ -11689,7 +11753,10 @@ async def companion_message(
                 and item["content"].strip()
             ]
             conversation_digest_line, conversation_prompt_message_count = (
-                _build_companion_conversation_context_line(conversation_items)
+                _build_companion_conversation_context_line(
+                    conversation_items,
+                    retrieval_metadata=conversation_source,
+                )
             )
             conversation_context_lines = (
                 [conversation_digest_line] if conversation_digest_line else []
