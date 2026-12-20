@@ -137,6 +137,18 @@ def test_cookie_auth_rejects_cross_site_and_missing_origin_mutations(monkeypatch
     )
     assert cross_site.status_code == 403, cross_site.text
 
+    cross_site_document_write = client.post(
+        "/api/v1/upload",
+        headers={
+            "Authorization": "Bearer cookie-session",
+            "Origin": "https://evil.example",
+            "Sec-Fetch-Site": "cross-site",
+        },
+        data={"person_id": "attacker-person", "caregiver_id": "attacker-caregiver", "evidence_type": "document"},
+        files={"file": ("attack.txt", b"Cross-site write must be rejected.", "text/plain")},
+    )
+    assert cross_site_document_write.status_code == 403, cross_site_document_write.text
+
     missing_origin = client.post(
         "/api/v1/sessions/refresh",
         headers={
