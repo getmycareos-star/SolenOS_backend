@@ -119,3 +119,38 @@ def test_forced_rls_blocks_cross_person_reads_and_mutations_under_non_owner_role
             connection.execute(text(f'DROP TABLE IF EXISTS public."{table}" CASCADE'))
             connection.execute(text(f'DROP ROLE IF EXISTS "{role}"'))
         engine.dispose()
+
+
+
+def test_upload_capability_ledger_has_forced_rls_and_narrow_transaction_token_lookup():
+    engine = create_engine(POSTGRES_URL, pool_pre_ping=True)
+    try:
+        with engine.connect() as connection:
+            posture = connection.execute(text("""
+                SELECT relation.relrowsecurity, relation.relforcerowsecurity
+                FROM pg_class AS relation
+                JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+                WHERE namespace.nspname = 'public'
+                  AND relation.relname = 'session_upload_capabilities'
+            """)).first()
+            assert posture is not None, "upload capability migration did not create its ledger table"
+            assert posture.relrowsecurity is True
+            assert posture.relforcerowsecurity is True
+
+            policy = connection.execute(text("""
+                SELECT qual, with_check
+                FROM pg_policies
+                WHERE schemaname = 'public'
+                  AND tablename = 'session_upload_capabilities'
+                  AND policyname = 'session_upload_capabilities_tenant_scope'
+            """)).first()
+            assert policy is not None, "upload capability ledger RLS policy is missing"
+            using = (policy.qual or "").lower()
+            check = (policy.with_check or "").lower()
+            assert "app.current_person_id" in using
+            assert "app.current_caregiver_id" in using
+            assert "app.upload_capability_hash" in using
+            assert "app.current_person_id" in check
+            assert "app.current_caregiver_id" in check
+    finally:
+        engine.dispose()
