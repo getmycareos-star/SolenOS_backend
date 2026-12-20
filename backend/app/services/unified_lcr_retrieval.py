@@ -546,6 +546,17 @@ def _conversation_context(
         else "full_archive_scan" if count_all_candidates
         else "recent_window"
     )
+    has_more = (
+        candidate_count > bounded_offset + len(items)
+        if terms or temporal_window or count_all_candidates
+        else len(rows) > bounded_limit
+    )
+    caregiver_has_more = (
+        caregiver_candidate_count > bounded_offset + len(caregiver_items)
+        if terms or temporal_window or count_all_candidates
+        else len(caregiver_rows) > bounded_limit
+    )
+    next_offset = bounded_offset + len(items) if has_more else None
     return {
         "status": "available" if items else "empty",
         "caregiver_status": "available" if caregiver_items else "empty",
@@ -561,27 +572,11 @@ def _conversation_context(
         "caregiver_returned_count": len(caregiver_items),
         "caregiver_candidate_count": caregiver_candidate_count,
         "caregiver_candidate_scan_complete": candidate_scan_complete,
-        "caregiver_has_more": (
-            caregiver_candidate_count > bounded_offset + len(caregiver_items)
-            if terms or temporal_window or count_all_candidates
-            else len(caregiver_rows) > bounded_limit
-        ),
+        "caregiver_has_more": caregiver_has_more,
         "caregiver_limit": bounded_limit,
-        "has_more": (
-            candidate_count > bounded_offset + len(items)
-            if terms or temporal_window or count_all_candidates
-            else len(rows) > bounded_limit
-        ),
+        "has_more": has_more,
         "offset": bounded_offset,
-        "next_offset": (
-            bounded_offset + len(items)
-            if (
-                candidate_count > bounded_offset + len(items)
-                if terms or temporal_window or count_all_candidates
-                else len(rows) > bounded_limit
-            )
-            else None
-        ),
+        "next_offset": next_offset,
         "limit": bounded_limit,
         "search_mode": search_mode,
         "retrieval_strategy": (
