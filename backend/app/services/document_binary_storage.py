@@ -115,10 +115,13 @@ def _is_missing_s3_object_error(exc: Exception) -> bool:
     return isinstance(exc, KeyError)
 
 
-def _require_expected_person_id(upload: Any, expected_person_id: str | None) -> str:
-    owner_id = str(expected_person_id or getattr(upload, "person_id", None) or "").strip()
+def _require_expected_person_id(upload: Any, expected_person_id: str) -> str:
+    owner_id = str(expected_person_id or "").strip()
     if not owner_id:
-        raise RuntimeError("S3 document access requires the verified care-recipient owner")
+        raise RuntimeError("Document binary access requires an independently verified care-recipient owner")
+    stored_owner_id = str(getattr(upload, "person_id", None) or "").strip()
+    if stored_owner_id and stored_owner_id != owner_id:
+        raise RuntimeError("Document upload row does not match the verified care-recipient owner")
     return owner_id
 
 
@@ -156,7 +159,7 @@ def _verify_payload_integrity(upload: Any, payload: bytes) -> bytes:
     return payload
 
 
-def verify_document_binary(upload: Any, *, expected_person_id: str | None = None) -> bytes:
+def verify_document_binary(upload: Any, *, expected_person_id: str) -> bytes:
     """Read and verify the primary persisted original without repairing storage.
 
     For S3-backed rows this verifies the object-store copy only. The independent
@@ -164,11 +167,12 @@ def verify_document_binary(upload: Any, *, expected_person_id: str | None = None
     A missing object, network error, permission error, or checksum mismatch is
     surfaced; this function never recreates an object.
     """
+    owner_id = _require_expected_person_id(upload, expected_person_id)
     backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
     if backend == "s3":
         key = _validate_s3_storage_key(
             upload, getattr(upload, "storage_key", None),
-            expected_person_id=_require_expected_person_id(upload, expected_person_id),
+            expected_person_id=owner_id,
         )
         response = _s3_client().get_object(Bucket=_bucket_name(), Key=key)
         body = response["Body"]
@@ -185,16 +189,17 @@ def verify_document_binary(upload: Any, *, expected_person_id: str | None = None
     return _verify_payload_integrity(upload, payload)
 
 
-def verify_document_recovery_copy(upload: Any) -> bytes:
+def verify_document_recovery_copy(upload: Any, *, expected_person_id: str) -> bytes:
     """Verify the independent PostgreSQL recovery copy without object-store I/O.
 
     S3 mode is designed to retain the original bytes in EvidenceUpload.content so
     a missing object can be reconstructed. A valid S3 object does not prove that
     this recovery copy is present or intact, so audits must check both layers.
     """
+    owner_id = _require_expected_person_id(upload, expected_person_id)
     backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
     if backend == "postgres":
-        return verify_document_binary(upload)
+        return verify_document_binary(upload, expected_person_id=owner_id)
     if backend != "s3":
         raise RuntimeError(f"Unsupported document storage backend: {backend}")
     stored_copy = getattr(upload, "content", None)
@@ -204,17 +209,18 @@ def verify_document_recovery_copy(upload: Any) -> bytes:
     return _verify_payload_integrity(upload, payload)
 
 
-def read_document_binary(upload: Any, *, expected_person_id: str | None = None) -> bytes:
+def read_document_binary(upload: Any, *, expected_person_id: str) -> bytes:
     """Read and integrity-check an original, repairing only an explicitly missing S3 object.
 
     Network, permission, and integrity errors fail closed. Audits must use
     verify_document_binary(), which never performs repair writes.
     """
+    owner_id = _require_expected_person_id(upload, expected_person_id)
     backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
     if backend == "s3":
         key = _validate_s3_storage_key(
             upload, getattr(upload, "storage_key", None),
-            expected_person_id=_require_expected_person_id(upload, expected_person_id),
+            expected_person_id=owner_id,
         )
         try:
             response = _s3_client().get_object(Bucket=_bucket_name(), Key=key)
@@ -238,11 +244,12 @@ def read_document_binary(upload: Any, *, expected_person_id: str | None = None) 
     return _verify_payload_integrity(upload, payload)
 
 
-def restore_document_binary_from_database(upload: Any, *, expected_person_id: str | None = None) -> bytes:
+def restore_document_binary_from_database(upload: Any, *, expected_person_id: str) -> bytes:
     """Rebuild a missing S3 object from the PostgreSQL recovery copy."""
+    owner_id = _require_expected_person_id(upload, expected_person_id)
     backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
     if backend == "postgres":
-        return read_document_binary(upload, expected_person_id=expected_person_id)
+        return read_document_binary(upload, expected_person_id=owner_id)
     if backend != "s3":
         raise RuntimeError(f"Unsupported document storage backend: {backend}")
 
@@ -257,7 +264,7 @@ def restore_document_binary_from_database(upload: Any, *, expected_person_id: st
 
     key = _validate_s3_storage_key(
         upload, getattr(upload, "storage_key", None),
-        expected_person_id=expected_person_id or getattr(upload, "person_id", None),
+        expected_person_id=owner_id,
     )
     _s3_client().put_object(
         Bucket=_bucket_name(),
@@ -266,11 +273,12 @@ def restore_document_binary_from_database(upload: Any, *, expected_person_id: st
         ContentType=getattr(upload, "mime_type", "application/octet-stream"),
         Metadata={"sha256": expected_hash, "evidence-id": str(getattr(upload, "evidence_id", ""))},
     )
-    return read_document_binary(upload, expected_person_id=expected_person_id)
+    return read_document_binary(upload, expected_person_id=owner_id)
 
 
-def delete_document_binary(upload: Any, *, expected_person_id: str | None = None) -> None:
+def delete_document_binary(upload: Any, *, expected_person_id: str) -> None:
     """Delete an external object; PostgreSQL-backed binaries cascade with metadata."""
+    owner_id = _require_expected_person_id(upload, expected_person_id)
     backend = (getattr(upload, "storage_backend", None) or "postgres").strip().lower()
     if backend == "postgres":
         return
@@ -278,7 +286,7 @@ def delete_document_binary(upload: Any, *, expected_person_id: str | None = None
         raise RuntimeError(f"Unsupported document storage backend: {backend}")
     key = _validate_s3_storage_key(
         upload, getattr(upload, "storage_key", None),
-        expected_person_id=_require_expected_person_id(upload, expected_person_id),
+        expected_person_id=owner_id,
     )
     _s3_client().delete_object(Bucket=_bucket_name(), Key=key)
 
