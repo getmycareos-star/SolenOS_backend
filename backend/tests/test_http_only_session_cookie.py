@@ -258,3 +258,34 @@ def test_invitation_acceptance_issues_http_only_cookie_without_browser_bearer(mo
     assert current.json()["person"]["id"] == primary["person"]["id"]
     assert current.json()["caregiver"]["id"] == accepted.json()["caregiver_id"]
     assert "access_token" not in current.json()
+
+
+
+def test_revoked_cookie_is_distinguished_from_absent_first_visit_cookie(monkeypatch):
+    from datetime import datetime, timezone
+
+    monkeypatch.setenv("APP_ENV", "test")
+    client = TestClient(app, base_url=TRUSTED_ORIGIN)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        headers={"Origin": TRUSTED_ORIGIN, "Sec-Fetch-Site": "same-origin"},
+        json={"name": "Revoked cookie recipient", "caregiver_name": "Caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    with TestSessionLocal() as db:
+        session = db.query(AnonymousSession).filter_by(
+            id=created.json()["session_id"]
+        ).one()
+        session.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+
+    current = client.get(
+        "/api/v1/sessions/current",
+        headers={
+            "Authorization": "Bearer cookie-session",
+            "Origin": TRUSTED_ORIGIN,
+            "Sec-Fetch-Site": "same-origin",
+        },
+    )
+    assert current.status_code == 401
+    assert current.headers.get("X-SolenOS-Session-State") == "invalid"
