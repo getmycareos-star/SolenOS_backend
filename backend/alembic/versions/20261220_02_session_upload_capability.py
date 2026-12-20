@@ -55,9 +55,35 @@ def upgrade() -> None:
         "session_upload_capabilities",
         ["expires_at"],
     )
+    op.execute("ALTER TABLE session_upload_capabilities ENABLE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE session_upload_capabilities FORCE ROW LEVEL SECURITY")
+    op.execute(
+        """
+        CREATE POLICY session_upload_capabilities_tenant_scope
+        ON session_upload_capabilities
+        FOR ALL
+        USING (
+            (
+                person_id = NULLIF(current_setting('app.current_person_id', true), '')
+                AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
+            )
+            OR token_hash = NULLIF(current_setting('app.upload_capability_hash', true), '')
+        )
+        WITH CHECK (
+            person_id = NULLIF(current_setting('app.current_person_id', true), '')
+            AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
+        )
+        """
+    )
 
 
 def downgrade() -> None:
+    op.execute(
+        "DROP POLICY IF EXISTS session_upload_capabilities_tenant_scope "
+        "ON session_upload_capabilities"
+    )
+    op.execute("ALTER TABLE session_upload_capabilities NO FORCE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE session_upload_capabilities DISABLE ROW LEVEL SECURITY")
     op.drop_index(
         "ix_session_upload_capabilities_expires_at",
         table_name="session_upload_capabilities",
