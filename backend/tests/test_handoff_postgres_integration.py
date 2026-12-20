@@ -72,10 +72,9 @@ def _accept_consent(client, person_id, caregiver_id, access_token):
     assert response.json()["verified"] is True
 
 
-def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(monkeypatch):
+def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(monkeypatch, create_cuaf_authorized_assertion):
     import app.api.handoff_drafts as handoff_drafts
     from app.models.care import CareEvent, Evidence
-    from app.models.care_continuity import CareAssertion
     from app.models.capture_analysis import CaptureAnalysis
     from app.models.collaboration import EvidenceUpload
     from app.models.privacy_delivery import (
@@ -119,7 +118,6 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     shared_analysis_id = str(uuid.uuid4())
     open_question_evidence_id = str(uuid.uuid4())
     open_question_id = str(uuid.uuid4())
-    person_voice_id = str(uuid.uuid4())
     original_document = b"Clinic letter: follow-up appointment date is 12 December."
     shared_original_document = b"Older family caregiver document: current mobility support instructions."
     document_sha = hashlib.sha256(original_document).hexdigest()
@@ -165,30 +163,6 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
                 reported_by_caregiver_id=owner["caregiver"]["id"],
                 reported_by_label="Family caregiver",
             ),
-            CareAssertion(
-                id=person_voice_id,
-                person_id=owner["person"]["id"],
-                subject_type="person",
-                subject_id=owner["person"]["id"],
-                field="persons_voice.personal_priorities",
-                assertion_kind="current_state",
-                asserted_value="I want to keep choosing which music I listen to.",
-                source_label="Person's Voice",
-                source_text="I want to keep choosing which music I listen to.",
-                source_context={
-                    "kind": "persons_voice",
-                    "category": "personal_priorities",
-                    "source_kind": "direct_expression",
-                    "contributor_label": "Daughter",
-                    "communication_method": "supported_communication",
-                    "support_used": "One question at a time and extra response time.",
-                    "correction_reason": "This private correction note must not enter handoff context.",
-                },
-                assertion_status="reported",
-                epistemic_state="reported",
-                created_by_caregiver_id=owner["caregiver"]["id"],
-                recorded_at=datetime.now(timezone.utc) - timedelta(days=180),
-            ),
             CareEvent(
                 id=event_id,
                 person_id=owner["person"]["id"],
@@ -202,6 +176,27 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
                 created_by_caregiver_id=owner["caregiver"]["id"],
             ),
         ])
+        person_voice = create_cuaf_authorized_assertion(
+            db,
+            person_id=owner["person"]["id"],
+            caregiver_id=owner["caregiver"]["id"],
+            field="persons_voice.personal_priorities",
+            assertion_kind="current_state",
+            asserted_value="I want to keep choosing which music I listen to.",
+            source_label="Person's Voice",
+            source_text="I want to keep choosing which music I listen to.",
+            source_context={
+                "kind": "persons_voice",
+                "category": "personal_priorities",
+                "source_kind": "direct_expression",
+                "contributor_label": "Daughter",
+                "communication_method": "supported_communication",
+                "support_used": "One question at a time and extra response time.",
+                "correction_reason": "This private correction note must not enter handoff context.",
+            },
+            recorded_at=datetime.now(timezone.utc) - timedelta(days=180),
+        )
+        person_voice_id = str(person_voice.id)
         db.flush()
         db.add(OpenQuestion(
             id=open_question_id,
