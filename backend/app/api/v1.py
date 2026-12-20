@@ -12,6 +12,7 @@ import re
 import hashlib
 import uuid
 from app.core.database import get_db
+from app.core.session_cookies import require_request_session_token
 from app.core.uncertainty_enums import Priority
 from app.core.care_taxonomy import QUICK_CHECK_IN_CARE_AREAS, QUICK_CHECK_IN_COMPLETED_CARE_AREAS
 from app.services.caregiver_permissions import require_caregiver_permission
@@ -175,11 +176,8 @@ router.include_router(calendar_intelligence_router)
 
 
 def _require_session_scope(request: Request, db: Session, person_id: str, caregiver_id: Optional[str] = None) -> AnonymousSession:
-    authorization = request.headers.get("authorization", "")
-    scheme, _, raw_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not raw_token.strip():
-        raise HTTPException(status_code=401, detail="A valid SolenOS anonymous session is required")
-    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    raw_token = require_request_session_token(request)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     session = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.revoked_at.is_(None),
