@@ -61,7 +61,7 @@ _QUERY = text("""
             pg_has_database_privilege(
                 current_user,
                 (SELECT database.oid FROM pg_database AS database WHERE database.datname = current_database()),
-                'CREATE'::text,
+                'CREATE'::text
             )
             OR EXISTS (
                 SELECT 1
