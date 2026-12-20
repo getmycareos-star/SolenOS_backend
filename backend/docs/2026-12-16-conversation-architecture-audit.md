@@ -252,3 +252,8 @@ A mixed emergency + low-capacity/pause turn now resolves to the critical-safety 
 ### Live-route low-capacity sentence-budget regression — 2026-12-20
 
 A second endpoint-level regression now proves that a three-sentence generated response on an explicit low-capacity turn is rejected and repaired to the two-sentence limit before persistence. This exercises the actual Companion route and prompt assembly rather than only the response-policy helper.
+
+
+### Mixed emergency / pause / overwhelm route regression — 2026-12-20
+
+A route-level regression now verifies that an explicit life-threatening emergency takes precedence when the same turn also contains caregiver overwhelm and a request to pause. The Companion must use its deterministic emergency response, make no model-inference call, and avoid writing the conversation to the LCR. This prevents pause or reduced-load presentation policy from suppressing emergency escalation.

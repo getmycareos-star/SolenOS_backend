@@ -546,7 +546,8 @@
         "explicit_pause_does_not_reopen_workflow",
         "pause_response_strategy_is_enforced_through_live_companion_route",
         "critical_safety_overrides_reduced_load_presentation_constraints",
-        "low_capacity_sentence_budget_is_enforced_through_live_companion_route"
+        "low_capacity_sentence_budget_is_enforced_through_live_companion_route",
+        "critical_safety_precedence_is_preserved_for_mixed_pause_and_overwhelm"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -691,7 +692,8 @@
         "backend/tests/test_response_length_policy.py::test_pause_response_cannot_reopen_a_workflow_or_offer_new_tasks",
         "backend/tests/test_companion_response_contract.py::test_companion_enforces_pause_strategy_before_saving_reply",
         "backend/tests/test_response_length_policy.py::test_critical_safety_overrides_simultaneous_pause_and_low_capacity_presentation_limits",
-        "backend/tests/test_companion_response_contract.py::test_companion_enforces_low_capacity_sentence_budget_before_saving_reply"
+        "backend/tests/test_companion_response_contract.py::test_companion_enforces_low_capacity_sentence_budget_before_saving_reply",
+        "backend/tests/test_companion_response_contract.py::test_companion_emergency_precedence_overrides_pause_and_overwhelm"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -1037,6 +1039,9 @@
         ],
         "low_capacity_sentence_budget_is_enforced_through_live_companion_route": [
           "backend/tests/test_companion_response_contract.py::test_companion_enforces_low_capacity_sentence_budget_before_saving_reply"
+        ],
+        "critical_safety_precedence_is_preserved_for_mixed_pause_and_overwhelm": [
+          "backend/tests/test_companion_response_contract.py::test_companion_emergency_precedence_overrides_pause_and_overwhelm"
         ]
       },
       "uncovered_failure_modes": []

@@ -170,7 +170,8 @@
         "backend/tests/test_response_length_policy.py::test_pause_response_cannot_reopen_a_workflow_or_offer_new_tasks",
         "backend/tests/test_companion_response_contract.py::test_companion_enforces_pause_strategy_before_saving_reply",
         "backend/tests/test_response_length_policy.py::test_critical_safety_overrides_simultaneous_pause_and_low_capacity_presentation_limits",
-        "backend/tests/test_companion_response_contract.py::test_companion_enforces_low_capacity_sentence_budget_before_saving_reply"
+        "backend/tests/test_companion_response_contract.py::test_companion_enforces_low_capacity_sentence_budget_before_saving_reply",
+        "backend/tests/test_companion_response_contract.py::test_companion_emergency_precedence_overrides_pause_and_overwhelm"
       ],
       "contract_ids": [
         "QG-ADAPTATION-001",
