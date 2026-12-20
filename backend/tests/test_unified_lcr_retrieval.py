@@ -3466,7 +3466,7 @@ def test_care_entity_resolution_leaves_unrelated_questions_unresolved():
     assert result["candidates"] == []
 
 
-def test_postgres_entity_resolution_never_reads_another_recipients_medication():
+def test_postgres_entity_resolution_never_reads_another_recipients_medication(create_cuaf_authorized_assertion):
     engine, connection, schema = _postgres_conversation_db()
     try:
         _load_source_schema.cache_clear()
@@ -3485,24 +3485,46 @@ def test_postgres_entity_resolution_never_reads_another_recipients_medication():
             )
             db.add_all([caregiver_a, caregiver_b])
             db.flush()
-            db.add_all([
-                CareAssertion(
-                    id="entity-scope-medication-a", person_id=person_a.id,
-                    subject_type="medication", subject_id="medication-a",
-                    field="medication_name", asserted_value="Medication: donepezil 5 mg",
-                    source_label="Caregiver report", source_text="Donepezil 5 mg",
-                    evidence_ids=[], assertion_status="accepted",
-                    epistemic_state="reported", created_by_caregiver_id=caregiver_a.id,
+            create_cuaf_authorized_assertion(
+                db,
+                person_id=person_a.id,
+                caregiver_id=caregiver_a.id,
+                assertion_id="entity-scope-medication-a",
+                subject_type="medication",
+                subject_id="medication-a",
+                field="medication_name",
+                asserted_value="Medication: donepezil 5 mg",
+                source_label="Caregiver report",
+                source_text="Donepezil 5 mg",
+                evidence_ids=[],
+                assertion_status="accepted",
+                prevalidated_scope=True,
+            )
+            create_cuaf_authorized_assertion(
+                db,
+                person_id=person_b.id,
+                caregiver_id=caregiver_b.id,
+                assertion_id="entity-scope-medication-b",
+                subject_type="medication",
+                subject_id="medication-b",
+                field="medication_name",
+                asserted_value="Medication: memantine 10 mg",
+                source_label="Caregiver report",
+                source_text="Memantine 10 mg",
+                evidence_ids=[],
+                assertion_status="accepted",
+                prevalidated_scope=True,
+            )
+            db.info["scal_person_id"] = person_a.id
+            db.info["scal_caregiver_id"] = caregiver_a.id
+            from sqlalchemy import text
+            db.execute(
+                text(
+                    "SELECT set_config('app.current_person_id', :person_id, true), "
+                    "set_config('app.current_caregiver_id', :caregiver_id, true)"
                 ),
-                CareAssertion(
-                    id="entity-scope-medication-b", person_id=person_b.id,
-                    subject_type="medication", subject_id="medication-b",
-                    field="medication_name", asserted_value="Medication: memantine 10 mg",
-                    source_label="Caregiver report", source_text="Memantine 10 mg",
-                    evidence_ids=[], assertion_status="accepted",
-                    epistemic_state="reported", created_by_caregiver_id=caregiver_b.id,
-                ),
-            ])
+                {"person_id": person_a.id, "caregiver_id": caregiver_a.id},
+            )
             db.commit()
             context = build_unified_lcr_context(
                 db, person_a.id, caregiver_a.id,
