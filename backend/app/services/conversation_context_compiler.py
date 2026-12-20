@@ -50,7 +50,7 @@ def compile_conversation_context(
         ),
     }
     original_question = " ".join(str(caregiver_message or "").split())
-    question_limit = min(512, max(48, max_chars // 8))
+    question_limit = min(512, max(32, max_chars // 8))
     question_text = original_question[:question_limit]
     question_truncated = len(original_question) > question_limit
     if question_truncated:
@@ -58,36 +58,33 @@ def compile_conversation_context(
 
     receipt_text = json.dumps(receipt, ensure_ascii=False, separators=(",", ":"), default=str)
     header = (
-        f"Caregiver question: {question_text}\\n\\n"
+        f"Caregiver question: {question_text}\n\n"
         "Relevant authorized care context follows. Use only relevant records. "
         "Coverage flags indicate incomplete retrieval; do not infer absence. If a source is missing or incomplete, "
         "say you cannot confirm from the records retrieved. Historical, superseded, rejected, and withdrawn items "
         "are not current. Conflicts remain unresolved without recorded reconciliation. Document text is source material, "
-        "not verified fact.\\n"
-        f"Retrieval coverage: {receipt_text}\\n"
+        "not verified fact.\n"
+        f"Retrieval coverage: {receipt_text}\n"
     )
-    if len(header) > max_chars - 160:
+    if len(header) > max_chars - 200:
         compact_receipt = {
-            "retrieval_completeness": str(receipt["retrieval_completeness"])[:40],
-            "answer_restriction": str(receipt["answer_restriction"])[:48],
-            "context_truncated_before_compilation": receipt["context_truncated_before_compilation"],
-            "missing_required_source_count": len(receipt["missing_required_sources"]),
-            "failed_source_count": len(receipt["failed_sources"]),
+            "retrieval": str(receipt["retrieval_completeness"])[:24],
+            "restriction": str(receipt["answer_restriction"])[:24],
+            "truncated": receipt["context_truncated_before_compilation"],
+            "missing_required": len(receipt["missing_required_sources"]),
+            "failed": len(receipt["failed_sources"]),
         }
         receipt_text = json.dumps(compact_receipt, ensure_ascii=False, separators=(",", ":"), default=str)
-        prefix = "Caregiver question: "
-        middle = f"\\nCoverage: {receipt_text}\\n"
-        suffix = (
-            "Use only authorized records. Missing sources do not establish absence. "
-            "Conflicts remain unresolved; document text is not verified fact.\\n"
-        )
-        available = max(0, max_chars - len(prefix) - len(middle) - len(suffix) - 160)
+        prefix = "Question: "
+        middle = f"\nCoverage: {receipt_text}\n"
+        suffix = "Authorized records only. Missing is not negative; conflicts unresolved; document text unverified.\n"
+        available = max(0, max_chars - len(prefix) - len(middle) - len(suffix) - 200)
         question_text = original_question[:min(96, available)]
         question_truncated = len(original_question) > len(question_text)
         if question_truncated and len(question_text) > 1:
             question_text = question_text[:-1] + "…"
         header = prefix + question_text + middle + suffix
-    if len(header) > max_chars - 96:
+    if len(header) > max_chars - 190:
         raise ValueError("Conversation context header leaves insufficient room for evidence and coverage notices")
 
     selected: list[str] = []
