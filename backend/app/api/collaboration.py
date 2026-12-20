@@ -4464,7 +4464,26 @@ def _humanize_model_context_line(line: str) -> str:
         value = record.get(key)
         if value is None or value == "" or value == [] or value == {}:
             continue
-        if source_type == "person_voice_context" and key == "records" and isinstance(value, list):
+        if source_type == "person_voice_context" and key in {
+            "retrieval_coverage", "historical_person_voice_retrieval", "identity_context_retrieval",
+        } and isinstance(value, dict):
+            if key == "retrieval_coverage":
+                value_text = (
+                    f"source={value.get('source_status')}; "
+                    f"included={value.get('person_attributed_records_included')}; "
+                    f"candidates={value.get('candidate_count')}; "
+                    f"scan_complete={value.get('candidate_scan_complete')}; "
+                    f"history_complete={value.get('returned_history_complete')}; "
+                    f"has_more={value.get('has_more')}; limit={value.get('limit')}; "
+                    f"coverage={value.get('coverage')}"
+                )
+            else:
+                value_text = (
+                    f"status={value.get('status')}; returned={value.get('returned_count')}; "
+                    f"limit={value.get('limit')}; has_more={value.get('has_more')}; "
+                    f"interpretation_limit={value.get('interpretation_limit')}"
+                )
+        elif source_type == "person_voice_context" and key == "records" and isinstance(value, list):
             voice_lines = []
             for voice_item in value[:MAX_COMPANION_PERSON_VOICE_ITEMS]:
                 if not isinstance(voice_item, dict):
