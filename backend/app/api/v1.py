@@ -557,18 +557,35 @@ def list_evidence(
     db: Session = Depends(get_db),
 ):
     _require_session_scope(request, db, person_id)
-    require_request_caregiver_permission(
-        request, db,
-        "view_documents" if getattr(request.state, "caregiver_access_scope", "full_record") == "documents_only"
-        else "view_lcr",
-    )
+    access_scope = getattr(request.state, "caregiver_access_scope", "full_record")
+    can_view_documents = access_scope == "documents_only"
+    if access_scope == "documents_only":
+        require_request_caregiver_permission(request, db, "view_documents")
+    else:
+        require_request_caregiver_permission(request, db, "view_lcr")
+        can_view_documents = True
+        try:
+            require_request_caregiver_permission(request, db, "view_documents")
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+            can_view_documents = False
 
     query = db.query(EvidenceModel).filter(
         EvidenceModel.person_id == person_id,
         (EvidenceModel.evidence_status.is_(None)) | (EvidenceModel.evidence_status != "deleted_by_caregiver"),
     )
-    if getattr(request.state, "caregiver_access_scope", "full_record") == "documents_only":
+    if access_scope == "documents_only":
         query = query.filter(EvidenceModel.type == "document")
+    elif not can_view_documents:
+        document_conditions = [
+            func.lower(func.coalesce(EvidenceModel.type, "")) == "document",
+            func.lower(func.coalesce(EvidenceModel.source_type, "")) == "document",
+            func.lower(func.coalesce(EvidenceModel.evidence_kind, "")).in_(
+                ("uploaded_document", "document_extraction")
+            ),
+        ]
+        query = query.filter(~or_(*document_conditions))
     if ids is not None:
         # An explicit filter is always bounded and never falls back to the
         # full evidence collection. Empty/blank filters mean no rows.
