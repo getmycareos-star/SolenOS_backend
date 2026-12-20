@@ -1026,7 +1026,7 @@ def test_postgres_appointment_continuity_is_shared_and_linked_across_authorised_
 
 
 
-def test_postgres_appointment_brief_preserves_multiple_older_person_voice_entries(monkeypatch):
+def test_postgres_appointment_brief_preserves_multiple_older_person_voice_entries(monkeypatch, create_cuaf_authorized_assertion):
     from datetime import datetime, timedelta, timezone
     from app.models.care_continuity import CareAssertion
 
@@ -1064,25 +1064,22 @@ def test_postgres_appointment_brief_preserves_multiple_older_person_voice_entrie
             db = test_session_local()
             try:
                 for index in range(45):
-                    db.add(CareAssertion(
+                    create_cuaf_authorized_assertion(
+                        db,
                         person_id=person_id,
-                        subject_type="person",
-                        subject_id=person_id,
+                        caregiver_id=caregiver_id,
                         field=f"caregiver_report.note_{index}",
                         assertion_kind="current_state",
                         asserted_value=f"Recent caregiver report {index}.",
                         source_label="Caregiver report",
                         source_text=f"Recent caregiver report {index}.",
                         source_context={"kind": "caregiver_report"},
-                        assertion_status="reported",
-                        epistemic_state="reported",
-                        created_by_caregiver_id=caregiver_id,
                         recorded_at=now - timedelta(minutes=index),
-                    ))
-                first = CareAssertion(
+                    )
+                first = create_cuaf_authorized_assertion(
+                    db,
                     person_id=person_id,
-                    subject_type="person",
-                    subject_id=person_id,
+                    caregiver_id=caregiver_id,
                     field="persons_voice.personal_priorities",
                     assertion_kind="current_state",
                     asserted_value="I want to keep choosing which music I listen to.",
@@ -1096,15 +1093,12 @@ def test_postgres_appointment_brief_preserves_multiple_older_person_voice_entrie
                         "communication_method": "supported_communication",
                         "support_used": "One question at a time and extra response time.",
                     },
-                    assertion_status="reported",
-                    epistemic_state="reported",
-                    created_by_caregiver_id=caregiver_id,
                     recorded_at=now - timedelta(days=180),
                 )
-                second = CareAssertion(
+                second = create_cuaf_authorized_assertion(
+                    db,
                     person_id=person_id,
-                    subject_type="person",
-                    subject_id=person_id,
+                    caregiver_id=caregiver_id,
                     field="persons_voice.personal_priorities",
                     assertion_kind="current_state",
                     asserted_value="I want to choose the music when family visits.",
@@ -1117,15 +1111,12 @@ def test_postgres_appointment_brief_preserves_multiple_older_person_voice_entrie
                         "contributor_label": "Daughter",
                         "communication_method": "spoken",
                     },
-                    assertion_status="reported",
-                    epistemic_state="reported",
-                    created_by_caregiver_id=caregiver_id,
                     recorded_at=now - timedelta(days=181),
                 )
-                decision = CareAssertion(
+                decision = create_cuaf_authorized_assertion(
+                    db,
                     person_id=person_id,
-                    subject_type="person",
-                    subject_id=person_id,
+                    caregiver_id=caregiver_id,
                     field="persons_voice.decision_participation",
                     assertion_kind="event",
                     asserted_value="Decision considered: whether to change the morning routine.",
@@ -1151,12 +1142,8 @@ def test_postgres_appointment_brief_preserves_multiple_older_person_voice_entrie
                         "assent_inferred": False,
                         "decision_record_version": "person-voice-decision.v1",
                     },
-                    assertion_status="reported",
-                    epistemic_state="reported",
-                    created_by_caregiver_id=caregiver_id,
                     recorded_at=now - timedelta(days=2),
                 )
-                db.add_all([first, second, decision])
                 db.commit()
                 first_id, second_id, decision_id = str(first.id), str(second.id), str(decision.id)
             finally:
