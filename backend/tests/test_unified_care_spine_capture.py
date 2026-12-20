@@ -209,7 +209,10 @@ def test_daily_capture_is_durable_and_retrievable_by_authorized_companion_contex
             monkeypatch.setattr(daily_care_intelligence, "build_lcr_context", scoped_builder)
             daily_care_intelligence._history_bundle(db, person_id, caregiver_id)
             assert observed_scopes == [caregiver_id]
-            scoped_context = original_builder(db, person_id, caregiver_id=caregiver_id, limit_per_source=50)
+            scoped_context = original_builder(
+                db, person_id, caregiver_id=caregiver_id, limit_per_source=50,
+                can_view_documents=True,
+            )
             document_ids = {row["id"] for row in scoped_context["sources"]["document_extractions"]["items"]}
             assert own_document_analysis_id in document_ids
             assert peer_document_analysis_id not in document_ids
