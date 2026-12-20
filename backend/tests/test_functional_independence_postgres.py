@@ -503,12 +503,12 @@ def test_document_reviewed_functional_evidence_requires_source_date_and_preserve
 
 
 
-def test_qwen_daily_suggestions_are_excluded_until_caregiver_accepts_them():
+def test_qwen_daily_suggestions_are_excluded_until_caregiver_accepts_them(create_cuaf_authorized_assertion):
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
-    person_id = f"functional-review-person-{suffix}"
-    caregiver_id = f"functional-review-caregiver-{suffix}"
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).replace(microsecond=0)
     try:
         with SessionLocal() as db:
@@ -597,11 +597,12 @@ def test_qwen_daily_suggestions_are_excluded_until_caregiver_accepts_them():
                 evidence_ids=[reviewed_evidence.id],
                 created_by_caregiver_id=caregiver_id,
             )
-            accepted = CareAssertion(
-                id=f"functional-review-assertion-{suffix}",
+            db.add_all([direct, pending_qwen, event])
+            db.flush()
+            accepted = create_cuaf_authorized_assertion(
+                db,
                 person_id=person_id,
-                subject_type="person",
-                subject_id=person_id,
+                caregiver_id=caregiver_id,
                 field="Bathing",
                 assertion_kind="time_bound_observation",
                 asserted_value="Mum: I had to help her bathe this morning.",
@@ -612,9 +613,8 @@ def test_qwen_daily_suggestions_are_excluded_until_caregiver_accepts_them():
                 assertion_status="caregiver_reviewed",
                 epistemic_state="reported",
                 observed_at=event.occurred_at,
-                created_by_caregiver_id=caregiver_id,
+                prevalidated_scope=True,
             )
-            db.add_all([direct, pending_qwen, event, accepted])
             db.flush()
 
             rows, truncated = load_functional_independence_observations(db, person_id)
