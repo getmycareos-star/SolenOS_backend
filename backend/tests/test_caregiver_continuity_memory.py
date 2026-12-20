@@ -75,3 +75,48 @@ def test_non_user_messages_are_never_used_as_caregiver_reports():
     ])
 
     assert result["themes"] == []
+
+
+def test_negated_self_report_is_not_counted_as_current_theme():
+    result = summarize_repeated_caregiver_themes([
+        message("m1", "s1", "I am not overwhelmed anymore.", "2026-12-01T09:00:00Z"),
+        message("m2", "s2", "I don't feel overwhelmed now.", "2026-12-03T09:00:00Z"),
+    ])
+    assert result["themes"] == []
+
+
+def test_third_person_care_recipient_state_is_not_caregiver_state():
+    result = summarize_repeated_caregiver_themes([
+        message("m1", "s1", "Dad is exhausted and overwhelmed.", "2026-12-01T09:00:00Z"),
+        message("m2", "s2", "Mum feels lonely and scared.", "2026-12-03T09:00:00Z"),
+    ])
+    assert result["themes"] == []
+
+
+def test_past_tense_and_hypothetical_language_do_not_establish_current_theme():
+    result = summarize_repeated_caregiver_themes([
+        message("m1", "s1", "I was exhausted last year.", "2026-12-01T09:00:00Z"),
+        message("m2", "s2", "I used to feel lonely.", "2026-12-03T09:00:00Z"),
+        message("m3", "s3", "I might be overwhelmed if things get worse.", "2026-12-04T09:00:00Z"),
+    ])
+    assert result["themes"] == []
+
+
+def test_repeated_explicit_reports_include_time_span_without_claiming_continuity():
+    result = summarize_repeated_caregiver_themes([
+        message("m1", "s1", "I'm exhausted from caring for Mum.", "2026-12-01T09:00:00Z"),
+        message("m2", "s2", "I am exhausted again.", "2026-12-11T09:00:00Z"),
+    ])
+    theme = result["themes"][0]
+    assert theme["reported_span_days"] == 10
+    assert theme["first_reported_at"] == "2026-12-01T09:00:00Z"
+    assert theme["latest_reported_at"] == "2026-12-11T09:00:00Z"
+    assert "does not establish a continuous or current state" in theme["interpretation_limit"]
+
+
+def test_unparseable_or_timezone_naive_dates_do_not_create_fake_span():
+    result = summarize_repeated_caregiver_themes([
+        message("m1", "s1", "I'm exhausted.", "2026-12-01T09:00:00"),
+        message("m2", "s2", "I'm exhausted again.", "date unknown"),
+    ])
+    assert result["themes"][0]["reported_span_days"] is None
