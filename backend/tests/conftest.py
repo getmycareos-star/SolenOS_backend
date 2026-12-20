@@ -225,6 +225,7 @@ def create_cuaf_authorized_assertion():
         person_id,
         caregiver_id,
         field,
+        assertion_id=None,
         asserted_value,
         source_label,
         source_text=None,
@@ -337,6 +338,8 @@ def create_cuaf_authorized_assertion():
             source_context=source_context,
             assertion_status=assertion_status,
         )
+        if assertion_id is not None:
+            assertion.id = str(assertion_id)
         if recorded_at is not None:
             assertion.recorded_at = recorded_at
         db.flush()
