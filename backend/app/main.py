@@ -645,6 +645,7 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
 
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
+    upload_capability_used = False
     with SessionLocal() as db:
         session = (
             db.query(AnonymousSession)
@@ -727,7 +728,7 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
                         content={"detail": exc.detail},
                     )
                 upload_capability.consumed_at = now
-                db.commit()
+                upload_capability_used = True
                 authentication_source = "upload_capability"
 
         if session is None:
@@ -759,6 +760,10 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
                 status_code=403,
                 content={"detail": "This caregiver no longer has access to this care record."},
             )
+        if upload_capability_used:
+            # Commit the one-time consumption only after the active membership
+            # has been re-read under the same tenant GUC transaction.
+            db.commit()
         access_scope = getattr(access_grant, "access_scope", "full_record") or "full_record"
         if access_scope == "documents_only":
             path = request.url.path
