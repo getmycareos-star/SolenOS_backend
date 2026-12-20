@@ -5,6 +5,7 @@ import json
 from app.api.collaboration import (
     _build_companion_conversation_context_line,
     _context_query_with_history,
+    _companion_conversation_retrieval_query,
     _context_record_refs,
     _humanize_model_context_line,
 )
@@ -142,3 +143,20 @@ def test_relevant_cross_session_messages_are_ranked_before_recent_filler():
     assert "old-high-relevance" in selected
     assert "middle-relevance" in selected
     assert "weak-relevance" not in selected
+
+def test_vague_follow_up_uses_prior_caregiver_topic_for_cross_session_search():
+    query = _companion_conversation_retrieval_query(
+        "The same problem is happening again.",
+        "The same problem is happening again.\nEarlier caregiver question about appetite and lunch.",
+    )
+
+    assert query is not None
+    assert "appetite" in query
+    assert "lunch" in query
+
+
+def test_vague_follow_up_without_prior_topic_keeps_unfiltered_retrieval():
+    assert _companion_conversation_retrieval_query(
+        "The same problem is happening again.",
+        "The same problem is happening again.",
+    ) is None
