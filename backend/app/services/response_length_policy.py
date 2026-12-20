@@ -428,12 +428,12 @@ def resolve_companion_response_strategy(
             else "standard"
         )
 
-    reduced_load = (
+    reduced_load = bool(not critical and (
         adaptation.get("interaction_mode") == "reduced_load"
         or preferences.get("interaction_density") == "reduced"
         or capacity.get("capacity") in {"limited", "very_limited"}
         or current_low_capacity
-    )
+    ))
     adjusted = policy
     if not critical and policy.max_words is not None:
         if selected_length == "short":
@@ -467,12 +467,13 @@ def resolve_companion_response_strategy(
 
     max_questions = 0 if critical or pause else max(0, min(int(question_budget), 1))
     max_sentences = (
+        None if critical else
         max(1, min(int(sentence_limit), 2))
         if isinstance(sentence_limit, int) and not isinstance(sentence_limit, bool)
         else 2 if current_low_capacity else None
     )
-    max_list_items = 0 if pause else 2 if reduced_load else 5
-    max_optional_steps = 0 if pause else 1 if reduced_load else 2
+    max_list_items = None if critical else 0 if pause else 2 if reduced_load else 5
+    max_optional_steps = None if critical else 0 if pause else 1 if reduced_load else 2
     information_need = adaptation.get("offer_explanation_when_information_need_reported") is True
     practical_support_relevant = adaptation.get("consider_optional_practical_support") is True
     return {
@@ -484,18 +485,18 @@ def resolve_companion_response_strategy(
         "max_sentences": max_sentences,
         "max_list_items": max_list_items,
         "max_optional_steps": max_optional_steps,
-        "no_forced_workflow": bool(
+        "no_forced_workflow": bool(not critical and (
             pause or current_low_capacity or reduced_load
             or mode in {"listen", "acknowledge_positive"}
             or "fear_or_uncertainty" in signals
-        ),
-        "acknowledge_specific_expression_first": bool(signals & {
+        )),
+        "acknowledge_specific_expression_first": bool(not critical and signals & {
             "grief", "self_blame", "loneliness", "anger", "distress", "positive_moment", "low_capacity",
         }),
         "explain_known_unknown_before_next_steps": bool(
-            information_need or "fear_or_uncertainty" in signals
+            not critical and (information_need or "fear_or_uncertainty" in signals)
         ),
-        "consider_optional_practical_support": practical_support_relevant,
+        "consider_optional_practical_support": bool(not critical and practical_support_relevant),
         "continuity_repair_before_reasking": mode == "continuity_repair",
         "correction_must_not_claim_lcr_change": mode == "correction",
         "positive_moment_must_not_imply_recovery": mode == "acknowledge_positive",
@@ -552,13 +553,17 @@ def render_companion_response_strategy(strategy: dict | None) -> str:
     instructions = [
         f"Interaction mode: {strategy.get('mode', 'answer')}.",
         f"Ask no more than {strategy.get('max_questions', 1)} question(s).",
-        (
-            f"Use no more than {strategy['max_sentences']} sentences."
-            if isinstance(strategy.get("max_sentences"), int) else ""
-        ),
-        f"Use no more than {strategy.get('max_list_items', 5)} list items.",
-        f"Offer no more than {strategy.get('max_optional_steps', 2)} optional next step(s).",
     ]
+    if strategy.get("critical_safety_budget_immutable"):
+        instructions.append(
+            "Critical safety takes precedence over every presentation preference; do not omit necessary safety information, direct actions, or escalation guidance."
+        )
+    if isinstance(strategy.get("max_sentences"), int):
+        instructions.append(f"Use no more than {strategy['max_sentences']} sentences.")
+    if isinstance(strategy.get("max_list_items"), int):
+        instructions.append(f"Use no more than {strategy['max_list_items']} list items.")
+    if isinstance(strategy.get("max_optional_steps"), int):
+        instructions.append(f"Offer no more than {strategy['max_optional_steps']} optional next step(s).")
     if strategy.get("acknowledge_specific_expression_first"):
         instructions.append("Acknowledge the caregiver's specific expressed concern before advice; never invent feelings.")
     if strategy.get("explain_known_unknown_before_next_steps"):
