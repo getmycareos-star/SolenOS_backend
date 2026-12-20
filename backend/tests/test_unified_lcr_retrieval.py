@@ -5241,3 +5241,37 @@ def test_postgres_full_text_dialogue_search_matches_inflected_care_language():
         assert result["search_mode"] == "postgres_full_text"
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
+
+def test_postgres_full_text_dialogue_search_expands_appetite_to_meal_language():
+    engine, connection, schema = _postgres_conversation_db()
+    try:
+        with Session(bind=connection) as db:
+            db.add(Person(id="appetite-fts-person", name="Care recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id="appetite-fts-caregiver", name="Caregiver", relationship="family",
+                person_id="appetite-fts-person",
+            ))
+            db.flush()
+            session = ConversationSession(
+                id="appetite-fts-session", person_id="appetite-fts-person",
+                caregiver_id="appetite-fts-caregiver", status="archived",
+            )
+            db.add(session)
+            db.flush()
+            db.add(ConversationMessage(
+                id="appetite-lunch-message", session_id=session.id, role="user",
+                content="She barely touched lunch and left most of breakfast.",
+                evidence_ids_json="[]",
+            ))
+            db.commit()
+            result = _conversation_context(
+                db, person_id="appetite-fts-person",
+                caregiver_id="appetite-fts-caregiver", query="appetite", limit=8,
+            )
+        assert "appetite-lunch-message" in {
+            item["id"] for item in result["caregiver_items"]
+        }
+        assert result["search_mode"] == "postgres_full_text"
+    finally:
+        _close_postgres_conversation_db(engine, connection, schema)
