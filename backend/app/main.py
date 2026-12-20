@@ -654,10 +654,16 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
             .first()
         )
         if session is None:
+            headers = {"WWW-Authenticate": "Bearer"}
+            if authentication_source == "cookie":
+                # Distinguish an absent cookie (first visit) from a stale or
+                # revoked HttpOnly cookie. The browser must not silently
+                # create a replacement care record after credential failure.
+                headers["X-SolenOS-Session-State"] = "invalid"
             return JSONResponse(
                 status_code=401,
                 content={"detail": "Anonymous session is invalid or expired"},
-                headers={"WWW-Authenticate": "Bearer"},
+                headers=headers,
             )
         scoped_person_id = session.person_id
         scoped_caregiver_id = session.caregiver_id
