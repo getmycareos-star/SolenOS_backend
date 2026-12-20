@@ -12493,6 +12493,8 @@ async def companion_message(
             "When timezone_status is configured, use only the supplied greeting_period for a time-based greeting; do not state the exact clock time or timezone unless asked. "
             "Use date_format for display only and never rewrite source timestamps. "
             "Caregiver capacity and wellbeing fields are voluntary self-reports, not clinical findings or objective measurements. "
+            "The caregiver_understanding projection keeps structured capacity reports, coordination records, and selected preferences as separate evidence channels; do not combine them into a wellbeing score or diagnosis. "
+            "Use historical dialogue patterns only as historical context when directly relevant; they do not establish current emotion or capacity. "
             "Never diagnose burnout, depression, anxiety, or mental illness; never infer emotional state from product activity. "
             "Use these reports only to reduce unnecessary interaction load, offer relevant explanation when the caregiver reports uncertainty, and suggest practical support or respite without pressure. "
             "Do not copy private caregiver wellbeing disclosures into the care recipient's LCR, family handoffs, or summaries for other people unless the caregiver explicitly asks to share them. "
