@@ -1833,6 +1833,8 @@ def test_trajectory_direction_requires_explicit_wording_on_multiple_event_days()
 
     improvement = project("Mum is getting better.", "She is improving.")
     assert improvement["direction"] == "explicitly_reported_improvement"
+    reported_improvement = project("Mum has shown some improvement.", "She has improved.")
+    assert reported_improvement["direction"] == "explicitly_reported_improvement"
 
     mixed = project("Mum is getting worse.", "She is getting better.")
     assert mixed["direction"] == "mixed_or_uncertain"
@@ -1857,8 +1859,10 @@ def test_trajectory_direction_requires_explicit_wording_on_multiple_event_days()
         "There is no evidence of worsening.",
         "She is not fully recovered.",
         "There is little improvement.",
+        "She has shown no improvement.",
+        "There is not much improvement.",
         "She has not yet improved.",
-        "She is not back to her usual self.",
+        "She is not back to normal.",
     ):
         candidate = project(phrase, "Her appetite was recorded today.")
         assert candidate["direction"] == "not_established", phrase
