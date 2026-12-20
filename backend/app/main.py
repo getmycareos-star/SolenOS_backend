@@ -70,6 +70,7 @@ from app.api.open_loops import router as open_loops_router, open_loop_maintenanc
 from app.api.task_context_expectations import router as task_context_expectations_router
 from app.request_metrics import RequestMetricsMiddleware
 from app.models.anonymous_session import AnonymousSession
+from app.models.session_upload_capability import SessionUploadCapability
 from app.models.capture_analysis import CaptureAnalysis as CaptureAnalysisModel
 from app.models.interaction_session import InteractionSession
 from app.models.care import Person, Caregiver, Evidence, CareEvent
@@ -662,13 +663,23 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
             # Large multipart uploads bypass the Netlify 8 MiB proxy buffer.
             # Their short-lived capability is one-use and valid only for this
             # exact route; it is not a general SolenOS session credential.
-            session = db.query(AnonymousSession).filter(
-                AnonymousSession.upload_capability_hash == token_hash,
-                AnonymousSession.upload_capability_expires_at > now,
-                AnonymousSession.upload_capability_consumed_at.is_(None),
-                AnonymousSession.revoked_at.is_(None),
-                AnonymousSession.expires_at > now,
+            upload_capability = db.query(SessionUploadCapability).filter(
+                SessionUploadCapability.token_hash == token_hash,
+                SessionUploadCapability.expires_at > now,
+                SessionUploadCapability.consumed_at.is_(None),
             ).with_for_update().first()
+            if upload_capability is not None:
+                session = db.query(AnonymousSession).filter(
+                    AnonymousSession.id == upload_capability.session_id,
+                    AnonymousSession.revoked_at.is_(None),
+                    AnonymousSession.expires_at > now,
+                ).with_for_update().first()
+                if (
+                    session is None
+                    or str(session.person_id) != str(upload_capability.person_id)
+                    or str(session.caregiver_id) != str(upload_capability.caregiver_id)
+                ):
+                    session = None
             if session is not None:
                 upload_grant = db.query(CaregiverAccessGrant).filter(
                     CaregiverAccessGrant.person_id == session.person_id,
@@ -699,7 +710,7 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
                         status_code=exc.status_code,
                         content={"detail": exc.detail},
                     )
-                session.upload_capability_consumed_at = now
+                upload_capability.consumed_at = now
                 db.commit()
                 authentication_source = "upload_capability"
 
