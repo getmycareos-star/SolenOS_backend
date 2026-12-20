@@ -1624,6 +1624,17 @@ def test_appointment_preparation_brief_includes_person_scoped_extracted_document
             size_bytes=len(original_bytes),
             sha256=original_sha256,
         ))
+        db.add(CareEvent(
+            id="appointment-prep-document-linked-event",
+            person_id=owner["person"]["id"],
+            event_type="observation",
+            status="recorded",
+            occurred_at=datetime.now(timezone.utc),
+            title="Document-linked care event",
+            description="A source document was attached to this care event.",
+            evidence_ids=[evidence.id],
+            created_by_caregiver_id=owner["caregiver"]["id"],
+        ))
         db.add(CaptureAnalysis(
             id="appointment-prep-extraction",
             person_id=owner["person"]["id"],
@@ -1654,6 +1665,26 @@ def test_appointment_preparation_brief_includes_person_scoped_extracted_document
     assert body["documents"][0]["source_evidence_id"] == "appointment-prep-document"
     assert "follow-up requested in two weeks" in body["documents"][0]["extracted_text"]
     assert body["documents"][0]["interpretation_limit"].startswith("Extracted document text is source material")
+
+    # A caregiver may retain view_lcr while lacking view_documents. The
+    # appointment brief must then withhold both extracted text and the
+    # document source passage linked from an otherwise visible care event.
+    with TestSessionLocal() as db:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=owner["person"]["id"],
+            caregiver_id=owner["caregiver"]["id"],
+        ).one()
+        grant.permissions = ["view_lcr", "add_evidence", "correct_records"]
+        db.commit()
+    restricted_response = test_client.get(
+        "/api/v1/appointment-workspaces/preparation-brief",
+        headers=headers,
+    )
+    assert restricted_response.status_code == 200, restricted_response.text
+    restricted_body = restricted_response.json()
+    assert restricted_body["documents"] == []
+    assert "Discharge summary: follow-up requested in two weeks." not in restricted_response.text
+    assert "appointment-prep-extraction" not in restricted_response.text
 
     other_headers = {"Authorization": f"Bearer {other['access_token']}"}
     private_response = test_client.get(
