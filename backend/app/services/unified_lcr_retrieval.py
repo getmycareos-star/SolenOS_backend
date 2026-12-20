@@ -376,6 +376,7 @@ def _conversation_context(
             "status": "not_requested",
             "caregiver_status": "not_requested",
             "search_mode": "not_requested",
+            "retrieval_strategy": "not_requested",
             "items": [],
             "returned_count": 0,
             "caregiver_items": [],
@@ -547,6 +548,11 @@ def _conversation_context(
         "has_more": candidate_count > len(items),
         "limit": bounded_limit,
         "search_mode": search_mode,
+        "retrieval_strategy": (
+            "indexed_full_text_relevance" if terms
+            else "bounded_temporal_window" if temporal_window
+            else "bounded_recent_window"
+        ),
         "interpretation_limit": (
             "Prior Companion dialogue is conversational context only. It is not "
             "a verified care event, accepted LCR assertion, or independent evidence."
