@@ -17,7 +17,7 @@ from app.models.care_continuity import CareStateRevision, CareRecordRelationship
 from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.services.lcr_context import build_lcr_context
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "")
+DATABASE_URL = os.environ.get("TEST_POSTGRES_URL") or os.environ.get("DATABASE_URL", "")
 def _is_local_disposable_postgres(url: str) -> bool:
     try:
         return make_url(url).host in {"localhost", "127.0.0.1", "::1"}
