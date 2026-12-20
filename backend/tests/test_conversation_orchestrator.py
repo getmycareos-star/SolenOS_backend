@@ -872,6 +872,10 @@ def test_session_dialogue_loader_persists_expiry_before_returning_pending_questi
 
 def test_mixed_caregiver_signals_resolve_to_a_bounded_provider_neutral_interaction_policy():
     from app.services.conversation_dialogue_manager import build_dialogue_policy_envelope
+    from app.services.companion_phase4 import (
+        is_vague_longitudinal_recall_request,
+        phase4_intent_requires_historical_scan,
+    )
 
     cases = [
         (
@@ -915,6 +919,9 @@ def test_mixed_caregiver_signals_resolve_to_a_bounded_provider_neutral_interacti
         assert intent.interaction_history_retrieval_required is retrieve, message
         assert intent.interaction_do_not_force_workflow is no_workflow, message
         assert intent.interaction_critical_safety is (mode == "emergency"), message
+        if retrieve:
+            assert is_vague_longitudinal_recall_request(message), message
+            assert phase4_intent_requires_historical_scan(message), message
 
         decision = decide_dialogue(
             intent, evidence_count=0, retrieval_complete=False,

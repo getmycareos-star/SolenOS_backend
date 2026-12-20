@@ -136,13 +136,18 @@ _VAGUE_LONGITUDINAL_RECALL_PATTERN = re.compile(
     r"(?: is happening| has returned| happened)? again|"
     r"back to (?:the )?(?:same|usual|previous) (?:problem|issue|situation)|"
     r"(?:has|have) (?:it|this|that) happened again|"
-    r"similar to (?:last|the previous) time)\b",
+    r"similar to (?:last|the previous) time|"
+    r"you keep asking|i already told you|i've already told you|"
+    r"i have already told you|you forgot what i told you|"
+    r"why do i have to repeat|i said this already|"
+    r"please use (?:the information|what) i already (?:gave you|told you)|"
+    r"something feels different|something is wrong|i don't know what's happening)\b",
     re.I,
 )
 
 
 def is_vague_longitudinal_recall_request(question: str) -> bool:
-    """Detect recurrence language that cannot reliably retrieve its topic lexically."""
+    """Detect recurrence and continuity language requiring broader historical context."""
     return bool(_VAGUE_LONGITUDINAL_RECALL_PATTERN.search(str(question or "")))
 
 
@@ -169,6 +174,7 @@ def phase4_intent_requires_historical_scan(question: str) -> bool:
     """Phase 4 questions require a history scan, not a recency-only projection."""
     return (
         is_care_update_message(question)
+        or is_vague_longitudinal_recall_request(question)
         or classify_companion_question_intent(question) in _PHASE4_HISTORICAL_INTENTS
     )
 
