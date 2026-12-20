@@ -4292,6 +4292,8 @@ def _humanize_model_context_line(line: str) -> str:
         )
         rendered = [header]
         archive_coverage = record.get("archive_coverage") if isinstance(record.get("archive_coverage"), dict) else {}
+        prompt_coverage = record.get("coverage") if isinstance(record.get("coverage"), dict) else {}
+        prompt_selection_truncated = prompt_coverage.get("selection_truncated") is True
         if (
             archive_coverage.get("has_more")
             or archive_coverage.get("caregiver_has_more")
@@ -4305,6 +4307,10 @@ def _humanize_model_context_line(line: str) -> str:
         elif archive_coverage.get("complete") is True:
             rendered.append(
                 "The matching caregiver-dialogue search was fully retrieved, but only the selected excerpts below fit this response context."
+            )
+        elif prompt_selection_truncated:
+            rendered.append(
+                "Only selected caregiver-dialogue excerpts fit this response context; do not infer absence from an unshown message."
             )
         for item in messages[:MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES]:
             if not isinstance(item, dict):
