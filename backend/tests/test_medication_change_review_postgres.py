@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_postgres_professional_confirmation_supersedes_old_medication_status_with_audit(monkeypatch):
+def test_postgres_professional_confirmation_supersedes_old_medication_status_with_audit(monkeypatch, create_cuaf_authorized_assertion):
     database_url = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     engine = create_engine(database_url, pool_pre_ping=True)
     test_session_local = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -78,8 +78,10 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                 )
                 db.add(evidence)
                 db.flush()
-                name_claim = CareAssertion(
+                name_claim = create_cuaf_authorized_assertion(
+                    db,
                     person_id=person_id,
+                    caregiver_id=caregiver_id,
                     subject_type="medication",
                     subject_id=medication_id,
                     field="medication_name",
@@ -89,14 +91,13 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                     source_text="Synthetic medicine name fixture",
                     evidence_ids=[evidence.id],
                     review_after_days=30,
-                    epistemic_state="reported",
                     assertion_status="accepted",
                     recorded_at=now,
-                    created_by_caregiver_id=caregiver_id,
-                    updated_by_caregiver_id=caregiver_id,
                 )
-                dose_claim = CareAssertion(
+                dose_claim = create_cuaf_authorized_assertion(
+                    db,
                     person_id=person_id,
+                    caregiver_id=caregiver_id,
                     subject_type="medication",
                     subject_id=medication_id,
                     field="dose",
@@ -105,14 +106,13 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                     source_text="Synthetic existing dose fixture",
                     evidence_ids=[evidence.id],
                     review_after_days=30,
-                    epistemic_state="reported",
                     assertion_status="accepted",
                     recorded_at=now,
-                    created_by_caregiver_id=caregiver_id,
-                    updated_by_caregiver_id=caregiver_id,
                 )
-                status_claim = CareAssertion(
+                status_claim = create_cuaf_authorized_assertion(
+                    db,
                     person_id=person_id,
+                    caregiver_id=caregiver_id,
                     subject_type="medication",
                     subject_id=medication_id,
                     field="medication_status",
@@ -122,14 +122,9 @@ def test_postgres_professional_confirmation_supersedes_old_medication_status_wit
                     source_text="Synthetic active medication status fixture",
                     evidence_ids=[evidence.id],
                     review_after_days=30,
-                    epistemic_state="reported",
                     assertion_status="accepted",
                     recorded_at=now,
-                    created_by_caregiver_id=caregiver_id,
-                    updated_by_caregiver_id=caregiver_id,
                 )
-                db.add_all([name_claim, status_claim, dose_claim])
-                db.flush()
                 question = OpenQuestion(
                     person_id=person_id,
                     question="Confirm the current instructions for this medicine with the prescriber or pharmacist.",
