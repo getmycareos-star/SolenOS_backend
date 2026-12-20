@@ -168,16 +168,18 @@ def _bind_request_rls_identity(db, request: Request) -> None:
     """
     if db.get_bind().dialect.name != "postgresql":
         return
-    authorization = (request.headers.get("authorization", "") if request is not None else "")
-    scheme, _, raw_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not raw_token.strip():
+    from app.core.session_cookies import cookie_request_origin_is_valid, request_session_token
+    raw_token, authentication_source = request_session_token(request)
+    if raw_token is None:
+        return
+    if authentication_source == "cookie" and not cookie_request_origin_is_valid(request):
         return
     import hashlib
     from datetime import datetime, timezone
     from app.models.anonymous_session import AnonymousSession
     from app.models.caregiver_access import CaregiverAccessGrant
 
-    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
     session = (
         db.query(AnonymousSession)
