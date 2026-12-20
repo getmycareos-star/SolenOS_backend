@@ -171,7 +171,9 @@
         "backend/tests/test_companion_response_contract.py::test_companion_enforces_pause_strategy_before_saving_reply",
         "backend/tests/test_response_length_policy.py::test_critical_safety_overrides_simultaneous_pause_and_low_capacity_presentation_limits",
         "backend/tests/test_companion_response_contract.py::test_companion_enforces_low_capacity_sentence_budget_before_saving_reply",
-        "backend/tests/test_companion_response_contract.py::test_companion_emergency_precedence_overrides_pause_and_overwhelm"
+        "backend/tests/test_companion_response_contract.py::test_companion_emergency_precedence_overrides_pause_and_overwhelm",
+        "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write",
+        "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_write"
       ],
       "contract_ids": [
         "QG-ADAPTATION-001",

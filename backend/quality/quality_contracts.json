@@ -547,7 +547,8 @@
         "pause_response_strategy_is_enforced_through_live_companion_route",
         "critical_safety_overrides_reduced_load_presentation_constraints",
         "low_capacity_sentence_budget_is_enforced_through_live_companion_route",
-        "critical_safety_precedence_is_preserved_for_mixed_pause_and_overwhelm"
+        "critical_safety_precedence_is_preserved_for_mixed_pause_and_overwhelm",
+        "provider_neutral_response_strategy_reaches_openai_and_anthropic"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -1042,6 +1043,10 @@
         ],
         "critical_safety_precedence_is_preserved_for_mixed_pause_and_overwhelm": [
           "backend/tests/test_companion_response_contract.py::test_companion_emergency_precedence_overrides_pause_and_overwhelm"
+        ],
+        "provider_neutral_response_strategy_reaches_openai_and_anthropic": [
+          "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_openai_without_qwen_configuration_or_lcr_write",
+          "backend/tests/test_companion_conversation_postgres.py::test_companion_can_substitute_anthropic_without_qwen_configuration_or_lcr_write"
         ]
       },
       "uncovered_failure_modes": []

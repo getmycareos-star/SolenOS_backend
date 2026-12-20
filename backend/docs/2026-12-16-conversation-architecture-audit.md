@@ -257,3 +257,8 @@ A second endpoint-level regression now proves that a three-sentence generated re
 ### Mixed emergency / pause / overwhelm route regression — 2026-12-20
 
 A route-level regression now verifies that an explicit life-threatening emergency takes precedence when the same turn also contains caregiver overwhelm and a request to pause. The Companion must use its deterministic emergency response, make no model-inference call, and avoid writing the conversation to the LCR. This prevents pause or reduced-load presentation policy from suppressing emergency escalation.
+
+
+### Provider-neutral response strategy verification — 2026-12-20
+
+The existing provider-substitution integration tests for OpenAI and Anthropic now assert that the same backend-resolved response strategy reaches each provider's system prompt. They also assert the policy remains response metadata—not care evidence—and retain the existing no-Qwen-dependency and no-LCR-write checks. This proves prompt delivery across these provider adapters in the test harness; it does not prove live model adherence or behavioural parity.
