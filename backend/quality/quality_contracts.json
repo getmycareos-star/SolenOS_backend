@@ -527,7 +527,8 @@
         "broad_unanchored_dialogue_recall_preserves_timeline_spread",
         "unknown_dialogue_coverage_is_not_misreported_as_partial",
         "prompt_excerpt_budget_omissions_are_disclosed_without_false_archive_failure",
-        "mixed_signal_interaction_strategy"
+        "mixed_signal_interaction_strategy",
+        "dialogue_archive_coverage_survives_compacted_retrieval_receipt"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -613,7 +614,8 @@
         "backend/tests/test_conversation_context_compiler.py::test_context_compiler_skips_oversized_candidate_and_keeps_later_fitting_evidence",
         "backend/tests/test_companion_conversation_memory.py::test_broad_dialogue_recall_spreads_unanchored_messages_across_time",
         "backend/tests/test_companion_conversation_memory.py::test_prompt_excerpt_truncation_is_disclosed_without_inventing_archive_status",
-        "backend/tests/test_conversation_orchestrator.py::test_mixed_caregiver_signals_resolve_to_a_bounded_provider_neutral_interaction_policy"
+        "backend/tests/test_conversation_orchestrator.py::test_mixed_caregiver_signals_resolve_to_a_bounded_provider_neutral_interaction_policy",
+        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_keeps_dialogue_archive_coverage_when_receipt_is_compacted"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -872,6 +874,9 @@
         ],
         "mixed_signal_interaction_strategy": [
           "backend/tests/test_conversation_orchestrator.py::test_mixed_caregiver_signals_resolve_to_a_bounded_provider_neutral_interaction_policy"
+        ],
+        "dialogue_archive_coverage_survives_compacted_retrieval_receipt": [
+          "backend/tests/test_conversation_context_compiler.py::test_context_compiler_keeps_dialogue_archive_coverage_when_receipt_is_compacted"
         ]
       },
       "uncovered_failure_modes": []
