@@ -199,28 +199,27 @@ def refresh_anonymous_session(request: Request, db: Session = Depends(get_db)):
 def revoke_anonymous_session(request: Request, db: Session = Depends(get_db)):
     """Revoke the current bearer capability without deleting its care record."""
     session_id = getattr(request.state, "anonymous_session_id", None)
+    authorization = request.headers.get("authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(status_code=401, detail="A valid anonymous session is required")
+    presented_token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+
+    # Middleware authentication is only an initial check. Lock and compare
+    # the currently stored digest again so a request authenticated with an
+    # older token cannot revoke a token that was rotated while it waited.
+    query = db.query(AnonymousSession).filter(
+        AnonymousSession.revoked_at.is_(None),
+    )
     if session_id:
-        session = (
-            db.query(AnonymousSession)
-            .filter(AnonymousSession.id == session_id, AnonymousSession.revoked_at.is_(None))
-            .first()
-        )
+        query = query.filter(AnonymousSession.id == session_id)
     else:
-        authorization = request.headers.get("authorization", "")
-        scheme, _, token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not token.strip():
-            raise HTTPException(status_code=401, detail="A valid anonymous session is required")
-        token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
-        session = (
-            db.query(AnonymousSession)
-            .filter(
-                AnonymousSession.token_hash == token_hash,
-                AnonymousSession.revoked_at.is_(None),
-            )
-            .first()
-        )
-    if not session:
-        raise HTTPException(status_code=401, detail="Anonymous session is invalid")
+        query = query.filter(AnonymousSession.token_hash == presented_token_hash)
+    session = query.with_for_update().first()
+    if not session or not secrets.compare_digest(
+        session.token_hash, presented_token_hash
+    ):
+        raise HTTPException(status_code=401, detail="Anonymous session is invalid or has already been refreshed")
     revoked_at = datetime.now(timezone.utc)
     session.revoked_at = revoked_at
     db.add(AuditLogEvent(
