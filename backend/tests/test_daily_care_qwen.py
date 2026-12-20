@@ -14,9 +14,10 @@ import app.api.daily_care_intelligence as daily_qwen
 import app.api.collaboration as collaboration
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
-from app.models.care import CareEvent, Caregiver
+from app.models.care import CareEvent, Caregiver, Evidence
 from app.models.care_continuity import CareAssertion
 from app.models.collaboration import ConversationMessage, ConversationSession
+from app.models.caregiver_access import CaregiverAccessGrant
 
 pytestmark = pytest.mark.session_security
 
@@ -939,3 +940,43 @@ def test_daily_care_currentness_projection_preserves_stale_incomplete_and_uncert
         )
         assert result["currentness_status"] == "uncertain"
         assert result["interpretation_limit"]
+
+
+
+def test_daily_care_history_does_not_disclose_document_evidence_without_document_permission():
+    client = TestClient(app)
+    session = create_session(client, "Document permission recipient")
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=session["person"]["id"],
+            caregiver_id=session["caregiver"]["id"],
+        ).one()
+        # Deliberately retain LCR access while removing document access. This
+        # is a valid least-privilege grant, not the documents-only hard ceiling.
+        grant.permissions = ["view_lcr", "add_evidence", "correct_records"]
+        document = Evidence(
+            person_id=session["person"]["id"],
+            type="document",
+            evidence_kind="uploaded_document",
+            source_text="PRIVATE_DOCUMENT_TEXT_DO_NOT_DISCLOSE_8f2d",
+            uploaded_by_caregiver_id=session["caregiver"]["id"],
+            source_type="document",
+        )
+        db.add(document)
+        db.commit()
+        document_id = str(document.id)
+    finally:
+        db.close()
+
+    response = client.get(
+        "/api/v1/daily-care/intelligence/history",
+        headers={"Authorization": f"Bearer {session['access_token']}"},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    serialized = json.dumps(payload, ensure_ascii=False)
+    assert "PRIVATE_DOCUMENT_TEXT_DO_NOT_DISCLOSE_8f2d" not in serialized
+    assert document_id not in serialized
+    evidence_source = payload["history"]["lcr_context"]["sources"]["evidence"]
+    assert all(item.get("id") != document_id for item in evidence_source.get("items", []))
