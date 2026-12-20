@@ -419,7 +419,7 @@ def test_new_confusion_routes_to_prompt_assessment_but_sudden_confusion_remains_
 
 
 def test_companion_response_strategy_honors_short_and_reduced_interaction_preferences():
-    from app.services.response_length_policy import resolve_companion_response_strategy
+    from app.services.response_length_policy import resolve_companion_response_strategy, response_strategy_violations
 
     base = resolve_response_length_policy("Explain the full care history and timeline.")
     strategy = resolve_companion_response_strategy(
@@ -432,6 +432,11 @@ def test_companion_response_strategy_honors_short_and_reduced_interaction_prefer
     )
     assert strategy["length_policy"].max_words == 110
     assert strategy["max_questions"] == 1
+    assert strategy["max_sentences"] == 2
+    assert response_strategy_violations(
+        "That sounds difficult. You have done a lot. We can keep this simple.",
+        strategy,
+    ) == ["sentence_budget_exceeded"]
     assert strategy["max_list_items"] == 2
     assert strategy["max_optional_steps"] == 1
     assert strategy["no_forced_workflow"] is True
