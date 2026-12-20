@@ -2232,6 +2232,7 @@ def review_document_candidate(
                             person_id,
                             caregiver_id=caregiver_id,
                             limit_per_source=50,
+                            can_view_documents=True,
                         )
                         assertion_items = (
                             projection.get("sources", {}).get("assertions", {}).get("items", [])
@@ -2810,6 +2811,7 @@ def review_document_candidate(
                 person_id,
                 caregiver_id=caregiver_id,
                 limit_per_source=50,
+                can_view_documents=True,
             )
             assertion_items = (
                 projection.get("sources", {}).get("assertions", {}).get("items", [])
