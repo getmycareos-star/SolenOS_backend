@@ -554,7 +554,10 @@ def _conversation_context(
         "caregiver_returned_count": len(caregiver_items),
         "caregiver_candidate_count": caregiver_candidate_count,
         "caregiver_candidate_scan_complete": candidate_scan_complete,
-        "caregiver_has_more": caregiver_candidate_count > len(caregiver_items),
+        "caregiver_has_more": (
+            caregiver_candidate_count > bounded_offset + len(caregiver_items)
+            if terms or temporal_window else len(caregiver_rows) > bounded_limit
+        ),
         "caregiver_limit": bounded_limit,
         "has_more": candidate_count > bounded_offset + len(items) if terms or temporal_window else len(rows) > bounded_limit,
         "offset": bounded_offset,
