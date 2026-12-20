@@ -159,3 +159,39 @@ def test_authentication_exception_classification_is_not_an_operation_permission_
         route["authentication"]["requires_operation_authorization_review"] is True
         for route in inventory["routes"]
     )
+
+
+
+def test_sensitive_action_candidates_are_emitted_without_claiming_business_authority():
+    from scripts.export_registered_routes import _operation_action_candidates
+
+    share = _operation_action_candidates(
+        "POST", "/api/v1/handoffs/{handoff_id}/share",
+        {"operationId": "shareHandoff", "summary": "Share care handoff"},
+    )
+    assert {"create_or_command", "share"} <= set(share["candidates"])
+    assert share["verified_business_action"] is False
+    assert share["manual_handler_review_required"] is True
+
+    binary = _operation_action_candidates(
+        "GET", "/api/v1/documents/{document_id}/download",
+        {"operationId": "downloadDocument", "summary": "Download document"},
+    )
+    assert {"read", "binary_content"} <= set(binary["candidates"])
+    assert binary["verified_business_action"] is False
+
+    export = _operation_action_candidates(
+        "POST", "/api/v1/privacy/requests/{request_id}/fulfil-export",
+        {"operationId": "fulfilPrivacyExport", "summary": "Fulfil privacy export"},
+    )
+    assert {"create_or_command", "export", "review_or_approval", "command_or_transition"} <= set(export["candidates"])
+
+
+def test_full_runtime_inventory_contains_action_review_for_every_route_method():
+    inventory = build_inventory()
+    assert inventory["routes"]
+    for route in inventory["routes"]:
+        review = route["action_review"]
+        assert review["candidates"]
+        assert review["verified_business_action"] is False
+        assert review["manual_handler_review_required"] is True
