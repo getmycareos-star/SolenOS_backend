@@ -13,6 +13,7 @@ import os
 import json
 import logging
 import re
+import uuid
 from datetime import datetime, timezone
 from functools import lru_cache
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -410,6 +411,16 @@ def _caregiver_question_text(question):
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def attach_server_request_correlation_id(request: Request, call_next):
+    """Assign a server-generated correlation ID to every request and response."""
+    request_id = str(uuid.uuid4())
+    request.state.request_id = request_id
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    return response
 
 
 @app.exception_handler(StarletteHTTPException)
