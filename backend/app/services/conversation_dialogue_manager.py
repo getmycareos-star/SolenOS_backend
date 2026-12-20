@@ -205,6 +205,68 @@ def advance_dialogue_state(
     }
 
 
+def load_latest_cross_session_active_topic(
+    db: Any,
+    *,
+    current_session_id: str,
+    person_id: str,
+    caregiver_id: str,
+    now: str | None = None,
+    session_scan_limit: int = 20,
+) -> dict[str, Any] | None:
+    """Resolve a still-active topic pointer from another authorized session.
+
+    This is only a referential-dialogue aid. It reads a caregiver-authored
+    message by its durable pointer, applies the existing 30-day topic expiry,
+    and never copies assistant text or promotes dialogue into the LCR.
+    """
+    from app.models.collaboration import ConversationMessage, ConversationSession
+
+    bounded_session_limit = max(1, min(int(session_scan_limit or 1), 50))
+    sessions = (
+        db.query(ConversationSession)
+        .filter(
+            ConversationSession.person_id == str(person_id),
+            ConversationSession.caregiver_id == str(caregiver_id),
+            ConversationSession.id != str(current_session_id),
+        )
+        .order_by(
+            ConversationSession.updated_at.desc().nullslast(),
+            ConversationSession.created_at.desc(),
+        )
+        .limit(bounded_session_limit)
+        .all()
+    )
+    for prior_session in sessions:
+        state = expire_stale_dialogue_state(
+            load_dialogue_state(prior_session.dialogue_state_json),
+            now=now,
+        )
+        topic_id = state.get("active_topic_message_id")
+        if not topic_id or state.get("active_topic_status") != "active":
+            continue
+        message = (
+            db.query(ConversationMessage)
+            .filter(
+                ConversationMessage.id == str(topic_id),
+                ConversationMessage.session_id == str(prior_session.id),
+                ConversationMessage.role == "user",
+            )
+            .first()
+        )
+        if message is None:
+            continue
+        return {
+            "message": message,
+            "state": state,
+            "source_session_id": str(prior_session.id),
+            "information_status": "conversation_context_only",
+            "is_lcr_assertion": False,
+            "is_care_evidence": False,
+        }
+    return None
+
+
 def load_session_dialogue_state(db: Any, session: Any, *, person_id: str, caregiver_id: str) -> tuple[dict[str, Any], str | None]:
     """Load state and its pending question only inside the authenticated session scope."""
     from app.models.collaboration import ConversationMessage, ConversationSession
