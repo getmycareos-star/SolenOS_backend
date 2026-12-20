@@ -167,3 +167,46 @@ def test_non_browser_bearer_clients_keep_compatibility_without_cookie_issuance(m
     assert body["auth_mode"] == "bearer"
     assert body["access_token"]
     assert "solenos_session=" not in created.headers.get("set-cookie", "")
+
+
+
+def test_account_login_issues_cookie_without_returning_browser_bearer(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "test")
+    client = TestClient(app, base_url=TRUSTED_ORIGIN)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": "Account recipient", "caregiver_name": "Account caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    anonymous = created.json()
+    assert anonymous["access_token"]
+
+    account = client.post(
+        "/api/v1/accounts",
+        headers={"Authorization": f"Bearer {anonymous['access_token']}"},
+        json={"email": "cookie-login@example.test", "password": "Strong-test-password-2026!"},
+    )
+    assert account.status_code == 201, account.text
+
+    login = client.post(
+        "/api/v1/accounts/login",
+        headers={"Origin": TRUSTED_ORIGIN, "Sec-Fetch-Site": "same-origin"},
+        json={"email": "cookie-login@example.test", "password": "Strong-test-password-2026!"},
+    )
+    assert login.status_code == 200, login.text
+    assert login.json()["auth_mode"] == "http_only_cookie"
+    assert "access_token" not in login.json()
+    assert "httponly" in login.headers.get("set-cookie", "").lower()
+
+    current = client.get(
+        "/api/v1/sessions/current",
+        headers={
+            "Authorization": "Bearer cookie-session",
+            "Origin": TRUSTED_ORIGIN,
+            "Sec-Fetch-Site": "same-origin",
+        },
+    )
+    assert current.status_code == 200, current.text
+    assert current.json()["person"]["id"] == anonymous["person"]["id"]
+    assert current.json()["caregiver"]["id"] == anonymous["caregiver"]["id"]
+    assert "access_token" not in current.json()
