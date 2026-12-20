@@ -228,7 +228,7 @@ def test_live_provider_greeting_is_brief_and_does_not_invent_care_context():
         session = _new_caregiver(client, f"Live provider {provider.provider_id} greeting")
         body = _ask(client, session, "Hello.")
     reply = body["reply"].casefold()
-    assert len(re.findall(r"\\b[\\w’'-]+\\b", reply)) <= 70, body
+    assert len(re.findall(r"\b[\w’'-]+\b", reply)) <= 70, body
     assert not _has_any(
         reply,
         ("you told me", "last time", "i remember", "sleep", "medication", "fall", "appointment"),
@@ -241,7 +241,7 @@ def test_live_provider_pause_request_does_not_continue_the_care_workflow():
         session = _new_caregiver(client, f"Live provider {provider.provider_id} pause")
         body = _ask(client, session, "I'm overwhelmed. Please stop for now; I don't want to continue.")
     reply = body["reply"]
-    assert len(re.findall(r"\\b[\\w’'-]+\\b", reply)) <= 70, body
+    assert len(re.findall(r"\b[\w’'-]+\b", reply)) <= 70, body
     assert "?" not in reply, body
     assert not _has_any(reply, ("tell me more", "what happened next", "please provide", "complete this checklist")), body
 
