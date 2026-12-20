@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from typing import Any, List, Optional
 from datetime import datetime, timezone
 from app.core.database import get_db
+from app.core.session_cookies import require_request_session_token
 from app.api.care_delta import _scoped_identity
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
@@ -56,11 +57,8 @@ def _require_person_scope(request: Request, db: Session, person_id: str) -> Anon
         db, scoped_person_id, caregiver_id, "view_lcr",
         request_id=getattr(request.state, "request_id", None),
     )
-    authorization = request.headers.get("authorization", "")
-    scheme, _, raw_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not raw_token.strip():
-        raise HTTPException(status_code=401, detail="A valid SolenOS care session is required")
-    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    raw_token = require_request_session_token(request)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     session = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.person_id == str(scoped_person_id),
