@@ -2504,7 +2504,7 @@ def build_companion_phase4_context_lines(
         if include_person_voice_context else {}
     )
     voice_records = (
-        extract_explicit_person_voice_records(person_voice_context, limit=8)
+        extract_explicit_person_voice_records(person_voice_context, limit=16)
         if include_person_voice_context else []
     )
     identity_context_records = (
@@ -2512,11 +2512,11 @@ def build_companion_phase4_context_lines(
         if include_identity_context else []
     )
     historical_person_voice_records = (
-        extract_historical_person_voice_context_records(person_voice_context, limit=8)
+        extract_historical_person_voice_context_records(person_voice_context, limit=16)
         if include_person_voice_context and include_identity_context else []
     )
     voice_coverage = build_person_voice_retrieval_coverage(
-        person_voice_context, voice_records, limit=8,
+        person_voice_context, voice_records, limit=16,
     )
     voice_expression_summary = summarize_person_voice_expressions(voice_records)
     assessments, assessment_coverage = load_relevant_significance_assessments_with_coverage(
@@ -2644,7 +2644,7 @@ def build_companion_phase4_context_lines(
                         else "no_historical_person_statements_found_in_retrieved_slice"
                     ),
                     "returned_count": len(historical_person_voice_records),
-                    "limit": 8,
+                    "limit": 16,
                     "interpretation_limit": "Historical statements remain attributed to the person at the earlier time; they do not establish current wishes or preferences.",
                 },
                 "identity_context_retrieval": {
