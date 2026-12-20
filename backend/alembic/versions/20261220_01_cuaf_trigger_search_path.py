@@ -9,7 +9,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "20261220_01_cuaf_trigger_search_path"
-down_revision = "20261212_01_cuaf_assertion_database_guard"
+down_revision = "20261220_01_dialogue_search"
 branch_labels = None
 depends_on = None
 
