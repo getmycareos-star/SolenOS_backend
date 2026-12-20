@@ -1295,7 +1295,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 "epistemic_status": row.get("epistemic_status") or row.get("epistemic_state"),
                 "information_status": row.get("information_status") or "source_record",
                 "source_status": row.get("assertion_status") or row.get("evidence_status") or row.get("status"),
-                "confidence": (
+                "confidence": _safe_source_confidence(
                     row.get("confidence") if row.get("confidence") is not None
                     else row.get("confidence_score") if row.get("confidence_score") is not None
                     else row.get("source_confidence")
