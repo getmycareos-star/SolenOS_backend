@@ -33,6 +33,7 @@ from app.services.care_continuity import create_assertion
 from app.services.cuaf import record_caregiver_authored_operation
 from app.services.qwen_gateway import qwen_chat
 from app.services.caregiver_language_boundary import contains_internal_caregiver_language
+from app.services.document_access import document_evidence_predicate
 from app.services.lcr_context import build_lcr_context, _expanded_search_terms
 from app.services.wellbeing_intelligence import build_wellbeing_assessment
 from app.services.response_length_policy import resolve_response_length_policy, response_exceeds_hard_maximum, is_critical_safety_message
@@ -221,20 +222,9 @@ def _history_bundle(
         EvidenceModel.evidence_status.is_(None) | (EvidenceModel.evidence_status != "deleted_by_caregiver"),
     )
     if not can_view_documents:
-        document_conditions = [
-            func.lower(EvidenceModel.type) == "document",
-        ]
-        if hasattr(EvidenceModel, "source_type"):
-            document_conditions.append(
-                func.lower(func.coalesce(EvidenceModel.source_type, "")) == "document"
-            )
-        if hasattr(EvidenceModel, "evidence_kind"):
-            document_conditions.append(
-                func.lower(func.coalesce(EvidenceModel.evidence_kind, "")).in_(
-                    ("uploaded_document", "document_extraction")
-                )
-            )
-        evidence_q = evidence_q.filter(~or_(*document_conditions))
+        evidence_q = evidence_q.filter(
+            ~document_evidence_predicate(EvidenceModel)
+        )
     if query:
         terms = _expanded_search_terms(re.findall(r"[A-Za-z0-9_-]{3,}", query.casefold()))[:24]
         if terms:
