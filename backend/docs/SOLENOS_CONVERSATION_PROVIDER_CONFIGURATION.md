@@ -48,3 +48,23 @@ Do not store provider credentials in source control, client-side settings, conve
 ## Validation boundary
 
 The adapter tests use mocked HTTP transports and do not validate live credentials, model availability, model quality, billing, rate limits, or production latency. Before switching production traffic, run the provider substitution regression suite against a non-production environment with explicit credentials and compare the same caregiver scenarios. Do not deploy or change Railway configuration as part of this document.
+
+## Live provider acceptance
+
+Run the same real Companion interaction corpus against the provider selected by
+`SOLENOS_CONVERSATION_PROVIDER` in an isolated, non-production environment:
+
+```powershell
+$env:SOLENOS_CONVERSATION_PROVIDER = "openai" # or "anthropic" or "qwen"
+$env:SOLENOS_RUN_LIVE_COMPANION_PROVIDER_EVAL = "1"
+python -m pytest backend/live_tests/test_companion_provider_acceptance.py -q -s
+```
+
+The test requires a migrated PostgreSQL database and the selected provider's real
+server-side credentials/model configuration. It calls the authenticated Companion
+HTTP endpoint and asserts against the response actually returned by that provider.
+It does not stub inference, fabricate sample replies, write care facts, or silently
+switch to another provider. Run it separately for each provider to compare the same
+cases. A passing run establishes only the tested provider/model/configuration and
+the tested scenarios; it is not evidence that every provider, prompt, or deployment
+configuration behaves identically.
