@@ -28,6 +28,14 @@ from app.api.collaboration import _caregiver_interaction_guidance
         ("I'm heartbroken today.", "DISTRESS RESPONSE"),
         ("I feel low today.", "DISTRESS RESPONSE"),
     ],
+    ids=[
+        "grief_miss_mum", "grief_miss_mother", "grief_miss_dad", "grief_mourning_identity",
+        "grief_changed_relationship", "guilt_terrible_daughter", "guilt_not_enough",
+        "guilt_cannot_forgive", "loneliness_no_support", "loneliness_not_understood",
+        "loneliness_no_help", "loneliness_unsupported", "positive_good_day",
+        "positive_smile", "positive_enjoyed_breakfast", "anger_family_member",
+        "anger_situation", "distress_frustration", "distress_heartbroken", "distress_low",
+    ],
 )
 def test_emotional_language_variants_activate_specific_response_guidance(message, required_guidance):
     guidance = _caregiver_interaction_guidance(message)
