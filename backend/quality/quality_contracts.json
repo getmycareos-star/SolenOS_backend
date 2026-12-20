@@ -644,7 +644,8 @@
         "backend/tests/test_companion_emotional_language_variants.py::test_emotional_language_variants_activate_specific_response_guidance[anger_situation]",
         "backend/tests/test_companion_emotional_language_variants.py::test_emotional_language_variants_activate_specific_response_guidance[distress_frustration]",
         "backend/tests/test_companion_emotional_language_variants.py::test_emotional_language_variants_activate_specific_response_guidance[distress_heartbroken]",
-        "backend/tests/test_companion_emotional_language_variants.py::test_emotional_language_variants_activate_specific_response_guidance[distress_low]"
+        "backend/tests/test_companion_emotional_language_variants.py::test_emotional_language_variants_activate_specific_response_guidance[distress_low]",
+        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_minimum_budget_handles_oversized_question_and_candidate_together"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -913,7 +914,8 @@
           "backend/tests/test_conversation_context_compiler.py::test_context_compiler_minimum_budget_keeps_truthful_omission_notice"
         ],
         "unbounded_question_cannot_starve_evidence": [
-          "backend/tests/test_conversation_context_compiler.py::test_context_compiler_bounds_extremely_long_question_and_preserves_coverage_state"
+          "backend/tests/test_conversation_context_compiler.py::test_context_compiler_bounds_extremely_long_question_and_preserves_coverage_state",
+          "backend/tests/test_conversation_context_compiler.py::test_context_compiler_minimum_budget_handles_oversized_question_and_candidate_together"
         ],
         "emotional_signal_language_variants": [
           "backend/tests/test_companion_emotional_language_variants.py::test_emotional_language_variants_activate_specific_response_guidance[grief_miss_mum]",

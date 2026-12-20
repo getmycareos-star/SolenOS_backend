@@ -225,3 +225,21 @@ def test_context_compiler_keeps_dialogue_archive_coverage_when_receipt_is_compac
     assert "conversation_history" in result.rendered_text
     assert "archive_page_limit_reached" in result.rendered_text
     assert "archive_has_more" in result.rendered_text
+
+def test_context_compiler_minimum_budget_handles_oversized_question_and_candidate_together():
+    result = compile_conversation_context(
+        caregiver_message="Please explain what happened. " * 2000,
+        retrieval_coverage={
+            "retrieval_completeness": "partial",
+            "missing_required_sources": ["appointments"],
+            "failed_sources": ["documents"],
+            "conversation_history": {"status": "partial", "candidate_count": 1000},
+        },
+        evidence_lines=["OVERSIZED-" + ("evidence " * 500)],
+        max_chars=512,
+    )
+    assert len(result.rendered_text) <= 512
+    assert result.manifest["caregiver_question_truncated"] is True
+    assert result.manifest["all_candidates_omitted"] is True
+    assert "Matching authorized care context was retrieved" in result.rendered_text
+    assert "partial" in result.rendered_text

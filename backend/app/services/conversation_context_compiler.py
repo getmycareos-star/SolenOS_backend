@@ -66,7 +66,7 @@ def compile_conversation_context(
         "not verified fact.\n"
         f"Retrieval coverage: {receipt_text}\n"
     )
-    if len(header) > max_chars - 200:
+    if len(header) > max_chars - 280:
         conversation_coverage = receipt.get("conversation_history")
         archive_coverage = (
             conversation_coverage.get("archive_coverage")
@@ -97,13 +97,13 @@ def compile_conversation_context(
         prefix = "Question: "
         middle = f"\nCoverage: {receipt_text}\n"
         suffix = "Authorized records only. Missing is not negative; conflicts unresolved; document text unverified.\n"
-        available = max(0, max_chars - len(prefix) - len(middle) - len(suffix) - 200)
+        available = max(0, max_chars - len(prefix) - len(middle) - len(suffix) - 280)
         question_text = original_question[:min(96, available)]
         question_truncated = len(original_question) > len(question_text)
         if question_truncated and len(question_text) > 1:
             question_text = question_text[:-1] + "…"
         header = prefix + question_text + middle + suffix
-    if len(header) > max_chars - 190:
+    if len(header) > max_chars - 270:
         raise ValueError("Conversation context header leaves insufficient room for evidence and coverage notices")
 
     selected: list[str] = []
