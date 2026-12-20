@@ -382,71 +382,70 @@ def test_caregiver_correction_approval_binds_both_assertion_rows():
         assert key in payload
 
 
-def test_user_initiated_operation_persists_matching_authorization_source(monkeypatch):
+
+def test_user_initiated_operation_flushes_staged_authorization_before_lookup(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import MagicMock
 
-    import pytest
-    from fastapi import HTTPException
-
     import app.services.cuaf as cuaf
-    from app.models.cuaf import CuafActionProposal, CuafAuthorization
+    from app.models.cuaf import CuafActionProposal, CuafAuthorization, CuafExecutionRecord
 
-    payload = {"capture_id": "synthetic-capture-1"}
-    fingerprint = payload_fingerprint(payload)
     proposal = SimpleNamespace(
         id="proposal-user-initiated",
-        person_id="person-1",
-        caregiver_id="caregiver-1",
-        operation="daily.capture",
-        status="awaiting_approval",
-        expires_at=None,
-        payload=payload,
-        payload_sha256=fingerprint,
-        interaction_id="interaction-1",
+        status="approved",
+        payload_sha256=payload_fingerprint({"capture_id": "synthetic-capture-1"}),
     )
-    proposal_query = MagicMock()
-    proposal_query.populate_existing.return_value = proposal_query
-    proposal_query.with_for_update.return_value = proposal_query
-    proposal_query.first.return_value = proposal
-    previous_authorization_query = MagicMock()
-    previous_authorization_query.order_by.return_value = previous_authorization_query
-    previous_authorization_query.first.return_value = None
+    authorization = SimpleNamespace(
+        id="authorization-user-initiated",
+        decision="approved",
+        authorization_source="user_initiated",
+    )
+    execution = SimpleNamespace(status="verified")
+
+    existing_query = MagicMock()
+    existing_query.with_for_update.return_value = existing_query
+    existing_query.first.return_value = None
+    authorization_query = MagicMock()
+    authorization_query.filter.return_value = authorization_query
+    authorization_query.order_by.return_value = authorization_query
+    authorization_query.first.return_value = authorization
+    execution_query = MagicMock()
+    execution_query.filter.return_value = execution_query
+    execution_query.order_by.return_value = execution_query
+    execution_query.first.return_value = None
 
     db = MagicMock()
     db.info = {}
-    db.query.side_effect = lambda model: (
-        proposal_query if model is CuafActionProposal else previous_authorization_query
-    )
-    monkeypatch.setattr(cuaf, "permit_cuaf_governed_insert", lambda *_args: None)
+
+    def query(model):
+        if model is CuafActionProposal:
+            return existing_query
+        if model is CuafAuthorization:
+            assert db.flush.call_count >= 3
+            return authorization_query
+        if model is CuafExecutionRecord:
+            return execution_query
+        raise AssertionError(f"Unexpected CUAF query model: {model}")
+
+    db.query.side_effect = query
+    monkeypatch.setattr(cuaf, "create_action_proposal", lambda *_args, **_kwargs: proposal)
+    monkeypatch.setattr(cuaf, "execute_approved_action", lambda *_args, **_kwargs: execution)
+    monkeypatch.setattr(cuaf, "_discard_unused_assertion_permit", lambda *_args: None)
     monkeypatch.setattr(cuaf, "audit", lambda *_args, **_kwargs: None)
 
-    authorization = cuaf.decide_action(
+    result = cuaf.record_caregiver_authored_operation(
         db,
-        proposal=proposal,
         person_id="person-1",
         caregiver_id="caregiver-1",
-        decision="approved",
-        approved_payload_sha256=fingerprint,
-        authorization_source="user_initiated",
-        reason="Caregiver submitted the authenticated capture form.",
+        channel="daily_care",
+        intent="record_care_update",
+        operation="daily.capture",
+        source_text="Caregiver recorded a synthetic daily care update.",
+        payload={"capture_id": "synthetic-capture-1"},
+        idempotency_key="daily-capture-user-initiated-1",
+        result={"capture_id": "synthetic-capture-1"},
     )
 
-    assert authorization.authorization_source == "user_initiated"
-    assert authorization.approved_payload_sha256 == fingerprint
-    assert proposal.status == "approved"
-    db.add.assert_called_once_with(authorization)
-    db.flush.assert_called_once()
-
-    proposal.status = "awaiting_approval"
-    with pytest.raises(HTTPException) as raised:
-        cuaf.decide_action(
-            db,
-            proposal=proposal,
-            person_id="person-1",
-            caregiver_id="caregiver-1",
-            decision="approved",
-            approved_payload_sha256=fingerprint,
-            authorization_source="explicit",
-        )
-    assert raised.value.status_code == 403
+    assert result["authorization"] is authorization
+    assert result["execution"] is execution
+    authorization_query.filter.assert_called_once()
