@@ -1820,7 +1820,7 @@ def build_longitudinal_care_context_line(
 
     coverage = historical.get("coverage") if isinstance(historical.get("coverage"), dict) else {}
     evidence = compact_rows(
-        historical.get("evidence"), 6,
+        historical.get("evidence"), 18,
         (
             "record_id", "source_type", "field", "attribute", "content",
             "event_time", "event_day", "event_time_precision", "event_timezone",
