@@ -1334,7 +1334,7 @@ def build_unified_lcr_context(
     source_offsets: dict[str, int] | None = None,
     only_sources: set[str] | None = None,
     event_ids: set[str] | None = None,
-    can_view_documents: bool = True,
+    can_view_documents: bool = False,
     exclude_conversation_session_id: str | None = None,
 ) -> dict[str, Any]:
     """Compose canonical care sources and authorized prior Companion dialogue.
