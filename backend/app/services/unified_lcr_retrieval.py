@@ -28,7 +28,7 @@ from app.services.lcr_context import (
 MAX_CONVERSATION_CONTEXT_ITEMS = 48
 MAX_CONVERSATION_MESSAGE_CHARS = 1600
 MAX_CONVERSATION_SEARCH_CHARS = 12000
-MAX_QUERY_TERMS = 8
+MAX_QUERY_TERMS = 16
 _CONVERSATION_IDENTITY_STOPWORDS = {"mum", "mom", "mother", "dad", "father", "grandma", "grandmother", "grandpa", "grandfather", "she", "he", "they", "person", "recipient", "someone"}
 _TEMPORAL_STOPWORDS = {"last", "past", "this", "week", "month", "year", "today", "yesterday", "days", "day", "since", "before", "after", "between", "and", "on"}
 
