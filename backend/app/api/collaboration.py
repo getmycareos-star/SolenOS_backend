@@ -105,7 +105,10 @@ from app.services.conversation_provider import get_conversation_provider, get_co
 from app.services.conversation_orchestrator import (
     classify_turn_intent, decide_dialogue, has_active_retrieved_conflict, retrieval_is_complete,
 )
-from app.services.conversation_dialogue_manager import build_dialogue_policy_envelope
+from app.services.conversation_dialogue_manager import (
+    build_dialogue_policy_envelope,
+    load_latest_cross_session_active_topic,
+)
 from app.services.conversation_context_compiler import compile_conversation_context
 from app.services.unified_lcr_retrieval import (
     MAX_CONVERSATION_CONTEXT_ITEMS,
@@ -11060,6 +11063,24 @@ async def companion_message(
             ).first()
             if active_topic is not None:
                 prior_messages = [active_topic, *prior_messages[:MAX_COMPANION_PRIOR_QUERY_MESSAGES - 1]]
+        if turn_intent.category == "follow_up" and active_topic is None:
+            # A new Companion session has no local topic pointer. Reuse the
+            # latest still-active topic from another session belonging to this
+            # same caregiver and recipient, subject to the existing 30-day
+            # dialogue expiry policy.
+            prior_session_topic = load_latest_cross_session_active_topic(
+                db,
+                current_session_id=str(session.id),
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+            )
+            if prior_session_topic:
+                active_topic = prior_session_topic.get("message")
+                if active_topic is not None:
+                    prior_messages = [
+                        active_topic,
+                        *prior_messages[:MAX_COMPANION_PRIOR_QUERY_MESSAGES - 1],
+                    ]
         retrieval_query = _context_query_with_history(user_text, prior_messages)
         # Pin the last distinct user topic for referential follow-ups even when
         # it falls outside the ordinary recent-message window. Assistant text
