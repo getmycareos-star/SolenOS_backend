@@ -663,26 +663,28 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
             # Large multipart uploads bypass the Netlify 8 MiB proxy buffer.
             # Their short-lived capability is one-use and valid only for this
             # exact route; it is not a general SolenOS session credential.
-            db.execute(
-                text("SELECT set_config('app.upload_capability_hash', :token_hash, true)"),
-                {"token_hash": token_hash},
-            )
+            if db.get_bind().dialect.name == "postgresql":
+                db.execute(
+                    text("SELECT set_config('app.upload_capability_hash', :token_hash, true)"),
+                    {"token_hash": token_hash},
+                )
             upload_capability = db.query(SessionUploadCapability).filter(
                 SessionUploadCapability.token_hash == token_hash,
                 SessionUploadCapability.expires_at > now,
                 SessionUploadCapability.consumed_at.is_(None),
             ).with_for_update().first()
             if upload_capability is not None:
-                db.execute(
-                    text(
-                        "SELECT set_config('app.current_person_id', :person_id, true), "
-                        "set_config('app.current_caregiver_id', :caregiver_id, true)"
-                    ),
-                    {
-                        "person_id": str(upload_capability.person_id),
-                        "caregiver_id": str(upload_capability.caregiver_id),
-                    },
-                )
+                if db.get_bind().dialect.name == "postgresql":
+                    db.execute(
+                        text(
+                            "SELECT set_config('app.current_person_id', :person_id, true), "
+                            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                        ),
+                        {
+                            "person_id": str(upload_capability.person_id),
+                            "caregiver_id": str(upload_capability.caregiver_id),
+                        },
+                    )
                 session = db.query(AnonymousSession).filter(
                     AnonymousSession.id == upload_capability.session_id,
                     AnonymousSession.revoked_at.is_(None),
