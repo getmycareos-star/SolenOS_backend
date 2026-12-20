@@ -58,6 +58,7 @@ def test_browser_session_is_http_only_rotatable_and_never_returned_in_json(monke
     set_cookie = created.headers.get("set-cookie", "")
     assert "solenos_session=" in set_cookie
     assert "httponly" in set_cookie.lower()
+    assert "secure" in set_cookie.lower()
     assert "samesite=strict" in set_cookie.lower()
 
     original_cookie = client.cookies.get("solenos_session")
