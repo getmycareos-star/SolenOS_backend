@@ -626,3 +626,40 @@ def test_prompt_excerpt_truncation_is_disclosed_without_inventing_archive_status
     rendered = _humanize_model_context_line(line)
     assert "Only selected caregiver-dialogue excerpts fit this response context" in rendered
     assert "Archive coverage is partial" not in rendered
+
+
+def test_prompt_includes_repeated_explicit_caregiver_themes_with_historical_limits():
+    items = [
+        {
+            "id": "capacity-message-1",
+            "session_id": "capacity-session-1",
+            "role": "user",
+            "content": "I am exhausted from caring for Dad.",
+            "recorded_at": "2026-12-01T09:00:00+00:00",
+            "retrieval_score": 20,
+            "matched_query_terms": ["exhausted"],
+            "matched_expansion_terms": [],
+        },
+        {
+            "id": "capacity-message-2",
+            "session_id": "capacity-session-2",
+            "role": "user",
+            "content": "I am exhausted and have no energy.",
+            "recorded_at": "2026-12-03T09:00:00+00:00",
+            "retrieval_score": 10,
+            "matched_query_terms": ["exhausted"],
+            "matched_expansion_terms": [],
+        },
+    ]
+
+    line, count = _build_companion_conversation_context_line(items)
+    payload = json.loads(line[line.index("{"):])
+    record = payload["record"]
+
+    assert count == 2
+    assert record["repeated_explicit_themes"]["status"] == "available"
+    assert record["repeated_explicit_themes"]["themes"][0]["theme"] == "low_capacity"
+    rendered = _humanize_model_context_line(line)
+    assert "Repeated caregiver-stated themes across separate sessions" in rendered
+    assert "not a current emotional assessment" in rendered
+    assert "This does not establish that the caregiver feels this way now." in rendered
