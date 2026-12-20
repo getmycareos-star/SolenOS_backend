@@ -12555,6 +12555,29 @@ async def companion_message(
                     "Keep the response focused, avoid unnecessary tasks, and ask at most one question. "
                     "Do not assume the report is permanent. Preserve urgent safety information."
                 )
+        caregiver_understanding = caregiver_prompt_context.get("caregiver_understanding")
+        caregiver_understanding = caregiver_understanding if isinstance(caregiver_understanding, dict) else {}
+        response_adaptation = caregiver_understanding.get("response_adaptation")
+        response_adaptation = response_adaptation if isinstance(response_adaptation, dict) else {}
+        if not greeting_only and response_adaptation.get("interaction_mode") == "reduced_load":
+            system_prompt += (
+                " CAREGIVER UNDERSTANDING ADAPTATION: Explicit caregiver reports or selected preferences "
+                "support a lower-interaction response. Keep the answer focused, ask no more than one follow-up "
+                "question, and offer no more than one optional next step. Do not turn this into a diagnosis or "
+                "claim the caregiver is unable to cope. Never omit urgent safety information."
+            )
+        if not greeting_only and response_adaptation.get("offer_explanation_when_information_need_reported") is True:
+            system_prompt += (
+                " CAREGIVER UNDERSTANDING ADAPTATION: The caregiver has explicitly reported an information or "
+                "confidence gap. Answer the actual question in plain language, explain one concept at a time, "
+                "and do not mistake uncertainty for incapacity."
+            )
+        if not greeting_only and response_adaptation.get("consider_optional_practical_support") is True:
+            system_prompt += (
+                " CAREGIVER UNDERSTANDING ADAPTATION: A voluntary capacity report indicates that practical "
+                "support may be relevant. Offer at most one optional, concrete support route only when it fits "
+                "the current request. Do not pressure the caregiver or assume the report is permanent."
+            )
         language_names = {"en": "English", "es": "Spanish", "fr": "French"}
         selected_language = language_names[payload.language]
         system_prompt += (
