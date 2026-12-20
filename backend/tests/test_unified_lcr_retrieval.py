@@ -635,7 +635,7 @@ def test_companion_history_is_person_and_caregiver_scoped_and_not_evidence():
             _load_source_schema.cache_clear()
             lcr_context = build_unified_lcr_context(
                 db, "person-a", "caregiver-a",
-                query="sleep handoff", limit_per_source=20, include_all_history=True,
+                query="sleep handoff", limit_per_source=20, include_all_history=True, can_view_documents=True,
             )
 
         assert result["returned_count"] == 2
@@ -1077,10 +1077,10 @@ def test_hybrid_retrieval_includes_all_four_persisted_source_pathways():
             # This is intentionally a new Companion session: retrieval must find
             # the previous session's message through the shared person/caregiver scope.
             context = build_unified_lcr_context(
-                db, "person-a", "caregiver-a", query="sleep", limit_per_source=20,
+                db, "person-a", "caregiver-a", query="sleep", limit_per_source=20, can_view_documents=True,
             )
             temporal_context = build_unified_lcr_context(
-                db, "person-a", "caregiver-a", query="sleep yesterday", limit_per_source=20,
+                db, "person-a", "caregiver-a", query="sleep yesterday", limit_per_source=20, can_view_documents=True,
             )
             journey_context = build_unified_lcr_context(
                 db, "person-a", "caregiver-a", query="Give me the history of sleep",
@@ -1510,8 +1510,8 @@ def test_hybrid_retrieval_four_sources_and_status_gate_on_local_sqlite():
                 "source_record_refs_json": "[]",
             })
         with Session(bind=connection) as db:
-            context = build_unified_lcr_context(db, "person-local", "caregiver-local", query="sleep")
-            yesterday = build_unified_lcr_context(db, "person-local", "caregiver-local", query="sleep yesterday")
+            context = build_unified_lcr_context(db, "person-local", "caregiver-local", query="sleep", can_view_documents=True)
+            yesterday = build_unified_lcr_context(db, "person-local", "caregiver-local", query="sleep yesterday", can_view_documents=True)
         sources = context["sources"]
         assert "daily-event-local" in {row["id"] for row in sources["events"]["items"]}
         assert {row["id"] for row in sources["action_outcomes"]["items"]} == {"action-outcome-local"}
@@ -1865,6 +1865,7 @@ def test_postgres_document_topic_retrieval_returns_verbatim_passage_beyond_previ
                 person.id,
                 caregiver_id=caregiver.id,
                 query="What does the clinic letter say about medication?",
+                can_view_documents=True,
             )
 
         extraction = next(
@@ -2495,18 +2496,21 @@ def test_postgres_lcr_retrieval_keeps_partial_document_pages_and_discloses_gaps(
                 "partial-document-person",
                 caregiver_id="partial-document-caregiver",
                 query="medication",
+                can_view_documents=True,
             )
             uncertainty_context = build_lcr_context(
                 db,
                 "partial-document-person",
                 caregiver_id="partial-document-caregiver",
                 query="What is uncertain or unreadable in the documents?",
+                can_view_documents=True,
             )
             passage_context = build_unified_lcr_context(
                 db,
                 "partial-document-person",
                 "partial-document-caregiver",
                 query="tablet breakfast",
+                can_view_documents=True,
             )
         documents = context["sources"]["document_extractions"]
         assert documents["returned_count"] == 2
