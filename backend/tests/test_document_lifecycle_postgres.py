@@ -19,8 +19,16 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
+def _is_local_disposable_postgres(url: str) -> bool:
+    try:
+        return make_url(url).host in {"localhost", "127.0.0.1", "::1"}
+    except Exception:
+        return False
+
+
 pytestmark = pytest.mark.skipif(
     not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://")),
+    or not _is_local_disposable_postgres(DATABASE_URL),
     reason="requires real PostgreSQL DATABASE_URL",
 )
 
@@ -168,7 +176,8 @@ import uuid
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url, text
 from sqlalchemy.orm import sessionmaker
 from starlette.datastructures import Headers, UploadFile
 from starlette.requests import Request
