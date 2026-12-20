@@ -791,7 +791,11 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
         # Community is shared between caregivers, but each request still requires a
         # valid session. Bind its authorization check to that session rather than
         # trusting a caller-supplied caregiver ID or treating the public feed as anonymous.
-        if path.startswith("/api/v1/accounts") or path.startswith("/api/v1/identity") or path in {"/api/v1/sessions/revoke", "/api/v1/sessions/current"}:
+        if path.startswith("/api/v1/accounts") or path.startswith("/api/v1/identity") or path in {
+            "/api/v1/sessions/revoke",
+            "/api/v1/sessions/current",
+            "/api/v1/sessions/document-upload-capability",
+        }:
             target_person_id = scoped_person_id
         if path.startswith("/api/v1/change/"):
             # Change endpoints validate their own requested person scope using
