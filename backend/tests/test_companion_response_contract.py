@@ -3283,6 +3283,41 @@ def test_companion_revises_overloaded_answer_before_persisting(monkeypatch):
 
 
 
+def test_companion_enforces_pause_strategy_before_saving_reply(monkeypatch):
+    client = setup_client(monkeypatch)
+    outputs = iter([
+        "I hear you. I can make a plan when you're ready.",
+        "I hear you. We can stop here.",
+    ])
+    calls = []
+
+    def fake_qwen(base, model, messages, options=None, audit_context=None):
+        calls.append((messages, options))
+        return next(outputs)
+
+    monkeypatch.setattr(collaboration, "_ollama_url", lambda: ("http://ollama.test", "qwen-test"))
+    monkeypatch.setattr(collaboration, "_ollama_chat", fake_qwen)
+    try:
+        token, person_id, _ = create_session(client)
+        response = client.post(
+            "/api/v1/conversation/message",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"person_id": person_id, "text": "Please stop for now."},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["reply"] == "I hear you. We can stop here."
+        assert response.json()["written_to_lcr"] is False
+        assert len(calls) == 2
+        prompt = calls[0][0][0]["content"]
+        assert "Interaction mode: pause." in prompt
+        assert "Ask no more than 0 question(s)." in prompt
+        assert "Use no more than 2 sentences." in prompt
+        assert "Do not force a checklist, reminder, care workflow, or multi-step plan." in prompt
+        assert "Enforce this response strategy" in calls[1][0][-1]["content"]
+    finally:
+        teardown()
+
+
 def test_companion_repairs_unsupported_care_claim_before_failing_closed(monkeypatch):
     client = setup_client(monkeypatch)
     outputs = iter([
