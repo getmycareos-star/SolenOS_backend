@@ -1892,7 +1892,7 @@ def test_postgres_information_integrity_overview_and_history_are_session_scoped(
         engine.dispose()
 
 
-def test_postgres_information_integrity_propagates_corrections_through_dependency_graph():
+def test_postgres_information_integrity_propagates_corrections_through_dependency_graph(create_cuaf_authorized_assertion):
     """Real PostgreSQL verifies transitive invalidation and alternative support semantics."""
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -1921,16 +1921,21 @@ def test_postgres_information_integrity_propagates_corrections_through_dependenc
                 ("unsupported", "conclusion whose all supports changed", base + timedelta(hours=3)),
             ]
             claims = {
-                key: CareAssertion(
-                    id=f"integrity-{key}-{suffix}", person_id=person_id,
-                    subject_type="person", subject_id=person_id, field=key,
-                    asserted_value=value, source_label="Caregiver report",
-                    assertion_status="accepted", epistemic_state="reported",
-                    created_by_caregiver_id=caregiver_id, recorded_at=recorded_at,
+                key: create_cuaf_authorized_assertion(
+                    db,
+                    person_id=person_id,
+                    caregiver_id=caregiver_id,
+                    assertion_id=f"integrity-{key}-{suffix}",
+                    field=key,
+                    asserted_value=value,
+                    source_label="Caregiver report",
+                    source_text=f"Synthetic source for {value}.",
+                    assertion_status="accepted",
+                    recorded_at=recorded_at,
+                    prevalidated_scope=True,
                 )
                 for key, value, recorded_at in specs
             }
-            db.add_all(claims.values())
             db.flush()
 
             db.add_all([
