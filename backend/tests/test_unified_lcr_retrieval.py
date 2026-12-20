@@ -765,17 +765,31 @@ def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
                 caregiver_id="long-history-caregiver", query="historical observation",
                 limit=96, offset=result["next_offset"],
             )
+            active_session = ConversationSession(
+                id="long-history-active-session", person_id="long-history-person",
+                caregiver_id="long-history-caregiver", status="active",
+            )
+            db.add(active_session)
+            db.flush()
+            db.add(ConversationMessage(
+                id="active-session-history-message", session_id=active_session.id,
+                role="user", content="Caregiver historical observation from the active session",
+                evidence_ids_json="[]",
+            ))
+            db.commit()
             initial_context = build_unified_lcr_context(
                 db, "long-history-person", "long-history-caregiver",
                 query="historical observation",
                 conversation_query=None,
                 include_all_history=True,
                 conversation_limit=96,
+                exclude_conversation_session_id=active_session.id,
             )
             complete_history = _collect_full_lcr_context_pages(
                 db, "long-history-person", "long-history-caregiver",
                 "historical observation", initial_context,
                 conversation_query=None,
+                exclude_conversation_session_id=active_session.id,
                 limit_per_source=96,
                 max_pages=2,
                 can_view_documents=False,
@@ -784,6 +798,7 @@ def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
                 db, "long-history-person", "long-history-caregiver",
                 "historical observation", initial_context,
                 conversation_query="historical observation",
+                exclude_conversation_session_id=active_session.id,
                 limit_per_source=96,
                 max_pages=1,
                 can_view_documents=False,
@@ -794,6 +809,7 @@ def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
                 conversation_query="historical observation",
                 include_recent_conversation_context=True,
                 conversation_limit=96,
+                exclude_conversation_session_id=active_session.id,
             )
             assert _should_fetch_full_lcr_context_pages(
                 recent_relevant_context, care_journey_request=False,
@@ -802,6 +818,7 @@ def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
                 db, "long-history-person", "long-history-caregiver",
                 "historical observation", recent_relevant_context,
                 conversation_query="historical observation",
+                exclude_conversation_session_id=active_session.id,
                 limit_per_source=96,
                 max_pages=2,
                 can_view_documents=False,
@@ -828,6 +845,9 @@ def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
         assert complete_source["has_more"] is False
         assert complete_source["archive_coverage"]["complete"] is True
         assert complete_source["archive_coverage"]["pages_fetched"] == 2
+        assert "active-session-history-message" not in {
+            item["id"] for item in complete_source["items"]
+        }
         partial_source = partial_history["sources"]["companion_conversation"]
         assert partial_source["archive_coverage"]["has_more"] is True
         assert partial_source["archive_coverage"]["complete"] is False
