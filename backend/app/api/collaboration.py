@@ -3873,6 +3873,108 @@ def _filter_context_lines_to_query(query: str, lines: list[str]) -> list[str]:
 
 
 
+def _conversation_memory_excerpt(
+    content: str,
+    matched_terms: list[str],
+    *,
+    max_chars: int = MAX_COMPANION_DIALOGUE_MESSAGE_CHARS,
+) -> str:
+    """Keep the query-bearing portion of a caregiver message when prompt space is tight."""
+    normalized = re.sub(r"\s+", " ", str(content or "")).strip()
+    if len(normalized) <= max_chars:
+        return normalized
+    folded = normalized.casefold()
+    positions = [
+        folded.find(str(term).casefold())
+        for term in matched_terms
+        if isinstance(term, str) and len(term) >= 3 and folded.find(term.casefold()) >= 0
+    ]
+    start = max(0, (min(positions) if positions else 0) - max_chars // 3)
+    end = min(len(normalized), start + max_chars)
+    excerpt = normalized[start:end].strip()
+    if start:
+        excerpt = "…" + excerpt
+    if end < len(normalized):
+        excerpt += "…"
+    return excerpt
+
+
+def _build_companion_conversation_context_line(
+    caregiver_items: list[dict[str, Any]],
+) -> tuple[str | None, int]:
+    """Build one compact, source-attributed memory digest for the model prompt.
+
+    The digest keeps several relevant cross-session caregiver turns together as
+    one independently budgeted context family. It never upgrades dialogue into
+    care evidence, assertions, or source provenance.
+    """
+    ordered = sorted(
+        (
+            item for item in caregiver_items
+            if isinstance(item, dict)
+            and str(item.get("role") or "").casefold() == "user"
+            and isinstance(item.get("content"), str)
+            and item["content"].strip()
+        ),
+        key=lambda item: (
+            int(item.get("retrieval_score") or 0),
+            str(item.get("recorded_at") or ""),
+            str(item.get("id") or ""),
+        ),
+        reverse=True,
+    )
+    header = (
+        "Earlier caregiver dialogue (conversation context only; not care evidence "
+        "or an LCR record):"
+    )
+    selected: list[dict[str, Any]] = []
+    rendered_chars = len(header)
+    for item in ordered[:MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES]:
+        recorded_at = str(item.get("recorded_at") or "")
+        date_label = recorded_at[:10] if recorded_at else "date not recorded"
+        matched_terms = [
+            *list(item.get("matched_query_terms") or []),
+            *list(item.get("matched_expansion_terms") or []),
+        ]
+        excerpt = _conversation_memory_excerpt(
+            item["content"], matched_terms,
+        )
+        rendered_line = f"- {date_label}: {excerpt}"
+        candidate_chars = len(rendered_line) + 1
+        if rendered_chars + candidate_chars > MAX_COMPANION_DIALOGUE_PROMPT_CHARS:
+            continue
+        selected.append({
+            "id": str(item.get("id") or ""),
+            "recorded_at": recorded_at,
+            "prompt_excerpt": excerpt,
+            "retrieval_score": int(item.get("retrieval_score") or 0),
+            "retrieval_reasons": list(item.get("retrieval_reasons") or []),
+            "matched_query_terms": matched_terms[:MAX_QUERY_TERMS] if "MAX_QUERY_TERMS" in globals() else matched_terms[:8],
+            "is_lcr_assertion": False,
+            "is_care_evidence": False,
+        })
+        rendered_chars += candidate_chars
+    if not selected:
+        return None, 0
+    payload = {
+        "source_type": "companion_conversation",
+        "record": {
+            "messages": selected,
+            "is_lcr_assertion": False,
+            "is_care_evidence": False,
+            "interpretation_limit": (
+                "Caregiver dialogue is conversational memory only. It is not "
+                "independent care evidence or an accepted Living Care Record assertion."
+            ),
+        },
+    }
+    return (
+        "Cross-session caregiver dialogue (conversation context only): "
+        + json.dumps(payload, ensure_ascii=False, default=str),
+        len(selected),
+    )
+
+
 def _humanize_model_context_line(line: str) -> str:
     """Render selected source records as bounded prose without exposing internal IDs or JSON schema."""
     brace = (line or "").find("{")
@@ -3898,13 +4000,13 @@ def _humanize_model_context_line(line: str) -> str:
         for item in messages[:MAX_COMPANION_DIALOGUE_PROMPT_MESSAGES]:
             if not isinstance(item, dict):
                 continue
-            content = re.sub(r"\\s+", " ", str(item.get("content") or "")).strip()
+            content = re.sub(r"\s+", " ", str(item.get("prompt_excerpt") or item.get("content") or "")).strip()
             if not content:
                 continue
             recorded_at = str(item.get("recorded_at") or "")
             date_label = recorded_at[:10] if recorded_at else "date not recorded"
             rendered.append(f"- {date_label}: {content[:MAX_COMPANION_DIALOGUE_MESSAGE_CHARS]}")
-        return "\\n".join(rendered) if len(rendered) > 1 else ""
+        return "\n".join(rendered) if len(rendered) > 1 else ""
 
     def _clean_rows(value: Any, allowed: tuple[str, ...], limit: int) -> list[dict[str, Any]]:
         if not isinstance(value, list):
