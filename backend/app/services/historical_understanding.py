@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 import hashlib
 import json
+import math
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
@@ -331,7 +332,7 @@ def _build_personal_baseline_understanding(sources: dict[str, Any]) -> dict[str,
             "window_end": _iso(row.get("window_end")),
             "event_count": row.get("event_count"),
             "frequency_per_period": row.get("frequency_per_period") if stable else None,
-            "confidence": row.get("confidence"),
+            "confidence": _safe_source_confidence(row.get("confidence")),
             "coverage_status": coverage_status,
             "history_completeness": history_completeness,
             "observation_density": row.get("observation_density"),
@@ -929,6 +930,24 @@ def _explicit_direction_for_report(content: str) -> str | None:
         return "improvement"
     if worsening:
         return "worsening"
+    return None
+
+
+def _safe_source_confidence(value: Any) -> int | float | str | None:
+    """Preserve bounded source confidence metadata without emitting non-finite numbers.
+
+    This value is never a clinical probability or a calibrated risk score.
+    Unknown structured objects are omitted rather than stringified into prompts.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            return value if math.isfinite(float(value)) else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+    if isinstance(value, str):
+        return value.strip()[:40] or None
     return None
 
 
