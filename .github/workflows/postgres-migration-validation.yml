@@ -492,7 +492,23 @@ jobs:
               and item.get("column_names") == ["client_turn_id"]
               for item in conversation_turn_indexes
           ), "Companion client_turn_id lookup index is missing"
+          conversation_message_index_names = {
+              item.get("name") for item in conversation_turn_indexes
+          }
+          assert "ix_conversation_messages_content_fts" in conversation_message_index_names, (
+              "Companion cross-session full-text search index is missing"
+          )
+          assert "ix_conversation_messages_session_role_created" in conversation_message_index_names, (
+              "Companion role-scoped conversation history index is missing"
+          )
+          conversation_session_index_names = {
+              item.get("name") for item in inspector.get_indexes("conversation_sessions")
+          }
+          assert "ix_conversation_sessions_person_caregiver" in conversation_session_index_names, (
+              "Companion person/caregiver session-scope index is missing"
+          )
           print("PASS Companion conversation-scoped turn idempotency uniqueness")
+          print("PASS indexed cross-session Companion dialogue retrieval")
           print("PASS normalized clarification-to-claim foreign key")
 
           fks = {
