@@ -419,7 +419,7 @@ app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 @app.middleware("http")
 async def attach_server_request_correlation_id(request: Request, call_next):
     """Assign a server-generated correlation ID to every request and response."""
-    request_id = str(uuid.uuid4())
+    request_id = getattr(request.state, "request_id", None) or str(uuid.uuid4())
     request.state.request_id = request_id
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
@@ -596,6 +596,7 @@ PUBLIC_V1_ENDPOINTS = {
 
 @app.middleware("http")
 async def enforce_scoped_anonymous_session(request: Request, call_next):
+    request.state.request_id = getattr(request.state, "request_id", None) or str(uuid.uuid4())
     path = str(request.scope.get("path") or request.url.path).rstrip("/")
     method = request.method.upper()
     if method == "OPTIONS":
@@ -653,6 +654,55 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
             )
             .first()
         )
+        if session is None and (
+            authentication_source == "bearer"
+            and request.method.upper() == "POST"
+            and request.url.path == "/api/v1/upload"
+        ):
+            # Large multipart uploads bypass the Netlify 8 MiB proxy buffer.
+            # Their short-lived capability is one-use and valid only for this
+            # exact route; it is not a general SolenOS session credential.
+            session = db.query(AnonymousSession).filter(
+                AnonymousSession.upload_capability_hash == token_hash,
+                AnonymousSession.upload_capability_expires_at > now,
+                AnonymousSession.upload_capability_consumed_at.is_(None),
+                AnonymousSession.revoked_at.is_(None),
+                AnonymousSession.expires_at > now,
+            ).with_for_update().first()
+            if session is not None:
+                upload_grant = db.query(CaregiverAccessGrant).filter(
+                    CaregiverAccessGrant.person_id == session.person_id,
+                    CaregiverAccessGrant.caregiver_id == session.caregiver_id,
+                    CaregiverAccessGrant.status == "active",
+                    CaregiverAccessGrant.revoked_at.is_(None),
+                ).first()
+                if upload_grant is None:
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "This caregiver no longer has access to this care record."},
+                    )
+                required_upload_permission = (
+                    "view_documents"
+                    if getattr(upload_grant, "access_scope", "full_record") == "documents_only"
+                    else "view_lcr"
+                )
+                try:
+                    require_caregiver_permission(
+                        db,
+                        str(session.person_id),
+                        str(session.caregiver_id),
+                        required_upload_permission,
+                        request_id=request.state.request_id,
+                    )
+                except HTTPException as exc:
+                    return JSONResponse(
+                        status_code=exc.status_code,
+                        content={"detail": exc.detail},
+                    )
+                session.upload_capability_consumed_at = now
+                db.commit()
+                authentication_source = "upload_capability"
+
         if session is None:
             headers = {"WWW-Authenticate": "Bearer"}
             if authentication_source == "cookie":
