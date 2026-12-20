@@ -528,7 +528,10 @@
         "unknown_dialogue_coverage_is_not_misreported_as_partial",
         "prompt_excerpt_budget_omissions_are_disclosed_without_false_archive_failure",
         "mixed_signal_interaction_strategy",
-        "dialogue_archive_coverage_survives_compacted_retrieval_receipt"
+        "dialogue_archive_coverage_survives_compacted_retrieval_receipt",
+        "context_budget_exclusion_not_misrepresented_as_no_match",
+        "unbounded_question_cannot_starve_evidence",
+        "emotional_signal_language_variants"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -542,7 +545,8 @@
         "backend/tests/test_companion_conversation_postgres.py",
         "backend/tests/test_conversation_context_compiler.py",
         "backend/tests/test_companion_conversation_memory.py",
-        "backend/tests/test_conversation_orchestrator.py"
+        "backend/tests/test_conversation_orchestrator.py",
+        "backend/tests/test_companion_emotional_language_variants.py"
       ],
       "verification_state": "partially_mapped",
       "test_nodeids": [
@@ -615,7 +619,12 @@
         "backend/tests/test_companion_conversation_memory.py::test_broad_dialogue_recall_spreads_unanchored_messages_across_time",
         "backend/tests/test_companion_conversation_memory.py::test_prompt_excerpt_truncation_is_disclosed_without_inventing_archive_status",
         "backend/tests/test_conversation_orchestrator.py::test_mixed_caregiver_signals_resolve_to_a_bounded_provider_neutral_interaction_policy",
-        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_keeps_dialogue_archive_coverage_when_receipt_is_compacted"
+        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_keeps_dialogue_archive_coverage_when_receipt_is_compacted",
+        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_distinguishes_retrieved_but_omitted_from_no_matches",
+        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_marks_empty_candidate_set_separately",
+        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_bounds_extremely_long_question_and_preserves_coverage_state",
+        "backend/tests/test_conversation_context_compiler.py::test_context_compiler_minimum_budget_keeps_truthful_omission_notice",
+        "backend/tests/test_companion_emotional_language_variants.py::test_emotional_language_variants_activate_specific_response_guidance"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -877,6 +886,17 @@
         ],
         "dialogue_archive_coverage_survives_compacted_retrieval_receipt": [
           "backend/tests/test_conversation_context_compiler.py::test_context_compiler_keeps_dialogue_archive_coverage_when_receipt_is_compacted"
+        ],
+        "context_budget_exclusion_not_misrepresented_as_no_match": [
+          "backend/tests/test_conversation_context_compiler.py::test_context_compiler_distinguishes_retrieved_but_omitted_from_no_matches",
+          "backend/tests/test_conversation_context_compiler.py::test_context_compiler_marks_empty_candidate_set_separately",
+          "backend/tests/test_conversation_context_compiler.py::test_context_compiler_minimum_budget_keeps_truthful_omission_notice"
+        ],
+        "unbounded_question_cannot_starve_evidence": [
+          "backend/tests/test_conversation_context_compiler.py::test_context_compiler_bounds_extremely_long_question_and_preserves_coverage_state"
+        ],
+        "emotional_signal_language_variants": [
+          "backend/tests/test_companion_emotional_language_variants.py::test_emotional_language_variants_activate_specific_response_guidance"
         ]
       },
       "uncovered_failure_modes": []
