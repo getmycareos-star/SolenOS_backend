@@ -350,3 +350,37 @@ def test_document_upload_capability_is_single_use_and_restricted_to_upload_route
         row = db.query(AnonymousSession).filter_by(id=session["session_id"]).one()
         assert row.upload_capability_hash
         assert row.upload_capability_consumed_at is not None
+
+
+
+def test_session_cookie_security_attributes_are_strict_in_production(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from starlette.requests import Request
+    from starlette.responses import Response
+    from app.core.session_cookies import set_session_cookie
+
+    monkeypatch.setenv("APP_ENV", "production")
+    request = Request({
+        "type": "http",
+        "method": "POST",
+        "scheme": "https",
+        "path": "/api/v1/sessions/anonymous",
+        "query_string": b"",
+        "headers": [(b"origin", TRUSTED_ORIGIN.encode("ascii"))],
+        "server": ("solenosai.netlify.app", 443),
+        "client": ("127.0.0.1", 54321),
+    })
+    response = Response()
+    issued = set_session_cookie(
+        response,
+        request,
+        "non-readable-session-secret",
+        datetime.now(timezone.utc) + timedelta(days=365),
+    )
+    assert issued is True
+    cookie = response.headers["set-cookie"].lower()
+    assert "secure" in cookie
+    assert "httponly" in cookie
+    assert "samesite=strict" in cookie
+    assert "path=/" in cookie
+    assert "domain=" not in cookie
