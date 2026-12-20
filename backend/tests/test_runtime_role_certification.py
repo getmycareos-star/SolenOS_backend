@@ -24,7 +24,8 @@ class _Connection:
 
     def execute(self, statement):
         self.executed = True
-        sql = str(statement).lower()
+        import re
+        sql = re.sub(r"\\s+", " ", str(statement).lower()).strip()
         assert "pg_has_role" in sql
         assert "access_policy_decisions" in sql
         assert "has_table_privilege" in sql
