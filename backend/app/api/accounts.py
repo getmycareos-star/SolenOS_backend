@@ -304,7 +304,7 @@ def rotate_recovery_code(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/recover")
-def recover_account(payload: AccountRecover, request: Request, db: Session = Depends(get_db)):
+def recover_account(payload: AccountRecover, request: Request, response: Response, db: Session = Depends(get_db)):
     """Reset account credentials using the one-time offline recovery code."""
     email = _validate_email(payload.email)
     ip = request.client.host if request.client else "unknown"
@@ -377,6 +377,7 @@ def recover_account(payload: AccountRecover, request: Request, db: Session = Dep
         details={"method": "one_time_offline_recovery_code"},
     ))
     db.commit()
+    clear_session_cookie(response, request)
     return {
         "recovered": True,
         "message": "Password reset. All existing sessions were revoked. Sign in again on this device to restore access.",
