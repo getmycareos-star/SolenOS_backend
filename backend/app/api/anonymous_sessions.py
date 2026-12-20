@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.session_cookies import (
     clear_session_cookie, cookie_request_origin_is_valid,
-    request_session_token, set_session_cookie,
+    request_session_token, require_request_session_token, set_session_cookie,
 )
 from app.models.anonymous_session import AnonymousSession
 from app.models.care import Caregiver, Person
