@@ -652,7 +652,10 @@ def list_evidence(
         if item.get("type") in {"document", "medication_photo", "care_photo"}:
             blob_exists = (
                 db.query(EvidenceUpload.evidence_id)
-                .filter(EvidenceUpload.evidence_id == row.id)
+                .filter(
+                    EvidenceUpload.evidence_id == row.id,
+                    EvidenceUpload.person_id == person_id,
+                )
                 .first()
                 is not None
             )
@@ -1312,6 +1315,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                     )
                 photo_blob = db.query(EvidenceUpload.evidence_id).filter(
                     EvidenceUpload.evidence_id == photo_evidence.id,
+                    EvidenceUpload.person_id == person_id,
                 ).with_for_update().first()
                 if photo_blob is None:
                     raise HTTPException(
