@@ -542,7 +542,8 @@
         "information_need_is_not_misclassified_as_capacity_failure",
         "provider_neutral_response_strategy_is_enforced_before_persistence",
         "emotional_continuity_scans_full_bounded_retrieval_before_prompt_selection",
-        "mixed_negated_and_current_caregiver_clauses_are_scoped_independently"
+        "mixed_negated_and_current_caregiver_clauses_are_scoped_independently",
+        "explicit_pause_does_not_reopen_workflow"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -683,7 +684,8 @@
         "backend/tests/test_response_length_policy.py::test_response_strategy_validator_enforces_question_and_list_limits",
         "backend/tests/test_conversation_orchestrator.py::test_dialogue_envelope_carries_response_strategy_without_serializing_length_policy",
         "backend/tests/test_companion_conversation_memory.py::test_emotional_continuity_uses_full_bounded_retrieval_not_only_prompt_selected_messages",
-        "backend/tests/test_caregiver_continuity_memory.py::test_negated_or_past_first_mention_does_not_hide_later_current_self_report"
+        "backend/tests/test_caregiver_continuity_memory.py::test_negated_or_past_first_mention_does_not_hide_later_current_self_report",
+        "backend/tests/test_response_length_policy.py::test_pause_response_cannot_reopen_a_workflow_or_offer_new_tasks"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -1017,6 +1019,9 @@
         ],
         "mixed_negated_and_current_caregiver_clauses_are_scoped_independently": [
           "backend/tests/test_caregiver_continuity_memory.py::test_negated_or_past_first_mention_does_not_hide_later_current_self_report"
+        ],
+        "explicit_pause_does_not_reopen_workflow": [
+          "backend/tests/test_response_length_policy.py::test_pause_response_cannot_reopen_a_workflow_or_offer_new_tasks"
         ]
       },
       "uncovered_failure_modes": []
@@ -2392,7 +2397,8 @@
         "current_pause_overrides_expanded_preference",
         "critical_safety_response_budget_is_immutable",
         "information_need_adapts_explanation_without_capacity_inference",
-        "explicit_limited_capacity_selects_short_response_without_suppressing_safety"
+        "explicit_limited_capacity_selects_short_response_without_suppressing_safety",
+        "low_capacity_sentence_budget_is_enforced"
       ],
       "test_files": [
         "backend/tests/test_caregiver_adaptation_postgres.py",
@@ -2422,7 +2428,8 @@
         "backend/tests/test_response_length_policy.py::test_current_pause_overrides_expanded_preference_and_forbids_questions_and_lists",
         "backend/tests/test_response_length_policy.py::test_critical_safety_response_budget_is_immutable_under_preferences",
         "backend/tests/test_response_length_policy.py::test_information_need_changes_explanation_posture_not_capacity_classification",
-        "backend/tests/test_caregiver_understanding.py::test_explicit_limited_capacity_and_reported_pressure_select_short_response_length"
+        "backend/tests/test_caregiver_understanding.py::test_explicit_limited_capacity_and_reported_pressure_select_short_response_length",
+        "backend/tests/test_response_length_policy.py::test_low_capacity_response_strategy_enforces_sentence_limit_from_turn_policy"
       ],
       "known_gaps": [
         "Documents, Appointments, Handoffs and notification dispatch do not yet consume one shared adaptation policy end to end.",
@@ -2483,6 +2490,9 @@
         ],
         "explicit_limited_capacity_selects_short_response_without_suppressing_safety": [
           "backend/tests/test_caregiver_understanding.py::test_explicit_limited_capacity_and_reported_pressure_select_short_response_length"
+        ],
+        "low_capacity_sentence_budget_is_enforced": [
+          "backend/tests/test_response_length_policy.py::test_low_capacity_response_strategy_enforces_sentence_limit_from_turn_policy"
         ]
       },
       "uncovered_failure_modes": [

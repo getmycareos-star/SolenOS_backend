@@ -228,3 +228,12 @@ The strategy applies bounded generation budgets:
 The selected strategy is carried in the provider-neutral dialogue policy envelope and added to the model instruction. Deterministic output checks enforce question-count and list-density limits on the generated answer, repair candidates, and final composed response before persistence. A candidate that still violates the contract is not saved. The strategy does not authorize LCR writes.
 
 New unit tests and Quality Engine mappings cover preference selection, pause precedence, critical-safety immutability, information-need handling, output-format enforcement, and envelope serialization. GitHub Actions results must be checked before describing these tests as passing; no live-provider behavioural parity is implied by deterministic unit coverage.
+
+
+### Deterministic sentence and pause enforcement addendum — 2026-12-20
+
+The response strategy now carries the turn classifier's sentence limit into generation and post-generation validation. Low-capacity turns are bounded to two sentences where the interaction classifier supplies that limit; the validator avoids splitting common honorifics and abbreviations. An explicit pause is stricter: the final response cannot reopen a checklist, reminder, schedule, plan, or task workflow, and it remains subject to the no-question/no-list and sentence constraints. Violating candidates are rejected before the response is persisted; the route does not silently truncate or rewrite caregiver-facing content.
+
+The prompt sections for dialogue control and response intelligence are separated with actual newline characters. The Quality Engine now maps the sentence-budget and pause-autonomy regressions to the adaptation and Companion grounding contracts.
+
+This remains deterministic policy coverage, not evidence that every provider follows the policy without repair. GitHub Actions and live provider parity remain unverified until their runs complete.
