@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.services.caregiver_permissions import CAREGIVER_PERMISSION_KEYS, caregiver_has_permission
 from app.services.caregiver_capacity_intelligence import build_caregiver_capacity_assessment
+from app.services.caregiver_understanding import build_caregiver_understanding
 
 
 def _clean(value, *, limit: int = 120) -> str | None:
@@ -810,6 +811,7 @@ def build_companion_prompt_identity_context(
         return result
 
     result["care_recipient_name"] = _clean(care_recipient_name, limit=160)
+    result["caregiver_understanding"] = build_caregiver_understanding(context)
     result["caregiver_capacity"] = context.get("caregiver_capacity")
     result["caregiver_capacity_assessment"] = context.get("caregiver_capacity_assessment")
     result["caregiver_demand_reconciliation"] = context.get("caregiver_demand_reconciliation")
