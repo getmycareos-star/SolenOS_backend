@@ -4176,6 +4176,7 @@ def _build_companion_conversation_context_line(
             continue
         selected.append({
             "id": str(item.get("id") or ""),
+            "role": "user",
             "session_id": str(item.get("session_id") or ""),
             "recorded_at": recorded_at,
             "prompt_excerpt": excerpt,
