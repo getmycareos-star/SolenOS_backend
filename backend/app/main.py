@@ -693,6 +693,9 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
                 "/api/documents",
                 "/api/v1/sessions/refresh",
                 "/api/v1/sessions/current",
+                "/api/v1/sessions/revoke",
+                "/api/v1/identity",
+                "/api/v1/accounts/me",
             )
             if not any(path == prefix or path.startswith(prefix + "/") for prefix in allowed_document_prefixes):
                 return JSONResponse(
