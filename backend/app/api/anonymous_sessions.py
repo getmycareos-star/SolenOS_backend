@@ -159,6 +159,7 @@ def refresh_anonymous_session(request: Request, db: Session = Depends(get_db)):
         str(session.person_id),
         str(session.caregiver_id),
         "manage_own_privacy_requests",
+        request_id=getattr(request.state, "request_id", None),
     )
     caregiver_profile = ensure_caregiver_profile_for_session(
         db, person_id=session.person_id, session_caregiver_id=session.caregiver_id
