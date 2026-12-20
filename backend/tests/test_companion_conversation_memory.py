@@ -575,3 +575,31 @@ def test_dialogue_digest_discloses_incomplete_archive_coverage():
     rendered = _humanize_model_context_line(line)
     assert "Archive coverage is partial" in rendered
     assert "Do not infer that an event or topic was absent" in rendered
+
+
+
+def test_broad_dialogue_recall_spreads_unanchored_messages_across_time():
+    items = [
+        {
+            "id": f"timeline-message-{index}",
+            "session_id": f"timeline-session-{index // 5}",
+            "role": "user",
+            "content": f"Caregiver observation {index}.",
+            "recorded_at": f"{2025 + index // 12}-{(index % 12) + 1:02d}-01T09:00:00+00:00",
+            "retrieval_score": 0,
+            "matched_query_terms": [],
+            "matched_expansion_terms": [],
+        }
+        for index in range(24)
+    ]
+
+    line, count = _build_companion_conversation_context_line(items)
+    payload = json.loads(line[line.index("{"):])
+    record = payload["record"]
+
+    assert count == 12
+    assert record["coverage"]["selection_strategy"] == "temporal_spread"
+    dates = [item["recorded_at"][:7] for item in record["messages"]]
+    assert dates[0] == "2025-01"
+    assert dates[-1] == "2026-12"
+    assert len(set(dates)) == 12
