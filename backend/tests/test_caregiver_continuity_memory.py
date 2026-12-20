@@ -120,3 +120,19 @@ def test_unparseable_or_timezone_naive_dates_do_not_create_fake_span():
         message("m2", "s2", "I'm exhausted again.", "date unknown"),
     ])
     assert result["themes"][0]["reported_span_days"] is None
+
+
+def test_qualified_self_doubt_is_not_misread_as_a_positive_emotional_assertion():
+    result = summarize_repeated_caregiver_themes([
+        message("m1", "s1", "I don't think I'm exhausted.", "2026-12-01T09:00:00Z"),
+        message("m2", "s2", "I am not sure I am overwhelmed.", "2026-12-03T09:00:00Z"),
+    ])
+    assert result["themes"] == []
+
+
+def test_explicit_sleep_disruption_variants_are_recognized():
+    result = summarize_repeated_caregiver_themes([
+        message("m1", "s1", "I haven't been sleeping properly.", "2026-12-01T09:00:00Z"),
+        message("m2", "s2", "I have not slept properly for days.", "2026-12-03T09:00:00Z"),
+    ])
+    assert result["themes"][0]["theme"] == "low_capacity"
