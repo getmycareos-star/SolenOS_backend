@@ -142,7 +142,13 @@ from app.services.document_binary_storage import (
 
 
 from app.services.lcr_context import _expanded_search_terms, _information_status, build_lcr_context, SOURCE_SPECS, _load_source_schema
-from app.services.response_length_policy import count_response_words, is_critical_safety_message, is_acute_change_safety_message, is_self_harm_safety_message, is_greeting_message, is_low_capacity_caregiver_message, resolve_response_length_policy, resolve_workflow_response_length_policy
+from app.services.response_length_policy import (
+    count_response_words, is_critical_safety_message, is_acute_change_safety_message,
+    is_self_harm_safety_message, is_greeting_message, is_low_capacity_caregiver_message,
+    resolve_response_length_policy, resolve_workflow_response_length_policy,
+    resolve_companion_response_strategy, response_strategy_violations,
+    render_companion_response_strategy,
+)
 from app.services.companion_care_updates import proposal_payload
 from app.services.claim_provenance import build_claim_provenance, build_distinct_event_aggregate, context_lines_to_source_records, unmatched_material_claims
 from app.services.companion_phase4 import (
@@ -13002,6 +13008,15 @@ async def companion_message(
             caregiver_stage="returning" if has_returning_care_history else None,
             critical_safety=emergency or urgent_change,
         )
+        response_strategy = resolve_companion_response_strategy(
+            response_length_policy,
+            caregiver_understanding,
+            interaction_signals=getattr(turn_intent, "interaction_signals", ()),
+            interaction_mode=getattr(turn_intent, "interaction_mode", "answer"),
+            question_budget=getattr(turn_intent, "interaction_question_budget", 1),
+            communication_style=caregiver_prompt_context.get("communication_style"),
+        )
+        response_length_policy = response_strategy["length_policy"]
         response_token_budget = min(COMPANION_MAX_OUTPUT_TOKENS, response_length_policy.token_budget)
         # SolenOS makes a deterministic dialogue decision from the classified
         # caregiver intent and backend-observed retrieval state. This is policy
@@ -13044,6 +13059,7 @@ async def companion_message(
         )
         dialogue_policy_envelope = build_dialogue_policy_envelope(
             turn_intent, dialogue_decision, dialogue_state, pending_clarification_text,
+            response_strategy=response_strategy,
         )
         model_messages[0]["content"] += (
             "\\nSOLENOS DIALOGUE CONTROL (backend decision, not evidence): "
@@ -13061,6 +13077,9 @@ async def companion_message(
             f"hard maximum {response_length_policy.max_words if response_length_policy.max_words is not None else 'none for critical safety content'}. "
             "Preserve supported facts, dates, uncertainty, conflicts, and missing-source limitations. Do not pad or speculate."
         )
+        response_strategy_instruction = render_companion_response_strategy(response_strategy)
+        if response_strategy_instruction:
+            model_messages[0]["content"] += "\\nSOLENOS RESPONSE INTELLIGENCE: " + response_strategy_instruction
         if greeting_only:
             conversation_stage = caregiver_context.get("conversation_stage")
             if conversation_stage == "first_time":
@@ -13697,6 +13716,7 @@ async def companion_message(
                 or _contains_unsupported_record_reference(reply, validation_source)
                 or contains_internal_caregiver_language(reply)
                 or _caregiver_response_needs_revision(user_text, reply)
+                or bool(response_strategy_violations(reply, response_strategy))
                 or companion_phase4_response_is_incomplete(user_text, reply)
                 or (greeting_only and (_greeting_reply_needs_revision(reply, response_length_policy.max_words or 1024) or _greeting_name_missing(reply, caregiver_context.get("display_name")) or (caregiver_context.get("conversation_stage") == "first_time" and _first_time_greeting_missing_introduction(reply))))
                 or (acknowledgement_only and (count_response_words(reply) > (response_length_policy.max_words or 15) or "?" in reply))
@@ -13710,6 +13730,7 @@ async def companion_message(
                 or _companion_message_needs_revision(reply, response_length_policy.max_words)
                 or contains_internal_caregiver_language(reply)
                 or companion_phase4_response_is_incomplete(user_text, reply)
+                or bool(response_strategy_violations(reply, response_strategy))
             )
         if invalid_reply and caregiver_guidance:
             # Explicit caregiver-capacity and continuity constraints are part of
@@ -13765,6 +13786,7 @@ async def companion_message(
                     or _contains_unsupported_record_reference(reply, validation_source)
                     or contains_internal_caregiver_language(reply)
                     or _caregiver_response_needs_revision(user_text, reply)
+                    or bool(response_strategy_violations(reply, response_strategy))
                 or companion_phase4_response_is_incomplete(user_text, reply)
                     or (greeting_only and (_greeting_reply_needs_revision(reply, response_length_policy.max_words or 1024) or _greeting_name_missing(reply, caregiver_context.get("display_name")) or (caregiver_context.get("conversation_stage") == "first_time" and _first_time_greeting_missing_introduction(reply))))
             or (acknowledgement_only and (count_response_words(reply) > (response_length_policy.max_words or 15) or "?" in reply))
@@ -13790,6 +13812,7 @@ async def companion_message(
                             "focused question, and only if the caregiver_question_queue supplies a relevant question "
                             "assigned to this caregiver. Do not invent a question or task. "
                             + _lcr_missing_context_instruction(lcr_context_coverage, context_truncated)
+                            + " Enforce this response strategy: " + render_companion_response_strategy(response_strategy)
                             + " Return only the corrected caregiver-facing answer."
                         ),
                     },
@@ -13819,6 +13842,7 @@ async def companion_message(
                     or _contains_unsupported_record_reference(reply, validation_source)
                     or contains_internal_caregiver_language(reply)
                     or _caregiver_response_needs_revision(user_text, reply)
+                    or bool(response_strategy_violations(reply, response_strategy))
                 or companion_phase4_response_is_incomplete(user_text, reply)
                 )
                 if not invalid_reply:
@@ -14025,6 +14049,15 @@ async def companion_message(
                 reply,
                 retrieval_receipt,
                 historical_question=historical_question,
+            )
+        if not (emergency or urgent_change) and response_strategy_violations(reply, response_strategy):
+            logger.warning(
+                "Companion final response rejected by response strategy: %s",
+                ",".join(response_strategy_violations(reply, response_strategy)),
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="Companion could not preserve the selected response format. No reply was saved; please retry.",
             )
         if contains_internal_caregiver_language(reply):
             logger.warning("Companion final response rejected by caregiver-language boundary")
