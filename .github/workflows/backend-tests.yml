@@ -125,6 +125,26 @@ jobs:
             --workdir /workspace solenos-backend-ci-tests \
             bash /workspace/ci/run-backend-tests.sh
 
+      - name: Export runtime-registered API security inventory
+        if: always()
+        run: |
+          mkdir -p reports/security
+          docker run --rm --network host \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace/backend solenos-backend-ci-tests \
+            python scripts/export_registered_routes.py \
+              --output /workspace/reports/security/registered-routes.json \
+              --markdown-output /workspace/reports/security/registered-routes.md
+
+      - name: Upload runtime API security inventory
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: solenos-runtime-api-security-inventory-${{ github.sha }}
+          path: reports/security/registered-routes.*
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Upload exact per-contract test outcomes
         if: always()
         uses: actions/upload-artifact@v4
