@@ -64,7 +64,10 @@ from app.core.session_cookies import (
 from app.core.config import get_settings
 from app.core.database import Base, database_schema_differences, get_db, SessionLocal
 from app.core.runtime_role_certification import collect_runtime_role_certification
-from app.core.database_config import database_security_posture_blockers, migration_database_identity_is_separate
+from app.core.database_config import (
+    database_security_posture_blockers,
+    migration_database_identity_is_separate,
+)
 from app.services.caregiver_permissions import require_caregiver_permission, require_request_caregiver_permission
 from app.api.open_loops import router as open_loops_router, open_loop_maintenance_loop
 from app.api.task_context_expectations import router as task_context_expectations_router

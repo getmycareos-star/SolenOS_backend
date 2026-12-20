@@ -89,7 +89,9 @@ def database_security_posture_blockers(
     if not required:
         return ()
     blockers = []
-    if not migration_database_identity_is_separate(runtime_database_url, migration_database_url):
+    if not migration_database_identity_is_separate(
+        runtime_database_url, migration_database_url
+    ):
         blockers.append("migration_identity_not_separate")
     if (
         runtime_role_certification.get("status") != "restricted"
