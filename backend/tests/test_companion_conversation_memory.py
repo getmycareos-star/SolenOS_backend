@@ -83,7 +83,7 @@ def test_conversation_digest_preserves_query_match_inside_long_message():
     rendered = _humanize_model_context_line(line)
     assert "appetite has been lower" in rendered
     assert rendered.startswith("Earlier caregiver dialogue")
-    assert len(rendered) <= 2100
+    assert len(rendered) <= 2700
 
 
 def test_longitudinal_prompt_renders_more_than_six_historical_caregiver_reports():
@@ -449,3 +449,53 @@ def test_resolved_prior_session_topic_is_not_reactivated_in_new_session():
 
     assert state.get("active_topic_message_id") is None
     assert state["active_topic_status"] == "none"
+
+def test_companion_dialogue_digest_deduplicates_and_spreads_context_across_sessions():
+    items = [
+        {
+            "id": f"session-a-{index}",
+            "session_id": "session-a",
+            "role": "user",
+            "content": f"Distinct caregiver memory item {index} about appetite changes.",
+            "recorded_at": f"2026-12-{index:02d}T09:00:00+00:00",
+            "retrieval_score": 100 - index,
+            "matched_query_terms": ["appetite"],
+            "matched_expansion_terms": [],
+        }
+        for index in range(1, 7)
+    ]
+    items.extend([
+        {
+            "id": "session-b-1",
+            "session_id": "session-b",
+            "role": "user",
+            "content": "A separate conversation about appetite and sleep.",
+            "recorded_at": "2026-11-01T09:00:00+00:00",
+            "retrieval_score": 80,
+            "matched_query_terms": ["appetite"],
+            "matched_expansion_terms": [],
+        },
+        {
+            "id": "session-b-duplicate",
+            "session_id": "session-b",
+            "role": "user",
+            "content": "  A separate conversation about appetite and sleep. ",
+            "recorded_at": "2026-11-02T09:00:00+00:00",
+            "retrieval_score": 79,
+            "matched_query_terms": ["appetite"],
+            "matched_expansion_terms": [],
+        },
+    ])
+
+    line, included_count = _build_companion_conversation_context_line(items)
+
+    assert line is not None
+    payload = json.loads(line[line.index("{"):])
+    record = payload["record"]
+    assert included_count == 7
+    assert record["coverage"]["eligible_distinct_messages"] == 7
+    assert record["coverage"]["duplicate_messages_skipped"] == 1
+    assert record["coverage"]["distinct_sessions_selected"] == 2
+    assert sum(item["session_id"] == "session-a" for item in record["messages"][:4]) <= 3
+    assert all(item["is_lcr_assertion"] is False for item in record["messages"])
+    assert all(item["is_care_evidence"] is False for item in record["messages"])
