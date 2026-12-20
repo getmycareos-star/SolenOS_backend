@@ -163,7 +163,8 @@
         "backend/tests/test_response_length_policy.py::test_critical_safety_response_budget_is_immutable_under_preferences",
         "backend/tests/test_response_length_policy.py::test_information_need_changes_explanation_posture_not_capacity_classification",
         "backend/tests/test_response_length_policy.py::test_response_strategy_validator_enforces_question_and_list_limits",
-        "backend/tests/test_conversation_orchestrator.py::test_dialogue_envelope_carries_response_strategy_without_serializing_length_policy"
+        "backend/tests/test_conversation_orchestrator.py::test_dialogue_envelope_carries_response_strategy_without_serializing_length_policy",
+        "backend/tests/test_caregiver_understanding.py::test_explicit_limited_capacity_and_reported_pressure_select_short_response_length"
       ],
       "contract_ids": [
         "QG-ADAPTATION-001",
