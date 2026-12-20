@@ -364,7 +364,13 @@ def _conversation_context(
     temporal_window: dict[str, str] | None = None,
     exclude_session_id: str | None = None,
 ) -> dict[str, Any]:
-    """Read relevant prior turns; keep all dialogue explicitly non-evidentiary."""
+    """Retrieve a bounded, relevance-ranked window of authorized prior dialogue.
+
+    PostgreSQL performs indexed candidate matching and ranking. Separate counts
+    preserve honest coverage without loading every matching message into Python.
+    Caregiver-authored turns have an independent result lane so assistant turns
+    cannot consume their retrieval quota.
+    """
     if int(limit or 0) <= 0:
         return {
             "status": "not_requested",
@@ -399,7 +405,10 @@ def _conversation_context(
     if temporal_window:
         # Calendar-year and ISO-date tokens belong to the temporal filter, not
         # to the message text or lexical ranking.
-        direct_terms = [term for term in direct_terms if not re.fullmatch(r"20\d{2}(?:-\d{2}-\d{2})?", term)]
+        direct_terms = [
+            term for term in direct_terms
+            if not re.fullmatch(r"20\d{2}(?:-\d{2}-\d{2})?", term)
+        ]
     terms = _expanded_search_terms(direct_terms)
     if exclude_session_id:
         statement = statement.filter(ConversationSession.id != str(exclude_session_id))
@@ -408,47 +417,71 @@ def _conversation_context(
             ConversationMessage.created_at >= datetime.fromisoformat(temporal_window["start"]),
             ConversationMessage.created_at <= datetime.fromisoformat(temporal_window["end"]),
         )
+
+    bounded_limit = max(1, min(int(limit), MAX_CONVERSATION_CONTEXT_ITEMS))
+    search_vector = None
+    search_query = None
+    rank_expression = None
     if terms:
-        # PostgreSQL's indexed English tsvector search handles inflections
-        # (walk/walking/walked), avoids a full-table ILIKE scan, and searches
-        # every authorized matching message rather than only a recent window.
         # Keep the regconfig and coalesce expression literal so PostgreSQL can
-        # match the expression to the migration-managed GIN index.
+        # match the query expression to the migration-managed GIN index.
+        regconfig = literal_column("'english'::regconfig")
         search_vector = func.to_tsvector(
-            literal_column("'english'::regconfig"),
+            regconfig,
             func.coalesce(ConversationMessage.content, literal_column("''")),
         )
-        statement = statement.filter(or_(*[
-            search_vector.op("@@")(
-                func.plainto_tsquery(literal_column("'english'::regconfig"), term)
-            )
-            for term in terms
-        ]))
-    bounded_limit = max(1, min(int(limit), MAX_CONVERSATION_CONTEXT_ITEMS))
+        search_query = func.plainto_tsquery(regconfig, terms[0])
+        for term in terms[1:]:
+            # PostgreSQL tsquery || is logical OR. Any direct term or curated
+            # care-language expansion may retrieve a candidate.
+            search_query = search_query.op("||")(func.plainto_tsquery(regconfig, term))
+        statement = statement.filter(search_vector.op("@@")(search_query))
+        rank_expression = func.ts_rank_cd(search_vector, search_query)
+
     ordered_statement = statement.order_by(
-        ConversationMessage.created_at.desc(), ConversationMessage.id.desc()
+        rank_expression.desc() if rank_expression is not None else ConversationMessage.created_at.desc(),
+        ConversationMessage.created_at.desc(),
+        ConversationMessage.id.desc(),
     )
-    # A lexical match can occur in an old conversation. Do not cap the
-    # candidate window at a handful of recent messages: scan every authorized
-    # match and retain only the best bounded results. Unfiltered reads remain
-    # recent-first and bounded to avoid loading an entire chat archive.
-    rows = (
-        ordered_statement.execution_options(stream_results=True).yield_per(200)
-        if terms or temporal_window
-        else ordered_statement.limit(bounded_limit + 1).all()
+    caregiver_statement = statement.filter(ConversationMessage.role == "user").order_by(
+        rank_expression.desc() if rank_expression is not None else ConversationMessage.created_at.desc(),
+        ConversationMessage.created_at.desc(),
+        ConversationMessage.id.desc(),
     )
+
+    if terms or temporal_window:
+        # Count every authorized match, but transfer only the best bounded
+        # candidates. This keeps coverage complete without materializing an
+        # unbounded archive in application memory.
+        candidate_count = int(
+            statement.with_entities(func.count(ConversationMessage.id)).scalar() or 0
+        )
+        caregiver_candidate_count = int(
+            statement.filter(ConversationMessage.role == "user")
+            .with_entities(func.count(ConversationMessage.id)).scalar() or 0
+        )
+        rows = ordered_statement.limit(bounded_limit + 1).all()
+        caregiver_rows = caregiver_statement.limit(bounded_limit + 1).all()
+        candidate_scan_complete = True
+    else:
+        # An unfiltered request is intentionally a bounded recent window. The
+        # extra row is a sentinel for has_more, not a claim that the archive
+        # was exhaustively scanned.
+        rows = ordered_statement.limit(bounded_limit + 1).all()
+        caregiver_rows = caregiver_statement.limit(bounded_limit + 1).all()
+        candidate_count = len(rows)
+        caregiver_candidate_count = len(caregiver_rows)
+        candidate_scan_complete = False
+
     expanded_only = [term for term in terms if term not in direct_terms]
-    ranked_items: list[tuple[int, str, str, dict[str, Any]]] = []
-    ranked_caregiver_items: list[tuple[int, str, str, dict[str, Any]]] = []
-    candidate_count = 0
-    caregiver_candidate_count = 0
-    for message, conversation in rows:
-        candidate_count += 1
+
+    def _build_item(message: ConversationMessage, conversation: ConversationSession) -> dict[str, Any]:
+        full_content = (message.content or "")[:MAX_CONVERSATION_SEARCH_CHARS]
         item = {
             "id": str(message.id),
             "session_id": str(conversation.id),
             "role": str(message.role or "unknown"),
-            "content": (message.content or "")[:MAX_CONVERSATION_MESSAGE_CHARS],
+            "content": full_content[:MAX_CONVERSATION_MESSAGE_CHARS],
             "event_time": None,
             "recorded_at": message.created_at.isoformat() if message.created_at else None,
             "information_status": "conversation_context_only",
@@ -463,73 +496,37 @@ def _conversation_context(
                 else "unknown_conversation_actor"
             ),
         }
-        scoring_item = {**item, "content": (message.content or "")[:MAX_CONVERSATION_SEARCH_CHARS]}
+        scoring_item = {**item, "content": full_content}
         score = (
             _retrieval_score(scoring_item, query or "", direct_terms, expanded_only)
             if direct_terms else 0
         )
-        content_terms = set(re.findall(
-            r"[a-z0-9_-]{3,}", scoring_item["content"].casefold()
-        ))
+        content_terms = set(re.findall(r"[a-z0-9_-]{3,}", full_content.casefold()))
         item["retrieval_score"] = score
         item["matched_query_terms"] = [term for term in direct_terms if term in content_terms]
         item["matched_expansion_terms"] = [term for term in expanded_only if term in content_terms]
         item["retrieval_excerpt"] = _conversation_match_excerpt(
-            scoring_item["content"], [*direct_terms, *expanded_only],
+            full_content, [*direct_terms, *expanded_only],
         )
-        ranked_items.append((score, item.get("recorded_at") or "", item["id"], item))
-        if len(ranked_items) > bounded_limit:
-            ranked_items.sort(key=lambda entry: (entry[0], entry[1], entry[2]), reverse=True)
-            ranked_items.pop()
-        # Assistant replies must not consume the slots used to assemble
-        # caregiver-authored cross-session memory.
-        if str(message.role or "").casefold() == "user":
-            caregiver_candidate_count += 1
-            ranked_caregiver_items.append((score, item.get("recorded_at") or "", item["id"], item))
-            if len(ranked_caregiver_items) > bounded_limit:
-                ranked_caregiver_items.sort(
-                    key=lambda entry: (entry[0], entry[1], entry[2]), reverse=True
-                )
-                ranked_caregiver_items.pop()
+        return item
 
-    # Unfiltered recent context is bounded independently by role. The general
-    # preview can contain assistant turns, but the caregiver-memory path must
-    # still retrieve the latest N user messages rather than only those that
-    # happened to fit inside N total dialogue messages.
-    if not terms and not temporal_window:
-        caregiver_rows = (
-            statement.filter(ConversationMessage.role == "user")
-            .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
-            .limit(bounded_limit + 1)
-            .all()
-        )
-        caregiver_candidate_count = len(caregiver_rows)
-        ranked_caregiver_items = []
-        for message, conversation in caregiver_rows[:bounded_limit]:
-            caregiver_item = {
-                "id": str(message.id),
-                "session_id": str(conversation.id),
-                "role": str(message.role or "unknown"),
-                "content": (message.content or "")[:MAX_CONVERSATION_MESSAGE_CHARS],
-                "event_time": None,
-                "recorded_at": message.created_at.isoformat() if message.created_at else None,
-                "information_status": "conversation_context_only",
-                "interpretation_limit": "Dialogue is not independent care evidence or an accepted LCR assertion.",
-                "is_lcr_assertion": False,
-                "is_care_evidence": False,
-                "source_attribution": "caregiver_companion_message",
-                "retrieval_score": 0,
-                "matched_query_terms": [],
-                "matched_expansion_terms": [],
-            }
-            ranked_caregiver_items.append((
-                0, caregiver_item.get("recorded_at") or "", caregiver_item["id"], caregiver_item
-            ))
-
-    items = [entry[3] for entry in ranked_items]
+    items = [
+        _build_item(message, conversation)
+        for message, conversation in rows[:bounded_limit]
+    ]
+    caregiver_items = [
+        _build_item(message, conversation)
+        for message, conversation in caregiver_rows[:bounded_limit]
+    ]
     items.sort(key=lambda item: (item.get("recorded_at") or "", item["id"]))
-    caregiver_items = [entry[3] for entry in ranked_caregiver_items]
     caregiver_items.sort(key=lambda item: (item.get("recorded_at") or "", item["id"]))
+
+    search_mode = (
+        "postgres_full_text_temporal" if terms and temporal_window
+        else "postgres_full_text" if terms
+        else "temporal_scan" if temporal_window
+        else "recent_window"
+    )
     return {
         "status": "available" if items else "empty",
         "caregiver_status": "available" if caregiver_items else "empty",
@@ -540,21 +537,16 @@ def _conversation_context(
         "items": items,
         "returned_count": len(items),
         "candidate_count": candidate_count,
-        "candidate_scan_complete": bool(terms or temporal_window),
+        "candidate_scan_complete": candidate_scan_complete,
         "caregiver_items": caregiver_items,
         "caregiver_returned_count": len(caregiver_items),
         "caregiver_candidate_count": caregiver_candidate_count,
-        "caregiver_candidate_scan_complete": bool(terms or temporal_window),
+        "caregiver_candidate_scan_complete": candidate_scan_complete,
         "caregiver_has_more": caregiver_candidate_count > len(caregiver_items),
         "caregiver_limit": bounded_limit,
         "has_more": candidate_count > len(items),
         "limit": bounded_limit,
-        "search_mode": (
-            "postgres_full_text_temporal" if terms and temporal_window
-            else "postgres_full_text" if terms
-            else "temporal_scan" if temporal_window
-            else "recent_window"
-        ),
+        "search_mode": search_mode,
         "interpretation_limit": (
             "Prior Companion dialogue is conversational context only. It is not "
             "a verified care event, accepted LCR assertion, or independent evidence."
