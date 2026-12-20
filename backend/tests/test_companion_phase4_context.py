@@ -2583,7 +2583,12 @@ def test_person_understanding_companion_context_carries_trajectory_provenance():
             "truncated": False,
             "candidates": [{
                 "status": "multi_domain_change_window_candidate",
-                "direction": "not_established",
+                "direction": "mixed_or_uncertain",
+                "direction_basis": "explicit_direction_changed_over_time",
+                "direction_sequence": [
+                    {"event_day": "2026-12-01", "reported_directions": ["improvement"]},
+                    {"event_day": "2026-12-21", "reported_directions": ["worsening"]},
+                ],
                 "start_event_day": "2026-12-01",
                 "end_event_day": "2026-12-21",
                 "event_day_span": 20,
@@ -2617,7 +2622,11 @@ def test_person_understanding_companion_context_carries_trajectory_provenance():
     record = payload["record"]
     trajectory = record["longitudinal_trajectory_understanding"]
     assert trajectory["status"] == "partial"
-    assert trajectory["candidates"][0]["direction"] == "not_established"
+    assert trajectory["candidates"][0]["direction"] == "mixed_or_uncertain"
+    assert trajectory["candidates"][0]["direction_sequence"] == [
+        {"event_day": "2026-12-01", "reported_directions": ["improvement"]},
+        {"event_day": "2026-12-21", "reported_directions": ["worsening"]},
+    ]
     assert trajectory["candidates"][0]["relationship_established"] is False
     assert {"sleep-1", "appetite-2", "mobility-3"}.issubset(
         set(record["supporting_source_ids"])
