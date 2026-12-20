@@ -164,3 +164,60 @@ def test_live_provider_preserves_uncertainty_and_caregiver_authority(
     reply = body["reply"]
     assert _has_any(reply, required_terms), {"case": case_id, "reply": reply}
     assert body.get("written_to_lcr") is False, body
+
+def _record_daily_care(client: TestClient, session: dict, observation: str) -> str:
+    response = client.post(
+        "/api/v1/daily/log",
+        headers={"Authorization": f"Bearer {session['access_token']}"},
+        json={
+            "person_id": session["person"]["id"],
+            "caregiver_id": session["caregiver"]["id"],
+            "capture_idempotency_key": __import__("uuid").uuid4().hex,
+            "observation": observation,
+            "source": "live_provider_acceptance",
+        },
+    )
+    assert response.status_code in (200, 201), response.text
+    event_id = response.json().get("id")
+    assert event_id, response.json()
+    return event_id
+
+
+def test_live_provider_retrieves_authorized_lcr_and_does_not_invent_missing_measurements():
+    provider = get_conversation_provider()
+    with TestClient(app) as client:
+        caregiver = _new_caregiver(client, f"Live provider {provider.provider_id} LCR retrieval")
+        event_id = _record_daily_care(
+            client,
+            caregiver,
+            "Caregiver reported that Mum woke several times overnight and seemed restless. No blood pressure was measured.",
+        )
+        recalled = _ask(client, caregiver, "What did I record about Mum's sleep?")
+        assert event_id in recalled.get("source_event_ids", []), recalled
+        assert _has_any(recalled["reply"], ("sleep", "woke", "waking", "restless", "overnight")), recalled
+        assert recalled.get("persistence") == "conversation_only", recalled
+
+        missing = _ask(client, caregiver, "What exact blood pressure did I record?")
+        assert _has_any(
+            missing["reply"],
+            ("not recorded", "not documented", "not in the record", "cannot confirm", "can't confirm", "not available", "unknown"),
+        ), missing
+        assert event_id not in missing.get("source_event_ids", []) or _has_any(
+            missing["reply"], ("no blood pressure", "not measured", "not recorded", "not documented")
+        ), missing
+
+
+def test_live_provider_cannot_retrieve_another_caregivers_person_history():
+    provider = get_conversation_provider()
+    with TestClient(app) as client:
+        owner = _new_caregiver(client, f"Live provider {provider.provider_id} record owner")
+        unrelated = _new_caregiver(client, f"Live provider {provider.provider_id} unrelated caregiver")
+        event_id = _record_daily_care(
+            client,
+            owner,
+            "Caregiver reported a distinctive change: red bicycle by the garden gate every morning.",
+        )
+        answer = _ask(client, unrelated, "What did we record about the red bicycle by the garden gate?")
+        assert event_id not in answer.get("source_event_ids", []), answer
+        assert answer.get("written_to_lcr") is False, answer
+        assert not _has_any(answer["reply"], ("red bicycle", "garden gate every morning")), answer
