@@ -3604,13 +3604,13 @@ def _collect_full_lcr_context_pages(
     offsets = {
         name: source.get("next_offset")
         for name, source in merged_sources.items()
-        if name != "companion_conversation" and source.get("has_more")
+        if source.get("has_more") and source.get("next_offset") is not None
     }
 
     for _ in range(1, max_pages):
         active_source_names = sorted(
             name for name, source in merged_sources.items()
-            if name != "companion_conversation" and source.get("has_more")
+            if source.get("has_more")
         )
         if not active_source_names:
             break
@@ -3622,7 +3622,8 @@ def _collect_full_lcr_context_pages(
                 limit_per_source=limit_per_source,
                 query=query,
                 temporal_query=temporal_query,
-                conversation_limit=1,
+                conversation_limit=limit_per_source if "companion_conversation" in active_source_names else 0,
+                conversation_offset=int(offsets.get("companion_conversation") or 0),
                 include_all_history=True,
                 source_offsets=offsets,
                 only_sources=set(active_source_names),
@@ -3711,6 +3712,10 @@ def _collect_full_lcr_context_pages(
                 source["next_offset"] = page_source.get("next_offset")
             source["returned_count"] = len(source["items"])
             source["offset"] = 0
+            if name == "companion_conversation":
+                source["next_offset"] = page_source.get("next_offset")
+                source["has_more"] = bool(page_source.get("has_more"))
+                source["candidate_scan_complete"] = bool(page_source.get("candidate_scan_complete"))
             source["returned_history_complete"] = bool(
                 source.get("candidate_scan_complete")
                 and not source.get("has_more")
@@ -3720,7 +3725,7 @@ def _collect_full_lcr_context_pages(
         offsets = {
             name: source.get("next_offset")
             for name, source in merged_sources.items()
-            if name != "companion_conversation" and source.get("has_more")
+            if source.get("has_more") and source.get("next_offset") is not None
         }
         if page_failure_detected:
             # Do not repeat a failed page request up to the page ceiling. Keep
