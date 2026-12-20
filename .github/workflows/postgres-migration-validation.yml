@@ -154,6 +154,10 @@ jobs:
         working-directory: backend
         run: python -m pytest tests/test_postgres_security_posture.py tests/test_runtime_role_certification.py tests/test_database_config.py -q -vv
 
+      - name: Exercise forced RLS under a restricted PostgreSQL role
+        working-directory: backend
+        run: python -m pytest tests/test_rls_policy_runtime_postgres.py -q -vv
+
       - name: Capture PostgreSQL tenant-table and RLS posture (CI role is not production certification)
         working-directory: backend
         run: |
