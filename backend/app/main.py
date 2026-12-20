@@ -762,8 +762,9 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
                 content={"detail": "Anonymous session is invalid or expired"},
                 headers=headers,
             )
-        scoped_person_id = session.person_id
-        scoped_caregiver_id = session.caregiver_id
+        session_id = str(session.id)
+        scoped_person_id = str(session.person_id)
+        scoped_caregiver_id = str(session.caregiver_id)
         access_grant = (
             db.query(CaregiverAccessGrant)
             .filter(
@@ -779,11 +780,15 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
                 status_code=403,
                 content={"detail": "This caregiver no longer has access to this care record."},
             )
+        access_scope = getattr(access_grant, "access_scope", "full_record") or "full_record"
+        access_grant_id = str(access_grant.id)
+        access_role = access_grant.role
+        can_manage_members = bool(access_grant.can_manage_members)
         if upload_capability_used:
             # Commit the one-time consumption only after the active membership
-            # has been re-read under the same tenant GUC transaction.
+            # has been re-read under the same tenant GUC transaction. Copy all
+            # ORM-backed scope values first because commit expires ORM objects.
             db.commit()
-        access_scope = getattr(access_grant, "access_scope", "full_record") or "full_record"
         if access_scope == "documents_only":
             path = request.url.path
             allowed_document_prefixes = (
@@ -810,11 +815,11 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
                     status_code=403,
                     content={"detail": "This caregiver's access is limited to documents and appointment paperwork."},
                 )
-        request.state.caregiver_access_grant_id = access_grant.id
-        request.state.caregiver_access_role = access_grant.role
+        request.state.caregiver_access_grant_id = access_grant_id
+        request.state.caregiver_access_role = access_role
         request.state.caregiver_access_scope = access_scope
-        request.state.caregiver_can_manage_members = bool(access_grant.can_manage_members)
-        request.state.anonymous_session_id = session.id
+        request.state.caregiver_can_manage_members = can_manage_members
+        request.state.anonymous_session_id = session_id
         request.state.authentication_source = authentication_source
         request.state.scoped_person_id = scoped_person_id
         request.state.scoped_caregiver_id = scoped_caregiver_id
