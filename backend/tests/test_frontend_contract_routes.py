@@ -1055,7 +1055,7 @@ def test_qwen_support_covers_all_care_workflows_without_lcr_writes(monkeypatch):
         teardown()
 
 
-def test_qwen_lcr_assist_uses_shared_projection_and_scopes_document_extractions(monkeypatch):
+def test_qwen_lcr_assist_uses_shared_projection_and_scopes_document_extractions(monkeypatch, create_cuaf_authorized_assertion):
     client, token, person_id, caregiver_id, _, _ = setup_client(monkeypatch)
     try:
         import app.api.collaboration as collaboration
@@ -1095,11 +1095,11 @@ def test_qwen_lcr_assist_uses_shared_projection_and_scopes_document_extractions(
                 candidates={"kind": "document_extraction_v1", "filename": "peer-note.pdf"},
                 review_history=[],
             ))
-            db.add(CareAssertion(
-                id="qwen-shared-lcr-accepted-assertion",
+            create_cuaf_authorized_assertion(
+                db,
                 person_id=person_id,
-                subject_type="person",
-                subject_id=person_id,
+                caregiver_id=caregiver_id,
+                assertion_id="qwen-shared-lcr-accepted-assertion",
                 field="appetite",
                 assertion_kind="caregiver_reviewed_daily_care_observation",
                 asserted_value="Breakfast intake was lower than usual",
@@ -1107,8 +1107,8 @@ def test_qwen_lcr_assist_uses_shared_projection_and_scopes_document_extractions(
                 source_text="Caregiver reviewed the breakfast observation.",
                 evidence_ids=[],
                 assertion_status="accepted",
-                created_by_caregiver_id=caregiver_id,
-            ))
+                prevalidated_scope=True,
+            )
             db.commit()
         finally:
             db.close()
