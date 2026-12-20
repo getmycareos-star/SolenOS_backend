@@ -28,6 +28,7 @@ from app.services.retrieval_quality_evaluation import evaluate_retrieval_case
 from app.services.claim_dependency_snapshot import build_claim_dependency_snapshot, dependency_snapshot_covers_source
 from app.services.unified_lcr_retrieval import (
     _conversation_context,
+    _merge_recent_and_relevant_conversation_context,
     MAX_CONVERSATION_CONTEXT_ITEMS,
     _temporal_window,
     build_unified_lcr_context,
@@ -40,7 +41,7 @@ from app.services.unified_lcr_retrieval import (
 def test_longitudinal_conversation_retrieval_has_a_deliberate_multi_session_window():
     # A single-digit dialogue window loses earlier care context across sessions.
     # The hard cap remains bounded; this is not an unlimited archive dump.
-    assert MAX_CONVERSATION_CONTEXT_ITEMS == 24
+    assert MAX_CONVERSATION_CONTEXT_ITEMS == 48
 
 
 def test_companion_context_does_not_treat_legacy_pdf_page_total_as_verified():
@@ -704,7 +705,7 @@ def test_companion_history_is_bounded_across_prior_sessions():
 
 
 
-def test_companion_cross_session_history_keeps_a_bounded_24_message_window():
+def test_companion_cross_session_history_keeps_a_bounded_48_message_window():
     engine, connection, schema = _postgres_conversation_db()
     try:
         with Session(bind=connection) as db:
@@ -727,15 +728,15 @@ def test_companion_cross_session_history_keeps_a_bounded_24_message_window():
                     role="user", content=f"Caregiver historical observation {index}",
                     evidence_ids_json="[]",
                 )
-                for index in range(30)
+                for index in range(60)
             ])
             db.commit()
             result = _conversation_context(
                 db, person_id="long-history-person",
                 caregiver_id="long-history-caregiver", query=None, limit=100,
             )
-        assert result["limit"] == 24
-        assert result["returned_count"] == 24
+        assert result["limit"] == 48
+        assert result["returned_count"] == 48
         assert result["has_more"] is True
         assert all(item["information_status"] == "conversation_context_only" for item in result["items"])
         assert all(item["is_lcr_assertion"] is False and item["is_care_evidence"] is False for item in result["items"])
