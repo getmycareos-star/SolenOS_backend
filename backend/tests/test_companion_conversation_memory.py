@@ -486,6 +486,16 @@ def test_companion_dialogue_digest_deduplicates_and_spreads_context_across_sessi
             "matched_query_terms": ["appetite"],
             "matched_expansion_terms": [],
         },
+        {
+            "id": "session-c-repeat",
+            "session_id": "session-c",
+            "role": "user",
+            "content": "A separate conversation about appetite and sleep.",
+            "recorded_at": "2026-10-01T09:00:00+00:00",
+            "retrieval_score": 78,
+            "matched_query_terms": ["appetite"],
+            "matched_expansion_terms": [],
+        },
     ])
 
     line, included_count = _build_companion_conversation_context_line(items)
@@ -493,10 +503,10 @@ def test_companion_dialogue_digest_deduplicates_and_spreads_context_across_sessi
     assert line is not None
     payload = json.loads(line[line.index("{"):])
     record = payload["record"]
-    assert included_count == 7
-    assert record["coverage"]["eligible_distinct_messages"] == 7
+    assert included_count == 8
+    assert record["coverage"]["eligible_distinct_messages"] == 8
     assert record["coverage"]["duplicate_messages_skipped"] == 1
-    assert record["coverage"]["distinct_sessions_selected"] == 2
+    assert record["coverage"]["distinct_sessions_selected"] == 3
     assert sum(item["session_id"] == "session-a" for item in record["messages"][:4]) <= 3
     assert all(item["is_lcr_assertion"] is False for item in record["messages"])
     assert all(item["is_care_evidence"] is False for item in record["messages"])
