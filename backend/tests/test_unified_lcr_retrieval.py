@@ -4133,7 +4133,7 @@ def test_postgres_lcr_marks_transitive_dependent_assertions_and_assessments_non_
         _close_postgres_conversation_db(engine, connection, schema)
 
 
-def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges(monkeypatch):
+def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges(monkeypatch, create_cuaf_authorized_assertion):
     engine, connection, schema = _postgres_conversation_db()
     try:
         with Session(bind=connection) as db:
@@ -4154,23 +4154,37 @@ def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_per
             db.flush()
 
             def assertion(identifier, owner_id):
-                return CareAssertion(
-                    id=identifier, person_id=owner_id,
-                    subject_type="person", subject_id=owner_id,
-                    field=identifier, assertion_kind="current_state",
-                    asserted_value="synthetic", source_label="Synthetic test",
-                    assertion_status="accepted", epistemic_state="reported",
-                    evidence_ids=[], created_by_caregiver_id=caregiver.id,
+                owner_caregiver = caregiver if owner_id == person.id else foreign_caregiver
+                return create_cuaf_authorized_assertion(
+                    db,
+                    person_id=owner_id,
+                    caregiver_id=owner_caregiver.id,
+                    assertion_id=identifier,
+                    field=identifier,
+                    assertion_kind="current_state",
+                    asserted_value="synthetic",
+                    source_label="Synthetic test",
+                    source_text=f"Synthetic source for {identifier}.",
+                    assertion_status="accepted",
+                    evidence_ids=[],
                     recorded_at=base,
+                    prevalidated_scope=True,
                 )
 
-            db.add_all([
-                assertion("impact-root", person.id),
-                assertion("impact-dependent-before", person.id),
-                assertion("impact-dependent-after", person.id),
-                assertion("impact-foreign-dependent", foreign_person.id),
-            ])
-            db.flush()
+            assertion("impact-root", person.id)
+            assertion("impact-dependent-before", person.id)
+            assertion("impact-dependent-after", person.id)
+            assertion("impact-foreign-dependent", foreign_person.id)
+            db.info["scal_person_id"] = person.id
+            db.info["scal_caregiver_id"] = caregiver.id
+            from sqlalchemy import text
+            db.execute(
+                text(
+                    "SELECT set_config('app.current_person_id', :person_id, true), "
+                    "set_config('app.current_caregiver_id', :caregiver_id, true)"
+                ),
+                {"person_id": person.id, "caregiver_id": caregiver.id},
+            )
             db.add(AppointmentWorkspaceRecord(
                 id="impact-workspace", person_id=person.id,
                 created_by_caregiver_id=caregiver.id,
