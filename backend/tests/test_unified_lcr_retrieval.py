@@ -30,6 +30,7 @@ from app.services.lcr_context import _document_extraction_metadata, _apply_text_
 from app.api.collaboration import (
     _collect_full_lcr_context_pages,
     _lcr_retrieval_incomplete_notice,
+    _should_fetch_full_lcr_context_pages,
 )
 from app.schemas.care_continuity import EvidenceClaimAssessmentCreate
 import app.api.care_continuity as care_continuity_api
@@ -787,6 +788,24 @@ def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
                 max_pages=1,
                 can_view_documents=False,
             )
+            recent_relevant_context = build_unified_lcr_context(
+                db, "long-history-person", "long-history-caregiver",
+                query="historical observation",
+                conversation_query="historical observation",
+                include_recent_conversation_context=True,
+                conversation_limit=96,
+            )
+            assert _should_fetch_full_lcr_context_pages(
+                recent_relevant_context, care_journey_request=False,
+            ) is True
+            merged_history = _collect_full_lcr_context_pages(
+                db, "long-history-person", "long-history-caregiver",
+                "historical observation", recent_relevant_context,
+                conversation_query="historical observation",
+                limit_per_source=96,
+                max_pages=2,
+                can_view_documents=False,
+            )
         assert result["limit"] == 96
         assert result["returned_count"] == 96
         assert result["has_more"] is True
@@ -813,6 +832,11 @@ def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
         assert partial_source["archive_coverage"]["has_more"] is True
         assert partial_source["archive_coverage"]["complete"] is False
         assert partial_source["archive_coverage"]["page_limit_reached"] is True
+        merged_source = merged_history["sources"]["companion_conversation"]
+        assert merged_source["returned_count"] == 110
+        assert merged_source["caregiver_returned_count"] == 110
+        assert merged_source["archive_coverage"]["complete"] is True
+        assert len({item["id"] for item in merged_source["caregiver_items"]}) == 110
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
 
