@@ -179,7 +179,31 @@ def _bind_request_rls_identity(db, request: Request) -> None:
     if request_authentication_source == "upload_capability":
         person_id = str(getattr(request.state, "scoped_person_id", "") or "")
         caregiver_id = str(getattr(request.state, "scoped_caregiver_id", "") or "")
-        if not person_id or not caregiver_id:
+        session_id = str(getattr(request.state, "anonymous_session_id", "") or "")
+        if not person_id or not caregiver_id or not session_id:
+            return
+        # Bind before any tenant-table lookup; the middleware already consumed
+        # the one-use capability, and this transaction revalidates its parent
+        # session and active membership before route code can touch care data.
+        db.info["scal_person_id"] = person_id
+        db.info["scal_caregiver_id"] = caregiver_id
+        db.info["scal_request_bound"] = True
+        db.execute(
+            text(
+                "SELECT set_config('app.current_person_id', :person_id, true), "
+                "set_config('app.current_caregiver_id', :caregiver_id, true)"
+            ),
+            {"person_id": person_id, "caregiver_id": caregiver_id},
+        )
+        now = datetime.now(timezone.utc)
+        session = db.query(AnonymousSession.id).filter(
+            AnonymousSession.id == session_id,
+            AnonymousSession.person_id == person_id,
+            AnonymousSession.caregiver_id == caregiver_id,
+            AnonymousSession.revoked_at.is_(None),
+            AnonymousSession.expires_at > now,
+        ).with_for_update(read=True).first()
+        if session is None:
             return
         grant = (
             db.query(CaregiverAccessGrant.id)
@@ -193,16 +217,6 @@ def _bind_request_rls_identity(db, request: Request) -> None:
         )
         if grant is None:
             return
-        db.info["scal_person_id"] = person_id
-        db.info["scal_caregiver_id"] = caregiver_id
-        db.info["scal_request_bound"] = True
-        db.execute(
-            text(
-                "SELECT set_config('app.current_person_id', :person_id, true), "
-                "set_config('app.current_caregiver_id', :caregiver_id, true)"
-            ),
-            {"person_id": person_id, "caregiver_id": caregiver_id},
-        )
         return
 
     raw_token, authentication_source = request_session_token(request)
