@@ -754,13 +754,29 @@ def test_companion_cross_session_history_keeps_a_bounded_96_message_window():
             db.commit()
             result = _conversation_context(
                 db, person_id="long-history-person",
-                caregiver_id="long-history-caregiver", query=None, limit=200,
+                caregiver_id="long-history-caregiver", query="historical observation", limit=200,
+            )
+            second_page = _conversation_context(
+                db, person_id="long-history-person",
+                caregiver_id="long-history-caregiver", query="historical observation",
+                limit=96, offset=result["next_offset"],
             )
         assert result["limit"] == 96
         assert result["returned_count"] == 96
         assert result["has_more"] is True
-        assert all(item["information_status"] == "conversation_context_only" for item in result["items"])
-        assert all(item["is_lcr_assertion"] is False and item["is_care_evidence"] is False for item in result["items"])
+        assert result["next_offset"] == 96
+        assert result["candidate_count"] == 110
+        assert result["caregiver_has_more"] is True
+        assert second_page["offset"] == 96
+        assert second_page["returned_count"] == 14
+        assert second_page["has_more"] is False
+        assert second_page["caregiver_returned_count"] == 14
+        assert second_page["caregiver_has_more"] is False
+        assert len({
+            item["id"] for item in result["items"] + second_page["items"]
+        }) == 110
+        assert all(item["information_status"] == "conversation_context_only" for item in result["items"] + second_page["items"])
+        assert all(item["is_lcr_assertion"] is False and item["is_care_evidence"] is False for item in result["items"] + second_page["items"])
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
 
