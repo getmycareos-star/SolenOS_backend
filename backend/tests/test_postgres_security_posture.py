@@ -492,3 +492,49 @@ def test_rls_posture_does_not_treat_restrictive_policy_alone_as_a_granting_polic
     assert row["permissive_policy_count"] == 0
     assert row["has_tenant_context_policy_signal"] is False
     assert report["rls_coverage_complete"] is False
+
+
+
+def test_upload_capability_ledger_requires_forced_tenant_rls_and_narrow_token_lookup():
+    identity = _identity()
+    tables = [{
+        "schema_name": "public",
+        "table_name": "session_upload_capabilities",
+        "has_person_id": True,
+        "has_caregiver_id": True,
+        "has_indirect_person_fk": True,
+        "table_owner": "migration_owner",
+        "rls_enabled": True,
+        "rls_forced": True,
+        "can_truncate": False,
+        "can_create_triggers": False,
+    }]
+    policies = [{
+        "schema_name": "public",
+        "table_name": "session_upload_capabilities",
+        "policy_name": "session_upload_capabilities_tenant_scope",
+        "permissive": "PERMISSIVE",
+        "roles": ["solenos_app"],
+        "command": "ALL",
+        "using_expression": (
+            "(person_id = current_setting('app.current_person_id', true) "
+            "AND caregiver_id = current_setting('app.current_caregiver_id', true)) "
+            "OR token_hash = current_setting('app.upload_capability_hash', true)"
+        ),
+        "check_expression": (
+            "person_id = current_setting('app.current_person_id', true) "
+            "AND caregiver_id = current_setting('app.current_caregiver_id', true)"
+        ),
+    }]
+    report = collect_postgres_security_posture(
+        _Bind(_Connection(identity, tables, policies))
+    )
+    assert report["rls_coverage_complete"] is True
+    ledger = next(
+        table for table in report["tenant_tables"]
+        if table["table_name"] == "session_upload_capabilities"
+    )
+    assert ledger["rls_enabled"] is True
+    assert ledger["rls_forced"] is True
+    assert ledger["has_tenant_context_policy_signal"] is True
+    assert report["tenant_tables_missing_forced_rls_or_policy"] == []
