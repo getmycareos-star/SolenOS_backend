@@ -525,7 +525,8 @@
         "active_conversation_session_excluded_from_every_dialogue_history_page",
         "dialogue_archive_pages_share_one_request_time_snapshot",
         "broad_unanchored_dialogue_recall_preserves_timeline_spread",
-        "unknown_dialogue_coverage_is_not_misreported_as_partial"
+        "unknown_dialogue_coverage_is_not_misreported_as_partial",
+        "prompt_excerpt_budget_omissions_are_disclosed_without_false_archive_failure"
       ],
       "test_files": [
         "backend/tests/test_companion_care_update_postgres.py",
@@ -608,7 +609,8 @@
         "backend/tests/test_companion_conversation_memory.py::test_durable_active_topic_is_prioritized_before_recent_query_terms",
         "backend/tests/test_companion_conversation_memory.py::test_dialogue_digest_discloses_incomplete_archive_coverage",
         "backend/tests/test_conversation_context_compiler.py::test_context_compiler_skips_oversized_candidate_and_keeps_later_fitting_evidence",
-        "backend/tests/test_companion_conversation_memory.py::test_broad_dialogue_recall_spreads_unanchored_messages_across_time"
+        "backend/tests/test_companion_conversation_memory.py::test_broad_dialogue_recall_spreads_unanchored_messages_across_time",
+        "backend/tests/test_companion_conversation_memory.py::test_prompt_excerpt_truncation_is_disclosed_without_inventing_archive_status"
       ],
       "known_gaps": [
         "Exact quotation checks are not a general semantic-entailment verifier for paraphrases.",
@@ -861,6 +863,9 @@
         ],
         "unknown_dialogue_coverage_is_not_misreported_as_partial": [
           "backend/tests/test_companion_conversation_memory.py::test_companion_digest_includes_more_than_six_relevant_caregiver_messages"
+        ],
+        "prompt_excerpt_budget_omissions_are_disclosed_without_false_archive_failure": [
+          "backend/tests/test_companion_conversation_memory.py::test_prompt_excerpt_truncation_is_disclosed_without_inventing_archive_status"
         ]
       },
       "uncovered_failure_modes": []
