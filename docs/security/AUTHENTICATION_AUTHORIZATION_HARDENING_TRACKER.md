@@ -3,7 +3,8 @@
 **Repository:** `getmycareos-star/SolenOS_backend`  
 **Target branch:** `main` only  
 **Initial baseline HEAD:** `df4ba5de1e0abaeffff14ae0f1f1e300d82a0283`  
-**Latest implementation HEAD:** `596046a96169a8dc3801f0b2ae207def15bb4580`  
+**Latest tracker HEAD:** `72defd0eeb27360ed4d4fdf18f4b55d0a99cd54e`  
+**Latest inventory/test HEAD:** `596046a96169a8dc3801f0b2ae207def15bb4580`  
 **Started:** 2026-12-20  
 **Deployment:** Not authorized.  
 **Rule:** A checkbox is checked only after the implementation is committed to `main` and its stated verification evidence has been observed. Static source markers, documentation, queued workflows, and unexecuted tests do not count as passing verification.
@@ -136,7 +137,7 @@ Implementation committed directly to `main`:
 
 **Important limitation:** HTTP verbs do not establish the handler's real business action. A POST may be a command, upload, review, or share operation. Resource-family labels do not prove row ownership or required permission. These fields are discovery aids only; every route remains unverified until handler/resource review and negative tests establish the boundary.
 
-**Verification:** Source and test additions were re-fetched from `main`. No exact-HEAD GitHub Actions workflow run was returned for `596046a96169a8dc3801f0b2ae207def15bb4580`; the tests have not been observed passing. Therefore no Phase 1 checkbox has been marked complete. The next gate is execution of `test_registered_route_inventory.py` and the existing authorization-perimeter/security-inventory suites, followed by review of the generated runtime JSON/Markdown artifact.
+**Verification:** Source and test additions were re-fetched from `main`. Exact-HEAD GitHub Actions runs were subsequently found for `596046a96169a8dc3801f0b2ae207def15bb4580`: Backend validation run `50613742879`, PostgreSQL migration validation `50613742863`, Backend tests — main validation `50613742873`, Document lifecycle PostgreSQL integration `50613742932`, and Backup and recovery verification `50613742906`. All were **queued** at the last observation, not passing. Therefore no Phase 1 checkbox has been marked complete. The next gate is execution of `test_registered_route_inventory.py` and the existing authorization-perimeter/security-inventory suites, followed by review of the generated runtime JSON/Markdown artifact.
 
 ## Execution log
 
