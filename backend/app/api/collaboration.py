@@ -3648,7 +3648,7 @@ def _collect_full_lcr_context_pages(
                 conversation_query=conversation_query,
                 temporal_query=temporal_query,
                 reference_time=reference_time,
-                conversation_limit=limit_per_source if "companion_conversation" in active_source_names else 0,
+                conversation_limit=MAX_CONVERSATION_CONTEXT_ITEMS if "companion_conversation" in active_source_names else 0,
                 conversation_offset=int(offsets.get("companion_conversation") or 0),
                 exclude_conversation_session_id=exclude_conversation_session_id,
                 include_all_history=True,
