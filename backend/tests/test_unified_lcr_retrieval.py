@@ -4318,25 +4318,45 @@ def test_downstream_correction_impact_builds_review_queue_and_excludes_cross_per
             )
             db.add(second_caregiver)
             db.flush()
-            db.add_all([
-                CareAssertion(
-                    id="impact-second-root", person_id=second_person.id,
-                    subject_type="person", subject_id=second_person.id,
-                    field="source", asserted_value="corrected source",
-                    source_label="Synthetic test", assertion_status="accepted",
-                    epistemic_state="reported", evidence_ids=[],
-                    created_by_caregiver_id=second_caregiver.id, recorded_at=base,
+            create_cuaf_authorized_assertion(
+                db,
+                person_id=second_person.id,
+                caregiver_id=second_caregiver.id,
+                assertion_id="impact-second-root",
+                field="source",
+                asserted_value="corrected source",
+                source_label="Synthetic test",
+                source_text="Synthetic second graph root.",
+                assertion_status="accepted",
+                evidence_ids=[],
+                recorded_at=base,
+                prevalidated_scope=True,
+            )
+            create_cuaf_authorized_assertion(
+                db,
+                person_id=second_person.id,
+                caregiver_id=second_caregiver.id,
+                assertion_id="impact-second-dependent",
+                field="derived",
+                asserted_value="derived result",
+                source_label="Synthetic test",
+                source_text="Synthetic second graph dependent.",
+                assertion_status="accepted",
+                epistemic_state="reported",
+                evidence_ids=[],
+                recorded_at=base,
+                prevalidated_scope=True,
+            )
+            db.info["scal_person_id"] = second_person.id
+            db.info["scal_caregiver_id"] = second_caregiver.id
+            from sqlalchemy import text
+            db.execute(
+                text(
+                    "SELECT set_config('app.current_person_id', :person_id, true), "
+                    "set_config('app.current_caregiver_id', :caregiver_id, true)"
                 ),
-                CareAssertion(
-                    id="impact-second-dependent", person_id=second_person.id,
-                    subject_type="person", subject_id=second_person.id,
-                    field="derived", asserted_value="derived result",
-                    source_label="Synthetic test", assertion_status="accepted",
-                    epistemic_state="inferred", evidence_ids=[],
-                    created_by_caregiver_id=second_caregiver.id, recorded_at=base,
-                ),
-            ])
-            db.flush()
+                {"person_id": second_person.id, "caregiver_id": second_caregiver.id},
+            )
             db.add(EvidenceClaimDependency(
                 id="impact-second-edge", person_id=second_person.id,
                 claim_id="impact-second-dependent",
