@@ -26,7 +26,15 @@ def is_trusted_browser_origin(origin: str | None) -> bool:
     if not origin:
         return False
     parsed = urlsplit(origin)
-    if parsed.scheme != "https" or not parsed.netloc or parsed.path not in {"", "/"}:
+    local_development_origin = (
+        parsed.scheme == "http"
+        and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+    )
+    if (
+        (parsed.scheme != "https" and not local_development_origin)
+        or not parsed.netloc
+        or parsed.path not in {"", "/"}
+    ):
         return False
     configured = {
         value.strip().rstrip("/")
