@@ -1359,7 +1359,7 @@ def test_postgres_document_intelligence_resumes_all_page_windows_and_preserves_p
         engine.dispose()
 
 
-def test_postgres_concurrent_duplicate_document_reviews_create_one_assertion():
+def test_postgres_concurrent_duplicate_document_reviews_create_one_assertion(create_cuaf_authorized_assertion):
     """Cross-analysis duplicate reviews serialize on the document-source advisory lock."""
     engine = create_engine(DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=5)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -1427,21 +1427,21 @@ def test_postgres_concurrent_duplicate_document_reviews_create_one_assertion():
                     assertion_kind="document_reviewed_observation",
                 )
                 if existing is None:
-                    existing = CareAssertion(
+                    existing = create_cuaf_authorized_assertion(
+                        db,
                         person_id=person_id,
-                        subject_type="person",
-                        subject_id=person_id,
+                        caregiver_id=caregiver_id,
                         field="observation",
                         assertion_kind="document_reviewed_observation",
                         asserted_value=asserted_value,
                         source_label="Caregiver-reviewed document",
                         source_text="Patient walked 20 metres with a frame.",
                         evidence_ids=[evidence_id],
-                        created_by_caregiver_id=caregiver_id,
-                        updated_by_caregiver_id=caregiver_id,
+                        source_context={
+                            "kind": "document_reviewed_observation",
+                            "source_quote": "Patient walked 20 metres with a frame.",
+                        },
                     )
-                    db.add(existing)
-                    db.flush()
                 assertion_id = existing.id
                 db.commit()
                 return assertion_id
