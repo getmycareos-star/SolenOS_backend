@@ -911,8 +911,15 @@ _EXPLICIT_WORSENING_LANGUAGE = re.compile(
 )
 _NEGATED_DIRECTION_LANGUAGE = re.compile(
     r"\b(?:not|never|hasn't|haven't|isn't|aren't|doesn't|don't)\s+"
-    r"(?:been\s+)?(?:improving|improved|getting better|becoming better|"
-    r"getting worse|becoming worse|worsening|deteriorating|declining|recovered|resolved)\b",
+    r"(?:(?:yet|fully|completely|been)\s+){0,2}"
+    r"(?:improving|improved|getting better|becoming better|back to (?:usual|normal)|"
+    r"getting worse|becoming worse|worsening|deteriorating|declining|recovered|resolved)\b"
+    r"|\bno longer\s+(?:improving|improved|getting better|becoming better|"
+    r"getting worse|becoming worse|worsening|deteriorating|declining|recovered|resolved)\b"
+    r"|\bwithout\s+(?:clear\s+)?(?:improvement|improving|recovery)\b"
+    r"|\bno\s+(?:clear\s+)?(?:sign|evidence|indication)\s+of\s+"
+    r"(?:improvement|improving|worsening|deterioration|recovery)\b"
+    r"|\b(?:no|little)\s+(?:meaningful\s+)?improvement\b",
     re.I,
 )
 
