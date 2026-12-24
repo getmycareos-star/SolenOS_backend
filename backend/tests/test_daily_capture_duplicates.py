@@ -59,3 +59,13 @@ def test_duplicate_preview_extraction_returns_plain_original_note():
     event = SimpleNamespace(evidence_ids=["evidence-1"], description=None)
     evidence = SimpleNamespace(source_text="Mum slept poorly overnight.")
     assert extract_original_daily_note(event, {"evidence-1": evidence}) == "Mum slept poorly overnight."
+
+
+def test_deleted_or_unavailable_evidence_is_not_recovered_from_event_description():
+    event = SimpleNamespace(
+        id="event-deleted-source",
+        recorded_at=None,
+        evidence_ids=["deleted-evidence"],
+        description='{"original_capture":{"notes":"Mum fell yesterday."}}',
+    )
+    assert extract_original_daily_note(event, {}) is None
