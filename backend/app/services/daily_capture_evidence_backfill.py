@@ -137,9 +137,11 @@ def backfill_daily_capture_evidence(
                 epistemic_status="caregiver_reported",
                 source_text=original_source_text,
                 uploaded_by_caregiver_id=event.created_by_caregiver_id,
-                reported_by_caregiver_id=event.created_by_caregiver_id,
+                # Legacy events identify who saved the entry, not who witnessed
+                # or originally reported it. Never manufacture reporter identity.
+                reported_by_caregiver_id=None,
                 collected_by_caregiver_id=event.created_by_caregiver_id,
-                reported_by_label="Caregiver",
+                reported_by_label="Not recorded",
                 source_type="caregiver_report",
                 origin_channel="legacy_daily_capture_backfill",
                 collection_method="legacy_event_backfill",
