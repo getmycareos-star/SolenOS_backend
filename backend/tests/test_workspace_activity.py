@@ -197,6 +197,11 @@ def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_update
     repeated_ack = _acknowledge(client, token, second_visit_id)
     assert repeated_ack.status_code == 200, repeated_ack.text
 
+    acknowledged_retry = _open(client, token, second_visit_id)
+    assert acknowledged_retry.status_code == 200, acknowledged_retry.text
+    assert acknowledged_retry.json()["activity"] == []
+    assert acknowledged_retry.json()["requires_acknowledgement"] is False
+
     third = _open(client, token, uuid.uuid4())
     assert third.status_code == 200, third.text
     assert third.json()["activity"] == []
