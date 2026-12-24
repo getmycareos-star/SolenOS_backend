@@ -175,6 +175,19 @@ def test_daily_capture_attribution_preserves_provenance_and_enforces_record_scop
             assert confirmed.json()["source"]["reported_by_label"] == "My sister"
             assert confirmed.json()["source"]["event_time_precision"] == "date"
 
+            current_care = client.get(
+                "/api/v1/care-continuity/current-care",
+                headers=headers,
+            )
+            assert current_care.status_code == 200, current_care.text
+            projected_event = next(
+                item for item in current_care.json()["items"]
+                if item["id"] == event_id
+            )
+            assert projected_event["reported_by_label"] == "My sister"
+            # The uploader/recorder is not silently promoted to the reporter.
+            assert projected_event["reported_by_caregiver_id"] is None
+
             with Session() as db:
                 evidence = db.query(Evidence).filter_by(id=evidence_id, person_id=person_id).one()
                 event = db.query(CareEvent).filter_by(id=event_id, person_id=person_id).one()
