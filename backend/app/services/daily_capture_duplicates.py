@@ -16,15 +16,21 @@ def extract_original_daily_note(event, evidence_by_id: dict[str, object]) -> str
             continue
         try:
             payload = json.loads(evidence.source_text or "{}")
+            parsed_json = True
         except (TypeError, ValueError):
-            payload = {}
+            payload = None
+            parsed_json = False
         if isinstance(payload, dict):
             capture = payload.get("original_capture")
             if isinstance(capture, dict) and isinstance(capture.get("notes"), str):
                 return capture["notes"]
             if isinstance(payload.get("original_notes"), str):
                 return payload["original_notes"]
-        if isinstance(evidence.source_text, str) and evidence.source_text.strip():
+            # Valid JSON metadata is not a caregiver note. Do not expose it as a preview.
+            continue
+        if isinstance(payload, str) and payload.strip():
+            return payload
+        if not parsed_json and isinstance(evidence.source_text, str) and evidence.source_text.strip():
             return evidence.source_text
     try:
         detail = json.loads(event.description or "{}")
