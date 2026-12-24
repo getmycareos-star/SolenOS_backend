@@ -61,6 +61,26 @@ def get_capture_analysis(
     if analysis is None:
         raise HTTPException(status_code=404, detail="Capture analysis not found")
     candidates = analysis.candidates if isinstance(analysis.candidates, dict) else {}
+    source_event = db.query(CareEvent).filter(
+        CareEvent.id == analysis.source_event_id,
+        CareEvent.person_id == person_id,
+    ).first() if analysis.source_event_id else None
+    source_evidence = db.query(EvidenceModel).filter(
+        EvidenceModel.id == analysis.source_evidence_id,
+        EvidenceModel.person_id == person_id,
+    ).first() if analysis.source_evidence_id else None
+    source_metadata = {
+        "recorded_by_you": str(analysis.caregiver_id) == caregiver_id,
+        "recorded_at": source_event.recorded_at.isoformat() if source_event and source_event.recorded_at else None,
+        "event_time": source_event.occurred_at.isoformat() if source_event and source_event.occurred_at else None,
+        "event_time_precision": source_event.occurred_at_precision if source_event else None,
+        "time_provenance": source_event.time_provenance if source_event else None,
+        "reported_by_label": source_evidence.reported_by_label if source_evidence else None,
+        "reported_by_current_caregiver": bool(
+            source_evidence and source_evidence.reported_by_caregiver_id
+            and str(source_evidence.reported_by_caregiver_id) == caregiver_id
+        ),
+    }
     observations = candidates.get("observations")
     observations = observations if isinstance(observations, list) else []
     reviewable = any(
@@ -72,6 +92,7 @@ def get_capture_analysis(
     )
     return {
         "analysis_id": str(analysis.id),
+        "source": source_metadata,
         "extraction_status": analysis.extraction_status,
         "candidates": candidates,
         "execution_status": analysis.execution_status or {},
