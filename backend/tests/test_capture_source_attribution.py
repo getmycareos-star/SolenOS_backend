@@ -57,3 +57,25 @@ def test_invalid_explicit_date_is_not_suggested():
         timezone_configured=True,
     )
     assert result["suggested_event_date"] is None
+
+
+def test_multiple_date_references_are_not_resolved_by_first_match():
+    result = build_source_attribution_suggestions(
+        "Mum was confused yesterday, not today.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="America/Los_Angeles",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] is None
+    assert "more than one date reference" in result["event_time_note"]
+
+
+def test_negated_relative_date_is_not_suggested():
+    result = build_source_attribution_suggestions(
+        "Mum did not fall yesterday.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="America/Los_Angeles",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] is None
+    assert "negate" in result["event_time_note"]
