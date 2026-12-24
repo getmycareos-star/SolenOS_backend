@@ -147,6 +147,24 @@ def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_update
             size_bytes=1,
             sha256=hashlib.sha256(b"x").hexdigest(),
         ))
+        archived_id = str(uuid.uuid4())
+        db.add(Evidence(
+            id=archived_id,
+            person_id=person_id,
+            type="document",
+            source_text="Archived synthetic document.",
+            uploaded_by_caregiver_id=caregiver_id,
+            uploaded_at=document_time,
+            evidence_status="archived",
+        ))
+        db.flush()
+        db.add(EvidenceUpload(
+            evidence_id=archived_id,
+            filename="archived-document.pdf",
+            mime_type="application/pdf",
+            size_bytes=1,
+            sha256=hashlib.sha256(b"archived").hexdigest(),
+        ))
         db.commit()
     finally:
         db.close()
