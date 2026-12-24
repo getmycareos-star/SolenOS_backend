@@ -657,10 +657,14 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
         CareEvent.id == event_id,
         CareEvent.person_id == person_id,
     ).first()
+    # Serialize analysis creation/recovery for this immutable source before
+    # checking whether a persisted extraction already exists. The lock is held
+    # only until the analysis receipt is committed below; it is never held
+    # across model inference.
     evidence = db.query(Evidence).filter(
         Evidence.id == evidence_id,
         Evidence.person_id == person_id,
-    ).first()
+    ).with_for_update().first()
     if event is None or evidence is None:
         raise ValueError("daily_capture_source_missing")
     if str(event.created_by_caregiver_id) != str(caregiver_id):
@@ -750,7 +754,7 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
         CaptureAnalysis.caregiver_id == caregiver_id,
         CaptureAnalysis.source_event_id == event_id,
         CaptureAnalysis.source_evidence_id == evidence_id,
-    ).order_by(CaptureAnalysis.created_at.desc()).first()
+    ).order_by(CaptureAnalysis.created_at.desc()).with_for_update().first()
     if analysis is None:
         analysis = CaptureAnalysis(
             person_id=person_id,
@@ -772,19 +776,43 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
             },
         )
         db.add(analysis)
+        reuse_persisted_candidates = False
     else:
-        analysis.source_text = source_text
-        analysis.extraction_status = "processing"
-        analysis.execution_status = {
-            **(analysis.execution_status or {}),
-            "source_preservation": "verified",
-            "evidence": "verified",
-            "extraction": "processing",
-            "assessment": "pending",
-            "review": "not_required",
-            "reconciliation": "pending",
-            "longitudinal_retrieval": "not_verified",
-        }
+        if analysis.source_text != source_text:
+            raise ValueError("daily_capture_analysis_source_mismatch")
+        existing_candidates = analysis.candidates if isinstance(analysis.candidates, dict) else {}
+        existing_observations = existing_candidates.get("observations")
+        existing_observations = existing_observations if isinstance(existing_observations, list) else []
+        has_caregiver_decisions = any(
+            isinstance(item, dict)
+            and item.get("review_status") in {
+                "accepted_by_caregiver", "rejected_by_caregiver",
+                "corrected_pending_approval", "corrected_by_caregiver",
+            }
+            for item in existing_observations
+        )
+        # Extraction is a one-time interpretation of an immutable source.
+        # A retry must resume reconciliation from the saved interpretation;
+        # re-running the model can replace a caregiver's correction/decision.
+        reuse_persisted_candidates = (
+            isinstance(existing_candidates.get("observations"), list)
+            and (
+                analysis.extraction_status in {"available", "not_applicable"}
+                or has_caregiver_decisions
+            )
+        )
+        if not reuse_persisted_candidates:
+            analysis.extraction_status = "processing"
+            analysis.execution_status = {
+                **(analysis.execution_status or {}),
+                "source_preservation": "verified",
+                "evidence": "verified",
+                "extraction": "processing",
+                "assessment": "pending",
+                "review": "not_required",
+                "reconciliation": "pending",
+                "longitudinal_retrieval": "not_verified",
+            }
     db.commit()
     db.refresh(analysis)
     analysis_id = str(analysis.id)
@@ -794,7 +822,12 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
     db.rollback()
 
     test_inference_bypass = _should_bypass_qwen_inference()
-    if quick_check_in_capture or candidate_extraction_not_required or test_inference_bypass:
+    if reuse_persisted_candidates:
+        # Keep the caregiver-reviewed extraction byte-for-byte at the candidate
+        # level. Reconciliation retries must never reset accepted, rejected, or
+        # corrected suggestions to pending review.
+        candidates = dict(analysis.candidates)
+    elif quick_check_in_capture or candidate_extraction_not_required or test_inference_bypass:
         # Structured fields already have deterministic source-grounded capture.
         # Only a caregiver-authored free-text note needs model candidate review;
         # never send the full JSON metadata envelope to the model. In deterministic
@@ -825,20 +858,22 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
         Caregiver.id == caregiver_id,
         Caregiver.person_id == person_id,
     ).first()
-    candidates["source_attribution"] = build_source_attribution_suggestions(
-        candidate_source_text or source_text,
-        reference_at=event.recorded_at,
-        caregiver_timezone=caregiver_profile.timezone if caregiver_profile else None,
-        timezone_configured=bool(caregiver_profile and caregiver_profile.timezone_configured),
-    )
-    candidates["observations"] = [
-        {
-            **item,
-            "review_status": "pending_review",
-        }
-        for item in candidates["observations"]
-        if isinstance(item, dict)
-    ]
+    if not isinstance(candidates.get("source_attribution"), dict):
+        candidates["source_attribution"] = build_source_attribution_suggestions(
+            candidate_source_text or source_text,
+            reference_at=event.recorded_at,
+            caregiver_timezone=caregiver_profile.timezone if caregiver_profile else None,
+            timezone_configured=bool(caregiver_profile and caregiver_profile.timezone_configured),
+        )
+    if not reuse_persisted_candidates:
+        candidates["observations"] = [
+            {
+                **item,
+                "review_status": "pending_review",
+            }
+            for item in candidates["observations"]
+            if isinstance(item, dict)
+        ]
     if natural_language_update:
         # A free-form update preserves the caregiver's report as reported
         # evidence; model-generated questions must not create extra work.
@@ -959,11 +994,25 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
         len(source_text),
     )
     model_extraction_skipped = quick_check_in_capture or candidate_extraction_not_required or test_inference_bypass
-    extraction_status = "not_applicable" if model_extraction_skipped else "available"
-    assessment_status = "not_applicable" if model_extraction_skipped else (
-        "available" if candidate_count else "not_applicable"
-    )
-    review_status = "required" if candidate_count and not model_extraction_skipped else "not_required"
+    if reuse_persisted_candidates:
+        prior_execution = analysis.execution_status if isinstance(analysis.execution_status, dict) else {}
+        extraction_status = analysis.extraction_status
+        assessment_status = prior_execution.get("assessment") or (
+            "available" if candidate_count else "not_applicable"
+        )
+        review_status = prior_execution.get("review") or (
+            "required" if any(
+                isinstance(item, dict) and item.get("review_status", "pending_review")
+                in {"pending_review", "corrected_pending_approval", "corrected_by_caregiver"}
+                for item in candidates.get("observations", [])
+            ) else "completed" if candidate_count else "not_required"
+        )
+    else:
+        extraction_status = "not_applicable" if model_extraction_skipped else "available"
+        assessment_status = "not_applicable" if model_extraction_skipped else (
+            "available" if candidate_count else "not_applicable"
+        )
+        review_status = "required" if candidate_count and not model_extraction_skipped else "not_required"
 
     # Commit the extraction/assessment receipt before derived reconciliation.
     # If reconciliation or LCR projection later fails, the caregiver's original
