@@ -50,6 +50,29 @@ def build_source_attribution_suggestions(
     }
 
     iso_match = _ISO_DATE.search(text)
+    relative_matches = list(_RELATIVE_DATE.finditer(text))
+    if iso_match and relative_matches or len(relative_matches) > 1:
+        phrases = ([iso_match.group(0)] if iso_match else []) + [item.group(0) for item in relative_matches]
+        result.update({
+            "event_time_phrase": " / ".join(phrases),
+            "event_time_precision": "date",
+            "event_time_requires_confirmation": True,
+            "event_time_note": "The original wording contains more than one date reference. Choose the correct date manually.",
+        })
+        return result
+
+    temporal_match = iso_match or (relative_matches[0] if relative_matches else None)
+    if temporal_match is None:
+        return result
+    phrase_text = temporal_match.group(0)
+    prefix = text[max(0, temporal_match.start() - 24):temporal_match.start()]
+    result["event_time_phrase"] = phrase_text
+    result["event_time_precision"] = "date"
+    result["event_time_requires_confirmation"] = True
+    if re.search(r"\\b(?:not|never|wasn['’]t|was not|didn['’]t|did not)\\s*$", prefix, re.I):
+        result["event_time_note"] = "The wording appears to negate this date reference. Check the original note and choose the correct date manually."
+        return result
+
     if iso_match:
         try:
             parsed = date(int(iso_match.group(1)), int(iso_match.group(2)), int(iso_match.group(3)))
@@ -57,22 +80,15 @@ def build_source_attribution_suggestions(
             parsed = None
         if parsed:
             result.update({
-                "event_time_phrase": iso_match.group(0),
                 "suggested_event_date": parsed.isoformat(),
-                "event_time_precision": "date",
                 "event_time_timezone": caregiver_timezone if timezone_configured else None,
-                "event_time_requires_confirmation": True,
                 "event_time_note": ("A date appears in the original wording. Check that it refers to when this happened." if timezone_configured else "A date appears in the original wording. Confirm your time zone in Settings before saving it."),
             })
-            return result
-
-    relative = _RELATIVE_DATE.search(text)
-    if not relative:
+        else:
+            result["event_time_note"] = "The date in the original wording is not a valid calendar date. Choose the correct date manually."
         return result
-    phrase = relative.group(1).lower()
-    result["event_time_phrase"] = relative.group(0)
-    result["event_time_precision"] = "date"
-    result["event_time_requires_confirmation"] = True
+
+    phrase = phrase_text.lower()
     if not timezone_configured or not caregiver_timezone or reference_at is None:
         result["event_time_note"] = "The wording includes a relative date. Confirm your time zone in Settings before saving an event date."
         return result
