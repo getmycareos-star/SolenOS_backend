@@ -1,4 +1,4 @@
-"""Durable, minimal caregiver-specific Today workspace visit state."""
+"""Minimal, durable Today visit state scoped to one caregiver and care record."""
 import uuid
 
 from sqlalchemy import Column, DateTime, ForeignKey, Index, String, UniqueConstraint, func
@@ -14,8 +14,8 @@ class CaregiverWorkspaceVisit(Base):
             name="uq_workspace_visit_person_caregiver",
         ),
         Index(
-            "ix_workspace_visit_actor_last_seen",
-            "person_id", "caregiver_id", "last_visit_at",
+            "ix_workspace_visit_actor_confirmed",
+            "person_id", "caregiver_id", "last_confirmed_visit_at",
         ),
     )
 
@@ -28,9 +28,14 @@ class CaregiverWorkspaceVisit(Base):
         String, ForeignKey("caregivers.id", ondelete="CASCADE"),
         nullable=False, index=True,
     )
-    # Only the latest request key is retained. It makes a retry idempotent
-    # without collecting an unbounded history of caregiver page visits.
-    last_visit_id = Column(String(36), nullable=True)
-    previous_visit_at = Column(DateTime(timezone=True), nullable=True)
-    last_visit_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+    # The first visit establishes a baseline without claiming older records
+    # are new. A later visit becomes the boundary only after client acknowledgement.
+    first_visit_at = Column(DateTime(timezone=True), nullable=False)
+    last_confirmed_visit_id = Column(String(36), nullable=True)
+    last_confirmed_visit_at = Column(DateTime(timezone=True), nullable=True)
+    pending_visit_id = Column(String(36), nullable=True)
+    pending_visit_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False,
+        server_default=func.now(), onupdate=func.now(),
+    )
