@@ -44,3 +44,7 @@ class CaptureSourceAttributionReview(BaseModel):
             except ValueError as exc:
                 raise ValueError("Choose a valid calendar date.") from exc
         return self
+
+
+class DailyCaptureDuplicateCheck(BaseModel):
+    notes: str = Field(min_length=1, max_length=12000)
