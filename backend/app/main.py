@@ -46,6 +46,7 @@ from app.api.cuaf import router as cuaf_router
 from app.api.daily_care_intelligence import router as daily_care_intelligence_router
 from app.api.handoff_drafts import router as handoff_drafts_router
 from app.api.appointment_workspace import router as appointment_workspace_router
+from app.api.workspace_activity import router as workspace_activity_router
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.time_location import Appointment as LegacyAppointmentModel
 from app.services.lcr_context import build_lcr_context, format_lcr_context_for_prompt
@@ -571,6 +572,7 @@ app.include_router(push_notifications_router, prefix="/api/v1")
 app.include_router(handoffs_router, prefix="/api/v1")
 app.include_router(handoff_drafts_router, prefix="/api/v1")
 app.include_router(appointment_workspace_router, prefix="/api/v1")
+app.include_router(workspace_activity_router, prefix="/api/v1")
 app.include_router(open_loops_router, prefix="/api/v1")
 app.include_router(task_context_expectations_router, prefix="/api/v1")
 app.include_router(capture_review_router, prefix="/api/v1")
