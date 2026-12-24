@@ -34,3 +34,12 @@ def test_normalization_ignores_case_and_repeated_whitespace():
     right, right_tokens = normalize_daily_care_text("mum slept poorly")
     assert left == right
     assert left_tokens == right_tokens
+
+
+def test_duplicate_candidates_return_only_a_bounded_original_note_preview():
+    event = SimpleNamespace(id="event-preview", recorded_at=None)
+    note = "Mum slept poorly and woke several times overnight. " + ("Additional detail. " * 30)
+    matches = find_daily_care_duplicate_candidates(note, [(event, note)])
+    assert len(matches) == 1
+    assert len(matches[0]["preview"]) == 180
+    assert matches[0]["preview"] == " ".join(note.split())[:180]
