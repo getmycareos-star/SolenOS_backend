@@ -19,6 +19,7 @@ _REPORTER_PATTERNS = (
 )
 _ISO_DATE = re.compile(r"\b(20\d{2})-(0[1-9]|1[0-2])-([0-2]\d|3[01])\b")
 _RELATIVE_DATE = re.compile(r"\b(yesterday|today|this morning|this afternoon|this evening|last night|a day ago|one day ago|two days ago|three days ago|four days ago|five days ago|six days ago|seven days ago|\d{1,2} days? ago|a week ago|one week ago|two weeks ago|three weeks ago|four weeks ago)\b", re.I)
+_FUTURE_DATE = re.compile(r"\b(tomorrow|tonight|later today|later this (?:morning|afternoon|evening)|next (?:day|week|month)|in \d{1,2} days?)\b", re.I)
 
 
 def build_source_attribution_suggestions(
@@ -65,6 +66,16 @@ def build_source_attribution_suggestions(
         "timezone_configured": bool(timezone_configured),
     }
 
+    future_match = _FUTURE_DATE.search(text)
+    if future_match:
+        result.update({
+            "event_time_phrase": future_match.group(0),
+            "event_time_precision": "date",
+            "event_time_requires_confirmation": True,
+            "event_time_note": "This wording may describe a future or planned event. Choose a date manually only if the event has already happened.",
+        })
+        return result
+
     iso_match = _ISO_DATE.search(text)
     relative_matches = list(_RELATIVE_DATE.finditer(text))
     if iso_match and relative_matches or len(relative_matches) > 1:
@@ -99,6 +110,16 @@ def build_source_attribution_suggestions(
         except ValueError:
             parsed = None
         if parsed:
+            if timezone_configured and caregiver_timezone and reference_at is not None:
+                try:
+                    zone = ZoneInfo(caregiver_timezone)
+                    local_reference = reference_at.replace(tzinfo=ZoneInfo("UTC")) if reference_at.tzinfo is None else reference_at
+                    recording_date = local_reference.astimezone(zone).date()
+                except (ZoneInfoNotFoundError, ValueError, TypeError):
+                    recording_date = None
+                if recording_date is not None and parsed > recording_date:
+                    result["event_time_note"] = "The date is after this update was recorded. Check whether this is a planned event rather than something that has already happened."
+                    return result
             result.update({
                 "suggested_event_date": parsed.isoformat(),
                 "event_time_timezone": caregiver_timezone if timezone_configured else None,
@@ -109,6 +130,24 @@ def build_source_attribution_suggestions(
         return result
 
     phrase = phrase_text.lower()
+    if phrase == "this afternoon" and timezone_configured and caregiver_timezone and reference_at is not None:
+        try:
+            zone = ZoneInfo(caregiver_timezone)
+            local_reference = reference_at.replace(tzinfo=ZoneInfo("UTC")) if reference_at.tzinfo is None else reference_at
+            if local_reference.astimezone(zone).hour < 12:
+                result["event_time_note"] = "This afternoon may not have happened yet. Choose the date manually only if the event has already occurred."
+                return result
+        except (ZoneInfoNotFoundError, ValueError, TypeError):
+            pass
+    if phrase == "this evening" and timezone_configured and caregiver_timezone and reference_at is not None:
+        try:
+            zone = ZoneInfo(caregiver_timezone)
+            local_reference = reference_at.replace(tzinfo=ZoneInfo("UTC")) if reference_at.tzinfo is None else reference_at
+            if local_reference.astimezone(zone).hour < 17:
+                result["event_time_note"] = "This evening may not have happened yet. Choose the date manually only if the event has already occurred."
+                return result
+        except (ZoneInfoNotFoundError, ValueError, TypeError):
+            pass
     if not timezone_configured or not caregiver_timezone or reference_at is None:
         result["event_time_note"] = "The wording includes a relative date. Confirm your time zone in Settings before saving an event date."
         return result
