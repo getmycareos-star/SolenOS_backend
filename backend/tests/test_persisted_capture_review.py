@@ -1287,3 +1287,47 @@ def test_structured_medication_side_effect_and_change_require_a_source_note(stat
     assert structured_daily_capture_validation_error(detail) == (
         "Add a short note about the reported symptom or treatment change."
     )
+
+
+def test_capture_analysis_read_exposes_source_reporter_and_separate_recording_time(monkeypatch):
+    client = TestClient(app)
+    session = create_session(client, "Capture provenance recipient")
+    auth = {"Authorization": f"Bearer {session['access_token']}"}
+    source = "Caregiver report: Mum slept poorly last night."
+    monkeypatch.setattr(api_v1_module, "extract_review_candidates", lambda *args, **kwargs: {
+        "observations": [{
+            "subject": "sleep",
+            "observation": "Mum slept poorly last night.",
+            "source_quote": "Mum slept poorly last night.",
+            "review_status": "pending_review",
+        }],
+        "open_questions": [],
+        "possible_safety_flags": [],
+    })
+    saved = client.post(
+        "/api/v1/daily/log",
+        headers=auth,
+        json={
+            "person_id": session["person"]["id"],
+            "caregiver_id": session["caregiver"]["id"],
+            "notes": source,
+            "medications": [],
+            "vitals": [],
+            "scales": [],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    analysis_id = saved.json()["qwen_analysis_id"]
+    process_daily_capture_job(saved.json()["qwen_job_id"], monkeypatch)
+
+    review = client.get(
+        f"/api/v1/capture/analyses/{analysis_id}",
+        headers=auth,
+    )
+    assert review.status_code == 200, review.text
+    source_metadata = review.json()["source"]
+    assert source_metadata["recorded_by_you"] is True
+    assert source_metadata["recorded_at"]
+    assert source_metadata["event_time"] is None
+    assert source_metadata["reported_by_label"] is None
+    assert source_metadata["reported_by_current_caregiver"] is False
