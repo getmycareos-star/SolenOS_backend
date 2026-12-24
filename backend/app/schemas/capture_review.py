@@ -21,3 +21,26 @@ class CaptureCandidateReview(BaseModel):
             if not ((self.corrected_subject or "").strip() or (self.corrected_observation or "").strip()):
                 raise ValueError("A correction must include a subject or observation.")
         return self
+
+
+class CaptureSourceAttributionReview(BaseModel):
+    """Caregiver-confirmed metadata derived from the immutable original capture."""
+    expected_source_text_sha256: str = Field(min_length=64, max_length=64)
+    confirm_reporter: bool = False
+    reported_by_label: Optional[str] = Field(default=None, max_length=120)
+    confirm_event_date: bool = False
+    event_date: Optional[str] = Field(default=None, max_length=10)
+
+    @model_validator(mode="after")
+    def require_confirmed_value(self):
+        if not self.confirm_reporter and not self.confirm_event_date:
+            raise ValueError("Confirm at least one source detail before saving.")
+        if self.confirm_event_date and not self.event_date:
+            raise ValueError("Choose the date before confirming when it happened.")
+        if self.event_date:
+            try:
+                from datetime import date
+                date.fromisoformat(self.event_date)
+            except ValueError as exc:
+                raise ValueError("Choose a valid calendar date.") from exc
+        return self
