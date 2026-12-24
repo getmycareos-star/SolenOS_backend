@@ -350,3 +350,14 @@ def test_home_health_aide_is_supported_as_a_reporter():
         timezone_configured=True,
     )
     assert result["reporter_suggestion"] == "The home health aide"
+
+
+def test_caregiver_reporting_by_phone_call_is_detected():
+    result = build_source_attribution_suggestions(
+        "My daughter called and said Mum was more confused.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["reporter_suggestion"] == "My daughter"
+    assert result["reporter_source_phrase"] == "My daughter called"
