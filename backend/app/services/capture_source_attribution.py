@@ -21,7 +21,7 @@ _REPORTER_PATTERNS = (
     re.compile(r"\baccording\s+to\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b", re.I),
 )
 _ISO_DATE = re.compile(r"\b(20\d{2})-(0[1-9]|1[0-2])-([0-2]\d|3[01])\b")
-_RELATIVE_DATE = re.compile(r"\b(yesterday|today|earlier today|this morning|this afternoon|this evening|last night|the previous night|one night ago|two nights ago|three nights ago|\d{1,2} nights? ago|a day ago|one day ago|two days ago|three days ago|four days ago|five days ago|six days ago|seven days ago|\d{1,2} days? ago|a week ago|one week ago|two weeks ago|three weeks ago|four weeks ago)\b", re.I)
+_RELATIVE_DATE = re.compile(r"\b(earlier today|yesterday|today|this morning|this afternoon|this evening|last night|the previous night|one night ago|two nights ago|three nights ago|\d{1,2} nights? ago|a day ago|one day ago|two days ago|three days ago|four days ago|five days ago|six days ago|seven days ago|\d{1,2} days? ago|a week ago|one week ago|two weeks ago|three weeks ago|four weeks ago)\b", re.I)
 _FUTURE_DATE = re.compile(r"\b(tomorrow|tonight|later today|later this (?:morning|afternoon|evening)|next (?:day|week|month)|in \d{1,2} days?)\b", re.I)
 _LAST_WEEKDAY = re.compile(r"\blast\s+(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b", re.I)
 _UNQUALIFIED_WEEKDAY = re.compile(r"\b(?:on\s+)?(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b", re.I)
