@@ -330,3 +330,23 @@ def test_this_morning_before_dawn_is_not_assumed_to_have_happened():
     )
     assert result["suggested_event_date"] is None
     assert "may not have happened yet" in result["event_time_note"]
+
+
+def test_extended_family_relationship_is_supported_as_a_reporter():
+    result = build_source_attribution_suggestions(
+        "My cousin noticed Mum was less steady today.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["reporter_suggestion"] == "My cousin"
+
+
+def test_home_health_aide_is_supported_as_a_reporter():
+    result = build_source_attribution_suggestions(
+        "The home health aide reported that Mum refused lunch.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["reporter_suggestion"] == "The home health aide"
