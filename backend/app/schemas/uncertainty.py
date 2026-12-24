@@ -162,6 +162,8 @@ class ContradictionUpdate(BaseModel):
 class Contradiction(ContradictionBase):
     id: str
     matching_candidate_ids: List[str] = Field(default_factory=list)
+    # Persisted source assertions that explain the disagreement; used only for display.
+    source_assertion_ids: Optional[List[str]] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
     resolved_at: Optional[datetime] = None
