@@ -14,6 +14,8 @@ _REPORTER_PATTERNS = (
     re.compile(r"\baccording\s+to\s+(" + _PERSON_OR_ROLE + r")(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
     re.compile(r"\breported\s+by\s+((?:the\s+)?(?:" + _PERSON_OR_ROLE + r"))(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
     re.compile(r"\bfrom\s+((?:the\s+)?(?:nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
+    re.compile(r"\breported\s+by\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b"),
+    re.compile(r"\baccording\s+to\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b"),
 )
 _ISO_DATE = re.compile(r"\b(20\d{2})-(0[1-9]|1[0-2])-([0-2]\d|3[01])\b")
 _RELATIVE_DATE = re.compile(r"\b(yesterday|today|this morning|this afternoon|this evening|last night|a day ago|one day ago|two days ago|three days ago|four days ago|five days ago|six days ago|seven days ago|\d{1,2} days? ago|a week ago|one week ago|two weeks ago|three weeks ago|four weeks ago)\b", re.I)
