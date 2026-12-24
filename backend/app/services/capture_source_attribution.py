@@ -31,7 +31,7 @@ def build_source_attribution_suggestions(
     reporter_matches = []
     for pattern in _REPORTER_PATTERNS:
         for match in pattern.finditer(text):
-            base_label = re.sub(r"\\s+", " ", match.group(1)).strip()
+            base_label = re.sub(r"\s+", " ", match.group(1)).strip()
             named_person = (match.group(2) or "").strip()
             label = f"{base_label} {named_person}".strip()
             label = label[0].upper() + label[1:] if label else ""
