@@ -211,3 +211,36 @@ def test_multiple_distinct_reporters_are_not_arbitrarily_selected():
     assert result["reporter_suggestion"] is None
     assert result["reporter_requires_confirmation"] is False
     assert "more than one reporter" in result["reporter_ambiguity_note"]
+
+
+def test_tomorrow_is_never_proposed_as_an_already_occurred_event():
+    result = build_source_attribution_suggestions(
+        "Mum has an appointment tomorrow.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] is None
+    assert "future or planned" in result["event_time_note"]
+
+
+def test_explicit_future_calendar_date_is_not_proposed_as_past_event():
+    result = build_source_attribution_suggestions(
+        "Mum's appointment is on 2027-01-03.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] is None
+    assert "after this update was recorded" in result["event_time_note"]
+
+
+def test_this_evening_is_not_suggested_before_evening_has_started():
+    result = build_source_attribution_suggestions(
+        "Mum became agitated this evening.",
+        reference_at=datetime(2026, 12, 24, 12, tzinfo=timezone.utc),
+        caregiver_timezone="America/Los_Angeles",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] is None
+    assert "may not have happened yet" in result["event_time_note"]
