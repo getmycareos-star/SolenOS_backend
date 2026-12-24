@@ -1331,3 +1331,94 @@ def test_capture_analysis_read_exposes_source_reporter_and_separate_recording_ti
     assert source_metadata["event_time"] is None
     assert source_metadata["reported_by_label"] is None
     assert source_metadata["reported_by_current_caregiver"] is False
+
+
+def test_caregiver_can_confirm_reporter_and_relative_event_date_without_rewriting_source(monkeypatch):
+    from app.models.care import Caregiver
+
+    client = TestClient(app)
+    session = create_session(client, "Attribution review recipient")
+    auth = {"Authorization": f"Bearer {session['access_token']}"}
+    db = TestSessionLocal()
+    try:
+        caregiver = db.query(Caregiver).filter_by(id=session["caregiver"]["id"]).one()
+        caregiver.timezone = "America/Los_Angeles"
+        caregiver.timezone_configured = True
+        db.commit()
+    finally:
+        db.close()
+
+    source = "My sister noticed Mum was more confused yesterday."
+    def deterministic_extraction(source_text, *, source_event_id, source_evidence_id=None, workflow_id, audit_context=None):
+        quote = "My sister noticed Mum was more confused yesterday."
+        assert quote in source_text
+        return {
+            "observations": [{
+                "subject": "behavior",
+                "observation": "Mum was more confused",
+                "source_quote": quote,
+                "source_event_id": source_event_id,
+                "source_evidence_id": source_evidence_id,
+            }],
+            "open_questions": [],
+            "possible_safety_flags": [],
+        }
+
+    saved = client.post(
+        "/api/v1/daily-care/entries",
+        headers=auth,
+        json={
+            "person_id": session["person"]["id"],
+            "caregiver_id": session["caregiver"]["id"],
+            "capture_kind": "natural_language_update",
+            "notes": source,
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    analysis_id = saved.json()["qwen_analysis_id"]
+    process_daily_capture_job(saved.json()["qwen_job_id"], monkeypatch, extractor=deterministic_extraction)
+
+    review = client.get(f"/api/v1/capture/analyses/{analysis_id}", headers=auth)
+    assert review.status_code == 200, review.text
+    body = review.json()
+    suggestion = body["candidates"]["source_attribution"]
+    assert suggestion["reporter_suggestion"] == "My sister"
+    assert suggestion["event_time_phrase"] == "yesterday"
+    assert suggestion["suggested_event_date"]
+    assert body["source"]["event_time"] is None
+    assert body["source"]["source_text_sha256"]
+
+    confirmed = client.post(
+        f"/api/v1/capture/analyses/{analysis_id}/attribution",
+        headers=auth,
+        json={
+            "expected_source_text_sha256": body["source"]["source_text_sha256"],
+            "confirm_reporter": True,
+            "reported_by_label": "My sister",
+            "confirm_event_date": True,
+            "event_date": suggestion["suggested_event_date"],
+        },
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["source"]["event_time_precision"] == "date"
+    assert confirmed.json()["source"]["reported_by_label"] == "My sister"
+
+    refreshed = client.get(f"/api/v1/capture/analyses/{analysis_id}", headers=auth)
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["source"]["reported_by_label"] == "My sister"
+    assert refreshed.json()["source"]["event_time_precision"] == "date"
+    assert refreshed.json()["candidates"]["source_attribution"]["event_time_confirmed"] is True
+
+    db = TestSessionLocal()
+    try:
+        evidence = db.query(Evidence).filter_by(id=saved.json()["evidence_ids"][0]).one()
+        event = db.query(CareEvent).filter_by(id=saved.json()["id"]).one()
+        analysis = db.query(CaptureAnalysis).filter_by(id=analysis_id).one()
+        assert evidence.source_text
+        assert evidence.reported_by_label == "My sister"
+        assert evidence.reported_by_caregiver_id is None
+        assert event.occurred_at_precision == "date"
+        assert event.time_provenance == "caregiver_confirmed_from_original_capture"
+        assert analysis.review_history[-1]["decision"] == "confirm_source_attribution"
+    finally:
+        db.close()
