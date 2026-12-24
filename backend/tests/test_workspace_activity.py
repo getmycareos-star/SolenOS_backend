@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
@@ -106,9 +106,9 @@ def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_update
 
     db = TestSessionLocal()
     try:
-        event_time = datetime.now(timezone.utc) + timedelta(seconds=2)
-        correction_time = datetime.now(timezone.utc) + timedelta(seconds=3)
-        document_time = datetime.now(timezone.utc) + timedelta(seconds=1)
+        event_time = db.execute(text("SELECT clock_timestamp()")).scalar_one()
+        correction_time = event_time
+        document_time = event_time
         event_id = str(uuid.uuid4())
         db.add(CareEvent(
             id=event_id,
@@ -328,7 +328,7 @@ def test_unacknowledged_page_open_cannot_hide_updates_on_the_next_visit():
             title="Update after an unconfirmed visit",
             description="Synthetic test data only.",
             created_by_caregiver_id=caregiver_id,
-            recorded_at=datetime.now(timezone.utc) + timedelta(seconds=1),
+            recorded_at=db.execute(text("SELECT clock_timestamp()")).scalar_one(),
         ))
         db.commit()
     finally:
