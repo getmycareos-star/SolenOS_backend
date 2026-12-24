@@ -70,40 +70,31 @@ def open_today_workspace(
     if locked_grant is None:
         raise HTTPException(status_code=403, detail="You no longer have access to this care record.")
 
-    existing = db.query(CaregiverWorkspaceVisit).filter(
-        CaregiverWorkspaceVisit.person_id == person_id,
-        CaregiverWorkspaceVisit.caregiver_id == caregiver_id,
-        CaregiverWorkspaceVisit.visit_id == visit_id,
-    ).first()
-
-    if existing is None:
-        previous = (
-            db.query(CaregiverWorkspaceVisit.opened_at)
-            .filter(
-                CaregiverWorkspaceVisit.person_id == person_id,
-                CaregiverWorkspaceVisit.caregiver_id == caregiver_id,
-            )
-            .order_by(CaregiverWorkspaceVisit.opened_at.desc(), CaregiverWorkspaceVisit.id.desc())
-            .first()
+    visit = (
+        db.query(CaregiverWorkspaceVisit)
+        .filter(
+            CaregiverWorkspaceVisit.person_id == person_id,
+            CaregiverWorkspaceVisit.caregiver_id == caregiver_id,
         )
+        .with_for_update()
+        .first()
+    )
+    now = datetime.now(timezone.utc)
+    if visit is None:
         visit = CaregiverWorkspaceVisit(
             person_id=person_id,
             caregiver_id=caregiver_id,
-            visit_id=visit_id,
-            previous_visit_at=previous[0] if previous else None,
-            opened_at=datetime.now(timezone.utc),
+            last_visit_id=visit_id,
+            previous_visit_at=None,
+            last_visit_at=now,
         )
         db.add(visit)
-        try:
-            db.flush()
-        except IntegrityError:
-            db.rollback()
-            # A retry racing another request with the same idempotency key
-            # must resolve to the already-persisted visit, never create a
-            # second boundary.
-            raise HTTPException(status_code=409, detail="This visit could not be saved. Please refresh and try again.")
-    else:
-        visit = existing
+        db.flush()
+    elif visit.last_visit_id != visit_id:
+        visit.previous_visit_at = visit.last_visit_at
+        visit.last_visit_at = now
+        visit.last_visit_id = visit_id
+        db.flush()
 
     since = _record_time(visit.previous_visit_at)
     first_visit = since is None
@@ -179,7 +170,7 @@ def open_today_workspace(
     db.commit()
     return {
         "visit_id": visit_id,
-        "opened_at": _iso(visit.opened_at),
+        "opened_at": _iso(visit.last_visit_at),
         "previous_visit_at": _iso(since),
         "first_visit": first_visit,
         "activity": activity[:20],
