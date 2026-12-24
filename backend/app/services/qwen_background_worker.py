@@ -225,7 +225,7 @@ def _reconcile_daily_capture_delta(
     source_evidence_id: str,
 ) -> dict[str, Any]:
     """Run the existing Delta Engine for a queued, persisted Daily Care capture."""
-    from app.models.care import CareEvent, Evidence
+    from app.models.care import CareEvent, Caregiver, Evidence
     from app.models.care_continuity import CareDeltaRun, CareStateRevision
     from sqlalchemy import func
     from app.services.delta_engine import (
@@ -625,6 +625,7 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
     from app.models.care import CareEvent, Evidence
     from app.models.capture_analysis import CaptureAnalysis
     from app.models.care_continuity import EvidenceObservation
+    from app.services.capture_source_attribution import build_source_attribution_suggestions
     from app.services.capture_review import (
         persist_source_grounded_daily_observations,
         supplement_source_grounded_daily_observations,
@@ -820,6 +821,16 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
         candidates = dict(candidates)
         if candidate_source_text:
             candidates = supplement_source_grounded_daily_observations(candidate_source_text, candidates)
+    caregiver_profile = db.query(Caregiver).filter(
+        Caregiver.id == caregiver_id,
+        Caregiver.person_id == person_id,
+    ).first()
+    candidates["source_attribution"] = build_source_attribution_suggestions(
+        candidate_source_text or source_text,
+        reference_at=event.recorded_at,
+        caregiver_timezone=caregiver_profile.timezone if caregiver_profile else None,
+        timezone_configured=bool(caregiver_profile and caregiver_profile.timezone_configured),
+    )
     candidates["observations"] = [
         {
             **item,
