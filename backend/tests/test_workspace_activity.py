@@ -76,7 +76,7 @@ def _open(client, token, visit_id):
 
 
 def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_updates():
-    from app.models.care import CareEvent, Evidence
+    from app.models.care import CareEvent, Correction, Evidence
     from app.models.collaboration import EvidenceUpload
     import hashlib
     client = TestClient(app)
@@ -94,8 +94,11 @@ def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_update
     db = TestSessionLocal()
     try:
         event_time = datetime.now(timezone.utc) + timedelta(seconds=2)
+        correction_time = datetime.now(timezone.utc) + timedelta(seconds=3)
         document_time = datetime.now(timezone.utc) + timedelta(seconds=1)
+        event_id = str(uuid.uuid4())
         db.add(CareEvent(
+            id=event_id,
             person_id=person_id,
             event_type="daily_care_update",
             status="recorded",
@@ -103,6 +106,16 @@ def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_update
             description="Synthetic test data only.",
             created_by_caregiver_id=caregiver_id,
             recorded_at=event_time,
+        ))
+        db.add(Correction(
+            person_id=person_id,
+            target_type="care_event",
+            target_id=event_id,
+            original_text="Original synthetic care update.",
+            corrected_text="Corrected synthetic care update.",
+            caregiver_id=caregiver_id,
+            processing_status="completed",
+            processed_at=correction_time,
         ))
         evidence_id = str(uuid.uuid4())
         db.add(Evidence(
@@ -131,9 +144,11 @@ def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_update
     body = second.json()
     assert body["first_visit"] is False
     assert {item["title"] for item in body["activity"]} == {
-        "A new care update", "synthetic-discharge-summary.pdf"
+        "A new care update", "A care update was corrected", "synthetic-discharge-summary.pdf"
     }
-    assert {item["type"] for item in body["activity"]} == {"care_update", "document_added"}
+    assert {item["type"] for item in body["activity"]} == {
+        "care_update", "care_update_corrected", "document_added"
+    }
     assert body["documents_visible"] is True
     assert body["activity_complete"] is True
 
