@@ -1,7 +1,7 @@
 import copy
 import hashlib
 import logging
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -11,7 +11,7 @@ from app.core.database import get_db
 from app.models.anonymous_session import AnonymousSession
 from app.models.capture_analysis import CaptureAnalysis
 from app.models.care import CareEvent, Caregiver, Evidence as EvidenceModel
-from app.schemas.capture_review import CaptureCandidateReview, CaptureSourceAttributionReview
+from app.schemas.capture_review import CaptureCandidateReview, CaptureSourceAttributionReview, DailyCaptureDuplicateCheck
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
 from app.services.cuaf import record_caregiver_authored_operation
@@ -19,6 +19,7 @@ from app.services.care_continuity_execution import execute_care_continuity_recon
 from app.services.lcr_context import build_lcr_context
 from app.services.epistemic_contract import assertion_is_current_for_intelligence
 from app.services.caregiver_permissions import require_caregiver_permission
+from app.services.daily_capture_duplicates import extract_original_daily_note, find_daily_care_duplicate_candidates
 
 router = APIRouter(tags=["capture review"])
 logger = logging.getLogger(__name__)
@@ -634,4 +635,44 @@ def review_capture_source_attribution(
             "time_provenance": source_event.time_provenance,
             "recorded_at": source_event.recorded_at.isoformat() if source_event.recorded_at else None,
         },
+    }
+
+
+@router.post("/daily-care/duplicate-check")
+def check_daily_capture_duplicates(
+    payload: DailyCaptureDuplicateCheck,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Return possible matches from this person's saved original Daily Care notes."""
+    person_id, caregiver_id = _session_scope(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+    cutoff = datetime.now(timezone.utc) - timedelta(days=90)
+    events = db.query(CareEvent).filter(
+        CareEvent.person_id == person_id,
+        CareEvent.event_type.in_({"structured_daily_capture", "quick_daily_checkin", "daily_care_entry"}),
+        CareEvent.recorded_at >= cutoff,
+    ).order_by(CareEvent.recorded_at.desc()).limit(150).all()
+    evidence_ids = {
+        str(evidence_id)
+        for event in events
+        for evidence_id in (event.evidence_ids or [])
+    }
+    evidence_rows = db.query(EvidenceModel).filter(
+        EvidenceModel.person_id == person_id,
+        EvidenceModel.id.in_(evidence_ids) if evidence_ids else EvidenceModel.id == "__no_matching_evidence__",
+        EvidenceModel.evidence_status.is_(None) | (EvidenceModel.evidence_status != "deleted_by_caregiver"),
+    ).all()
+    evidence_by_id = {str(row.id): row for row in evidence_rows}
+    historical_notes = []
+    for event in events:
+        original_note = extract_original_daily_note(event, evidence_by_id)
+        if original_note:
+            historical_notes.append((event, original_note))
+    matches = find_daily_care_duplicate_candidates(payload.notes, historical_notes)
+    return {
+        "checked": True,
+        "lookback_days": 90,
+        "matches": matches,
+        "message": "Possible earlier matches are shown for you to check. You can still save this as a new occurrence.",
     }
