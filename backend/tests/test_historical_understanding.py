@@ -2001,3 +2001,68 @@ def test_temporal_cooccurrence_candidates_respect_person_scope():
         for candidate in scoped
         for record in candidate["supporting_records"]
     )
+
+
+def test_recorder_is_not_inferred_to_be_reporter_in_multi_day_trajectory():
+    ctx = {
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "sources": {"events": {"status": "available", "items": [
+            {
+                "id": "sleep-day-one", "event_type": "sleep", "status": "recorded",
+                "title": "Restless night", "description": "Mum was restless overnight.",
+                "subject_type": "person", "subject_id": "person-a",
+                "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
+                "recorded_at": "2026-12-01T09:00:00+00:00",
+                "created_by_caregiver_id": "recorder-account-a",
+                "source_label": "Caregiver",
+            },
+            {
+                "id": "appetite-day-two", "event_type": "appetite", "status": "recorded",
+                "title": "Ate very little", "description": "Mum ate very little at lunch.",
+                "subject_type": "person", "subject_id": "person-a",
+                "occurred_at": "2026-12-02T12:00:00+00:00", "occurred_at_precision": "exact",
+                "recorded_at": "2026-12-02T13:00:00+00:00",
+                "created_by_caregiver_id": "recorder-account-b",
+                "source_label": "Caregiver",
+            },
+        ]}},
+    }
+    result = build_historical_understanding(ctx)
+    trajectory = result["trajectory_candidates"][0]
+    assert all(item["reporter_attributed"] is False for item in trajectory["supporting_records"])
+    assert all(item["reporter_label"] == "Reporter not identified" for item in trajectory["supporting_records"])
+    assert all(item["recorded_by_attributed"] is True for item in trajectory["supporting_records"])
+    assert "recorder-account-a" not in str(trajectory)
+    assert "recorder-account-b" not in str(trajectory)
+
+
+def test_different_recorders_do_not_create_a_multi_reporter_conflict_without_reporter_attribution():
+    rows = [
+        {
+            "id": "recorded-by-a", "observation_kind": "direct_observation",
+            "epistemic_status": "reported", "subject_label": "Person",
+            "attribute": "breakfast", "value_text": "ate breakfast",
+            "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-01T09:00:00+00:00",
+            "created_by_caregiver_id": "recorder-a", "source_passage": "Ate breakfast",
+        },
+        {
+            "id": "recorded-by-b", "observation_kind": "direct_observation",
+            "epistemic_status": "reported", "subject_label": "Person",
+            "attribute": "breakfast", "value_text": "refused breakfast",
+            "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact",
+            "recorded_at": "2026-12-01T09:15:00+00:00",
+            "created_by_caregiver_id": "recorder-b", "source_passage": "Refused breakfast",
+        },
+    ]
+    result = build_historical_understanding({
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "sources": {"evidence_observations": {"status": "available", "items": rows}},
+    })
+    assert not any(
+        item["source_type"] == "same_day_caregiver_report_disagreement"
+        for item in result["conflicts"]
+    )
