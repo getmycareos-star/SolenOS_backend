@@ -74,7 +74,7 @@ def build_source_attribution_suggestions(
     result["event_time_precision"] = "date"
     result["event_time_requires_confirmation"] = True
     if not timezone_configured or not caregiver_timezone or reference_at is None:
-        result["event_time_note"] = "The wording includes a relative date, but a configured caregiver time zone is unavailable. Choose the date manually."
+        result["event_time_note"] = "The wording includes a relative date. Confirm your time zone in Settings before saving an event date."
         return result
     try:
         zone = ZoneInfo(caregiver_timezone)
