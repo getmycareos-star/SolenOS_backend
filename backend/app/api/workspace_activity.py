@@ -167,7 +167,7 @@ def open_today_workspace(
             OpenLoopRecord.source_type == "appointment_workspace_follow_up",
         ),
         or_(
-            OpenLoopRecord.status.in_(("open", "waiting", "deferred", "blocked")),
+            OpenLoopRecord.status.in_(("open", "waiting", "deferred", "blocked", "review_abandoned", "pending_closure_verification")),
             OpenLoopRecord.dependency_review_required.is_(True),
         ),
     )
