@@ -589,6 +589,13 @@ def review_capture_source_attribution(
             existing_local_date = existing_event_time.astimezone(zone).date()
             if existing_local_date != selected_date:
                 raise HTTPException(status_code=409, detail="A different event date is already recorded. Correct that date through the existing care-record correction workflow.")
+            changes["event_date"] = {
+                "before": existing_local_date.isoformat(),
+                "after": selected_date.isoformat(),
+                "timezone": source_event.occurred_at_timezone or caregiver.timezone,
+                "precision": source_event.occurred_at_precision,
+                "already_recorded": True,
+            }
         else:
             event_instant = datetime.combine(selected_date, time.min, tzinfo=zone).astimezone(timezone.utc)
             changes["event_date"] = {
@@ -678,8 +685,8 @@ def review_capture_source_attribution(
     if payload.confirm_event_date:
         attribution.update({
             "suggested_event_date": payload.event_date,
-            "event_time_precision": "date",
-            "event_time_timezone": caregiver.timezone,
+            "event_time_precision": source_event.occurred_at_precision,
+            "event_time_timezone": source_event.occurred_at_timezone or caregiver.timezone,
             "event_time_requires_confirmation": False,
             "event_time_confirmed": True,
         })
