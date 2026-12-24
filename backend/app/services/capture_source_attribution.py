@@ -11,9 +11,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 _FAMILY_REPORTER = r"(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|cousin|niece|nephew|grandmother|grandma|grandfather|grandpa|grandson|granddaughter|partner|friend|neighbor|neighbour|caregiver|carer|daughter-in-law|son-in-law|sister-in-law|brother-in-law)"
 _PROFESSIONAL_REPORTER = r"(?:nurse|doctor|physician|therapist|physical therapist|occupational therapist|speech therapist|social worker|care coordinator|care manager|case manager|home health aide|home care aide|personal care aide|paramedic|pharmacist|caregiver|carer)"
 _PERSON_OR_ROLE = r"(?:my\s+" + _FAMILY_REPORTER + r"|(?:(?:the|a|an)\s+)?" + _PROFESSIONAL_REPORTER + r"|(?:my\s+)?" + _FAMILY_REPORTER + r")"
-_REPORTER_VERB = r"(?:said|says|told\\s+me|tells\\s+me|noticed|notices|reported|reports|observed|observes|saw|sees|mentioned|mentions|called|phoned|texted|messaged|emailed|wrote)"
+_REPORTER_VERB = r"(?:said|says|told\s+me|tells\s+me|noticed|notices|reported|reports|observed|observes|saw|sees|mentioned|mentions|called|phoned|texted|messaged|emailed|wrote)"
 _REPORTER_PATTERNS = (
-    re.compile(r"\b(" + _PERSON_OR_ROLE + r")(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\s+(?:said|told\s+me|noticed|reported|observed|saw|mentioned)\b", re.I),
+    re.compile(r"\b(" + _PERSON_OR_ROLE + r")(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\s+" + _REPORTER_VERB + r"\b", re.I),
     re.compile(r"\baccording\s+to\s+(" + _PERSON_OR_ROLE + r")(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
     re.compile(r"\breported\s+by\s+((?:the\s+)?(?:" + _PERSON_OR_ROLE + r"))(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
     re.compile(r"\bfrom\s+(" + _PERSON_OR_ROLE + r")(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
