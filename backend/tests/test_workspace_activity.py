@@ -348,3 +348,71 @@ def test_unacknowledged_page_open_cannot_hide_updates_on_the_next_visit():
     third = _open(client, token, uuid.uuid4())
     assert third.status_code == 200, third.text
     assert third.json()["activity"] == []
+
+def test_only_follow_ups_changed_since_the_last_visit_are_summarized():
+    import hashlib
+    from app.models.open_loop import OpenLoopRecord
+
+    client = TestClient(app)
+    created = _create_session(client)
+    token = created["access_token"]
+    person_id = created["person"]["id"]
+    caregiver_id = created["caregiver"]["id"]
+
+    db = TestSessionLocal()
+    try:
+        old_time = db.execute(text("SELECT clock_timestamp() - interval '10 minutes'")).scalar_one()
+        db.add(OpenLoopRecord(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            loop_type="follow_up",
+            title="Older unresolved follow-up",
+            description="Synthetic test data only.",
+            status="open",
+            source_fingerprint=hashlib.sha256(b"old-loop").hexdigest(),
+            created_at=old_time,
+            updated_at=old_time,
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    first_id = uuid.uuid4()
+    first = _open(client, token, first_id)
+    assert first.status_code == 200, first.text
+    assert first.json()["follow_ups"] == []
+    assert _acknowledge(client, token, first_id).status_code == 200
+
+    db = TestSessionLocal()
+    try:
+        changed_at = db.execute(text("SELECT clock_timestamp()")).scalar_one()
+        db.add(OpenLoopRecord(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            assigned_caregiver_id=caregiver_id,
+            loop_type="follow_up",
+            title="Call the clinic",
+            description="Synthetic test data only.",
+            status="waiting",
+            source_fingerprint=hashlib.sha256(b"new-loop").hexdigest(),
+            created_at=changed_at,
+            updated_at=changed_at,
+        ))
+        db.add(OpenLoopRecord(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            loop_type="follow_up",
+            title="Already closed follow-up",
+            description="Synthetic test data only.",
+            status="closed",
+            source_fingerprint=hashlib.sha256(b"closed-loop").hexdigest(),
+            created_at=changed_at,
+            updated_at=changed_at,
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    second = _open(client, token, uuid.uuid4())
+    assert second.status_code == 200, second.text
+    assert [item["title"] for item in second.json()["follow_ups"]] == ["Call the clinic"]
