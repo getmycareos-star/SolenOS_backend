@@ -1479,6 +1479,7 @@ def test_conflict_resolution_requires_rationale_and_preserves_reopen_history():
             "evidence_ids": [],
         })
         assert created.status_code == 200, created.text
+        assert "source_assertion_ids" in created.json(), "conflict responses expose linked source assertion IDs for caregiver review"
         conflict_id = created.json()["id"]
 
         denied = other_client.patch(
