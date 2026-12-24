@@ -69,7 +69,7 @@ def build_source_attribution_suggestions(
     result["event_time_phrase"] = phrase_text
     result["event_time_precision"] = "date"
     result["event_time_requires_confirmation"] = True
-    if re.search(r"\\b(?:not|never|wasn['’]t|was not|didn['’]t|did not)\\s*$", prefix, re.I):
+    if re.search(r"\b(?:not|never|wasn['’]t|was not|didn['’]t|did not)\s*$", prefix, re.I):
         result["event_time_note"] = "The wording appears to negate this date reference. Check the original note and choose the correct date manually."
         return result
 
