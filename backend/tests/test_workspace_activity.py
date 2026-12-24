@@ -75,6 +75,16 @@ def _open(client, token, visit_id):
     )
 
 
+
+
+def _acknowledge(client, token, visit_id):
+    return client.post(
+        "/api/v1/workspace-activity/acknowledge",
+        json={"visit_id": str(visit_id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
 def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_updates():
     from app.models.care import CareEvent, Correction, Evidence
     from app.models.collaboration import EvidenceUpload
@@ -90,6 +100,9 @@ def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_update
     assert first.status_code == 200, first.text
     assert first.json()["first_visit"] is True
     assert first.json()["activity"] == []
+    assert first.json()["requires_acknowledgement"] is True
+    first_ack = _acknowledge(client, token, first_visit_id)
+    assert first_ack.status_code == 200, first_ack.text
 
     db = TestSessionLocal()
     try:
@@ -151,6 +164,7 @@ def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_update
     }
     assert body["documents_visible"] is True
     assert body["activity_complete"] is True
+    assert body["requires_acknowledgement"] is True
 
     # Retrying the same page-open request must not move the boundary or
     # duplicate a visit record.
@@ -158,6 +172,17 @@ def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_update
     assert retry.status_code == 200, retry.text
     assert retry.json()["previous_visit_at"] == body["previous_visit_at"]
     assert retry.json()["activity"] == body["activity"]
+
+    second_ack = _acknowledge(client, token, second_visit_id)
+    assert second_ack.status_code == 200, second_ack.text
+    assert second_ack.json()["acknowledged"] is True
+    repeated_ack = _acknowledge(client, token, second_visit_id)
+    assert repeated_ack.status_code == 200, repeated_ack.text
+
+    third = _open(client, token, uuid.uuid4())
+    assert third.status_code == 200, third.text
+    assert third.json()["activity"] == []
+    assert third.json()["first_visit"] is False
 
 
 def test_visit_requires_a_server_authenticated_caregiver():
