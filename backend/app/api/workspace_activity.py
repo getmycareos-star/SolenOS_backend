@@ -13,6 +13,7 @@ from app.models.collaboration import EvidenceUpload
 from app.models.open_loop import OpenLoopRecord
 from app.models.workspace_activity import CaregiverWorkspaceVisit
 from app.services.caregiver_permissions import caregiver_has_permission, require_request_caregiver_permission
+from app.services.document_access import document_evidence_predicate
 
 router = APIRouter(prefix="/workspace-activity", tags=["workspace activity"])
 
@@ -121,6 +122,7 @@ def open_today_workspace(
                 .join(EvidenceUpload, EvidenceUpload.evidence_id == Evidence.id)
                 .filter(
                     Evidence.person_id == person_id,
+                    document_evidence_predicate(Evidence),
                     Evidence.uploaded_at > since,
                     Evidence.evidence_status.is_distinct_from("deleted_by_caregiver"),
                 )
