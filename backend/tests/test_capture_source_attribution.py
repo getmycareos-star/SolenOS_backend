@@ -27,15 +27,16 @@ def test_yesterday_is_resolved_against_saved_recording_time_and_configured_timez
     assert result["event_time_requires_confirmation"] is True
 
 
-def test_last_night_is_not_guessed_when_recorded_later_in_the_day():
+def test_last_night_resolves_to_previous_local_date_without_inventing_time():
     result = build_source_attribution_suggestions(
         "Mum was awake last night.",
         reference_at=datetime(2026, 12, 24, 20, tzinfo=timezone.utc),
         caregiver_timezone="America/Los_Angeles",
         timezone_configured=True,
     )
-    assert result["suggested_event_date"] is None
-    assert "more than one calendar date" in result["event_time_note"]
+    assert result["suggested_event_date"] == "2026-12-23"
+    assert result["event_time_precision"] == "date"
+    assert result["event_time_requires_confirmation"] is True
 
 
 def test_relative_date_is_not_resolved_without_configured_timezone():
@@ -90,3 +91,47 @@ def test_uncertain_relative_date_is_not_auto_suggested():
     )
     assert result["suggested_event_date"] is None
     assert "uncertain" in result["event_time_note"]
+
+
+def test_reported_by_nurse_is_extracted_as_a_suggestion_not_identity():
+    result = build_source_attribution_suggestions(
+        "Reported by the nurse: Mum refused lunch.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["reporter_suggestion"] == "The nurse"
+    assert result["reporter_requires_confirmation"] is True
+
+
+def test_according_to_relative_is_extracted_as_reporter():
+    result = build_source_attribution_suggestions(
+        "According to my brother, Mum slept through the night.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["reporter_suggestion"] == "My brother"
+    assert result["reporter_requires_confirmation"] is True
+
+
+def test_two_days_ago_uses_saved_recording_time_in_caregiver_timezone():
+    result = build_source_attribution_suggestions(
+        "Mum was unsettled two days ago.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="America/Los_Angeles",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] == "2026-12-22"
+    assert result["event_time_precision"] == "date"
+
+
+def test_relative_week_offset_is_date_only_and_requires_confirmation():
+    result = build_source_attribution_suggestions(
+        "The nurse called three weeks ago.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] == "2026-12-03"
+    assert result["event_time_precision"] == "date"
