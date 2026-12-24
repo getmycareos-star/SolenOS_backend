@@ -11,7 +11,7 @@ from app.core.database import get_db
 from app.models.anonymous_session import AnonymousSession
 from app.models.capture_analysis import CaptureAnalysis
 from app.models.care import CareEvent, Caregiver, Evidence as EvidenceModel
-from app.models.care_continuity import EvidenceObservation
+from app.models.care_continuity import CareAssertion, EvidenceObservation
 from app.schemas.capture_review import CaptureCandidateReview, CaptureSourceAttributionReview, DailyCaptureDuplicateCheck
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
@@ -563,6 +563,18 @@ def review_capture_source_attribution(
         source_evidence.reported_by_caregiver_id = None
 
     if payload.confirm_event_date:
+        accepted_assertion = db.query(CareAssertion.id).filter(
+            CareAssertion.person_id == person_id,
+            CareAssertion.source_event_id == source_event.id,
+        ).first()
+        if accepted_assertion and (
+            source_event.occurred_at is None
+            or source_event.occurred_at_precision in {"unknown", "legacy_unverified"}
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="This event date needs correction through the accepted care-record correction workflow because a detail has already been approved.",
+            )
         if not caregiver.timezone_configured:
             raise HTTPException(status_code=409, detail="Set and confirm your time zone before saving a date from relative wording.")
         try:
