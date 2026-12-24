@@ -553,10 +553,15 @@ def review_capture_source_attribution(
         raise HTTPException(status_code=403, detail="The caregiver profile could not be verified")
 
     changes = {}
+    existing_candidates = analysis.candidates if isinstance(analysis.candidates, dict) else {}
+    existing_attribution = existing_candidates.get("source_attribution")
+    existing_attribution = existing_attribution if isinstance(existing_attribution, dict) else {}
     if payload.confirm_reporter:
         reporter_label = (payload.reported_by_label or "").strip() or None
         changes["reported_by_label"] = {
             "before": source_evidence.reported_by_label,
+            "suggested": existing_attribution.get("reporter_suggestion"),
+            "source_phrase": existing_attribution.get("reporter_source_phrase"),
             "after": reporter_label,
         }
         source_evidence.reported_by_label = reporter_label
@@ -601,6 +606,8 @@ def review_capture_source_attribution(
             changes["event_date"] = {
                 "before": existing_local_date.isoformat(),
                 "after": selected_date.isoformat(),
+                "source_phrase": existing_attribution.get("event_time_phrase"),
+                "suggested_date": existing_attribution.get("suggested_event_date"),
                 "timezone": source_event.occurred_at_timezone or caregiver.timezone,
                 "precision": source_event.occurred_at_precision,
                 "already_recorded": True,
@@ -610,6 +617,8 @@ def review_capture_source_attribution(
             changes["event_date"] = {
                 "before": source_event.occurred_at.isoformat() if source_event.occurred_at else None,
                 "after": selected_date.isoformat(),
+                "source_phrase": existing_attribution.get("event_time_phrase"),
+                "suggested_date": existing_attribution.get("suggested_event_date"),
                 "timezone": caregiver.timezone,
                 "precision": "date",
             }
