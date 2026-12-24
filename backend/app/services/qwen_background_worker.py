@@ -26,6 +26,26 @@ from app.services.qwen_workflows import ENABLED_WORKFLOWS
 logger = logging.getLogger(__name__)
 
 
+def _should_reuse_daily_capture_candidates(analysis) -> bool:
+    """Decide whether a retry must resume from persisted caregiver-facing extraction."""
+    if analysis is None or not isinstance(analysis.candidates, dict):
+        return False
+    observations = analysis.candidates.get("observations")
+    if not isinstance(observations, list):
+        return False
+    has_caregiver_decision = any(
+        isinstance(item, dict)
+        and item.get("review_status") in {
+            "accepted_by_caregiver",
+            "rejected_by_caregiver",
+            "corrected_pending_approval",
+            "corrected_by_caregiver",
+        }
+        for item in observations
+    )
+    return analysis.extraction_status in {"available", "not_applicable"} or has_caregiver_decision
+
+
 def _job_originating_request_id(job: QwenBackgroundJob) -> str | None:
     """Read only the opaque request ID retained in the durable job envelope."""
     try:
@@ -780,27 +800,10 @@ async def _process_daily_capture_extraction(db, job: QwenBackgroundJob, lease_st
     else:
         if analysis.source_text != source_text:
             raise ValueError("daily_capture_analysis_source_mismatch")
-        existing_candidates = analysis.candidates if isinstance(analysis.candidates, dict) else {}
-        existing_observations = existing_candidates.get("observations")
-        existing_observations = existing_observations if isinstance(existing_observations, list) else []
-        has_caregiver_decisions = any(
-            isinstance(item, dict)
-            and item.get("review_status") in {
-                "accepted_by_caregiver", "rejected_by_caregiver",
-                "corrected_pending_approval", "corrected_by_caregiver",
-            }
-            for item in existing_observations
-        )
         # Extraction is a one-time interpretation of an immutable source.
         # A retry must resume reconciliation from the saved interpretation;
         # re-running the model can replace a caregiver's correction/decision.
-        reuse_persisted_candidates = (
-            isinstance(existing_candidates.get("observations"), list)
-            and (
-                analysis.extraction_status in {"available", "not_applicable"}
-                or has_caregiver_decisions
-            )
-        )
+        reuse_persisted_candidates = _should_reuse_daily_capture_candidates(analysis)
         if not reuse_persisted_candidates:
             analysis.extraction_status = "processing"
             analysis.execution_status = {
