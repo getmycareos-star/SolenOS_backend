@@ -178,3 +178,36 @@ def test_neutral_no_change_wording_does_not_trigger_negation_guard():
         timezone_configured=True,
     )
     assert result["suggested_event_date"] == "2026-12-23"
+
+
+def test_named_reporter_is_preserved_without_assigning_a_caregiver_identity():
+    result = build_source_attribution_suggestions(
+        "Reported by Jane Smith: Mum refused lunch.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["reporter_suggestion"] == "Jane Smith"
+    assert result["reporter_requires_confirmation"] is True
+
+
+def test_named_family_reporter_is_preserved():
+    result = build_source_attribution_suggestions(
+        "My sister Sarah noticed Mum was unsettled.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["reporter_suggestion"] == "My sister Sarah"
+
+
+def test_multiple_distinct_reporters_are_not_arbitrarily_selected():
+    result = build_source_attribution_suggestions(
+        "My sister noticed Mum was confused. The nurse reported that she slept poorly.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["reporter_suggestion"] is None
+    assert result["reporter_requires_confirmation"] is False
+    assert "more than one reporter" in result["reporter_ambiguity_note"]
