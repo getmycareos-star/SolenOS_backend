@@ -78,6 +78,7 @@ def get_capture_analysis(
         "recorded_at": source_event.recorded_at.isoformat() if source_event and source_event.recorded_at else None,
         "event_time": source_event.occurred_at.isoformat() if source_event and source_event.occurred_at else None,
         "event_time_precision": source_event.occurred_at_precision if source_event else None,
+        "event_time_timezone": source_event.occurred_at_timezone if source_event else None,
         "time_provenance": source_event.time_provenance if source_event else None,
         "reported_by_label": source_evidence.reported_by_label if source_evidence else None,
         "reported_by_current_caregiver": bool(
