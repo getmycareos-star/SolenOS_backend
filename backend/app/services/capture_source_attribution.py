@@ -9,11 +9,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 _REPORTER_PATTERNS = (
-    (re.compile(r"\bmy\s+(mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|caregiver|carer)\s+(?:said|told\s+me|noticed|reported|observed|saw|mentioned)\b", re.I), "My {role}"),
-    (re.compile(r"\b(the\s+)?(nurse|doctor|physician|therapist|social worker|care coordinator)\s+(?:said|told\s+me|noticed|reported|observed|saw|mentioned)\b", re.I), "{role}"),
+    (re.compile(r"\b(my\s+(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|caregiver|carer))\s+(?:said|told\s+me|noticed|reported|observed|saw|mentioned)\b", re.I), None),
+    (re.compile(r"\b((?:the\s+)?(?:nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\s+(?:said|told\s+me|noticed|reported|observed|saw|mentioned)\b", re.I), None),
+    (re.compile(r"\baccording\s+to\s+((?:my\s+)?(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\b", re.I), None),
+    (re.compile(r"\breported\s+by\s+((?:my\s+)?(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\b", re.I), None),
+    (re.compile(r"\bfrom\s+(the\s+(?:nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\b", re.I), None),
 )
 _ISO_DATE = re.compile(r"\b(20\d{2})-(0[1-9]|1[0-2])-([0-2]\d|3[01])\b")
-_RELATIVE_DATE = re.compile(r"\b(yesterday|today|this morning|this afternoon|this evening|last night)\b", re.I)
+_RELATIVE_DATE = re.compile(r"\b(yesterday|today|this morning|this afternoon|this evening|last night|a day ago|one day ago|two days ago|three days ago|four days ago|five days ago|six days ago|seven days ago|\d{1,2} days? ago|a week ago|one week ago|two weeks ago|three weeks ago|four weeks ago)\b", re.I)
 
 
 def build_source_attribution_suggestions(
@@ -25,16 +28,20 @@ def build_source_attribution_suggestions(
 ) -> dict:
     """Return cautious proposals; never treat uploader identity as the reporter."""
     text = source_text if isinstance(source_text, str) else ""
-    reporter = None
-    reporter_span = None
-    for pattern, template in _REPORTER_PATTERNS:
+    reporter_matches = []
+    for pattern, _template in _REPORTER_PATTERNS:
         match = pattern.search(text)
         if match:
-            role = next((group for group in match.groups() if group and group.lower() not in {"the"}), None)
-            if role:
-                reporter = template.format(role=role.lower())
-                reporter_span = match.group(0)
-                break
+            reporter_matches.append((match.start(), match.group(1), match.group(0)))
+    reporter = None
+    reporter_span = None
+    if reporter_matches:
+        reporter_matches.sort(key=lambda item: item[0])
+        first = reporter_matches[0]
+        distinct_labels = {item[1].strip().casefold() for item in reporter_matches}
+        if len(distinct_labels) == 1:
+            reporter = first[1].strip().capitalize()
+            reporter_span = first[2]
 
     result = {
         "reporter_suggestion": reporter,
@@ -104,12 +111,23 @@ def build_source_attribution_suggestions(
         result["event_time_note"] = "The caregiver time zone could not be verified. Choose the date manually."
         return result
 
-    if phrase == "yesterday":
+    if phrase in {"yesterday", "last night"}:
+        # Last night is the preceding local night; retain date-only precision.
         proposed = local_reference.date() - timedelta(days=1)
     elif phrase in {"today", "this morning", "this afternoon", "this evening"}:
         proposed = local_reference.date()
-    elif phrase == "last night" and local_reference.hour < 12:
-        proposed = local_reference.date() - timedelta(days=1)
+    elif phrase in {"a day ago", "one day ago", "two days ago", "three days ago", "four days ago", "five days ago", "six days ago", "seven days ago"} or re.fullmatch(r"\d{1,2} days? ago", phrase):
+        words = {"a day ago": 1, "one day ago": 1, "two days ago": 2, "three days ago": 3, "four days ago": 4, "five days ago": 5, "six days ago": 6, "seven days ago": 7}
+        amount = words.get(phrase)
+        if amount is None:
+            amount = int(re.match(r"(\d+)", phrase).group(1))
+        if amount < 1 or amount > 30:
+            result["event_time_note"] = "The date phrase is outside the supported range. Choose the date manually."
+            return result
+        proposed = local_reference.date() - timedelta(days=amount)
+    elif phrase in {"a week ago", "one week ago", "two weeks ago", "three weeks ago", "four weeks ago"}:
+        amount = {"a week ago": 7, "one week ago": 7, "two weeks ago": 14, "three weeks ago": 21, "four weeks ago": 28}[phrase]
+        proposed = local_reference.date() - timedelta(days=amount)
     else:
         result["event_time_note"] = "The phrase could refer to more than one calendar date. Choose the correct date manually."
         return result
