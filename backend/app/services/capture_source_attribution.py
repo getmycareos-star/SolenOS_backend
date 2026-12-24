@@ -20,6 +20,8 @@ _REPORTER_PATTERNS = (
 _ISO_DATE = re.compile(r"\b(20\d{2})-(0[1-9]|1[0-2])-([0-2]\d|3[01])\b")
 _RELATIVE_DATE = re.compile(r"\b(yesterday|today|this morning|this afternoon|this evening|last night|a day ago|one day ago|two days ago|three days ago|four days ago|five days ago|six days ago|seven days ago|\d{1,2} days? ago|a week ago|one week ago|two weeks ago|three weeks ago|four weeks ago)\b", re.I)
 _FUTURE_DATE = re.compile(r"\b(tomorrow|tonight|later today|later this (?:morning|afternoon|evening)|next (?:day|week|month)|in \d{1,2} days?)\b", re.I)
+_LAST_WEEKDAY = re.compile(r"\blast\s+(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b", re.I)
+_UNQUALIFIED_WEEKDAY = re.compile(r"\b(?:on\s+)?(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b", re.I)
 
 
 def build_source_attribution_suggestions(
@@ -78,6 +80,10 @@ def build_source_attribution_suggestions(
 
     iso_match = _ISO_DATE.search(text)
     relative_matches = list(_RELATIVE_DATE.finditer(text))
+    last_weekday_match = _LAST_WEEKDAY.search(text)
+    unqualified_weekday_match = _UNQUALIFIED_WEEKDAY.search(text)
+    if last_weekday_match:
+        relative_matches.append(last_weekday_match)
     if iso_match and relative_matches or len(relative_matches) > 1:
         phrases = ([iso_match.group(0)] if iso_match else []) + [item.group(0) for item in relative_matches]
         result.update({
@@ -89,6 +95,14 @@ def build_source_attribution_suggestions(
         return result
 
     temporal_match = iso_match or (relative_matches[0] if relative_matches else None)
+    if temporal_match is None and unqualified_weekday_match:
+        result.update({
+            "event_time_phrase": unqualified_weekday_match.group(0),
+            "event_time_precision": "date",
+            "event_time_requires_confirmation": True,
+            "event_time_note": "A weekday without 'last' could refer to more than one date. Choose the date manually.",
+        })
+        return result
     if temporal_match is None:
         return result
     phrase_text = temporal_match.group(0)
@@ -159,7 +173,12 @@ def build_source_attribution_suggestions(
         result["event_time_note"] = "The caregiver time zone could not be verified. Choose the date manually."
         return result
 
-    if phrase in {"yesterday", "last night"}:
+    weekday_match = _LAST_WEEKDAY.fullmatch(phrase_text)
+    if weekday_match:
+        weekday_index = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].index(weekday_match.group(1).lower())
+        days_ago = (local_reference.weekday() - weekday_index) % 7 or 7
+        proposed = local_reference.date() - timedelta(days=days_ago)
+    elif phrase in {"yesterday", "last night"}:
         # Last night is the preceding local night; retain date-only precision.
         proposed = local_reference.date() - timedelta(days=1)
     elif phrase in {"today", "this morning", "this afternoon", "this evening"}:
