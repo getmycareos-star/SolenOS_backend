@@ -118,7 +118,7 @@ def build_source_attribution_suggestions(
     if re.search(r"(?:\b(?:did\s+not|didn['’]t|was\s+not|wasn['’]t|has\s+not|hasn['’]t|never)\b|\bnot\s*$)", prefix, re.I):
         result["event_time_note"] = "The wording appears to negate this date reference. Check the original note and choose the correct date manually."
         return result
-    uncertainty_context = text[max(0, temporal_match.start() - 80):temporal_match.start()]
+    uncertainty_context = text[max(0, temporal_match.start() - 80):min(len(text), temporal_match.end() + 80)]
     if re.search(r"\b(?:maybe|might|possibly|perhaps|not sure|unsure|i think|can't remember|cannot remember|don't remember|do not remember)\b", uncertainty_context, re.I):
         result["event_time_note"] = "The original wording is uncertain about this date. Check it and choose the correct date manually."
         return result
@@ -149,6 +149,15 @@ def build_source_attribution_suggestions(
         return result
 
     phrase = phrase_text.lower()
+    if phrase == "this morning" and timezone_configured and caregiver_timezone and reference_at is not None:
+        try:
+            zone = ZoneInfo(caregiver_timezone)
+            local_reference = reference_at.replace(tzinfo=ZoneInfo("UTC")) if reference_at.tzinfo is None else reference_at
+            if local_reference.astimezone(zone).hour < 12:
+                result["event_time_note"] = "This morning may not have happened yet. Choose the date manually only if the event has already occurred."
+                return result
+        except (ZoneInfoNotFoundError, ValueError, TypeError):
+            pass
     if phrase == "this afternoon" and timezone_configured and caregiver_timezone and reference_at is not None:
         try:
             zone = ZoneInfo(caregiver_timezone)
