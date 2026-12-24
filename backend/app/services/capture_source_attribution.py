@@ -8,7 +8,9 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
-_PERSON_OR_ROLE = r"(?:my\s+(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|caregiver|carer)|(?:the\s+)?(?:nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer)|(?:my\s+)?(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend))"
+_FAMILY_REPORTER = r"(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|cousin|niece|nephew|grandmother|grandma|grandfather|grandpa|grandson|granddaughter|partner|friend|neighbor|neighbour|caregiver|carer|daughter-in-law|son-in-law|sister-in-law|brother-in-law)"
+_PROFESSIONAL_REPORTER = r"(?:nurse|doctor|physician|therapist|physical therapist|occupational therapist|speech therapist|social worker|care coordinator|care manager|case manager|home health aide|home care aide|personal care aide|paramedic|pharmacist|caregiver|carer)"
+_PERSON_OR_ROLE = r"(?:my\s+" + _FAMILY_REPORTER + r"|(?:(?:the|a|an)\s+)?" + _PROFESSIONAL_REPORTER + r"|(?:my\s+)?" + _FAMILY_REPORTER + r")"
 _REPORTER_PATTERNS = (
     re.compile(r"\b(" + _PERSON_OR_ROLE + r")(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\s+(?:said|told\s+me|noticed|reported|observed|saw|mentioned)\b", re.I),
     re.compile(r"\baccording\s+to\s+(" + _PERSON_OR_ROLE + r")(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
