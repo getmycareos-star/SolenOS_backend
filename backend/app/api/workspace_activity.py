@@ -8,7 +8,7 @@ from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models.care import CareEvent, Evidence
+from app.models.care import CareEvent, Correction, Evidence
 from app.models.collaboration import EvidenceUpload
 from app.models.open_loop import OpenLoopRecord
 from app.models.workspace_activity import CaregiverWorkspaceVisit
@@ -112,6 +112,30 @@ def open_today_workspace(
                 "id": str(event.id),
                 "title": event.title,
                 "recorded_at": _iso(event.recorded_at),
+                "href": "/workspace/care-continuity",
+            })
+
+        completed_corrections = (
+            db.query(Correction)
+            .filter(
+                Correction.person_id == person_id,
+                Correction.target_type.in_(("care_event", "care_assertion")),
+                Correction.processing_status == "completed",
+                or_(
+                    Correction.created_at > since,
+                    Correction.processed_at > since,
+                ),
+            )
+            .order_by(Correction.processed_at.desc(), Correction.created_at.desc(), Correction.id.desc())
+            .limit(21)
+            .all()
+        )
+        for correction in completed_corrections:
+            activity.append({
+                "type": "care_update_corrected",
+                "id": str(correction.id),
+                "title": "A care update was corrected",
+                "recorded_at": _iso(correction.processed_at or correction.created_at),
                 "href": "/workspace/care-continuity",
             })
 
