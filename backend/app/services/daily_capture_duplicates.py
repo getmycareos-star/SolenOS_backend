@@ -62,6 +62,7 @@ def find_daily_care_duplicate_candidates(source_text: str, historical_notes: lis
             "event_id": str(event.id),
             "recorded_at": event.recorded_at.isoformat() if event.recorded_at else None,
             "match_type": reason,
+            "preview": " ".join(previous_text.split())[:180],
         })
     matches.sort(key=lambda item: item["recorded_at"] or "", reverse=True)
     matches.sort(key=lambda item: item["match_type"] != "same_wording")
