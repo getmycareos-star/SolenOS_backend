@@ -205,8 +205,10 @@ def test_visit_boundaries_are_not_shared_between_caregivers():
     person_id = created["person"]["id"]
     primary_caregiver_id = created["caregiver"]["id"]
 
-    first = _open(client, primary_token, uuid.uuid4())
+    primary_visit_id = uuid.uuid4()
+    first = _open(client, primary_token, primary_visit_id)
     assert first.status_code == 200, first.text
+    assert _acknowledge(client, primary_token, primary_visit_id).status_code == 200
 
     secondary_id = str(uuid.uuid4())
     secondary_token = str(uuid.uuid4()) + str(uuid.uuid4())
