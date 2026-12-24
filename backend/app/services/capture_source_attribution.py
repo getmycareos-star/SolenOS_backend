@@ -15,7 +15,7 @@ _REPORTER_PATTERNS = (
     re.compile(r"\b(" + _PERSON_OR_ROLE + r")(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\s+(?:said|told\s+me|noticed|reported|observed|saw|mentioned)\b", re.I),
     re.compile(r"\baccording\s+to\s+(" + _PERSON_OR_ROLE + r")(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
     re.compile(r"\breported\s+by\s+((?:the\s+)?(?:" + _PERSON_OR_ROLE + r"))(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
-    re.compile(r"\bfrom\s+((?:the\s+)?(?:nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
+    re.compile(r"\bfrom\s+(" + _PERSON_OR_ROLE + r")(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
     re.compile(r"\breported\s+by\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b", re.I),
     re.compile(r"\baccording\s+to\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b", re.I),
 )
