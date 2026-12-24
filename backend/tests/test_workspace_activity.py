@@ -76,7 +76,9 @@ def _open(client, token, visit_id):
 
 
 def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_updates():
-    from app.models.care import CareEvent
+    from app.models.care import CareEvent, Evidence
+    from app.models.collaboration import EvidenceUpload
+    import hashlib
     client = TestClient(app)
     created = _create_session(client)
     token = created["access_token"]
@@ -91,6 +93,8 @@ def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_update
 
     db = TestSessionLocal()
     try:
+        event_time = datetime.now(timezone.utc) + timedelta(seconds=2)
+        document_time = datetime.now(timezone.utc) + timedelta(seconds=1)
         db.add(CareEvent(
             person_id=person_id,
             event_type="daily_care_update",
@@ -98,7 +102,24 @@ def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_update
             title="A new care update",
             description="Synthetic test data only.",
             created_by_caregiver_id=caregiver_id,
-            recorded_at=datetime.now(timezone.utc) + timedelta(seconds=1),
+            recorded_at=event_time,
+        ))
+        evidence_id = str(uuid.uuid4())
+        db.add(Evidence(
+            id=evidence_id,
+            person_id=person_id,
+            type="document",
+            source_text="Synthetic document text for integration testing.",
+            uploaded_by_caregiver_id=caregiver_id,
+            uploaded_at=document_time,
+        ))
+        db.flush()
+        db.add(EvidenceUpload(
+            evidence_id=evidence_id,
+            filename="synthetic-discharge-summary.pdf",
+            mime_type="application/pdf",
+            size_bytes=1,
+            sha256=hashlib.sha256(b"x").hexdigest(),
         ))
         db.commit()
     finally:
@@ -109,8 +130,12 @@ def test_first_visit_establishes_baseline_and_later_visit_shows_real_care_update
     assert second.status_code == 200, second.text
     body = second.json()
     assert body["first_visit"] is False
-    assert [item["title"] for item in body["activity"]] == ["A new care update"]
-    assert body["activity"][0]["type"] == "care_update"
+    assert {item["title"] for item in body["activity"]} == {
+        "A new care update", "synthetic-discharge-summary.pdf"
+    }
+    assert {item["type"] for item in body["activity"]} == {"care_update", "document_added"}
+    assert body["documents_visible"] is True
+    assert body["activity_complete"] is True
 
     # Retrying the same page-open request must not move the boundary or
     # duplicate a visit record.
