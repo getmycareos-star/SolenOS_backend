@@ -900,6 +900,27 @@ def _persist_structured_medication_treatment_questions(
     return created_or_updated
 
 
+def _daily_capture_reporter_attribution(payload: dict, caregiver: CaregiverModel):
+    """Keep the original reporter distinct from the authenticated recorder."""
+    kind = payload.get("reporter_kind", "unsure")
+    allowed = {"self", "family_member", "healthcare_professional", "other", "unsure"}
+    if kind not in allowed:
+        raise HTTPException(status_code=422, detail="reporter_kind is invalid")
+    label = payload.get("reporter_label")
+    if label is not None and (not isinstance(label, str) or len(label) > 120):
+        raise HTTPException(status_code=422, detail="reporter_label must be at most 120 characters")
+    label = label.strip() if isinstance(label, str) else ""
+    if kind == "self":
+        return str(caregiver.id), caregiver.name or "Caregiver"
+    defaults = {
+        "family_member": "Another family member",
+        "healthcare_professional": "A healthcare professional",
+        "other": "Someone else",
+        "unsure": "Not sure",
+    }
+    return None, label or defaults[kind]
+
+
 def _save_daily_capture_event(payload: dict, event_type: str, title: str, request: Request, db: Session):
     person_id = payload.get("person_id")
     caregiver_id = payload.get("caregiver_id") or payload.get("created_by_caregiver_id")
@@ -950,6 +971,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
     )
     if not caregiver:
         raise HTTPException(status_code=403, detail="Caregiver is not linked to this care record")
+    reported_by_caregiver_id, reported_by_label = _daily_capture_reporter_attribution(payload, caregiver)
 
     event_timezone = payload.get("occurred_at_timezone") or caregiver.timezone or "UTC"
     if not isinstance(event_timezone, str) or not event_timezone.strip() or len(event_timezone) > 80:
@@ -1039,9 +1061,9 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                         epistemic_status="caregiver_reported",
                         source_text=json.dumps(source_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str),
                         uploaded_by_caregiver_id=caregiver_id,
-                        reported_by_caregiver_id=caregiver_id,
+                        reported_by_caregiver_id=reported_by_caregiver_id,
                         collected_by_caregiver_id=caregiver_id,
-                        reported_by_label="Caregiver",
+                        reported_by_label=reported_by_label,
                         source_type="caregiver_report",
                         origin_channel=event_type,
                         collection_method="caregiver_form",
@@ -1341,9 +1363,9 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
             epistemic_status="caregiver_reported",
             source_text=json.dumps(source_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
             uploaded_by_caregiver_id=caregiver_id,
-            reported_by_caregiver_id=caregiver_id,
+            reported_by_caregiver_id=reported_by_caregiver_id,
             collected_by_caregiver_id=caregiver_id,
-            reported_by_label="Caregiver",
+            reported_by_label=reported_by_label,
             source_type="caregiver_report",
             origin_channel="daily_care_quick_checkin",
             collection_method="caregiver_check_in",
@@ -1378,9 +1400,9 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                 default=str,
             ),
             uploaded_by_caregiver_id=caregiver_id,
-            reported_by_caregiver_id=caregiver_id,
+            reported_by_caregiver_id=reported_by_caregiver_id,
             collected_by_caregiver_id=caregiver_id,
-            reported_by_label="Caregiver",
+            reported_by_label=reported_by_label,
             source_type="caregiver_report",
             origin_channel=event_type,
             collection_method="caregiver_form",
