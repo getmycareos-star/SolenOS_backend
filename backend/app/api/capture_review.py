@@ -752,9 +752,17 @@ def check_daily_capture_duplicates(
         if original_note:
             historical_notes.append((event, original_note))
     matches = find_daily_care_duplicate_candidates(payload.notes, historical_notes)
+    history_truncated = len(events) == 150
     return {
         "checked": True,
         "lookback_days": 90,
+        "history_checked": len(events),
+        "history_limit": 150,
+        "history_truncated": history_truncated,
         "matches": matches,
-        "message": "Possible earlier matches are shown for you to check. You can still save this as a new occurrence.",
+        "message": (
+            "We checked the 150 most recent updates from the last 90 days. Older updates may not be included. You can still save this as a new occurrence."
+            if history_truncated
+            else "Possible earlier matches are shown for you to check. You can still save this as a new occurrence."
+        ),
     }
