@@ -83,7 +83,7 @@ def get_capture_analysis(
             source_evidence and source_evidence.reported_by_caregiver_id
             and str(source_evidence.reported_by_caregiver_id) == caregiver_id
         ),
-        "source_text_sha256": source_evidence.source_text_sha256 if source_evidence else None,
+        "source_text_sha256": (source_evidence.source_text_sha256 or hashlib.sha256((source_evidence.source_text or "").encode("utf-8")).hexdigest()) if source_evidence else None,
     }
     observations = candidates.get("observations")
     observations = observations if isinstance(observations, list) else []
@@ -570,7 +570,10 @@ def review_capture_source_attribution(
         except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
             raise HTTPException(status_code=422, detail="The selected date or caregiver time zone is invalid.") from exc
         if source_event.occurred_at is not None and source_event.occurred_at_precision not in {"unknown", "legacy_unverified"}:
-            existing_local_date = source_event.occurred_at.astimezone(zone).date()
+            existing_event_time = source_event.occurred_at
+            if existing_event_time.tzinfo is None:
+                existing_event_time = existing_event_time.replace(tzinfo=timezone.utc)
+            existing_local_date = existing_event_time.astimezone(zone).date()
             if existing_local_date != selected_date:
                 raise HTTPException(status_code=409, detail="A different event date is already recorded. Correct that date through the existing care-record correction workflow.")
         else:
