@@ -46,6 +46,7 @@ def build_source_attribution_suggestions(
         "event_time_timezone": None,
         "event_time_requires_confirmation": False,
         "event_time_note": None,
+        "timezone_configured": bool(timezone_configured),
     }
 
     iso_match = _ISO_DATE.search(text)
@@ -61,7 +62,7 @@ def build_source_attribution_suggestions(
                 "event_time_precision": "date",
                 "event_time_timezone": caregiver_timezone if timezone_configured else None,
                 "event_time_requires_confirmation": True,
-                "event_time_note": "A date appears in the original wording. Check that it refers to when this happened.",
+                "event_time_note": ("A date appears in the original wording. Check that it refers to when this happened." if timezone_configured else "A date appears in the original wording. Confirm your time zone in Settings before saving it."),
             })
             return result
 
