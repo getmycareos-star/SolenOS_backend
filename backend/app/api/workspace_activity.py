@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -79,7 +79,7 @@ def open_today_workspace(
         .with_for_update()
         .first()
     )
-    now = datetime.now(timezone.utc)
+    now = db.execute(text("SELECT clock_timestamp()")).scalar_one() if db.get_bind().dialect.name == "postgresql" else datetime.now(timezone.utc)
     if visit is None:
         visit = CaregiverWorkspaceVisit(
             person_id=person_id,
@@ -175,10 +175,11 @@ def open_today_workspace(
 
     activity_truncated = len(activity) > 20
 
+    opened_at = _iso(visit.last_visit_at)
     db.commit()
     return {
         "visit_id": visit_id,
-        "opened_at": _iso(visit.last_visit_at),
+        "opened_at": opened_at,
         "previous_visit_at": _iso(since),
         "first_visit": first_visit,
         "activity": activity[:20],
