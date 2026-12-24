@@ -1433,6 +1433,11 @@ def test_caregiver_can_confirm_reporter_and_relative_event_date_without_rewritin
         assert event.occurred_at_precision == "date"
         assert event.time_provenance == "caregiver_confirmed_from_original_capture"
         assert analysis.review_history[-1]["decision"] == "confirm_source_attribution"
+        attribution_changes = analysis.review_history[-1]["changes"]
+        assert attribution_changes["reported_by_label"]["source_phrase"] == "My sister noticed"
+        assert attribution_changes["reported_by_label"]["suggested"] == "My sister"
+        assert attribution_changes["event_date"]["source_phrase"] == "yesterday"
+        assert attribution_changes["event_date"]["suggested_date"] == suggestion["suggested_event_date"]
         observations = db.query(EvidenceObservation).filter_by(evidence_id=evidence.id).all()
         corrected_observations = [row for row in observations if row.supersedes_observation_id]
         assert corrected_observations
