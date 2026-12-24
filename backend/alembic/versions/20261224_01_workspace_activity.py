@@ -72,29 +72,25 @@ def upgrade():
 
     bind.execute(sa.text("ALTER TABLE caregiver_workspace_visits ENABLE ROW LEVEL SECURITY"))
     bind.execute(sa.text("ALTER TABLE caregiver_workspace_visits FORCE ROW LEVEL SECURITY"))
-    bind.execute(sa.text("""
-        DO $
-        BEGIN
-            IF NOT EXISTS (
-                SELECT 1 FROM pg_policies
-                WHERE schemaname = current_schema()
-                  AND tablename = 'caregiver_workspace_visits'
-                  AND policyname = 'caregiver_workspace_visits_scope_policy'
-            ) THEN
-                CREATE POLICY caregiver_workspace_visits_scope_policy
-                ON caregiver_workspace_visits
-                USING (
-                    person_id = NULLIF(current_setting('app.current_person_id', true), '')
-                    AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
-                )
-                WITH CHECK (
-                    person_id = NULLIF(current_setting('app.current_person_id', true), '')
-                    AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
-                );
-            END IF;
-        END
-        $;
-    """))
+    policy_exists = bind.execute(sa.text("""
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = current_schema()
+          AND tablename = 'caregiver_workspace_visits'
+          AND policyname = 'caregiver_workspace_visits_scope_policy'
+    """)).first()
+    if not policy_exists:
+        bind.execute(sa.text("""
+            CREATE POLICY caregiver_workspace_visits_scope_policy
+            ON caregiver_workspace_visits
+            USING (
+                person_id = NULLIF(current_setting('app.current_person_id', true), '')
+                AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
+            )
+            WITH CHECK (
+                person_id = NULLIF(current_setting('app.current_person_id', true), '')
+                AND caregiver_id = NULLIF(current_setting('app.current_caregiver_id', true), '')
+            )
+        """))
 
 
 def downgrade():
