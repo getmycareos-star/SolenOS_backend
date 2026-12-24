@@ -79,3 +79,14 @@ def test_negated_relative_date_is_not_suggested():
     )
     assert result["suggested_event_date"] is None
     assert "negate" in result["event_time_note"]
+
+
+def test_uncertain_relative_date_is_not_auto_suggested():
+    result = build_source_attribution_suggestions(
+        "I think Mum may have fallen yesterday, but I cannot remember.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="America/Los_Angeles",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] is None
+    assert "uncertain" in result["event_time_note"]
