@@ -904,7 +904,7 @@ def _daily_capture_reporter_attribution(payload: dict, caregiver: CaregiverModel
     """Keep the original reporter distinct from the authenticated recorder."""
     kind = payload.get("reporter_kind", "unsure")
     allowed = {"self", "family_member", "healthcare_professional", "other", "unsure"}
-    if kind not in allowed:
+    if not isinstance(kind, str) or kind not in allowed:
         raise HTTPException(status_code=422, detail="reporter_kind is invalid")
     label = payload.get("reporter_label")
     if label is not None and (not isinstance(label, str) or len(label) > 120):
