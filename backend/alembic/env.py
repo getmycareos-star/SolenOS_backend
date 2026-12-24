@@ -10,6 +10,7 @@ from app.models import plugins as _plugin_models  # register plugin tables in mi
 from app.models import care as _care_models  # register person/caregiver foreign-key targets
 from app.models import calendar_intelligence as _calendar_models  # register calendar intelligence tables
 from app.models import collaboration as _collaboration_models  # register Companion dialogue-state columns
+from app.models import workspace_activity as _workspace_activity_models  # register caregiver Today visit history
 from app.core.database_config import (
     configure_database_url,
     is_railway_runtime,
