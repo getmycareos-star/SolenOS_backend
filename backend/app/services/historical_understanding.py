@@ -1018,20 +1018,19 @@ def _build_trajectory_candidates(
             "confidence": row.get("confidence"),
             "interpretation_limit": str(row.get("interpretation_limit") or "")[:240],
             "reporter_key": str(
-                row.get("reported_by") or row.get("recorded_by")
-                or row.get("reported_by_caregiver_id") or row.get("caregiver_id")
-                or row.get("created_by_caregiver_id") or row.get("uploaded_by_caregiver_id")
-                or ""
+                row.get("reported_by") or row.get("reported_by_caregiver_id")
+                or row.get("observer_caregiver_id") or row.get("reported_by_label")
+                or row.get("observer_label") or ""
             ).strip() or None,
             "reporter_attributed": bool(
-                row.get("reported_by") or row.get("recorded_by")
-                or row.get("reported_by_caregiver_id") or row.get("caregiver_id")
-                or row.get("created_by_caregiver_id") or row.get("uploaded_by_caregiver_id")
-                or row.get("reported_by_label") or row.get("observer_label") or row.get("source_label")
+                row.get("reported_by") or row.get("reported_by_caregiver_id")
+                or row.get("observer_caregiver_id") or row.get("reported_by_label")
+                or row.get("observer_label")
             ),
             "reporter_label_source_present": bool(
-                row.get("reported_by_label") or row.get("observer_label") or row.get("source_label")
+                row.get("reported_by_label") or row.get("observer_label")
             ),
+            "recorded_by_attributed": bool(row.get("recorded_by")),
         })
 
     candidates: list[dict[str, Any]] = []
@@ -1193,7 +1192,7 @@ def _build_trajectory_candidates(
                         "event_timezone", "recorded_at", "chronology_order",
                         "epistemic_status", "information_status", "source_status",
                         "confidence", "interpretation_limit",
-                        "reporter_attributed",
+                        "reporter_attributed", "recorded_by_attributed",
                     )
                 }
                 supporting_record["reporter_label"] = reporter_label
@@ -1339,8 +1338,22 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 "event_timezone": event_timezone,
                 "time_provenance": row.get("time_provenance") or row.get("event_time_provenance"),
                 "recorded_at": _iso(row.get("recorded_at") or row.get("report_time") or row.get("created_at") or row.get("uploaded_at") or row.get("ingested_at") or row.get("timestamp")),
-                "recorded_by": row.get("created_by_caregiver_id") or row.get("uploaded_by_caregiver_id") or row.get("caregiver_id"),
-                "reported_by": row.get("reported_by_caregiver_id") or row.get("observer_caregiver_id") or row.get("caregiver_id") or row.get("created_by_caregiver_id") or row.get("uploaded_by_caregiver_id"),
+                "recorded_by": (
+                    row.get("updated_by_caregiver_id")
+                    or row.get("reviewed_by_caregiver_id")
+                    or row.get("created_by_caregiver_id")
+                    or row.get("uploaded_by_caregiver_id")
+                    or row.get("caregiver_id")
+                ),
+                # Only explicit reporter/observer attribution is a reporter.
+                # A creator/uploader is the recorder unless the source type
+                # itself is a caregiver-authored perspective.
+                "reported_by": (
+                    row.get("reported_by_caregiver_id")
+                    or row.get("observer_caregiver_id")
+                    or (row.get("caregiver_id") if name == "caregiver_perspectives" else None)
+                ),
+                "reported_by_label": row.get("reported_by_label") or row.get("observer_label"),
                 "claim_type": row.get("claim_type"),
                 "assertion_kind": row.get("assertion_kind"),
                 "information_visibility": row.get("information_visibility"),
@@ -1416,13 +1429,13 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         for entry in entries:
             by_day[entry["event_day"]].append(entry)
         for event_day, day_entries in by_day.items():
-            reporters = {str(entry["record"].get("reported_by") or entry["record"].get("recorded_by") or "").strip() for entry in day_entries} - {""}
+            reporters = {str(entry["record"].get("reporter_key") or "").strip() for entry in day_entries} - {""}
             values = {entry["value"] for entry in day_entries}
             if len(reporters) > 1 and len(values) > 1:
                 conflicts.append({
                     "source_type": "same_day_caregiver_report_disagreement", "subject": subject,
                     "attribute": attribute, "event_date": event_day, "status": "unresolved_report_disagreement",
-                    "reports": [{"record_id": entry["record"]["record_id"], "reported_by": entry["record"].get("reported_by") or entry["record"].get("recorded_by"),
+                    "reports": [{"record_id": entry["record"]["record_id"], "reported_by": entry["record"].get("reported_by"),
                             "recorded_by": entry["record"].get("recorded_by"),
                                  "value": entry["value"], "event_time_precision": entry["record"].get("event_time_precision"),
                                  "recorded_at": entry["record"].get("recorded_at")} for entry in day_entries],
