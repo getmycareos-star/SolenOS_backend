@@ -620,10 +620,11 @@ def review_capture_source_attribution(
             current_observations = [
                 row for row in observation_rows if str(row.id) not in superseded_observation_ids
             ]
+            corrected_observation_ids = []
             for original in current_observations:
                 if original.occurred_at is not None and original.occurred_at_precision not in {"unknown", "legacy_unverified"}:
                     continue
-                db.add(EvidenceObservation(
+                corrected_observation = EvidenceObservation(
                     person_id=original.person_id,
                     evidence_id=original.evidence_id,
                     supersedes_observation_id=original.id,
@@ -654,7 +655,14 @@ def review_capture_source_attribution(
                     extraction_version=original.extraction_version,
                     extraction_run_id=original.extraction_run_id,
                     created_by_caregiver_id=original.created_by_caregiver_id,
-                ))
+                )
+                db.add(corrected_observation)
+                db.flush()
+                corrected_observation_ids.append(str(corrected_observation.id))
+            changes["observation_versions"] = {
+                "created_ids": corrected_observation_ids,
+                "supersession_count": len(corrected_observation_ids),
+            }
 
     if not changes:
         return {"success": True, "idempotent": True, "message": "These source details are already saved."}
