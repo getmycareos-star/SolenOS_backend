@@ -1388,6 +1388,18 @@ def test_caregiver_can_confirm_reporter_and_relative_event_date_without_rewritin
     assert body["source"]["event_time"] is None
     assert body["source"]["source_text_sha256"]
 
+    db = TestSessionLocal()
+    try:
+        analysis_row = db.query(CaptureAnalysis).filter_by(id=analysis_id).one()
+        candidates = dict(analysis_row.candidates or {})
+        source_attribution = dict(candidates.get("source_attribution") or {})
+        source_attribution["reporter_ambiguity_note"] = "The wording may identify more than one reporter."
+        candidates["source_attribution"] = source_attribution
+        analysis_row.candidates = candidates
+        db.commit()
+    finally:
+        db.close()
+
     confirmed = client.post(
         f"/api/v1/capture/analyses/{analysis_id}/attribution",
         headers=auth,
@@ -1408,6 +1420,7 @@ def test_caregiver_can_confirm_reporter_and_relative_event_date_without_rewritin
     assert refreshed.json()["source"]["reported_by_label"] == "My sister"
     assert refreshed.json()["source"]["event_time_precision"] == "date"
     assert refreshed.json()["candidates"]["source_attribution"]["event_time_confirmed"] is True
+    assert refreshed.json()["candidates"]["source_attribution"]["reporter_ambiguity_note"] is None
 
     db = TestSessionLocal()
     try:
