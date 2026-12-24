@@ -562,7 +562,14 @@ def review_capture_source_attribution(
         source_evidence.reported_by_label = reporter_label
         # A free-text relationship/role label does not establish which account
         # or real-world individual made the report. Never assign a caregiver ID.
+        previous_reporter_caregiver_id = source_evidence.reported_by_caregiver_id
         source_evidence.reported_by_caregiver_id = None
+        if previous_reporter_caregiver_id is not None:
+            changes["reported_by_caregiver_identity"] = {
+                "before_caregiver_id": str(previous_reporter_caregiver_id),
+                "after_caregiver_id": None,
+                "reason": "Caregiver confirmed a free-text reporter label that does not establish account identity.",
+            }
 
     if payload.confirm_event_date:
         accepted_assertion = db.query(CareAssertion.id).filter(
