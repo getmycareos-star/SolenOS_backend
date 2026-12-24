@@ -1473,6 +1473,9 @@ def test_daily_care_duplicate_check_only_matches_saved_original_notes_for_same_p
     body = checked.json()
     assert body["checked"] is True
     assert body["lookback_days"] == 90
+    assert body["history_checked"] == 2
+    assert body["history_limit"] == 150
+    assert body["history_truncated"] is False
     assert len(body["matches"]) == 1
     assert body["matches"][0]["event_id"] == saved.json()["id"]
     assert body["matches"][0]["event_id"] != other_saved.json()["id"]
