@@ -16,8 +16,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
-from app.core.database import get_db
-from app.core.session_cookies import require_request_session_token, SessionLocal
+from app.core.database import get_db, SessionLocal
+from app.core.session_cookies import require_request_session_token
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment, record_care_dependency_reassessment_review
 from app.models.anonymous_session import AnonymousSession
