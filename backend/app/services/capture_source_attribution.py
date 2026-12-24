@@ -161,15 +161,6 @@ def build_source_attribution_suggestions(
                 return result
         except (ZoneInfoNotFoundError, ValueError, TypeError):
             pass
-    if phrase == "this morning" and timezone_configured and caregiver_timezone and reference_at is not None:
-        try:
-            zone = ZoneInfo(caregiver_timezone)
-            local_reference = reference_at.replace(tzinfo=ZoneInfo("UTC")) if reference_at.tzinfo is None else reference_at
-            if local_reference.astimezone(zone).hour < 5:
-                result["event_time_note"] = "This morning may not have happened yet. Choose the date manually only if the event has already occurred."
-                return result
-        except (ZoneInfoNotFoundError, ValueError, TypeError):
-            pass
     if phrase == "this afternoon" and timezone_configured and caregiver_timezone and reference_at is not None:
         try:
             zone = ZoneInfo(caregiver_timezone)
