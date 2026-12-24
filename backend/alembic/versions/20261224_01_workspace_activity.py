@@ -1,4 +1,4 @@
-"""Persist one minimal Today visit boundary per caregiver and care record."""
+"""Persist acknowledged caregiver-specific Today visit boundaries."""
 from alembic import op
 import sqlalchemy as sa
 
@@ -18,18 +18,20 @@ def upgrade():
         sa.Column("id", sa.String(length=36), primary_key=True, nullable=False),
         sa.Column("person_id", sa.String(), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
         sa.Column("caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("last_visit_id", sa.String(length=36), nullable=True),
-        sa.Column("previous_visit_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("last_visit_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column("first_visit_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("last_confirmed_visit_id", sa.String(length=36), nullable=True),
+        sa.Column("last_confirmed_visit_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("pending_visit_id", sa.String(length=36), nullable=True),
+        sa.Column("pending_visit_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.UniqueConstraint("person_id", "caregiver_id", name="uq_workspace_visit_person_caregiver"),
     )
     op.create_index("ix_caregiver_workspace_visits_person_id", "caregiver_workspace_visits", ["person_id"])
     op.create_index("ix_caregiver_workspace_visits_caregiver_id", "caregiver_workspace_visits", ["caregiver_id"])
     op.create_index(
-        "ix_workspace_visit_actor_last_seen",
+        "ix_workspace_visit_actor_confirmed",
         "caregiver_workspace_visits",
-        ["person_id", "caregiver_id", "last_visit_at"],
+        ["person_id", "caregiver_id", "last_confirmed_visit_at"],
     )
 
     bind.execute(sa.text("ALTER TABLE caregiver_workspace_visits ENABLE ROW LEVEL SECURITY"))
