@@ -1422,3 +1422,34 @@ def test_caregiver_can_confirm_reporter_and_relative_event_date_without_rewritin
         assert analysis.review_history[-1]["decision"] == "confirm_source_attribution"
     finally:
         db.close()
+
+def test_daily_care_duplicate_check_only_matches_saved_original_notes_for_same_person():
+    client = TestClient(app)
+    session = create_session(client, "Duplicate check recipient")
+    auth = {"Authorization": f"Bearer {session['access_token']}"}
+    original = "Mum slept poorly and woke several times overnight."
+    saved = client.post(
+        "/api/v1/daily-care/entries",
+        headers=auth,
+        json={
+            "person_id": session["person"]["id"],
+            "caregiver_id": session["caregiver"]["id"],
+            "capture_kind": "natural_language_update",
+            "notes": original,
+        },
+    )
+    assert saved.status_code == 200, saved.text
+
+    checked = client.post(
+        "/api/v1/daily-care/duplicate-check",
+        headers=auth,
+        json={"notes": original},
+    )
+    assert checked.status_code == 200, checked.text
+    body = checked.json()
+    assert body["checked"] is True
+    assert body["lookback_days"] == 90
+    assert len(body["matches"]) == 1
+    assert body["matches"][0]["event_id"] == saved.json()["id"]
+    assert body["matches"][0]["match_type"] == "same_wording"
+    assert "still save" in body["message"]
