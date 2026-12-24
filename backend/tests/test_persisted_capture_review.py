@@ -1501,4 +1501,5 @@ def test_daily_care_duplicate_check_only_matches_saved_original_notes_for_same_p
     assert body["matches"][0]["event_id"] == saved.json()["id"]
     assert body["matches"][0]["event_id"] != other_saved.json()["id"]
     assert body["matches"][0]["match_type"] == "same_wording"
+    assert body["matches"][0]["preview"] == original
     assert "still save" in body["message"]
