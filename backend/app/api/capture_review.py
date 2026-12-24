@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.models.anonymous_session import AnonymousSession
 from app.models.capture_analysis import CaptureAnalysis
 from app.models.care import CareEvent, Caregiver, Evidence as EvidenceModel
+from app.models.care_continuity import EvidenceObservation
 from app.schemas.capture_review import CaptureCandidateReview, CaptureSourceAttributionReview, DailyCaptureDuplicateCheck
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
@@ -592,6 +593,56 @@ def review_capture_source_attribution(
             source_evidence.occurred_at_precision = "date"
             source_evidence.occurred_at_timezone = caregiver.timezone
             source_evidence.time_provenance = "caregiver_confirmed_from_original_capture"
+
+            # Evidence observations are append-only. Create corrected versions
+            # so current projections use the caregiver-confirmed event date while
+            # preserving the originally extracted, undated observation.
+            observation_rows = db.query(EvidenceObservation).filter(
+                EvidenceObservation.person_id == person_id,
+                EvidenceObservation.evidence_id == source_evidence.id,
+            ).all()
+            superseded_observation_ids = {
+                str(row.supersedes_observation_id)
+                for row in observation_rows if row.supersedes_observation_id
+            }
+            current_observations = [
+                row for row in observation_rows if str(row.id) not in superseded_observation_ids
+            ]
+            for original in current_observations:
+                if original.occurred_at is not None and original.occurred_at_precision not in {"unknown", "legacy_unverified"}:
+                    continue
+                db.add(EvidenceObservation(
+                    person_id=original.person_id,
+                    evidence_id=original.evidence_id,
+                    supersedes_observation_id=original.id,
+                    correction_rationale="The caregiver confirmed the event date from the original Daily Care wording.",
+                    observation_kind=original.observation_kind,
+                    epistemic_status=original.epistemic_status,
+                    subject_label=original.subject_label,
+                    attribute=original.attribute,
+                    value_text=original.value_text,
+                    normalized_value=original.normalized_value,
+                    units=original.units,
+                    context=original.context,
+                    occurred_at=event_instant,
+                    occurred_at_precision="date",
+                    occurred_at_timezone=caregiver.timezone,
+                    observed_at=original.observed_at,
+                    reported_at=original.reported_at,
+                    observer_label=original.observer_label,
+                    observer_caregiver_id=original.observer_caregiver_id,
+                    observation_method=original.observation_method,
+                    source_passage=original.source_passage,
+                    source_span_start=original.source_span_start,
+                    source_span_end=original.source_span_end,
+                    negated=original.negated,
+                    hedge_marker=original.hedge_marker,
+                    ambiguity_note=original.ambiguity_note,
+                    extraction_method=original.extraction_method,
+                    extraction_version=original.extraction_version,
+                    extraction_run_id=original.extraction_run_id,
+                    created_by_caregiver_id=original.created_by_caregiver_id,
+                ))
 
     if not changes:
         return {"success": True, "idempotent": True, "message": "These source details are already saved."}
