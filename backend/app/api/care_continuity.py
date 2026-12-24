@@ -4112,7 +4112,8 @@ def _current_care_source_actors(row, primary_source=None):
 
     Recorder identity is derived only from explicit record-creation/upload
     metadata on this row. Reporter identity is never inferred from the
-    recorder, uploader, caregiver session, or linked evidence.
+    recorder, uploader, or caregiver session; it may be inherited only from
+    explicit reporter metadata on the row or its linked evidence.
     """
     recorded_by_caregiver_id = (
         row.get("recorded_by_caregiver_id")
