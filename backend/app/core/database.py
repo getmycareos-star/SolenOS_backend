@@ -798,6 +798,7 @@ import app.models.improvement_training_example  # register consent-gated improve
 import app.models.privacy_delivery  # register privacy and handoff lifecycle tables
 import app.models.appointment_workspace  # register durable appointment workflow records before local schema bootstrap
 import app.models.open_loop  # register persistent open-loop tables without importing API routes
+import app.models.workspace_activity  # register durable caregiver-specific Today visit history
 import app.models.ai_output_governance  # register shared AI proposal and decision records
 import app.models.caregiver_access  # register caregiver membership, invitation and transfer tables before local bootstrap
 import app.models.operational_worker_heartbeat  # register durable worker health table before local schema bootstrap
