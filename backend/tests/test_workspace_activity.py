@@ -202,3 +202,64 @@ def test_visit_boundaries_are_not_shared_between_caregivers():
     assert second_caregiver_visit.status_code == 200, second_caregiver_visit.text
     assert second_caregiver_visit.json()["first_visit"] is True
     assert second_caregiver_visit.json()["activity"] == []
+
+
+
+def test_recent_documents_are_hidden_when_caregiver_lacks_document_permission():
+    from app.models.care import CareEvent, Evidence
+    from app.models.caregiver_access import CaregiverAccessGrant
+    from app.models.collaboration import EvidenceUpload
+
+    client = TestClient(app)
+    created = _create_session(client)
+    token = created["access_token"]
+    person_id = created["person"]["id"]
+    caregiver_id = created["caregiver"]["id"]
+
+    first = _open(client, token, uuid.uuid4())
+    assert first.status_code == 200, first.text
+
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=person_id, caregiver_id=caregiver_id
+        ).one()
+        grant.permissions = ["view_lcr"]
+        db.flush()
+
+        db.add(CareEvent(
+            person_id=person_id,
+            event_type="daily_care_update",
+            status="recorded",
+            title="Visible care update",
+            description="Synthetic test data only.",
+            created_by_caregiver_id=caregiver_id,
+            recorded_at=datetime.now(timezone.utc) + timedelta(seconds=2),
+        ))
+        evidence_id = str(uuid.uuid4())
+        db.add(Evidence(
+            id=evidence_id,
+            person_id=person_id,
+            type="document",
+            source_text="Restricted synthetic document text.",
+            uploaded_by_caregiver_id=caregiver_id,
+            uploaded_at=datetime.now(timezone.utc) + timedelta(seconds=1),
+        ))
+        db.flush()
+        db.add(EvidenceUpload(
+            evidence_id=evidence_id,
+            filename="restricted-test-document.pdf",
+            mime_type="application/pdf",
+            size_bytes=1,
+            sha256=hashlib.sha256(b"restricted").hexdigest(),
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    response = _open(client, token, uuid.uuid4())
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [item["title"] for item in body["activity"]] == ["Visible care update"]
+    assert body["documents_visible"] is False
+    assert body["activity_complete"] is False
