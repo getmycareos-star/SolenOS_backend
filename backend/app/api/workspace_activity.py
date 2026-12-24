@@ -4,12 +4,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import and_, or_
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models.anonymous_session import AnonymousSession
 from app.models.care import CareEvent, Evidence
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.collaboration import EvidenceUpload
@@ -149,13 +147,13 @@ def open_today_workspace(
                 .all()
             )
             for evidence, upload in documents:
-            activity.append({
-                "type": "document_added",
-                "id": str(evidence.id),
-                "title": upload.filename,
-                "recorded_at": _iso(evidence.uploaded_at),
-                "href": "/workspace/documents",
-            })
+                activity.append({
+                    "type": "document_added",
+                    "id": str(evidence.id),
+                    "title": upload.filename,
+                    "recorded_at": _iso(evidence.uploaded_at),
+                    "href": "/workspace/documents",
+                })
 
     activity.sort(key=lambda item: (item["recorded_at"] or "", item["id"]), reverse=True)
 
