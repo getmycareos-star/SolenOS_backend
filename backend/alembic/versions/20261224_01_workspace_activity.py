@@ -52,6 +52,23 @@ def upgrade():
                 "caregiver_workspace_visits exists with an incomplete schema; "
                 f"missing columns: {', '.join(missing)}"
             )
+        unique_constraints = {
+            item.get("name") for item in inspector.get_unique_constraints("caregiver_workspace_visits")
+        }
+        if "uq_workspace_visit_person_caregiver" not in unique_constraints:
+            raise RuntimeError(
+                "caregiver_workspace_visits exists without its person/caregiver uniqueness constraint; "
+                "refusing to infer or rewrite existing visit ownership."
+            )
+        indexes = {item.get("name") for item in inspector.get_indexes("caregiver_workspace_visits")}
+        required_indexes = {
+            "ix_caregiver_workspace_visits_person_id": ["person_id"],
+            "ix_caregiver_workspace_visits_caregiver_id": ["caregiver_id"],
+            "ix_workspace_visit_actor_confirmed": ["person_id", "caregiver_id", "last_confirmed_visit_at"],
+        }
+        for index_name, columns in required_indexes.items():
+            if index_name not in indexes:
+                op.create_index(index_name, "caregiver_workspace_visits", columns)
 
     bind.execute(sa.text("ALTER TABLE caregiver_workspace_visits ENABLE ROW LEVEL SECURITY"))
     bind.execute(sa.text("ALTER TABLE caregiver_workspace_visits FORCE ROW LEVEL SECURITY"))
