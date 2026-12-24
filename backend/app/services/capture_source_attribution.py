@@ -18,7 +18,7 @@ _REPORTER_PATTERNS = (
     re.compile(r"\baccording\s+to\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b", re.I),
 )
 _ISO_DATE = re.compile(r"\b(20\d{2})-(0[1-9]|1[0-2])-([0-2]\d|3[01])\b")
-_RELATIVE_DATE = re.compile(r"\b(yesterday|today|this morning|this afternoon|this evening|last night|a day ago|one day ago|two days ago|three days ago|four days ago|five days ago|six days ago|seven days ago|\d{1,2} days? ago|a week ago|one week ago|two weeks ago|three weeks ago|four weeks ago)\b", re.I)
+_RELATIVE_DATE = re.compile(r"\b(yesterday|today|earlier today|this morning|this afternoon|this evening|last night|the previous night|one night ago|two nights ago|three nights ago|\d{1,2} nights? ago|a day ago|one day ago|two days ago|three days ago|four days ago|five days ago|six days ago|seven days ago|\d{1,2} days? ago|a week ago|one week ago|two weeks ago|three weeks ago|four weeks ago)\b", re.I)
 _FUTURE_DATE = re.compile(r"\b(tomorrow|tonight|later today|later this (?:morning|afternoon|evening)|next (?:day|week|month)|in \d{1,2} days?)\b", re.I)
 _LAST_WEEKDAY = re.compile(r"\blast\s+(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b", re.I)
 _UNQUALIFIED_WEEKDAY = re.compile(r"\b(?:on\s+)?(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b", re.I)
@@ -158,6 +158,15 @@ def build_source_attribution_suggestions(
                 return result
         except (ZoneInfoNotFoundError, ValueError, TypeError):
             pass
+    if phrase == "this morning" and timezone_configured and caregiver_timezone and reference_at is not None:
+        try:
+            zone = ZoneInfo(caregiver_timezone)
+            local_reference = reference_at.replace(tzinfo=ZoneInfo("UTC")) if reference_at.tzinfo is None else reference_at
+            if local_reference.astimezone(zone).hour < 5:
+                result["event_time_note"] = "This morning may not have happened yet. Choose the date manually only if the event has already occurred."
+                return result
+        except (ZoneInfoNotFoundError, ValueError, TypeError):
+            pass
     if phrase == "this afternoon" and timezone_configured and caregiver_timezone and reference_at is not None:
         try:
             zone = ZoneInfo(caregiver_timezone)
@@ -192,11 +201,20 @@ def build_source_attribution_suggestions(
         weekday_index = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].index(weekday_match.group(1).lower())
         days_ago = (local_reference.weekday() - weekday_index) % 7 or 7
         proposed = local_reference.date() - timedelta(days=days_ago)
-    elif phrase in {"yesterday", "last night"}:
+    elif phrase in {"yesterday", "last night", "the previous night"}:
         # Last night is the preceding local night; retain date-only precision.
         proposed = local_reference.date() - timedelta(days=1)
-    elif phrase in {"today", "this morning", "this afternoon", "this evening"}:
+    elif phrase in {"today", "earlier today", "this morning", "this afternoon", "this evening"}:
         proposed = local_reference.date()
+    elif phrase in {"one night ago", "two nights ago", "three nights ago"} or re.fullmatch(r"\d{1,2} nights? ago", phrase):
+        night_words = {"one night ago": 1, "two nights ago": 2, "three nights ago": 3}
+        amount = night_words.get(phrase)
+        if amount is None:
+            amount = int(re.match(r"(\d+)", phrase).group(1))
+        if amount < 1 or amount > 30:
+            result["event_time_note"] = "The date phrase is outside the supported range. Choose the date manually."
+            return result
+        proposed = local_reference.date() - timedelta(days=amount)
     elif phrase in {"a day ago", "one day ago", "two days ago", "three days ago", "four days ago", "five days ago", "six days ago", "seven days ago"} or re.fullmatch(r"\d{1,2} days? ago", phrase):
         words = {"a day ago": 1, "one day ago": 1, "two days ago": 2, "three days ago": 3, "four days ago": 4, "five days ago": 5, "six days ago": 6, "seven days ago": 7}
         amount = words.get(phrase)
