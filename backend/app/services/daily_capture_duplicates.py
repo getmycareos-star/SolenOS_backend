@@ -32,6 +32,11 @@ def extract_original_daily_note(event, evidence_by_id: dict[str, object]) -> str
             return payload
         if not parsed_json and isinstance(evidence.source_text, str) and evidence.source_text.strip():
             return evidence.source_text
+    # If the event references evidence that is no longer available to this
+    # authorized read (for example, it was deleted), do not resurrect its
+    # source wording from the event description as a duplicate candidate.
+    if event.evidence_ids:
+        return None
     try:
         detail = json.loads(event.description or "{}")
     except (TypeError, ValueError):
