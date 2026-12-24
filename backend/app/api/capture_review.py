@@ -68,6 +68,7 @@ def get_capture_analysis(
     source_evidence = db.query(EvidenceModel).filter(
         EvidenceModel.id == analysis.source_evidence_id,
         EvidenceModel.person_id == person_id,
+        EvidenceModel.evidence_status.is_(None) | (EvidenceModel.evidence_status != "deleted_by_caregiver"),
     ).first() if analysis.source_evidence_id else None
     source_metadata = {
         "recorded_by_you": str(analysis.caregiver_id) == caregiver_id,
