@@ -8,12 +8,12 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
+_PERSON_OR_ROLE = r"(?:my\s+(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|caregiver|carer)|(?:the\s+)?(?:nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer)|(?:my\s+)?(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend))"
 _REPORTER_PATTERNS = (
-    (re.compile(r"\b(my\s+(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|caregiver|carer))\s+(?:said|told\s+me|noticed|reported|observed|saw|mentioned)\b", re.I), None),
-    (re.compile(r"\b((?:the\s+)?(?:nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\s+(?:said|told\s+me|noticed|reported|observed|saw|mentioned)\b", re.I), None),
-    (re.compile(r"\baccording\s+to\s+((?:(?:my|the)\s+)?(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\b", re.I), None),
-    (re.compile(r"\breported\s+by\s+((?:(?:my|the)\s+)?(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\b", re.I), None),
-    (re.compile(r"\bfrom\s+(the\s+(?:nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\b", re.I), None),
+    re.compile(r"\b(" + _PERSON_OR_ROLE + r")(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\s+(?:said|told\s+me|noticed|reported|observed|saw|mentioned)\b", re.I),
+    re.compile(r"\baccording\s+to\s+(" + _PERSON_OR_ROLE + r")(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
+    re.compile(r"\breported\s+by\s+((?:the\s+)?(?:" + _PERSON_OR_ROLE + r"))(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
+    re.compile(r"\bfrom\s+((?:the\s+)?(?:nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))(?:\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))?\b", re.I),
 )
 _ISO_DATE = re.compile(r"\b(20\d{2})-(0[1-9]|1[0-2])-([0-2]\d|3[01])\b")
 _RELATIVE_DATE = re.compile(r"\b(yesterday|today|this morning|this afternoon|this evening|last night|a day ago|one day ago|two days ago|three days ago|four days ago|five days ago|six days ago|seven days ago|\d{1,2} days? ago|a week ago|one week ago|two weeks ago|three weeks ago|four weeks ago)\b", re.I)
@@ -29,23 +29,30 @@ def build_source_attribution_suggestions(
     """Return cautious proposals; never treat uploader identity as the reporter."""
     text = source_text if isinstance(source_text, str) else ""
     reporter_matches = []
-    for pattern, _template in _REPORTER_PATTERNS:
-        match = pattern.search(text)
-        if match:
-            reporter_matches.append((match.start(), match.group(1), match.group(0)))
+    for pattern in _REPORTER_PATTERNS:
+        for match in pattern.finditer(text):
+            base_label = re.sub(r"\\s+", " ", match.group(1)).strip()
+            named_person = (match.group(2) or "").strip()
+            label = f"{base_label} {named_person}".strip()
+            label = label[0].upper() + label[1:] if label else ""
+            if label:
+                reporter_matches.append((match.start(), label, match.group(0)))
+    reporter_matches.sort(key=lambda item: item[0])
+    unique_reporters = {}
+    for position, label, phrase in reporter_matches:
+        unique_reporters.setdefault(label.casefold(), (position, label, phrase))
     reporter = None
     reporter_span = None
-    if reporter_matches:
-        reporter_matches.sort(key=lambda item: item[0])
-        first = reporter_matches[0]
-        distinct_labels = {item[1].strip().casefold() for item in reporter_matches}
-        if len(distinct_labels) == 1:
-            reporter = first[1].strip().capitalize()
-            reporter_span = first[2]
+    reporter_ambiguity_note = None
+    if len(unique_reporters) == 1:
+        _, reporter, reporter_span = next(iter(unique_reporters.values()))
+    elif len(unique_reporters) > 1:
+        reporter_ambiguity_note = "The wording may identify more than one reporter. Check the original note and choose who reported this detail."
 
     result = {
         "reporter_suggestion": reporter,
         "reporter_source_phrase": reporter_span,
+        "reporter_ambiguity_note": reporter_ambiguity_note,
         "reporter_requires_confirmation": bool(reporter),
         "event_time_phrase": None,
         "suggested_event_date": None,
