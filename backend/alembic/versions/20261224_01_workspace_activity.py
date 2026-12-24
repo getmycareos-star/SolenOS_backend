@@ -1,4 +1,4 @@
-"""Persist caregiver-specific Today workspace visit boundaries."""
+"""Persist one minimal Today visit boundary per caregiver and care record."""
 from alembic import op
 import sqlalchemy as sa
 
@@ -18,17 +18,18 @@ def upgrade():
         sa.Column("id", sa.String(length=36), primary_key=True, nullable=False),
         sa.Column("person_id", sa.String(), sa.ForeignKey("persons.id", ondelete="CASCADE"), nullable=False),
         sa.Column("caregiver_id", sa.String(), sa.ForeignKey("caregivers.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("visit_id", sa.String(length=36), nullable=False),
+        sa.Column("last_visit_id", sa.String(length=36), nullable=True),
         sa.Column("previous_visit_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("opened_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.UniqueConstraint("person_id", "caregiver_id", "visit_id", name="uq_workspace_visit_actor_request"),
+        sa.Column("last_visit_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.UniqueConstraint("person_id", "caregiver_id", name="uq_workspace_visit_person_caregiver"),
     )
     op.create_index("ix_caregiver_workspace_visits_person_id", "caregiver_workspace_visits", ["person_id"])
     op.create_index("ix_caregiver_workspace_visits_caregiver_id", "caregiver_workspace_visits", ["caregiver_id"])
     op.create_index(
-        "ix_workspace_visit_actor_opened",
+        "ix_workspace_visit_actor_last_seen",
         "caregiver_workspace_visits",
-        ["person_id", "caregiver_id", "opened_at"],
+        ["person_id", "caregiver_id", "last_visit_at"],
     )
 
     bind.execute(sa.text("ALTER TABLE caregiver_workspace_visits ENABLE ROW LEVEL SECURITY"))
@@ -48,6 +49,7 @@ def upgrade():
 
 
 def downgrade():
-    raise RuntimeError(
-        "Workspace visit history is retained for auditability; use a reviewed data-retention migration."
-    )
+    bind = op.get_bind()
+    if bind.dialect.name != "postgresql":
+        raise RuntimeError("Workspace activity persistence requires PostgreSQL.")
+    op.drop_table("caregiver_workspace_visits")
