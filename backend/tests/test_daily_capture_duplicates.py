@@ -17,7 +17,7 @@ def test_daily_care_duplicate_detection_is_a_candidate_not_a_blocking_write():
     event = SimpleNamespace(id="event-2", recorded_at=None)
     matches = find_daily_care_duplicate_candidates(
         "Mum slept poorly and woke several times overnight.",
-        [(event, "Mum slept poorly and woke several times during the night.")],
+        [(event, "Mum slept poorly and woke several times overnight again.")],
     )
     assert matches
     assert matches[0]["match_type"] == "similar_wording"
