@@ -108,6 +108,7 @@ def open_today_workspace(
     since = _record_time(visit.previous_visit_at)
     first_visit = since is None
     activity = []
+    documents_visible = caregiver_has_permission(grant, "view_documents")
 
     # First visit establishes a baseline. We deliberately do not invent a
     # "recent" window or imply that older records are newly added.
@@ -133,7 +134,7 @@ def open_today_workspace(
             })
 
         documents = []
-        if caregiver_has_permission(grant, "view_documents"):
+        if documents_visible:
             documents = (
                 db.query(Evidence, EvidenceUpload)
                 .join(EvidenceUpload, EvidenceUpload.evidence_id == Evidence.id)
@@ -193,5 +194,5 @@ def open_today_workspace(
             }
             for loop in follow_ups
         ],
-        "activity_complete": True,
+        "activity_complete": documents_visible,
     }
