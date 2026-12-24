@@ -1420,6 +1420,7 @@ def test_caregiver_can_confirm_reporter_and_relative_event_date_without_rewritin
         assert event.occurred_at_precision == "date"
         assert event.time_provenance == "caregiver_confirmed_from_original_capture"
         assert analysis.review_history[-1]["decision"] == "confirm_source_attribution"
+        assert db.query(CareAssertion).filter_by(person_id=session["person"]["id"]).count() == 0
     finally:
         db.close()
 
@@ -1440,6 +1441,20 @@ def test_daily_care_duplicate_check_only_matches_saved_original_notes_for_same_p
     )
     assert saved.status_code == 200, saved.text
 
+    other_session = create_session(client, "Separate duplicate-check recipient")
+    other_auth = {"Authorization": f"Bearer {other_session['access_token']}"}
+    other_saved = client.post(
+        "/api/v1/daily-care/entries",
+        headers=other_auth,
+        json={
+            "person_id": other_session["person"]["id"],
+            "caregiver_id": other_session["caregiver"]["id"],
+            "capture_kind": "natural_language_update",
+            "notes": original,
+        },
+    )
+    assert other_saved.status_code == 200, other_saved.text
+
     checked = client.post(
         "/api/v1/daily-care/duplicate-check",
         headers=auth,
@@ -1451,5 +1466,6 @@ def test_daily_care_duplicate_check_only_matches_saved_original_notes_for_same_p
     assert body["lookback_days"] == 90
     assert len(body["matches"]) == 1
     assert body["matches"][0]["event_id"] == saved.json()["id"]
+    assert body["matches"][0]["event_id"] != other_saved.json()["id"]
     assert body["matches"][0]["match_type"] == "same_wording"
     assert "still save" in body["message"]
