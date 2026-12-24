@@ -72,6 +72,10 @@ def build_source_attribution_suggestions(
     if re.search(r"\b(?:not|never|wasn['’]t|was not|didn['’]t|did not)\s*$", prefix, re.I):
         result["event_time_note"] = "The wording appears to negate this date reference. Check the original note and choose the correct date manually."
         return result
+    uncertainty_context = text[max(0, temporal_match.start() - 80):temporal_match.start()]
+    if re.search(r"\b(?:maybe|might|possibly|perhaps|not sure|unsure|i think|can't remember|cannot remember|don't remember|do not remember)\b", uncertainty_context, re.I):
+        result["event_time_note"] = "The original wording is uncertain about this date. Check it and choose the correct date manually."
+        return result
 
     if iso_match:
         try:
