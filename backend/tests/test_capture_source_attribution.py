@@ -287,3 +287,14 @@ def test_last_weekday_phrase_is_not_confused_with_unqualified_weekday():
         timezone_configured=True,
     )
     assert result["suggested_event_date"] == "2026-12-21"
+
+
+def test_this_morning_is_not_suggested_before_morning_has_elapsed():
+    result = build_source_attribution_suggestions(
+        "Mum became agitated this morning.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="America/Los_Angeles",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] is None
+    assert "may not have happened yet" in result["event_time_note"]
