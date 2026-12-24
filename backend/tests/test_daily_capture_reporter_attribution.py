@@ -9,8 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1 import _daily_capture_reporter_attribution
 from app.main import app
-from app.models.care import CareEvent, Caregiver, Evidence, Person
-from app.services.daily_capture_evidence_backfill import backfill_daily_capture_evidence
+from app.models.care import CareEvent, Caregiver, Evidence
 
 
 @pytest.fixture
