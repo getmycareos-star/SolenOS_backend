@@ -303,3 +303,46 @@ def test_recent_documents_are_hidden_when_caregiver_lacks_document_permission():
     assert [item["title"] for item in body["activity"]] == ["Visible care update"]
     assert body["documents_visible"] is False
     assert body["activity_complete"] is False
+
+def test_unacknowledged_page_open_cannot_hide_updates_on_the_next_visit():
+    from app.models.care import CareEvent
+
+    client = TestClient(app)
+    created = _create_session(client)
+    token = created["access_token"]
+    person_id = created["person"]["id"]
+    caregiver_id = created["caregiver"]["id"]
+
+    first_id = uuid.uuid4()
+    first = _open(client, token, first_id)
+    assert first.status_code == 200, first.text
+    assert first.json()["requires_acknowledgement"] is True
+    # Simulate a response that was received but never acknowledged.
+
+    db = TestSessionLocal()
+    try:
+        db.add(CareEvent(
+            person_id=person_id,
+            event_type="daily_care_update",
+            status="recorded",
+            title="Update after an unconfirmed visit",
+            description="Synthetic test data only.",
+            created_by_caregiver_id=caregiver_id,
+            recorded_at=datetime.now(timezone.utc) + timedelta(seconds=1),
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    second_id = uuid.uuid4()
+    second = _open(client, token, second_id)
+    assert second.status_code == 200, second.text
+    assert second.json()["first_visit"] is True
+    assert [item["title"] for item in second.json()["activity"]] == [
+        "Update after an unconfirmed visit"
+    ]
+    assert _acknowledge(client, token, second_id).status_code == 200
+
+    third = _open(client, token, uuid.uuid4())
+    assert third.status_code == 200, third.text
+    assert third.json()["activity"] == []
