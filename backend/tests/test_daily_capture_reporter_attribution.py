@@ -41,9 +41,10 @@ def test_non_self_reporters_remain_unlinked(kind, label, expected, caregiver):
     assert reporter_label == expected
 
 
-def test_invalid_reporter_kind_is_rejected(caregiver):
+@pytest.mark.parametrize("invalid_kind", ["workspace_member", [], {}, None])
+def test_invalid_reporter_kind_is_rejected(invalid_kind, caregiver):
     with pytest.raises(HTTPException) as error:
-        _daily_capture_reporter_attribution({"reporter_kind": "workspace_member"}, caregiver)
+        _daily_capture_reporter_attribution({"reporter_kind": invalid_kind}, caregiver)
     assert error.value.status_code == 422
 
 
