@@ -1420,6 +1420,11 @@ def test_caregiver_can_confirm_reporter_and_relative_event_date_without_rewritin
         assert event.occurred_at_precision == "date"
         assert event.time_provenance == "caregiver_confirmed_from_original_capture"
         assert analysis.review_history[-1]["decision"] == "confirm_source_attribution"
+        observations = db.query(EvidenceObservation).filter_by(evidence_id=evidence.id).all()
+        corrected_observations = [row for row in observations if row.supersedes_observation_id]
+        assert corrected_observations
+        assert corrected_observations[0].occurred_at_precision == "date"
+        assert corrected_observations[0].supersedes_observation_id == observations[0].id
         assert db.query(CareAssertion).filter_by(person_id=session["person"]["id"]).count() == 0
     finally:
         db.close()
