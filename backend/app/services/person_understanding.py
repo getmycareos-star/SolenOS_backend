@@ -190,9 +190,16 @@ def _record_ref(row: dict[str, Any], source_type: str) -> dict[str, Any]:
         # Preserve the fact that a source was attributed without carrying
         # caregiver account identifiers into the derived person projection.
         "reporter_attributed": bool(
-            row.get("reported_by") or row.get("recorded_by")
-            or row.get("reported_by_caregiver_id") or row.get("caregiver_id")
-            or row.get("created_by_caregiver_id")
+            row.get("reported_by")
+            or row.get("reported_by_caregiver_id")
+            or row.get("observer_caregiver_id")
+            or row.get("reported_by_label")
+            or row.get("observer_label")
+            or (
+                row.get("caregiver_id")
+                if row.get("source_type") == "caregiver_perspectives"
+                else None
+            )
         ),
         "event_time": (
             row.get("event_time") or row.get("first_observed_at")
