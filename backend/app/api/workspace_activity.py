@@ -8,6 +8,7 @@ from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.models.care import CareEvent, Correction, Evidence
 from app.models.collaboration import EvidenceUpload
 from app.models.open_loop import OpenLoopRecord
@@ -165,7 +166,10 @@ def open_today_workspace(
                 Evidence.person_id == person_id,
                 document_evidence_predicate(Evidence),
                 Evidence.uploaded_at > since,
-                Evidence.evidence_status.is_distinct_from("deleted_by_caregiver"),
+                or_(
+                    Evidence.evidence_status.is_(None),
+                    Evidence.evidence_status.notin_(RETIRED_EVIDENCE_STATUSES),
+                ),
             )
             .order_by(Evidence.uploaded_at.desc(), Evidence.id.desc())
             .limit(21)
