@@ -12,7 +12,7 @@ _REPORTER_PATTERNS = (
     (re.compile(r"\b(my\s+(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|caregiver|carer))\s+(?:said|told\s+me|noticed|reported|observed|saw|mentioned)\b", re.I), None),
     (re.compile(r"\b((?:the\s+)?(?:nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\s+(?:said|told\s+me|noticed|reported|observed|saw|mentioned)\b", re.I), None),
     (re.compile(r"\baccording\s+to\s+((?:(?:my|the)\s+)?(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\b", re.I), None),
-    (re.compile(r"\breported\s+by\s+((?:my\s+)?(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\b", re.I), None),
+    (re.compile(r"\breported\s+by\s+((?:(?:my|the)\s+)?(?:mother|mom|mum|father|dad|sister|brother|daughter|son|wife|husband|aunt|uncle|neighbor|neighbour|friend|nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\b", re.I), None),
     (re.compile(r"\bfrom\s+(the\s+(?:nurse|doctor|physician|therapist|social worker|care coordinator|caregiver|carer))\b", re.I), None),
 )
 _ISO_DATE = re.compile(r"\b(20\d{2})-(0[1-9]|1[0-2])-([0-2]\d|3[01])\b")
