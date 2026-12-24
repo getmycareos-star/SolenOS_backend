@@ -154,3 +154,35 @@ def test_upload_capability_ledger_has_forced_rls_and_narrow_transaction_token_lo
             assert "app.current_caregiver_id" in check
     finally:
         engine.dispose()
+
+def test_workspace_visit_state_has_forced_caregiver_scoped_rls():
+    engine = create_engine(POSTGRES_URL, pool_pre_ping=True)
+    try:
+        with engine.connect() as connection:
+            posture = connection.execute(text("""
+                SELECT relation.relrowsecurity, relation.relforcerowsecurity
+                FROM pg_class AS relation
+                JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+                WHERE namespace.nspname = 'public'
+                  AND relation.relname = 'caregiver_workspace_visits'
+            """)).first()
+            assert posture is not None, "workspace visit migration did not create its state table"
+            assert posture.relrowsecurity is True
+            assert posture.relforcerowsecurity is True
+
+            policy = connection.execute(text("""
+                SELECT qual, with_check
+                FROM pg_policies
+                WHERE schemaname = 'public'
+                  AND tablename = 'caregiver_workspace_visits'
+                  AND policyname = 'caregiver_workspace_visits_scope_policy'
+            """)).first()
+            assert policy is not None, "workspace visit caregiver-isolation policy is missing"
+            using = (policy.qual or "").lower()
+            check = (policy.with_check or "").lower()
+            for expression in ("app.current_person_id", "app.current_caregiver_id"):
+                assert expression in using
+                assert expression in check
+    finally:
+        engine.dispose()
+
