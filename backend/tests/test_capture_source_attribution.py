@@ -298,3 +298,35 @@ def test_this_morning_is_not_suggested_before_morning_has_elapsed():
     )
     assert result["suggested_event_date"] is None
     assert "may not have happened yet" in result["event_time_note"]
+
+
+def test_earlier_today_uses_the_recording_date():
+    result = build_source_attribution_suggestions(
+        "Mum was restless earlier today.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="America/Los_Angeles",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] == "2026-12-24"
+
+
+def test_two_nights_ago_resolves_to_date_only():
+    result = build_source_attribution_suggestions(
+        "Mum was awake two nights ago.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] == "2026-12-22"
+    assert result["event_time_precision"] == "date"
+
+
+def test_this_morning_before_dawn_is_not_assumed_to_have_happened():
+    result = build_source_attribution_suggestions(
+        "Mum was restless this morning.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="America/Los_Angeles",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] is None
+    assert "may not have happened yet" in result["event_time_note"]
