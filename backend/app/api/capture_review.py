@@ -5,6 +5,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -733,6 +734,10 @@ def check_daily_capture_duplicates(
     events = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
         CareEvent.event_type.in_({"structured_daily_capture", "quick_daily_checkin", "daily_care_entry"}),
+        func.lower(CareEvent.status).notin_({
+            "invalidated", "superseded", "unparsed_raw", "rejected",
+            "withdrawn", "deleted_by_caregiver",
+        }),
         CareEvent.recorded_at >= cutoff,
     ).order_by(CareEvent.recorded_at.desc()).limit(150).all()
     evidence_ids = {
