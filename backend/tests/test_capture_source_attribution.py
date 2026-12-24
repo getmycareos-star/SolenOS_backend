@@ -135,3 +135,46 @@ def test_relative_week_offset_is_date_only_and_requires_confirmation():
     )
     assert result["suggested_event_date"] == "2026-12-03"
     assert result["event_time_precision"] == "date"
+
+
+def test_according_to_the_nurse_is_extracted_as_reporter():
+    result = build_source_attribution_suggestions(
+        "According to the nurse, Mum refused lunch.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["reporter_suggestion"] == "The nurse"
+    assert result["reporter_requires_confirmation"] is True
+
+
+def test_multiple_different_reporters_are_not_collapsed_to_one():
+    result = build_source_attribution_suggestions(
+        "My sister noticed Mum was confused. The nurse reported she was calmer later.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["reporter_suggestion"] is None
+    assert result["reporter_requires_confirmation"] is False
+
+
+def test_uncertainty_after_relative_date_prevents_automatic_date_proposal():
+    result = build_source_attribution_suggestions(
+        "Mum may have fallen yesterday, I think.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] is None
+    assert "uncertain" in result["event_time_note"]
+
+
+def test_neutral_no_change_wording_does_not_trigger_negation_guard():
+    result = build_source_attribution_suggestions(
+        "No change since yesterday.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] == "2026-12-23"
