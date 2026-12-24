@@ -4,6 +4,7 @@ import json
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import Column, DateTime, JSON, String, Table, Text, create_engine, text
@@ -46,6 +47,43 @@ from app.services.unified_lcr_retrieval import (
     _assertion_conflict_groups,
 )
 
+
+
+def test_current_care_projection_keeps_recorder_distinct_from_reporter():
+    linked_evidence = SimpleNamespace(
+        reported_by_caregiver_id=None,
+        reported_by_label="My sister",
+    )
+    actors = care_continuity_api._current_care_source_actors(
+        {
+            "created_by_caregiver_id": "caregiver-who-recorded",
+            "reported_by_label": "My sister",
+        },
+        linked_evidence,
+    )
+    assert actors == {
+        "recorded_by_caregiver_id": "caregiver-who-recorded",
+        "recorded_by_label": None,
+        "reported_by_caregiver_id": None,
+        "reported_by_label": "My sister",
+    }
+
+
+def test_current_care_projection_uses_only_explicit_reporter_identity():
+    linked_evidence = SimpleNamespace(
+        reported_by_caregiver_id="caregiver-who-reported",
+        reported_by_label="My sister",
+    )
+    actors = care_continuity_api._current_care_source_actors(
+        {
+            "uploaded_by_caregiver_id": "caregiver-who-uploaded",
+            "caregiver_id": "legacy-session-caregiver",
+        },
+        linked_evidence,
+    )
+    assert actors["recorded_by_caregiver_id"] == "caregiver-who-uploaded"
+    assert actors["reported_by_caregiver_id"] == "caregiver-who-reported"
+    assert actors["reported_by_label"] == "My sister"
 
 
 def test_longitudinal_conversation_retrieval_has_a_deliberate_multi_session_window():
