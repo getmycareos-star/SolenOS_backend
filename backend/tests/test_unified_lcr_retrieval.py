@@ -51,6 +51,7 @@ from app.services.unified_lcr_retrieval import (
 
 def test_current_care_projection_keeps_recorder_distinct_from_reporter():
     linked_evidence = SimpleNamespace(
+        uploaded_by_caregiver_id="caregiver-who-uploaded-evidence",
         reported_by_caregiver_id=None,
         reported_by_label="My sister",
     )
@@ -64,6 +65,7 @@ def test_current_care_projection_keeps_recorder_distinct_from_reporter():
     assert actors == {
         "recorded_by_caregiver_id": "caregiver-who-recorded",
         "recorded_by_label": None,
+        "uploaded_by_caregiver_id": "caregiver-who-uploaded-evidence",
         "reported_by_caregiver_id": None,
         "reported_by_label": "My sister",
     }
@@ -82,6 +84,7 @@ def test_current_care_projection_uses_only_explicit_reporter_identity():
         linked_evidence,
     )
     assert actors["recorded_by_caregiver_id"] == "caregiver-who-uploaded"
+    assert actors["uploaded_by_caregiver_id"] == "caregiver-who-uploaded"
     assert actors["reported_by_caregiver_id"] == "caregiver-who-reported"
     assert actors["reported_by_label"] == "My sister"
 
