@@ -15,7 +15,7 @@ from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.collaboration import EvidenceUpload
 from app.models.open_loop import OpenLoopRecord
 from app.models.workspace_activity import CaregiverWorkspaceVisit
-from app.services.caregiver_permissions import require_request_caregiver_permission
+from app.services.caregiver_permissions import caregiver_has_permission, require_request_caregiver_permission
 
 router = APIRouter(prefix="/workspace-activity", tags=["workspace activity"])
 
@@ -134,19 +134,21 @@ def open_today_workspace(
                 "href": "/workspace/care-continuity",
             })
 
-        documents = (
-            db.query(Evidence, EvidenceUpload)
-            .join(EvidenceUpload, EvidenceUpload.evidence_id == Evidence.id)
-            .filter(
-                Evidence.person_id == person_id,
-                Evidence.uploaded_at > since,
-                Evidence.evidence_status.is_distinct_from("deleted_by_caregiver"),
+        documents = []
+        if caregiver_has_permission(grant, "view_documents"):
+            documents = (
+                db.query(Evidence, EvidenceUpload)
+                .join(EvidenceUpload, EvidenceUpload.evidence_id == Evidence.id)
+                .filter(
+                    Evidence.person_id == person_id,
+                    Evidence.uploaded_at > since,
+                    Evidence.evidence_status.is_distinct_from("deleted_by_caregiver"),
+                )
+                .order_by(Evidence.uploaded_at.desc(), Evidence.id.desc())
+                .limit(20)
+                .all()
             )
-            .order_by(Evidence.uploaded_at.desc(), Evidence.id.desc())
-            .limit(20)
-            .all()
-        )
-        for evidence, upload in documents:
+            for evidence, upload in documents:
             activity.append({
                 "type": "document_added",
                 "id": str(evidence.id),
