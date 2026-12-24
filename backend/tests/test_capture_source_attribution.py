@@ -266,3 +266,24 @@ def test_unqualified_weekday_is_not_guessed():
     )
     assert result["suggested_event_date"] is None
     assert "weekday without 'last'" in result["event_time_note"]
+
+
+def test_iso_date_conflicting_with_weekday_is_not_auto_selected():
+    result = build_source_attribution_suggestions(
+        "Mum was unsettled on 2026-12-21 or Monday.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] is None
+    assert "more than one date reference" in result["event_time_note"]
+
+
+def test_last_weekday_phrase_is_not_confused_with_unqualified_weekday():
+    result = build_source_attribution_suggestions(
+        "Mum was unsettled last Monday.",
+        reference_at=datetime(2026, 12, 24, 8, tzinfo=timezone.utc),
+        caregiver_timezone="UTC",
+        timezone_configured=True,
+    )
+    assert result["suggested_event_date"] == "2026-12-21"
