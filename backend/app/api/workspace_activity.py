@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.care import CareEvent, Evidence
-from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.collaboration import EvidenceUpload
 from app.models.open_loop import OpenLoopRecord
 from app.models.workspace_activity import CaregiverWorkspaceVisit
@@ -52,23 +51,14 @@ def open_today_workspace(
     caregiver_id = str(request.state.scoped_caregiver_id)
     visit_id = str(payload.visit_id)
 
-    # Serialize visit creation per caregiver/care record. This prevents two
-    # simultaneous page loads from assigning each other an inconsistent
-    # previous-visit boundary.
-    locked_grant = (
-        db.query(CaregiverAccessGrant)
-        .filter(
-            CaregiverAccessGrant.id == grant.id,
-            CaregiverAccessGrant.person_id == person_id,
-            CaregiverAccessGrant.caregiver_id == caregiver_id,
-            CaregiverAccessGrant.status == "active",
-            CaregiverAccessGrant.revoked_at.is_(None),
+    # Serialize visit creation without upgrading the shared membership lock
+    # acquired by the authorization check. The transaction-scoped advisory lock
+    # also covers the first visit, when no visit row exists yet.
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:scope_key, 0))"),
+            {"scope_key": f"{person_id}:{caregiver_id}"},
         )
-        .with_for_update()
-        .first()
-    )
-    if locked_grant is None:
-        raise HTTPException(status_code=403, detail="You no longer have access to this care record.")
 
     visit = (
         db.query(CaregiverWorkspaceVisit)
