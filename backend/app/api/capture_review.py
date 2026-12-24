@@ -688,6 +688,7 @@ def review_capture_source_attribution(
     if payload.confirm_reporter:
         attribution.update({
             "reporter_suggestion": (payload.reported_by_label or "").strip() or None,
+            "reporter_ambiguity_note": None,
             "reporter_requires_confirmation": False,
             "reporter_confirmed": True,
         })
