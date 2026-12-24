@@ -1,10 +1,15 @@
 """Unit tests for Daily Care reporter/recorder separation."""
+import uuid
+
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from app.api.v1 import _daily_capture_reporter_attribution
+from app.main import app
 from app.models.care import CareEvent, Caregiver, Evidence
-from sqlalchemy.orm import Session
 
 
 @pytest.fixture
@@ -58,7 +63,7 @@ def test_reporter_label_is_bounded(caregiver):
 def test_daily_capture_api_persists_reporter_separately_from_recorder_postgres():
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     cases = [
-        ("self", None, "Self reporter"),
+        ("self", None, None),
         ("family_member", "Aunt Mary", "Aunt Mary"),
         ("unsure", None, "Not sure"),
     ]
@@ -74,6 +79,7 @@ def test_daily_capture_api_persists_reporter_separately_from_recorder_postgres()
                 session = created.json()
                 caregiver = session["caregiver"]
                 person = session["person"]
+                expected_label = caregiver["name"] if kind == "self" else expected_label
                 response = client.post(
                     "/api/v1/daily-care/entries",
                     headers={"Authorization": f"Bearer {session['access_token']}"},
