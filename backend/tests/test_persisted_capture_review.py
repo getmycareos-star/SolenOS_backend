@@ -1450,6 +1450,27 @@ def test_daily_care_duplicate_check_only_matches_saved_original_notes_for_same_p
     )
     assert saved.status_code == 200, saved.text
 
+    deleted_saved = client.post(
+        "/api/v1/daily-care/entries",
+        headers=auth,
+        json={
+            "person_id": session["person"]["id"],
+            "caregiver_id": session["caregiver"]["id"],
+            "capture_kind": "natural_language_update",
+            "notes": original,
+        },
+    )
+    assert deleted_saved.status_code == 200, deleted_saved.text
+    db = TestSessionLocal()
+    try:
+        db.query(CareEvent).filter_by(id=deleted_saved.json()["id"]).update(
+            {"status": "deleted_by_caregiver"},
+            synchronize_session=False,
+        )
+        db.commit()
+    finally:
+        db.close()
+
     other_session = create_session(client, "Separate duplicate-check recipient")
     other_auth = {"Authorization": f"Bearer {other_session['access_token']}"}
     other_saved = client.post(
