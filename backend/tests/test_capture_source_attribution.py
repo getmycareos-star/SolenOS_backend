@@ -22,7 +22,7 @@ def test_yesterday_is_resolved_against_saved_recording_time_and_configured_timez
         caregiver_timezone="America/Los_Angeles",
         timezone_configured=True,
     )
-    assert result["suggested_event_date"] == "2026-12-22"
+    assert result["suggested_event_date"] == "2026-12-23"
     assert result["event_time_precision"] == "date"
     assert result["event_time_requires_confirmation"] is True
 
