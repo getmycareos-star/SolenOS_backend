@@ -1,7 +1,8 @@
 import copy
 import hashlib
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -9,8 +10,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.anonymous_session import AnonymousSession
 from app.models.capture_analysis import CaptureAnalysis
-from app.models.care import CareEvent, Evidence as EvidenceModel
-from app.schemas.capture_review import CaptureCandidateReview
+from app.models.care import CareEvent, Caregiver, Evidence as EvidenceModel
+from app.schemas.capture_review import CaptureCandidateReview, CaptureSourceAttributionReview
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import create_assertion
 from app.services.cuaf import record_caregiver_authored_operation
@@ -81,6 +82,7 @@ def get_capture_analysis(
             source_evidence and source_evidence.reported_by_caregiver_id
             and str(source_evidence.reported_by_caregiver_id) == caregiver_id
         ),
+        "source_text_sha256": source_evidence.source_text_sha256 if source_evidence else None,
     }
     observations = candidates.get("observations")
     observations = observations if isinstance(observations, list) else []
@@ -495,4 +497,141 @@ def review_capture_candidate(
             if payload.decision == "correct"
             else "Rejection recorded. No LCR assertion was created."
         ),
+    }
+
+
+@router.post("/capture/analyses/{analysis_id}/attribution")
+def review_capture_source_attribution(
+    analysis_id: str,
+    payload: CaptureSourceAttributionReview,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Persist only caregiver-confirmed reporter/date metadata; never infer identity."""
+    person_id, caregiver_id = _session_scope(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "correct_records")
+    analysis = db.query(CaptureAnalysis).filter(
+        CaptureAnalysis.id == analysis_id,
+        CaptureAnalysis.person_id == person_id,
+    ).with_for_update().first()
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="Capture analysis not found")
+    if not analysis.source_event_id or not analysis.source_evidence_id:
+        raise HTTPException(status_code=409, detail="The original Daily Care source is unavailable")
+    source_event = db.query(CareEvent).filter(
+        CareEvent.id == analysis.source_event_id,
+        CareEvent.person_id == person_id,
+        CareEvent.event_type.in_({"structured_daily_capture", "quick_daily_checkin", "daily_care_entry"}),
+    ).with_for_update().first()
+    source_evidence = db.query(EvidenceModel).filter(
+        EvidenceModel.id == analysis.source_evidence_id,
+        EvidenceModel.person_id == person_id,
+        EvidenceModel.evidence_status.is_(None) | (EvidenceModel.evidence_status != "deleted_by_caregiver"),
+    ).with_for_update().first()
+    if (
+        source_event is None or source_evidence is None
+        or source_evidence.id not in (source_event.evidence_ids or [])
+        or str(source_event.created_by_caregiver_id) != str(analysis.caregiver_id)
+    ):
+        raise HTTPException(status_code=409, detail="The original Daily Care source could not be verified")
+
+    source_fingerprint = source_evidence.source_text_sha256 or hashlib.sha256(
+        (source_evidence.source_text or "").encode("utf-8")
+    ).hexdigest()
+    if source_fingerprint != payload.expected_source_text_sha256:
+        raise HTTPException(status_code=409, detail="The original source changed. Reload the review before confirming these details.")
+
+    caregiver = db.query(Caregiver).filter(
+        Caregiver.id == caregiver_id,
+        Caregiver.person_id == person_id,
+    ).first()
+    if caregiver is None:
+        raise HTTPException(status_code=403, detail="The caregiver profile could not be verified")
+
+    changes = {}
+    if payload.confirm_reporter:
+        reporter_label = (payload.reported_by_label or "").strip() or None
+        changes["reported_by_label"] = {
+            "before": source_evidence.reported_by_label,
+            "after": reporter_label,
+        }
+        source_evidence.reported_by_label = reporter_label
+        # A free-text relationship/role label does not establish which account
+        # or real-world individual made the report. Never assign a caregiver ID.
+        source_evidence.reported_by_caregiver_id = None
+
+    if payload.confirm_event_date:
+        if not caregiver.timezone_configured:
+            raise HTTPException(status_code=409, detail="Set and confirm your time zone before saving a date from relative wording.")
+        try:
+            zone = ZoneInfo(caregiver.timezone)
+            selected_date = date.fromisoformat(payload.event_date)
+        except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail="The selected date or caregiver time zone is invalid.") from exc
+        if source_event.occurred_at is not None and source_event.occurred_at_precision not in {"unknown", "legacy_unverified"}:
+            existing_local_date = source_event.occurred_at.astimezone(zone).date()
+            if existing_local_date != selected_date:
+                raise HTTPException(status_code=409, detail="A different event date is already recorded. Correct that date through the existing care-record correction workflow.")
+        else:
+            event_instant = datetime.combine(selected_date, time.min, tzinfo=zone).astimezone(timezone.utc)
+            changes["event_date"] = {
+                "before": source_event.occurred_at.isoformat() if source_event.occurred_at else None,
+                "after": selected_date.isoformat(),
+                "timezone": caregiver.timezone,
+                "precision": "date",
+            }
+            source_event.occurred_at = event_instant
+            source_event.occurred_at_precision = "date"
+            source_event.occurred_at_timezone = caregiver.timezone
+            source_event.time_provenance = "caregiver_confirmed_from_original_capture"
+            source_evidence.occurred_at = event_instant
+            source_evidence.occurred_at_precision = "date"
+            source_evidence.occurred_at_timezone = caregiver.timezone
+            source_evidence.time_provenance = "caregiver_confirmed_from_original_capture"
+
+    if not changes:
+        return {"success": True, "idempotent": True, "message": "These source details are already saved."}
+
+    candidates = dict(analysis.candidates or {})
+    attribution = dict(candidates.get("source_attribution") or {})
+    if payload.confirm_reporter:
+        attribution.update({
+            "reporter_suggestion": (payload.reported_by_label or "").strip() or None,
+            "reporter_requires_confirmation": False,
+            "reporter_confirmed": True,
+        })
+    if payload.confirm_event_date:
+        attribution.update({
+            "suggested_event_date": payload.event_date,
+            "event_time_precision": "date",
+            "event_time_timezone": caregiver.timezone,
+            "event_time_requires_confirmation": False,
+            "event_time_confirmed": True,
+        })
+    candidates["source_attribution"] = attribution
+    analysis.candidates = candidates
+    history = list(analysis.review_history or [])
+    history.append({
+        "decision": "confirm_source_attribution",
+        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "reviewed_by_caregiver_id": caregiver_id,
+        "source_event_id": source_event.id,
+        "source_evidence_id": source_evidence.id,
+        "source_text_sha256": source_fingerprint,
+        "changes": changes,
+    })
+    analysis.review_history = history
+    db.add_all([analysis, source_event, source_evidence])
+    db.commit()
+    return {
+        "success": True,
+        "idempotent": False,
+        "message": "Confirmed source details saved. The original wording remains unchanged.",
+        "source": {
+            "reported_by_label": source_evidence.reported_by_label,
+            "event_time": source_event.occurred_at.isoformat() if source_event.occurred_at else None,
+            "event_time_precision": source_event.occurred_at_precision,
+            "time_provenance": source_event.time_provenance,
+            "recorded_at": source_event.recorded_at.isoformat() if source_event.recorded_at else None,
+        },
     }
