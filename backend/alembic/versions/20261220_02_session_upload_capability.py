@@ -115,7 +115,7 @@ def upgrade() -> None:
         CREATE OR REPLACE FUNCTION solenos_guard_session_upload_capability_mutation()
         RETURNS trigger
         LANGUAGE plpgsql
-        AS $
+        AS $$
         BEGIN
             IF TG_OP = 'DELETE' THEN
                 IF pg_trigger_depth() > 1 THEN
@@ -136,7 +136,7 @@ def upgrade() -> None:
             END IF;
             RETURN NEW;
         END;
-        $
+        $$
     """)
     trigger_exists = bind.execute(sa.text("""
         SELECT 1 FROM pg_trigger
