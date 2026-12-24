@@ -112,7 +112,7 @@ def open_today_workspace(
                 CareEvent.status.notin_(("deleted", "retracted", "superseded")),
             )
             .order_by(CareEvent.recorded_at.desc(), CareEvent.id.desc())
-            .limit(20)
+            .limit(21)
             .all()
         )
         for event in events:
@@ -135,7 +135,7 @@ def open_today_workspace(
                     Evidence.evidence_status.is_distinct_from("deleted_by_caregiver"),
                 )
                 .order_by(Evidence.uploaded_at.desc(), Evidence.id.desc())
-                .limit(20)
+                .limit(21)
                 .all()
             )
             for evidence, upload in documents:
@@ -151,21 +151,29 @@ def open_today_workspace(
 
     # Open follow-ups are current care-work items, not fabricated "new events".
     # Respect the existing ownership/assignment rules used by the Open Loops API.
-    follow_up_query = db.query(OpenLoopRecord).filter(
-        OpenLoopRecord.person_id == person_id,
-        or_(
-            OpenLoopRecord.caregiver_id == caregiver_id,
-            OpenLoopRecord.assigned_caregiver_id == caregiver_id,
-            OpenLoopRecord.source_type == "appointment_workspace_follow_up",
-        ),
-        or_(
-            OpenLoopRecord.status.in_(("open", "waiting", "deferred", "blocked", "review_abandoned", "pending_closure_verification")),
-            OpenLoopRecord.dependency_review_required.is_(True),
-        ),
-    )
-    follow_ups = follow_up_query.order_by(
-        OpenLoopRecord.created_at.asc(), OpenLoopRecord.id.asc()
-    ).limit(5).all()
+    follow_ups = []
+    if since is not None:
+        follow_up_query = db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.person_id == person_id,
+            or_(
+                OpenLoopRecord.caregiver_id == caregiver_id,
+                OpenLoopRecord.assigned_caregiver_id == caregiver_id,
+                OpenLoopRecord.source_type == "appointment_workspace_follow_up",
+            ),
+            or_(
+                OpenLoopRecord.status.in_(("open", "waiting", "deferred", "blocked", "review_abandoned", "pending_closure_verification")),
+                OpenLoopRecord.dependency_review_required.is_(True),
+            ),
+            or_(
+                OpenLoopRecord.created_at > since,
+                OpenLoopRecord.updated_at > since,
+            ),
+        )
+        follow_ups = follow_up_query.order_by(
+            OpenLoopRecord.updated_at.desc(), OpenLoopRecord.created_at.desc(), OpenLoopRecord.id.asc()
+        ).limit(5).all()
+
+    activity_truncated = len(activity) > 20
 
     db.commit()
     return {
@@ -174,6 +182,7 @@ def open_today_workspace(
         "previous_visit_at": _iso(since),
         "first_visit": first_visit,
         "activity": activity[:20],
+        "activity_truncated": activity_truncated,
         "follow_ups": [
             {
                 "id": str(loop.id),
@@ -185,5 +194,5 @@ def open_today_workspace(
             }
             for loop in follow_ups
         ],
-        "activity_complete": documents_visible,
+        "activity_complete": documents_visible and not activity_truncated,
     }
