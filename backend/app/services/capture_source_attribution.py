@@ -81,11 +81,16 @@ def build_source_attribution_suggestions(
     iso_match = _ISO_DATE.search(text)
     relative_matches = list(_RELATIVE_DATE.finditer(text))
     last_weekday_match = _LAST_WEEKDAY.search(text)
-    unqualified_weekday_match = _UNQUALIFIED_WEEKDAY.search(text)
+    unqualified_weekday_matches = list(_UNQUALIFIED_WEEKDAY.finditer(text))
     if last_weekday_match:
         relative_matches.append(last_weekday_match)
-    if iso_match and relative_matches or len(relative_matches) > 1:
-        phrases = ([iso_match.group(0)] if iso_match else []) + [item.group(0) for item in relative_matches]
+        unqualified_weekday_matches = [
+            match for match in unqualified_weekday_matches
+            if not (last_weekday_match.start() <= match.start() and match.end() <= last_weekday_match.end())
+        ]
+    date_references = ([iso_match] if iso_match else []) + relative_matches + unqualified_weekday_matches
+    if len(date_references) > 1:
+        phrases = [item.group(0) for item in sorted(date_references, key=lambda item: item.start())]
         result.update({
             "event_time_phrase": " / ".join(phrases),
             "event_time_precision": "date",
@@ -95,9 +100,9 @@ def build_source_attribution_suggestions(
         return result
 
     temporal_match = iso_match or (relative_matches[0] if relative_matches else None)
-    if temporal_match is None and unqualified_weekday_match:
+    if temporal_match is None and unqualified_weekday_matches:
         result.update({
-            "event_time_phrase": unqualified_weekday_match.group(0),
+            "event_time_phrase": unqualified_weekday_matches[0].group(0),
             "event_time_precision": "date",
             "event_time_requires_confirmation": True,
             "event_time_note": "A weekday without 'last' could refer to more than one date. Choose the date manually.",
