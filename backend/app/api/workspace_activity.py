@@ -196,4 +196,5 @@ def open_today_workspace(
             for loop in follow_ups
         ],
         "activity_complete": documents_visible and not activity_truncated,
+        "documents_visible": documents_visible,
     }
