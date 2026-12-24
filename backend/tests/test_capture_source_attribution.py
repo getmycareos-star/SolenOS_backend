@@ -308,6 +308,7 @@ def test_earlier_today_uses_the_recording_date():
         timezone_configured=True,
     )
     assert result["suggested_event_date"] == "2026-12-24"
+    assert result["event_time_phrase"] == "earlier today"
 
 
 def test_two_nights_ago_resolves_to_date_only():
