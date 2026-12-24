@@ -49,12 +49,11 @@ def find_daily_care_duplicate_candidates(source_text: str, historical_notes: lis
         if not previous_normalized:
             continue
         if current_normalized == previous_normalized:
-            score = 1.0
             reason = "same_wording"
         elif len(current_tokens) >= 5 and len(previous_tokens) >= 5:
             union = current_tokens | previous_tokens
-            score = len(current_tokens & previous_tokens) / len(union) if union else 0.0
-            if score < 0.78:
+            similarity = len(current_tokens & previous_tokens) / len(union) if union else 0.0
+            if similarity < 0.78:
                 continue
             reason = "similar_wording"
         else:
@@ -64,5 +63,6 @@ def find_daily_care_duplicate_candidates(source_text: str, historical_notes: lis
             "recorded_at": event.recorded_at.isoformat() if event.recorded_at else None,
             "match_type": reason,
         })
-    matches.sort(key=lambda item: (item["match_type"] != "same_wording", item["recorded_at"] or ""), reverse=False)
+    matches.sort(key=lambda item: item["recorded_at"] or "", reverse=True)
+    matches.sort(key=lambda item: item["match_type"] != "same_wording")
     return matches[:max(1, min(limit, 5))]
