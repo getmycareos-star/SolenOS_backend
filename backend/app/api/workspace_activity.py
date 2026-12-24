@@ -109,10 +109,11 @@ def open_today_workspace(
         visit.last_confirmed_visit_at or visit.first_visit_at
     )
     first_visit = visit.last_confirmed_visit_at is None
+    already_confirmed = visit.last_confirmed_visit_id == visit_id
     activity = []
     documents_visible = caregiver_has_permission(grant, "view_documents")
 
-    events = (
+    events = [] if already_confirmed else (
         db.query(CareEvent)
         .filter(
             CareEvent.person_id == person_id,
@@ -131,7 +132,7 @@ def open_today_workspace(
             "recorded_at": _iso(event.recorded_at),
         })
 
-    completed_corrections = (
+    completed_corrections = [] if already_confirmed else (
         db.query(Correction)
         .filter(
             Correction.person_id == person_id,
@@ -158,7 +159,7 @@ def open_today_workspace(
             "recorded_at": _iso(correction.processed_at or correction.created_at),
         })
 
-    if documents_visible:
+    if documents_visible and not already_confirmed:
         documents = (
             db.query(Evidence, EvidenceUpload)
             .join(EvidenceUpload, EvidenceUpload.evidence_id == Evidence.id)
@@ -190,7 +191,7 @@ def open_today_workspace(
 
     # Only follow-ups changed since the same boundary are shown here. Older
     # unresolved items remain in the existing Needs attention workflow.
-    follow_ups = (
+    follow_ups = [] if already_confirmed else (
         db.query(OpenLoopRecord)
         .filter(
             OpenLoopRecord.person_id == person_id,
