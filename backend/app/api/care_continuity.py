@@ -4348,7 +4348,13 @@ def current_care_projection(
             "interpretation_limit": row.get("interpretation_limit") if source_name in {"events", "corrections", "assertions"} else None,
             "original_author": row.get("original_author") or (primary_source.original_author if primary_source else None),
             "reported_by_label": row.get("reported_by_label") or (primary_source.reported_by_label if primary_source else None),
-            "reported_by_caregiver_id": row.get("reported_by_caregiver_id") or row.get("created_by_caregiver_id") or row.get("caregiver_id") or row.get("uploaded_by_caregiver_id") or (primary_source.reported_by_caregiver_id if primary_source else None),
+            # Reporter identity is explicit source metadata. The person who
+            # created the event, uploaded a document, or recorded a note is not
+            # automatically the person who observed or reported its contents.
+            "reported_by_caregiver_id": (
+                row.get("reported_by_caregiver_id")
+                or (primary_source.reported_by_caregiver_id if primary_source else None)
+            ),
             "original_source_reference": row.get("original_source_reference") or (primary_source.original_source_reference if primary_source else None),
             "occurred_at": occurred_at,
             "reported_at": reported_at,
