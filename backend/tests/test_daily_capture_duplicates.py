@@ -43,3 +43,19 @@ def test_duplicate_candidates_return_only_a_bounded_original_note_preview():
     assert len(matches) == 1
     assert len(matches[0]["preview"]) == 180
     assert matches[0]["preview"] == " ".join(note.split())[:180]
+
+
+def test_duplicate_preview_extraction_never_returns_unrecognized_evidence_json():
+    from app.services.daily_capture_duplicates import extract_original_daily_note
+
+    event = SimpleNamespace(evidence_ids=["evidence-1"], description=None)
+    evidence = SimpleNamespace(source_text='{"model_summary":"internal metadata","status":"processed"}')
+    assert extract_original_daily_note(event, {"evidence-1": evidence}) is None
+
+
+def test_duplicate_preview_extraction_returns_plain_original_note():
+    from app.services.daily_capture_duplicates import extract_original_daily_note
+
+    event = SimpleNamespace(evidence_ids=["evidence-1"], description=None)
+    evidence = SimpleNamespace(source_text="Mum slept poorly overnight.")
+    assert extract_original_daily_note(event, {"evidence-1": evidence}) == "Mum slept poorly overnight."
