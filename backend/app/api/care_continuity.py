@@ -4119,6 +4119,10 @@ def _current_care_source_actors(row, primary_source=None):
         or row.get("created_by_caregiver_id")
         or row.get("uploaded_by_caregiver_id")
     )
+    uploaded_by_caregiver_id = (
+        row.get("uploaded_by_caregiver_id")
+        or (primary_source.uploaded_by_caregiver_id if primary_source else None)
+    )
     reported_by_caregiver_id = (
         row.get("reported_by_caregiver_id")
         or (primary_source.reported_by_caregiver_id if primary_source else None)
@@ -4130,6 +4134,7 @@ def _current_care_source_actors(row, primary_source=None):
     return {
         "recorded_by_caregiver_id": recorded_by_caregiver_id,
         "recorded_by_label": row.get("recorded_by_label"),
+        "uploaded_by_caregiver_id": uploaded_by_caregiver_id,
         "reported_by_caregiver_id": reported_by_caregiver_id,
         "reported_by_label": reported_by_label,
     }
