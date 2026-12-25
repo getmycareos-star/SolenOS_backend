@@ -2131,6 +2131,7 @@ def build_lcr_context(
         selected_columns = [table.c[name] for name in field_names]
         statement = select(*selected_columns).where(table.c.person_id == str(person_id))
         dependency_type_by_source = {
+            "document_extractions": "document_extraction",
             "appointments": "appointment",
             "assertions": "care_assertion",
             "appointment_workspaces": "appointment_workspace_record",
