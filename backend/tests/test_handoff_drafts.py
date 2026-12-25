@@ -2618,6 +2618,7 @@ def test_appointment_briefing_requires_and_retrieves_one_person_scoped_appointme
     assert {item["id"] for item in available.json()["items"]} == {
         "briefing-selected-appointment", "briefing-unrelated-appointment"
     }
+    assert all(item["dependency_review_status"] == "clear" for item in available.json()["items"])
 
     prepared = test_client.post(
         "/api/v1/handoff-drafts/prepare",
