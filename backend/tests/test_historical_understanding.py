@@ -99,6 +99,33 @@ def test_longitudinal_attribute_assessment_preserves_same_day_disagreement():
 
 
 
+
+def test_longitudinal_comparison_does_not_count_shared_source_copies_as_independent():
+    records = [
+        {"record_id": "copy-a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "needs_help", "event_day": "2026-01-01", "source_lineage": [{"evidence_id": "evidence-a", "independence_status": "shared_origin"}]},
+        {"record_id": "copy-b", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "needs_help", "event_day": "2026-01-10", "source_lineage": [{"evidence_id": "evidence-b", "independence_status": "shared_origin"}]},
+    ]
+
+    result = _build_longitudinal_attribute_assessments(records, history_complete=True)
+
+    assert result[0]["source_independence_status"] == "shared_origin_detected"
+    assert result[0]["source_lineage_links_examined"] == 2
+    assert "must not be counted as independent confirmations" in result[0]["interpretation_limit"]
+
+
+def test_longitudinal_comparison_marks_source_independence_unavailable_when_lineage_cannot_be_checked():
+    records = [
+        {"record_id": "a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01", "source_lineage": [{"evidence_id": "evidence-a", "independence_status": "lineage_unavailable"}]},
+        {"record_id": "b", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "needs_help", "event_day": "2026-01-10"},
+    ]
+
+    result = _build_longitudinal_attribute_assessments(records, history_complete=True)
+
+    assert result[0]["source_independence_status"] == "lineage_unavailable"
+    assert "independence is not established" in result[0]["interpretation_limit"]
+
+
+
 def test_longitudinal_attribute_assessment_withholds_persistence_when_history_is_incomplete():
     records = [
         {"record_id": "a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01"},
