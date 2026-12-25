@@ -1329,7 +1329,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 occurred_at=now, occurred_at_precision="exact",
                 observer_label="Family caregiver", observer_caregiver_id=caregiver_id,
                 source_passage="Caregiver recorded an observed mobility baseline.",
-                source_span_start=0, source_span_end=52,
+                source_span_start=0, source_span_end=49,
                 extraction_method="structured_daily_capture",
                 extraction_version="baseline-impact-test.v1",
                 created_by_caregiver_id=caregiver_id,
