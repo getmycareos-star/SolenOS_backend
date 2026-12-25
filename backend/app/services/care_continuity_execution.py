@@ -26,7 +26,7 @@ from app.models.significance import SignificanceAssessment
 from app.models.open_loop import OpenLoopRecord, OpenLoopDependency, OpenLoopEvent
 from app.models.open_loop_intelligence import OpenLoopIntelligence
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome, EvidenceObservation)
+from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome, EvidenceObservation, CareDeltaRun)
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
@@ -44,6 +44,7 @@ _DEPENDENCY_TARGET_TABLES = {
     "care_event": "care_events",
     "baseline": "baselines",
     "evidence_observation": "evidence_observations",
+    "care_delta_run": "care_delta_runs",
     "care_assertion": "care_assertions",
     "claim": "care_assertions",
     "appointment": "appointments",
@@ -83,6 +84,7 @@ _DEPENDENCY_TARGET_TABLES = {
     "assessment": "evidence_claim_assessments",
     "evidence": "evidence",
     "evidence_observation": "evidence_observations",
+    "care_delta_run": "care_delta_runs",
     "contradiction_resolution_event": "contradiction_resolution_events",
     "caregiver_profile": "caregiver_profiles",
     "caregiver_role": "caregiver_roles",
@@ -366,6 +368,9 @@ def _load_correction_dependency_edges(
     change_rows = db.query(Change).filter(
         Change.person_id == person_id,
     ).order_by(Change.created_at.asc(), Change.id.asc()).limit(bounded_limit + 1).all()
+    delta_run_rows = db.query(CareDeltaRun).filter(
+        CareDeltaRun.person_id == person_id,
+    ).order_by(CareDeltaRun.created_at.asc(), CareDeltaRun.id.asc()).limit(bounded_limit + 1).all()
     pattern_rows = db.query(Pattern).filter(
         Pattern.person_id == person_id,
     ).order_by(Pattern.created_at.asc(), Pattern.id.asc()).limit(bounded_limit + 1).all()
@@ -497,7 +502,7 @@ def _load_correction_dependency_edges(
         len(rows) > bounded_limit
         for rows in (
             relationship_rows, assertion_rows, claim_dependency_rows,
-            claim_assessment_rows, event_rows, observation_rows, baseline_rows, change_rows, pattern_rows,
+            claim_assessment_rows, event_rows, observation_rows, baseline_rows, change_rows, delta_run_rows, pattern_rows,
             situation_rows, contradiction_rows, gap_rows, question_rows,
             uncertainty_rows, action_rows, transition_rows,
             daily_intelligence_rows, significance_rows, action_outcome_rows,
@@ -728,7 +733,7 @@ def _load_correction_dependency_edges(
                     target_type="evidence", target_id=evidence_id.strip(),
                 ))
     supported_subject_types = {
-        "care_event", "care_assertion", "evidence", "evidence_observation", "baseline", "change", "pattern",
+        "care_event", "care_assertion", "evidence", "evidence_observation", "baseline", "change", "care_delta_run", "pattern",
         "situation", "open_question", "contradiction", "information_gap",
     }
     event_ids_by_evidence: dict[str, set[str]] = {}
@@ -802,6 +807,23 @@ def _load_correction_dependency_edges(
                 relationship_type="derived_from",
                 target_type="care_event", target_id=event_id,
             ))
+
+    for delta_run in delta_run_rows[:bounded_limit]:
+        if delta_run.source_event_id:
+            edges.append(SimpleNamespace(
+                id=f"delta-run-event:{delta_run.id}:{delta_run.source_event_id}",
+                source_type="care_delta_run", source_id=str(delta_run.id),
+                relationship_type="derived_from",
+                target_type="care_event", target_id=str(delta_run.source_event_id),
+            ))
+        for evidence_id in (delta_run.evidence_ids or []):
+            if isinstance(evidence_id, str) and evidence_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"delta-run-evidence:{delta_run.id}:{evidence_id}",
+                    source_type="care_delta_run", source_id=str(delta_run.id),
+                    relationship_type="uses_as_evidence",
+                    target_type="evidence", target_id=evidence_id.strip(),
+                ))
 
     for change in change_rows[:bounded_limit]:
         baseline_id = str(getattr(change, "baseline_id", "") or "").strip()
