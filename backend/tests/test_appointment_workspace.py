@@ -4556,3 +4556,50 @@ def test_invalidated_appointment_workspace_requires_acknowledged_revision_and_cl
         }]
     finally:
         db.close()
+
+def test_appointment_workspace_dependency_barrier_overrides_current_freshness():
+    """A pending or unreadable dependency ledger must never leave a workspace current."""
+    freshness = {
+        "status": "current",
+        "reason": None,
+        "interpretation_limit": "No later care-state revision was found.",
+    }
+    result = appointment_workspace._apply_dependency_reassessment_freshness(
+        freshness,
+        "review_required",
+    )
+    assert result["status"] == "stale"
+    assert result["reason"] == "care_dependency_reassessment_required"
+    assert result["dependency_reassessment_status"] == "review_required_or_ledger_unavailable"
+    assert "review the changed care information" in result["interpretation_limit"]
+
+
+def test_appointment_workspace_dependency_barrier_preserves_existing_stale_reason():
+    """A dependency barrier must not erase a more specific appointment staleness cause."""
+    freshness = {
+        "status": "stale",
+        "reason": "appointment_changed_after_workspace_save",
+        "interpretation_limit": "The appointment changed after this preparation was saved.",
+    }
+    result = appointment_workspace._apply_dependency_reassessment_freshness(
+        freshness,
+        "review_required",
+    )
+    assert result["status"] == "stale"
+    assert result["reason"] == "appointment_changed_after_workspace_save"
+    assert result["dependency_reassessment_status"] == "review_required_or_ledger_unavailable"
+
+
+def test_appointment_workspace_without_dependency_check_is_not_promoted_to_current():
+    """Serialization without a database must not claim a snapshot is current."""
+    freshness = {
+        "status": "unknown",
+        "reason": "care_state_revision_history_unavailable",
+        "interpretation_limit": "The care-state revision history is unavailable.",
+    }
+    result = appointment_workspace._apply_dependency_reassessment_freshness(
+        freshness,
+        "not_checked",
+    )
+    assert result["status"] == "unknown"
+
