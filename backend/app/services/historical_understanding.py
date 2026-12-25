@@ -1246,6 +1246,7 @@ def _build_longitudinal_attribute_assessments(
     records: list[dict[str, Any]],
     *,
     history_complete: bool,
+    source_lineage_scope_truncated: bool = False,
     window_days: int = 30,
     max_assessments: int = 20,
 ) -> list[dict[str, Any]]:
@@ -1339,9 +1340,14 @@ def _build_longitudinal_attribute_assessments(
             for link in (item.get("source_lineage") or [])
             if isinstance(link, dict)
         }
+        has_shared_origin = "shared_origin" in lineage_statuses
+        has_unavailable_lineage = "lineage_unavailable" in lineage_statuses
         source_independence_status = (
-            "shared_origin_detected" if "shared_origin" in lineage_statuses
-            else "lineage_unavailable" if "lineage_unavailable" in lineage_statuses
+            "shared_origin_detected_and_scope_incomplete"
+            if has_shared_origin and (has_unavailable_lineage or source_lineage_scope_truncated)
+            else "shared_origin_detected" if has_shared_origin
+            else "lineage_unavailable" if has_unavailable_lineage
+            else "lineage_scope_incomplete" if source_lineage_scope_truncated
             else "not_assessed"
         )
         total_days = (last_day - first_day).days + 1
@@ -1435,8 +1441,12 @@ def _build_longitudinal_attribute_assessments(
                 + (
                     " Some linked records share a source lineage and must not be counted as independent confirmations."
                     if source_independence_status == "shared_origin_detected" else
+                    " Some records share an identified source lineage, and other lineage links remain unchecked; independent confirmation is not established."
+                    if source_independence_status == "shared_origin_detected_and_scope_incomplete" else
                     " Source lineage could not be fully checked; independence is not established."
                     if source_independence_status == "lineage_unavailable" else
+                    " The lineage scan was incomplete; source independence is not established."
+                    if source_independence_status == "lineage_scope_incomplete" else
                     " Source independence was not established by this comparison."
                 )
                 + (
@@ -2041,6 +2051,10 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     longitudinal_attribute_assessments = _build_longitudinal_attribute_assessments(
         longitudinal_attribute_records,
         history_complete=bool(scan and complete),
+        source_lineage_scope_truncated=bool(
+            (context.get("evidence_lineage") or {}).get("scope_truncated")
+            if isinstance(context.get("evidence_lineage"), dict) else False
+        ),
     )
     projection_limits = {
         "evidence": 40,
