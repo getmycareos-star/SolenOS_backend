@@ -71,6 +71,26 @@ def test_current_care_projection_keeps_recorder_distinct_from_reporter():
     }
 
 
+def test_current_care_source_label_does_not_substitute_reporter_or_document_author():
+    primary_source = SimpleNamespace(
+        evidence_kind="document",
+        reported_by_label="Aunt Mary",
+        original_author="Hospital discharge summary author",
+    )
+    label = care_continuity_api._current_care_source_label(
+        {"observer_label": "Visiting nurse", "author_label": "Hospital author"},
+        "evidence",
+        primary_source,
+    )
+    assert label is None
+
+
+def test_current_care_source_label_uses_source_type_for_caregiver_reports():
+    primary_source = SimpleNamespace(evidence_kind="caregiver_report")
+    assert care_continuity_api._current_care_source_label({}, "evidence", primary_source) == "Caregiver report"
+    assert care_continuity_api._current_care_source_label({}, "action_outcomes", None) == "Caregiver report"
+
+
 def test_current_care_projection_preserves_explicit_observer_metadata():
     actors = care_continuity_api._current_care_source_actors({
         "created_by_caregiver_id": "caregiver-recorder",
