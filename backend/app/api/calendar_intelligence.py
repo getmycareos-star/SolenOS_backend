@@ -28,6 +28,7 @@ from app.models.plugins import PluginConnection
 from app.models.cuaf import CuafAuditEvent
 from app.models.time_location import Appointment
 from app.services.cuaf import CUAF_POLICY_VERSION, record_caregiver_authored_operation
+from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment
 from app.api.plugins import require_google_calendar_enabled
 from app.api.plugins import (
     GOOGLE_API, INTEGRATION, _connection, _dec, _enc, _identity, _require_calendar_grant, _rotate_ciphertext, _token,
@@ -574,13 +575,26 @@ def list_linkable_appointments(request: Request, db: Session = Depends(get_db)):
     rows = db.query(Appointment).filter(
         Appointment.person_id == person,
     ).order_by(Appointment.scheduled_at.desc().nullslast()).limit(100).all()
-    return {"appointments": [{
-        "id": row.id,
-        "title": row.title,
-        "scheduled_at": row.scheduled_at.isoformat() if row.scheduled_at else None,
-        "status": row.status,
-        "location": row.location,
-    } for row in rows]}
+    linkable_rows = []
+    withheld_count = 0
+    for row in rows:
+        if has_unresolved_care_dependency_reassessment(
+            db, person_id=person, dependent_type="appointment", dependent_id=str(row.id),
+        ):
+            withheld_count += 1
+            continue
+        linkable_rows.append(row)
+    return {
+        "appointments": [{
+            "id": row.id,
+            "title": row.title,
+            "scheduled_at": row.scheduled_at.isoformat() if row.scheduled_at else None,
+            "status": row.status,
+            "location": row.location,
+        } for row in linkable_rows],
+        "dependency_review_required": withheld_count > 0,
+        "withheld_appointment_count": withheld_count,
+    }
 
 
 @router.get("/appointments/{appointment_id}/external-events")
@@ -590,6 +604,13 @@ def list_appointment_calendar_events(appointment_id: str, request: Request, db: 
     appointment = db.query(Appointment).filter_by(id=appointment_id, person_id=person).first()
     if appointment is None:
         raise HTTPException(404, "The care appointment was not found.")
+    if has_unresolved_care_dependency_reassessment(
+        db, person_id=person, dependent_type="appointment", dependent_id=str(appointment.id),
+    ):
+        raise HTTPException(
+            409,
+            "This appointment is temporarily unavailable while corrected care information is reviewed.",
+        )
     rows = db.query(ExternalCalendarEvent).filter_by(
         person_id=person, caregiver_id=caregiver, integration=INTEGRATION,
         appointment_id=appointment_id,
@@ -828,6 +849,13 @@ def link_event_to_appointment(event_id: str, payload: AppointmentLinkInput, requ
     appointment = db.query(Appointment).filter_by(id=payload.appointment_id, person_id=person).with_for_update().first()
     if appointment is None:
         raise HTTPException(404, "The selected care appointment was not found.")
+    if has_unresolved_care_dependency_reassessment(
+        db, person_id=person, dependent_type="appointment", dependent_id=str(appointment.id),
+    ):
+        raise HTTPException(
+            409,
+            "This appointment is temporarily unavailable while corrected care information is reviewed.",
+        )
     row.appointment_id = appointment.id
     db.add(row)
     record_caregiver_authored_operation(
