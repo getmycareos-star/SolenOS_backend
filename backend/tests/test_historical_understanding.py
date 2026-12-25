@@ -57,6 +57,22 @@ def test_longitudinal_attribute_assessment_labels_return_to_prior_value_without_
     assert "does not establish clinical improvement" in result[0]["interpretation_limit"]
 
 
+
+def test_longitudinal_attribute_assessment_preserves_same_day_disagreement():
+    records = [
+        {"record_id": "a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01", "reporter_key": "caregiver-a"},
+        {"record_id": "b", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "needs_help", "event_day": "2026-01-01", "reporter_key": "caregiver-b"},
+        {"record_id": "c", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "needs_help", "event_day": "2026-01-10", "reporter_key": "caregiver-b"},
+    ]
+
+    result = _build_longitudinal_attribute_assessments(records, history_complete=True)
+
+    assert result[0]["observed_state"] == "conflicting_reports_on_same_event_day"
+    assert result[0]["persistence_status"] == "not_established_due_to_conflicting_reports"
+    assert result[0]["conflicting_event_days"] == ["2026-01-01"]
+
+
+
 def test_longitudinal_attribute_assessment_withholds_persistence_when_history_is_incomplete():
     records = [
         {"record_id": "a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01"},
