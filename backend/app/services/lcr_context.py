@@ -2145,7 +2145,7 @@ def build_lcr_context(
             "daily_intelligence": "daily_intelligence",
             "baselines": "baseline",
             "appointment_workspace_revisions": "appointment_workspace_revision",
-            "change_analyses": "change",
+            "change_analyses": "care_delta_run",
             "contradictions": "contradiction",
             "uncertainty_assessments": "uncertainty_assessment",
             "information_gaps": "information_gap",
