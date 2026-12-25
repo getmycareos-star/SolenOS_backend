@@ -77,6 +77,27 @@ def test_companion_prompt_discloses_sources_withheld_for_correction_review():
 
 
 
+
+def test_companion_prompt_discloses_unavailable_dependency_review_ledger():
+    context = {
+        "sources": {
+            "baselines": {
+                "status": "unavailable_dependency_review",
+                "items": [],
+                "interpretation_limit": "Derived information was withheld because correction review could not be checked.",
+            },
+        },
+    }
+
+    prompt_context = format_lcr_context_for_prompt(context)
+
+    assert '"source_type": "baselines"' in prompt_context
+    assert '"status": "unavailable"' in prompt_context
+    assert '"checked": false' in prompt_context
+    assert "correction review could not be checked" in prompt_context
+
+
+
 def test_unified_retrieval_marks_unrequested_lineage_as_not_truncated():
     context = {"sources": {"events": {"items": [{"id": "event-no-evidence"}]}}}
 
