@@ -47,6 +47,42 @@ def _daily_care_generated_copy_is_safe(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip()) and not contains_internal_caregiver_language(value)
 
 
+def _safe_lcr_context_envelope(value: Any) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """Normalize a retrieved LCR envelope without ever upgrading partial data to complete.
+
+    Retrieval can be unavailable or partially shaped during schema drift and
+    source failures. Consumers must retain that limitation instead of crashing
+    or treating malformed/missing metadata as a complete care picture.
+    """
+    context = value if isinstance(value, dict) else {}
+    raw_sources = context.get("sources")
+    sources: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_sources, dict):
+        for raw_name, raw_source in raw_sources.items():
+            if not isinstance(raw_source, dict):
+                continue
+            raw_items = raw_source.get("items")
+            items = [item for item in raw_items if isinstance(item, dict)] if isinstance(raw_items, list) else []
+            sources[str(raw_name)] = {**raw_source, "items": items}
+
+    def _names(raw: Any) -> list[str]:
+        if not isinstance(raw, (list, tuple, set)):
+            return []
+        return sorted({str(item).strip() for item in raw if item is not None and str(item).strip()})
+
+    context = {**context, "sources": sources}
+    context["missing_required_sources"] = _names(context.get("missing_required_sources"))
+    context["missing_optional_sources"] = _names(context.get("missing_optional_sources"))
+    if not context.get("schema_status"):
+        context["missing_required_sources"] = sorted(
+            set(context["missing_required_sources"]) | {"lcr_context_metadata"}
+        )
+        context["schema_status"] = "unavailable"
+    context["retrieval_scan_complete"] = context.get("retrieval_scan_complete") is True
+    context["retrieval_projection_complete"] = context.get("retrieval_projection_complete") is True
+    return context, sources
+
+
 def _lcr_currentness_metadata(source_name: str, item: dict[str, Any]) -> dict[str, Any]:
     """Project canonical LCR limitations without upgrading unassessed items."""
     information_status = str(item.get("information_status") or "").casefold()
@@ -400,11 +436,9 @@ def _history_bundle(
         can_view_documents=can_view_documents,
     )
     # Treat an incomplete context contract as unavailable, never as a complete
-    # care picture. Optional metadata must not turn a source read into HTTP 500.
-    if not isinstance(lcr_context, dict):
-        lcr_context = {}
-    raw_lcr_sources = lcr_context.get("sources")
-    lcr_sources = raw_lcr_sources if isinstance(raw_lcr_sources, dict) else {}
+    # care picture. Normalize malformed source envelopes and record rows before
+    # projecting them into Daily Care's prompt and retrieval metadata.
+    lcr_context, lcr_sources = _safe_lcr_context_envelope(lcr_context)
     existing_keys = {
         (str(row.get("source_type") or ""), str(row.get("source_id") or ""))
         for row in records
