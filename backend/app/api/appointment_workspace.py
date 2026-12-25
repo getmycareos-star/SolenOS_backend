@@ -2188,6 +2188,18 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             )
             and source.get("interpretation_limit")
         ][:20],
+        "dependency_review_limits": [
+            {
+                "source_type": name,
+                "status": source["dependency_review"].get("status"),
+                "withheld_record_count": source["dependency_review"].get("withheld_record_count"),
+                "person_wide_barrier": source["dependency_review"].get("person_wide_barrier"),
+            }
+            for name, source in living_care_record_context.get("sources", {}).items()
+            if isinstance(source, dict)
+            and isinstance(source.get("dependency_review"), dict)
+            and source["dependency_review"].get("status") == "review_required"
+        ][:20],
         "missing_required_sources": living_care_record_context.get("missing_required_sources", []),
         "missing_optional_sources": living_care_record_context.get("missing_optional_sources", []),
         "retrieval_error": (
