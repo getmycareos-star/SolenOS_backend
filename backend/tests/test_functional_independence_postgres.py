@@ -45,6 +45,7 @@ def test_postgres_pending_source_lineage_review_blocks_dependent_assertions():
     evidence_b_id = f"lineage-evidence-b-{suffix}"
     relationship_id = f"lineage-relationship-{suffix}"
     assertion_id = f"lineage-assertion-{suffix}"
+    observation_id = f"lineage-observation-{suffix}"
     correction_id = f"lineage-correction-{suffix}"
     now = datetime.now(timezone.utc).replace(microsecond=0)
 
@@ -105,6 +106,19 @@ def test_postgres_pending_source_lineage_review_blocks_dependent_assertions():
                 assertion_status="accepted", epistemic_state="reported",
                 created_by_caregiver_id=caregiver_id,
             ))
+            db.add(EvidenceObservation(
+                id=observation_id, person_id=person_id, evidence_id=evidence_a_id,
+                observation_kind="caregiver_report", epistemic_status="reported",
+                subject_label="Person", attribute="mobility.assistance_level",
+                value_text="Walks independently", normalized_value="independent",
+                occurred_at=now, occurred_at_precision="exact",
+                observer_label="Family caregiver", observer_caregiver_id=caregiver_id,
+                source_passage="Caregiver recorded an observed mobility baseline.",
+                source_span_start=0, source_span_end=49,
+                extraction_method="structured_daily_capture",
+                extraction_version="lineage-review-test.v1",
+                created_by_caregiver_id=caregiver_id,
+            ))
             db.flush()
             db.add(CareDependencyReassessment(
                 person_id=person_id, correction_id=correction_id,
@@ -121,9 +135,15 @@ def test_postgres_pending_source_lineage_review_blocks_dependent_assertions():
             db.flush()
 
             eligible_ids, currentness_complete = load_current_assertion_ids(db, person_id)
+            functional_rows, history_truncated, functional_currentness_complete = (
+                load_functional_independence_observations_with_coverage(db, person_id)
+            )
 
             assert currentness_complete is True
             assert assertion_id not in eligible_ids
+            assert history_truncated is False
+            assert functional_currentness_complete is False
+            assert observation_id not in {row["id"] for row in functional_rows}
     finally:
         engine.dispose()
 
