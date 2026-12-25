@@ -35,12 +35,6 @@ logger = logging.getLogger(__name__)
 _LCR_SOURCE_DEPENDENCY_TYPES = {
     "events": "care_event",
     "evidence": "evidence",
-    "evidence_reviews": "evidence_review_record",
-    "evidence_observations": "evidence_observation",
-    "caregiver_observations": "caregiver_observation",
-    "caregiver_contexts": "caregiver_context",
-    "caregiver_perspectives": "caregiver_perspective",
-    "uncertainties": "care_uncertainty",
     "document_extractions": "document_extraction",
     "evidence_observations": "evidence_observation",
     "evidence_reviews": "evidence_review_record",
