@@ -60,7 +60,7 @@ def test_appointment_record_medication_questions_and_linked_document_assertions_
     result = project_appointment_medication_context([], appointment_rows=[appointment], medication_assertions=[assertion])
     record = result["records"][0]
     assert record["source_type"] == "appointment_record"
-    assert record["recorded_by_caregiver_id"] == "caregiver-4"
+    assert record["recorded_by_caregiver_id"] == "caregiver-1"
     assert record["reported_by_caregiver_id"] is None
     assert record["reported_by_label"] is None
     assert len(record["linked_medication_assertions"]) == 1
