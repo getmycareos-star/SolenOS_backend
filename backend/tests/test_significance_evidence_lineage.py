@@ -6,6 +6,7 @@ from app.core.change_enums import EvidenceStatus, SignificanceVerdict
 from app.models.care_continuity import EvidenceReviewRecord
 from app.services.significance import (
     _eligible_assessment_events,
+    _explicit_reporter_by_evidence_id,
     _functional_impact_details,
     _reviewed_independent_corroborated_events,
     _functional_impact,
@@ -40,6 +41,16 @@ def _event(event_id, caregiver_id, evidence_ids=None, **kwargs):
     }
     values.update(kwargs)
     return SimpleNamespace(**values)
+
+
+def test_independent_reporter_map_does_not_use_evidence_uploader_as_reporter():
+    rows = [
+        SimpleNamespace(id="evidence-uploaded-by-a", reported_by_caregiver_id=None, uploaded_by_caregiver_id="caregiver-a"),
+        SimpleNamespace(id="evidence-reported-by-b", reported_by_caregiver_id="caregiver-b", uploaded_by_caregiver_id="caregiver-a"),
+    ]
+    reporter_by_id = _explicit_reporter_by_evidence_id(rows)
+    assert "evidence-uploaded-by-a" not in reporter_by_id
+    assert reporter_by_id == {"evidence-reported-by-b": "caregiver-b"}
 
 
 def test_eligibility_is_person_scoped_deduplicated_and_excludes_retired_or_future():
