@@ -27,7 +27,7 @@ from app.models.significance import SignificanceAssessment
 from app.models.open_loop import OpenLoopRecord, OpenLoopDependency, OpenLoopEvent
 from app.models.open_loop_intelligence import OpenLoopIntelligence
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome, EvidenceObservation, CareDeltaRun)
+from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome, EvidenceObservation, CareDeltaRun, EvidenceFreshnessAssessment, EvidenceCompletenessAssessment)
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
@@ -378,6 +378,12 @@ def _load_correction_dependency_edges(
     capture_analysis_rows = db.query(CaptureAnalysis).filter(
         CaptureAnalysis.person_id == person_id,
     ).order_by(CaptureAnalysis.created_at.asc(), CaptureAnalysis.id.asc()).limit(bounded_limit + 1).all()
+    freshness_assessment_rows = db.query(EvidenceFreshnessAssessment).filter(
+        EvidenceFreshnessAssessment.person_id == person_id,
+    ).order_by(EvidenceFreshnessAssessment.assessed_at.asc(), EvidenceFreshnessAssessment.id.asc()).limit(bounded_limit + 1).all()
+    completeness_assessment_rows = db.query(EvidenceCompletenessAssessment).filter(
+        EvidenceCompletenessAssessment.person_id == person_id,
+    ).order_by(EvidenceCompletenessAssessment.assessed_at.asc(), EvidenceCompletenessAssessment.id.asc()).limit(bounded_limit + 1).all()
     pattern_rows = db.query(Pattern).filter(
         Pattern.person_id == person_id,
     ).order_by(Pattern.created_at.asc(), Pattern.id.asc()).limit(bounded_limit + 1).all()
@@ -509,7 +515,7 @@ def _load_correction_dependency_edges(
         len(rows) > bounded_limit
         for rows in (
             relationship_rows, assertion_rows, claim_dependency_rows,
-            claim_assessment_rows, event_rows, observation_rows, baseline_rows, change_rows, delta_run_rows, capture_analysis_rows, pattern_rows,
+            claim_assessment_rows, event_rows, observation_rows, baseline_rows, change_rows, delta_run_rows, capture_analysis_rows, freshness_assessment_rows, completeness_assessment_rows, pattern_rows,
             situation_rows, contradiction_rows, gap_rows, question_rows,
             uncertainty_rows, action_rows, transition_rows,
             daily_intelligence_rows, significance_rows, action_outcome_rows,
@@ -740,7 +746,7 @@ def _load_correction_dependency_edges(
                     target_type="evidence", target_id=evidence_id.strip(),
                 ))
     supported_subject_types = {
-        "care_event", "care_assertion", "evidence", "evidence_observation", "baseline", "change", "care_delta_run", "document_extraction", "pattern",
+        "care_event", "care_assertion", "evidence", "evidence_observation", "baseline", "change", "care_delta_run", "document_extraction", "evidence_freshness_assessment", "evidence_completeness_assessment", "pattern",
         "situation", "open_question", "contradiction", "information_gap",
     }
     event_ids_by_evidence: dict[str, set[str]] = {}
@@ -813,6 +819,34 @@ def _load_correction_dependency_edges(
                 source_type="baseline", source_id=str(baseline.id),
                 relationship_type="derived_from",
                 target_type="care_event", target_id=event_id,
+            ))
+
+    for assessment in freshness_assessment_rows[:bounded_limit]:
+        if assessment.evidence_id:
+            edges.append(SimpleNamespace(
+                id=f"freshness-assessment-evidence:{assessment.id}:{assessment.evidence_id}",
+                source_type="evidence_freshness_assessment", source_id=str(assessment.id),
+                relationship_type="assesses",
+                target_type="evidence", target_id=str(assessment.evidence_id),
+            ))
+
+    for assessment in completeness_assessment_rows[:bounded_limit]:
+        for evidence_id in (assessment.evidence_ids or []):
+            if isinstance(evidence_id, str) and evidence_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"completeness-assessment-evidence:{assessment.id}:{evidence_id}",
+                    source_type="evidence_completeness_assessment", source_id=str(assessment.id),
+                    relationship_type="uses_as_evidence",
+                    target_type="evidence", target_id=evidence_id.strip(),
+                ))
+        subject_type = str(assessment.subject_type or "").strip()
+        subject_id = str(assessment.subject_id or "").strip()
+        if subject_type in supported_subject_types and subject_id:
+            edges.append(SimpleNamespace(
+                id=f"completeness-assessment-subject:{assessment.id}:{subject_type}:{subject_id}",
+                source_type="evidence_completeness_assessment", source_id=str(assessment.id),
+                relationship_type="assesses",
+                target_type=subject_type, target_id=subject_id,
             ))
 
     for capture_analysis in capture_analysis_rows[:bounded_limit]:
