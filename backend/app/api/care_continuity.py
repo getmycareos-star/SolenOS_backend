@@ -4107,6 +4107,19 @@ def _verified_event_correction_statuses(event_rows: list[dict[str, Any]]) -> dic
     return verified
 
 
+def _current_care_source_label(row: dict, source_name: str, primary_source=None) -> str | None:
+    """Return source type/context only, never reporter identity or document authorship."""
+    return (
+        row.get("source_label")
+        or ("Caregiver report" if source_name == "action_outcomes" else None)
+        or (
+            "Caregiver report"
+            if primary_source and primary_source.evidence_kind == "caregiver_report"
+            else None
+        )
+    )
+
+
 def _current_care_source_actors(row, primary_source=None):
     """Keep the person who recorded a source separate from its reporter.
 
@@ -4331,15 +4344,7 @@ def current_care_projection(
             if evidence_id in authorized_evidence_by_id
         ]
         primary_source = linked_sources[0] if linked_sources else None
-        source_label = (
-            row.get("source_label")
-            or ("Caregiver report" if source_name == "action_outcomes" else None)
-            or (
-                "Caregiver report"
-                if primary_source and primary_source.evidence_kind == "caregiver_report"
-                else None
-            )
-        )
+        source_label = _current_care_source_label(row, source_name, primary_source)
         origin_type = (
             row.get("source_type")
             or row.get("extraction_method")
