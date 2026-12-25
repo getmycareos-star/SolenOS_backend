@@ -205,11 +205,8 @@ def context_lines_to_source_records(lines: list[str]) -> list[dict[str, Any]]:
                     record_metadata["person_id"] = (
                         str(record_payload.get("person_id")) if record_payload.get("person_id") is not None else None
                     )
-                    record_metadata["reported_by"] = (
-                        record_payload.get("reported_by_label")
-                        or record_payload.get("original_author")
-                        or record_payload.get("source_label")
-                    )
+                    record_metadata["reported_by"] = record_payload.get("reported_by_label")
+                    record_metadata["reported_by_caregiver_id"] = record_payload.get("reported_by_caregiver_id")
                     record_metadata["occurred_at"] = (
                         record_payload.get("occurred_at")
                         or record_payload.get("observed_at")
