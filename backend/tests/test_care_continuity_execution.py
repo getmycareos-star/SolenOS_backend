@@ -76,6 +76,26 @@ def _session(rows):
     return db
 
 
+
+def test_correction_dependency_scan_fails_closed_when_canonical_fact_lineage_schema_is_missing(monkeypatch):
+    db = _session({})
+    bind = SimpleNamespace(dialect=SimpleNamespace(name=None))
+    db.get_bind.return_value = bind
+
+    class Inspector:
+        def has_table(self, name):
+            return name == "care_facts"
+
+    monkeypatch.setattr(execution, "inspect", lambda _bind: Inspector())
+
+    edges, incomplete = execution._load_correction_dependency_edges(
+        db, person_id="person-missing-fact-lineage",
+    )
+
+    assert edges == []
+    assert incomplete is True
+
+
 def test_lcr_correction_gates_only_reference_declared_dependency_graph_types():
     from app.services.lcr_context import SOURCE_SPECS, _LCR_SOURCE_DEPENDENCY_TYPES
 
