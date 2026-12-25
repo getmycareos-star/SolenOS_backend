@@ -1292,6 +1292,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
     evidence_id = f"baseline-impact-evidence-{suffix}"
     event_id = f"baseline-impact-event-{suffix}"
     baseline_id = f"baseline-impact-baseline-{suffix}"
+    fact_id = f"baseline-impact-fact-{suffix}"
     observation_id = f"baseline-impact-observation-{suffix}"
     change_id = f"baseline-impact-change-{suffix}"
     pattern_id = f"baseline-impact-pattern-{suffix}"
@@ -1334,6 +1335,24 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 extraction_version="baseline-impact-test.v1",
                 created_by_caregiver_id=caregiver_id,
             ))
+            db.execute(text("""
+                INSERT INTO care_facts (
+                    id, person_id, subject_type, subject_id, fact_type,
+                    fact_value, epistemic_status, effective_at, recorded_at,
+                    created_by_caregiver_id
+                ) VALUES (
+                    :id, :person_id, 'person', :subject_id, 'mobility',
+                    'Uses walking support', 'reported', :effective_at, :recorded_at,
+                    :caregiver_id
+                )
+            """), {
+                "id": fact_id, "person_id": person_id, "subject_id": person_id,
+                "effective_at": now, "recorded_at": now, "caregiver_id": caregiver_id,
+            })
+            db.execute(text("""
+                INSERT INTO care_fact_evidence (person_id, fact_id, evidence_id, evidence_role)
+                VALUES (:person_id, :fact_id, :evidence_id, 'supports')
+            """), {"person_id": person_id, "fact_id": fact_id, "evidence_id": evidence_id})
             db.add(Baseline(
                 id=baseline_id, person_id=person_id,
                 subject_type="activity", subject_id="mobility",
@@ -1392,6 +1411,25 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             assert endpoint_validation["complete"] is True
             assert endpoint_validation["verified_impacted_count"] == 4
 
+            evidence_impact = execution.build_typed_record_dependency_impact(
+                edges, "evidence", evidence_id,
+            )
+            evidence_impacted = {
+                (item["record_type"], item["record_id"])
+                for item in evidence_impact["impacted_records"]
+            }
+            assert ("care_fact", fact_id) in evidence_impacted
+            assert ("care_event", event_id) in evidence_impacted
+            assert ("baseline", baseline_id) in evidence_impacted
+            assert ("change", change_id) in evidence_impacted
+            assert ("pattern", pattern_id) in evidence_impacted
+            assert ("situation", situation_id) in evidence_impacted
+            assert evidence_impact["impact_complete"] is True
+            evidence_endpoint_validation = execution._validate_typed_dependency_impact_endpoints(
+                db, person_id=person_id, impact=evidence_impact,
+            )
+            assert evidence_endpoint_validation["complete"] is True
+
             observation_impact = execution.build_typed_record_dependency_impact(
                 edges, "evidence_observation", observation_id,
             )
@@ -1414,6 +1452,8 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             db.query(Situation).filter(Situation.id == situation_id).delete(synchronize_session=False)
             db.query(Pattern).filter(Pattern.id == pattern_id).delete(synchronize_session=False)
             db.query(Change).filter(Change.id == change_id).delete(synchronize_session=False)
+            db.execute(text("DELETE FROM care_fact_evidence WHERE person_id = :person_id"), {"person_id": person_id})
+            db.execute(text("DELETE FROM care_facts WHERE id = :fact_id"), {"fact_id": fact_id})
             db.query(Baseline).filter(Baseline.id == baseline_id).delete(synchronize_session=False)
             db.query(EvidenceObservation).filter(EvidenceObservation.id == observation_id).delete(synchronize_session=False)
             db.query(CareEvent).filter(CareEvent.id == event_id).delete(synchronize_session=False)
