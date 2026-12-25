@@ -82,7 +82,7 @@ def test_unified_retrieval_attaches_same_person_source_lineage(monkeypatch):
     assert context["source_lineage"]["scope_truncated"] is True
     prompt_context = format_lcr_context_for_prompt(context)
     assert '"status": "partial"' in prompt_context
-    assert "Missing links must not be interpreted as proof of independence" in prompt_context
+    assert "missing links must not be interpreted as proof of independence" in prompt_context.lower()
 
 
 def test_unified_retrieval_does_not_label_missing_evidence_references_as_independent(monkeypatch):
