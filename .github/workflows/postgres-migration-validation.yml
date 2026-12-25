@@ -633,6 +633,19 @@ jobs:
                         AND NOT tgisinternal
                   """).first()
                   assert reassessment_trigger is not None, "care dependency reassessment append-only trigger missing"
+                  supersession_trigger = connection.exec_driver_sql("""
+                      SELECT 1 FROM pg_trigger
+                      WHERE tgname = 'trg_care_dependency_reassessment_supersession_scope'
+                        AND NOT tgisinternal
+                  """).first()
+                  assert supersession_trigger is not None, "care dependency reassessment supersession scope trigger missing"
+                  supersession_index = connection.exec_driver_sql("""
+                      SELECT 1 FROM pg_indexes
+                      WHERE schemaname = 'public'
+                        AND indexname = 'uq_care_dependency_reassessments_supersedes'
+                        AND indexdef ILIKE '%UNIQUE%'
+                  """).first()
+                  assert supersession_index is not None, "single-use dependency review supersession index missing"
                   for mutation in ("UPDATE", "DELETE"):
                       with engine.connect() as probe_connection:
                           probe_transaction = probe_connection.begin()
@@ -672,6 +685,7 @@ jobs:
               print("PASS append-only freshness policy and assessment triggers")
               print("PASS append-only completeness policy and assessment triggers")
               print("PASS PostgreSQL care dependency reassessment append-only trigger")
+              print("PASS PostgreSQL dependency review supersession scope trigger and unique index")
           pattern_indexes = inspector.get_indexes("patterns")
           active_pattern_index = next(
               (item for item in pattern_indexes if item.get("name") == "uq_patterns_one_active_per_subject"),
