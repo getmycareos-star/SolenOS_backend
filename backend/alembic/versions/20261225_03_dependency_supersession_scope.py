@@ -30,6 +30,9 @@ def upgrade() -> None:
             prior_correction_id text;
             prior_dependent_type text;
             prior_dependent_id text;
+            prior_changed_record_type text;
+            prior_changed_record_id text;
+            prior_consumer_kind text;
             prior_outcome_status text;
         BEGIN
             IF NEW.supersedes_id IS NULL THEN
@@ -47,9 +50,11 @@ def upgrade() -> None:
                     'only a reviewed dependency outcome may supersede an earlier review record';
             END IF;
 
-            SELECT person_id, correction_id, dependent_type, dependent_id, outcome_status
+            SELECT person_id, correction_id, dependent_type, dependent_id,
+                   changed_record_type, changed_record_id, consumer_kind, outcome_status
             INTO prior_person_id, prior_correction_id, prior_dependent_type,
-                 prior_dependent_id, prior_outcome_status
+                 prior_dependent_id, prior_changed_record_type, prior_changed_record_id,
+                 prior_consumer_kind, prior_outcome_status
             FROM care_dependency_reassessments
             WHERE id = NEW.supersedes_id
             FOR KEY SHARE;
@@ -62,6 +67,9 @@ def upgrade() -> None:
                OR prior_correction_id IS DISTINCT FROM NEW.correction_id
                OR prior_dependent_type IS DISTINCT FROM NEW.dependent_type
                OR prior_dependent_id IS DISTINCT FROM NEW.dependent_id
+               OR prior_changed_record_type IS DISTINCT FROM NEW.changed_record_type
+               OR prior_changed_record_id IS DISTINCT FROM NEW.changed_record_id
+               OR prior_consumer_kind IS DISTINCT FROM NEW.consumer_kind
                OR prior_outcome_status <> 'review_required' THEN
                 RAISE EXCEPTION
                     'dependency review supersession must match the same person, correction, consumer and pending outcome';
