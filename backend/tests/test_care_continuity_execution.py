@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 import os
 import uuid
 from threading import Barrier, current_thread
@@ -2737,6 +2738,7 @@ def test_global_correction_barrier_blocks_all_consumer_types_until_superseded():
         supersedes_id="global-barrier-pending",
     )
     db_pending = _session({CareDependencyReassessment: [pending]})
+    db_pending.begin_nested.return_value = nullcontext()
     assert execution.has_unresolved_care_dependency_reassessment(
         db_pending,
         person_id="person-global-barrier",
@@ -2745,12 +2747,40 @@ def test_global_correction_barrier_blocks_all_consumer_types_until_superseded():
     ) is True
 
     db_reviewed = _session({CareDependencyReassessment: [pending, reviewed]})
+    db_reviewed.begin_nested.return_value = nullcontext()
     assert execution.has_unresolved_care_dependency_reassessment(
         db_reviewed,
         person_id="person-global-barrier",
         dependent_type="caregiver_handoff",
         dependent_id="handoff-any",
     ) is False
+
+
+def test_dependency_freshness_ledger_read_is_bounded_and_fails_closed(monkeypatch):
+    pending = SimpleNamespace(
+        id="bounded-review-pending", outcome_status="review_required",
+        supersedes_id=None,
+    )
+    db = _session({CareDependencyReassessment: [pending, pending, pending]})
+    db.begin_nested.return_value = nullcontext()
+    monkeypatch.setattr(execution, "MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS", 2)
+
+    assert execution.has_unresolved_care_dependency_reassessment(
+        db, person_id="person-bounded-review",
+        dependent_type="appointment", dependent_id="appointment-bounded",
+    ) is True
+
+
+def test_dependency_freshness_read_failure_does_not_rollback_callers_transaction():
+    db = Mock()
+    db.begin_nested.return_value = nullcontext()
+    db.query.side_effect = RuntimeError("simulated ledger read failure")
+
+    assert execution.has_unresolved_care_dependency_reassessment(
+        db, person_id="person-ledger-failure",
+        dependent_type="handoff_draft", dependent_id="draft-ledger-failure",
+    ) is True
+    db.rollback.assert_not_called()
 
 
 def test_person_wide_incomplete_dependency_barrier_cannot_be_manually_reviewed():
