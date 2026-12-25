@@ -417,17 +417,12 @@ def _audit(
 
 
 def _get_scoped(db, person_id, caregiver_id, loop_id, *, for_update=False):
+    # Open Loops are shared care-record history. The route enforces view_lcr
+    # for reads and manage_responsibilities for mutations; ownership is not a
+    # visibility boundary between authorised caregivers.
     query = db.query(OpenLoopRecord).filter(
         OpenLoopRecord.id == loop_id,
         OpenLoopRecord.person_id == person_id,
-        or_(
-            OpenLoopRecord.caregiver_id == caregiver_id,
-            OpenLoopRecord.assigned_caregiver_id == caregiver_id,
-            # Appointment follow-ups belong to the person's care history.
-            # Any caregiver with view_lcr permission may see them; mutations
-            # remain separately guarded by manage_responsibilities.
-            OpenLoopRecord.source_type == "appointment_workspace_follow_up",
-        ),
     )
     # Mutations must serialize on the parent row before reading JSON-backed
     # evidence arrays. PostgreSQL's row lock makes concurrent append operations
@@ -814,8 +809,9 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
         if replay:
             return _snapshot(_get_scoped(db, person_id, caregiver_id, replay.loop_id))
     recurrence = db.query(OpenLoopRecord).filter(
+        # A repeated care matter is deduplicated across the whole shared care
+        # record, not separately for each caregiver who reports it.
         OpenLoopRecord.person_id == person_id,
-        or_(OpenLoopRecord.caregiver_id == caregiver_id, OpenLoopRecord.assigned_caregiver_id == caregiver_id),
         OpenLoopRecord.loop_type == payload.loop_type,
         OpenLoopRecord.source_fingerprint == fingerprint,
         OpenLoopRecord.status.notin_(TERMINAL_STATES),
@@ -956,14 +952,11 @@ def list_loops(request: Request, status: Optional[str] = None, loop_type: Option
                db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+    # Every caregiver authorised to view this care record sees the same
+    # outstanding-work list. Assignment controls responsibility, not whether
+    # another authorised caregiver can understand the current care picture.
     query = db.query(OpenLoopRecord).filter(
         OpenLoopRecord.person_id == person_id,
-        or_(
-            OpenLoopRecord.caregiver_id == caregiver_id,
-            OpenLoopRecord.assigned_caregiver_id == caregiver_id,
-            # Appointment follow-ups are shared person-level care history.
-            OpenLoopRecord.source_type == "appointment_workspace_follow_up",
-        ),
     )
     if status:
         if status not in ALL_STATES:
@@ -1015,12 +1008,9 @@ def list_loops(request: Request, status: Optional[str] = None, loop_type: Option
         blockers = []
         for dep in deps:
             prerequisite = db.query(OpenLoopRecord).filter(
-                OpenLoopRecord.id == dep.prerequisite_id, OpenLoopRecord.person_id == person_id,
-                or_(
-                    OpenLoopRecord.caregiver_id == caregiver_id,
-                    OpenLoopRecord.assigned_caregiver_id == caregiver_id,
-                    OpenLoopRecord.source_type == "appointment_workspace_follow_up",
-                )).first()
+                OpenLoopRecord.id == dep.prerequisite_id,
+                OpenLoopRecord.person_id == person_id,
+            ).first()
             if prerequisite and (prerequisite.status != "closed" or prerequisite.dependency_review_required):
                 blockers.append({
                     "id": prerequisite.id, "title": prerequisite.title,
