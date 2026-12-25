@@ -595,3 +595,40 @@ def test_lineage_scope_discovers_identical_uploaded_document_bytes_without_cross
             assert summary["groups"][0]["source_independence_status"] == "shared_origin"
     finally:
         engine.dispose()
+
+
+def test_lineage_summary_never_exports_conflicting_reviews_as_independent():
+    from types import SimpleNamespace
+    from app.services.evidence_lineage import summarize_evidence_lineage
+
+    rows = [
+        SimpleNamespace(id="summary-a", parent_evidence_id=None, original_source_reference=None),
+        SimpleNamespace(id="summary-b", parent_evidence_id=None, original_source_reference=None),
+    ]
+    relationships = [
+        SimpleNamespace(
+            source_evidence_id="summary-a", related_evidence_id="summary-b",
+            source_independence_status="independent", relationship_type="corroborates",
+            origin_group_key=None,
+        ),
+        SimpleNamespace(
+            source_evidence_id="summary-b", related_evidence_id="summary-a",
+            source_independence_status="shared_origin", relationship_type="forwarded_from",
+            origin_group_key="same-message",
+        ),
+    ]
+
+    summary = summarize_evidence_lineage(rows, relationships, ["summary-a", "summary-b"])
+
+    assert summary["groups"]
+    assert all(
+        group["source_independence_status"] != "independent"
+        for group in summary["groups"]
+    )
+    lineage_groups = [
+        group for group in summary["groups"]
+        if group["basis"] == "persisted_provenance_or_identical_uploaded_document"
+    ]
+    assert len(lineage_groups) == 1
+    assert lineage_groups[0]["source_independence_status"] == "independence_conflict"
+    assert not any(group["basis"] == "explicit_independence_review" for group in summary["groups"])
