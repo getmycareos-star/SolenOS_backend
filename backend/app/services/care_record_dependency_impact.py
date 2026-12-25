@@ -17,6 +17,10 @@ DEPENDENCY_RELATIONSHIP_TYPES = frozenset({
     "supports_decision",
     "supports_assessment",
     "uses_as_evidence",
+    # Assessment and supersession are explicit dependency edges too: changing
+    # the assessed source or superseded observation invalidates the consumer.
+    "assesses",
+    "supersedes",
 })
 
 def build_typed_record_dependency_impact(
