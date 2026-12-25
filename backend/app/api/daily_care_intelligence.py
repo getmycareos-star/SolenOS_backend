@@ -259,7 +259,23 @@ def _history_bundle(
         appointments_query = appointments_query.limit(history_window)
     appointments = appointments_query.all()
 
+    primary_evidence_ids = {
+        str((event.evidence_ids or [None])[0])
+        for event in events
+        if event.evidence_ids and event.evidence_ids[0]
+    }
+    primary_evidence_query = db.query(EvidenceModel).filter(
+        EvidenceModel.person_id == person_id,
+        EvidenceModel.id.in_(primary_evidence_ids),
+        EvidenceModel.evidence_status.is_(None) | (EvidenceModel.evidence_status != "deleted_by_caregiver"),
+    ) if primary_evidence_ids else None
+    if primary_evidence_query is not None and not can_view_documents:
+        primary_evidence_query = primary_evidence_query.filter(
+            ~document_evidence_predicate(EvidenceModel)
+        )
+    primary_evidence_rows = primary_evidence_query.all() if primary_evidence_query is not None else []
     evidence_by_id = {str(item.id): item for item in evidence}
+    evidence_by_id.update({str(item.id): item for item in primary_evidence_rows})
     daily_event_ids = [
         str(event.id) for event in events
         if event.event_type in {
