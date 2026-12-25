@@ -491,9 +491,13 @@ def evaluate_wellbeing_patterns(
         cluster_rows = [row for row in rows if latest_time - row[2] <= timedelta(days=14)]
         domains = {row[1] for row in cluster_rows}
         days = {row[2].date() for row in cluster_rows}
-        source_ids = {source for row in cluster_rows for source in row[4]}
+        evidence_ids = {source for row in cluster_rows for source in row[4]}
+        source_families = {
+            family_id for row in cluster_rows
+            for family_id in _source_family_ids(row[3])
+        }
         distinct = {str(row[3]["id"]): row for row in cluster_rows}
-        if len(domains) < 2 or len(distinct) < 3 or len(days) < 2 or len(source_ids) < 2:
+        if len(domains) < 2 or len(distinct) < 3 or len(days) < 2 or len(source_families) < 2:
             continue
         ordered = sorted(distinct.values(), key=lambda row: row[2])
         refs = [_record_reference(row[3], row[1]) for row in ordered]
@@ -513,8 +517,9 @@ def evaluate_wellbeing_patterns(
             "pattern_type": "wellbeing_cross_domain_cooccurrence",
             "wellbeing_domains": sorted(domains),
             "record_count": len(refs),
+            "distinct_source_family_count": len(source_families),
             "records": refs,
-            "evidence_ids": sorted(source_ids),
+            "evidence_ids": sorted(evidence_ids),
             "first_observed_at": refs[0]["occurred_at"],
             "last_observed_at": refs[-1]["occurred_at"],
             "interpretation_limit": "Co-occurrence is not causation or a clinical risk score.",
