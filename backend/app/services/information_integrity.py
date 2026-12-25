@@ -108,11 +108,10 @@ def build_information_integrity_overview(
     )
     care_event_inventory_truncated = len(care_event_inventory) > bounded_limit
     care_event_inventory = care_event_inventory[:bounded_limit]
-    evidence_without_reporter = sum(
+    evidence_without_explicit_reporter = sum(
         1 for row in evidence_inventory
         if not (getattr(row, "reported_by_label", None)
-                or getattr(row, "reported_by_caregiver_id", None)
-                or getattr(row, "original_author", None))
+                or getattr(row, "reported_by_caregiver_id", None))
     )
     late_recorded_evidence = sum(
         1 for row in evidence_inventory
@@ -866,7 +865,7 @@ def build_information_integrity_overview(
         },
         "source_attribution": {
             "evidence_examined": len(evidence_inventory),
-            "evidence_without_explicit_reporter_or_original_author": evidence_without_reporter,
+            "evidence_without_explicit_reporter": evidence_without_explicit_reporter,
             "interpretation_limit": "Uploader identity is not substituted for the person who reported, authored, observed, or collected the information.",
         },
         "evidence_reviews": {
