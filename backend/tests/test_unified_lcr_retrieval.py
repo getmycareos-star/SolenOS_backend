@@ -51,6 +51,32 @@ from app.services.unified_lcr_retrieval import (
 
 
 
+
+def test_companion_prompt_discloses_sources_withheld_for_correction_review():
+    context = {
+        "sources": {
+            "baselines": {
+                "status": "empty",
+                "items": [],
+                "dependency_review": {
+                    "status": "review_required",
+                    "withheld_record_count": 3,
+                    "person_wide_barrier": True,
+                    "checked": True,
+                },
+            },
+        },
+    }
+
+    prompt_context = format_lcr_context_for_prompt(context)
+
+    assert '"source_type": "baselines"' in prompt_context
+    assert '"status": "review_required"' in prompt_context
+    assert '"withheld_record_count": 3' in prompt_context
+    assert "empty result does not mean no information exists" in prompt_context
+
+
+
 def test_unified_retrieval_marks_unrequested_lineage_as_not_truncated():
     context = {"sources": {"events": {"items": [{"id": "event-no-evidence"}]}}}
 
