@@ -376,6 +376,30 @@ def test_explicit_shared_origin_status_and_forwarded_from_relationship_group_sou
     assert lineage["a"] == lineage["b"]
     assert independence["a"] == independence["b"] == "shared_origin"
 
+def test_conflicting_independence_reviews_are_order_independent_in_lineage_projection():
+    from app.services.evidence_lineage import build_evidence_lineage
+
+    rows = [
+        SimpleNamespace(id="a", parent_evidence_id=None, original_source_reference=None),
+        SimpleNamespace(id="b", parent_evidence_id=None, original_source_reference=None),
+    ]
+    independent = SimpleNamespace(
+        source_evidence_id="a", related_evidence_id="b",
+        source_independence_status="independent", relationship_type="related",
+        origin_group_key=None,
+    )
+    shared = SimpleNamespace(
+        source_evidence_id="b", related_evidence_id="a",
+        source_independence_status="shared_origin", relationship_type="forwarded_from",
+        origin_group_key="same-message",
+    )
+
+    for relationships in ([independent, shared], [shared, independent]):
+        lineage, independence = build_evidence_lineage(rows, relationships, ["a", "b"])
+        assert lineage["a"] == lineage["b"]
+        assert independence == {"a": "independence_conflict", "b": "independence_conflict"}
+
+
 def test_copied_or_same_origin_status_unifies_lineage():
     rows = [
         SimpleNamespace(id="copied-a", parent_evidence_id=None, original_source_reference=None),
