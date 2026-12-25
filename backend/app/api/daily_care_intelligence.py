@@ -159,8 +159,8 @@ def _event_json(
         "time_provenance": event.time_provenance,
         "evidence_ids": [str(x) for x in (event.evidence_ids or [])],
         "tags": event.tags or [],
-        "created_by_caregiver_id": str(event.created_by_caregiver_id),
-        "recorded_by_caregiver_id": str(event.created_by_caregiver_id),
+        "created_by_caregiver_id": str(event.created_by_caregiver_id) if event.created_by_caregiver_id else None,
+        "recorded_by_caregiver_id": str(event.created_by_caregiver_id) if event.created_by_caregiver_id else None,
         "reported_by_caregiver_id": (
             str(primary_evidence.reported_by_caregiver_id)
             if primary_evidence and primary_evidence.reported_by_caregiver_id else None
