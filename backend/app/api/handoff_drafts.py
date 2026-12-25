@@ -2913,6 +2913,24 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
     }
 
 
+def _handoff_event_is_current_for_generation(item: dict) -> bool:
+    """Keep corrected, pending, or unverified event history out of current narration.
+
+    Historical source rows remain in the immutable handoff snapshot and exact-
+    source fallback. They are not eligible for model paraphrase as current care.
+    """
+    if not isinstance(item, dict) or item.get("source_table") != "care_events":
+        return True
+    if item.get("correction_lineage_status") != "checked":
+        return False
+    return str(item.get("information_status") or "").casefold() not in {
+        "historical_event",
+        "event_correction_pending",
+        "event_currentness_unknown",
+        "unprocessed_capture",
+    } and not bool(item.get("stale_warning"))
+
+
 def _generate_grounded_handoff(
     records: list[dict],
     purpose: str,
@@ -2976,7 +2994,8 @@ def _generate_grounded_handoff(
             } if item.get("source_type") == "care_conflict" and isinstance(item.get("details"), dict) else None),
             "text": item["text"][:3000],
         }
-        for item in records if item.get("text")
+        for item in records
+        if item.get("text") and _handoff_event_is_current_for_generation(item)
     ]
     # A medication assertion can also appear in the general assertion adapter.
     # Deduplicate by immutable source reference so one saved claim cannot create
