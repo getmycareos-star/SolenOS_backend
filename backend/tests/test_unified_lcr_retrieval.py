@@ -27,7 +27,7 @@ from app.models.cuaf import (
     CuafExecutionRecord, CuafInteraction, CuafInterpretation, CuafPermissionGrant,
 )
 from app.models.qwen_background_job import QwenBackgroundJob, QwenModelOutput
-from app.services.lcr_context import _document_extraction_metadata, _apply_text_search_filter, _expanded_search_terms, _information_status, _load_source_schema, _query_search_terms, _retrieval_score, build_lcr_context, format_lcr_context_for_prompt, _temporal_window_predicate
+from app.services.lcr_context import _document_extraction_metadata, _apply_text_search_filter, _expanded_search_terms, _information_status, _load_source_schema, _query_search_terms, _retrieval_score, build_lcr_context, format_lcr_context_for_prompt, _temporal_window_predicate, _attach_lcr_source_lineage
 from app.api.collaboration import (
     _collect_full_lcr_context_pages,
     _lcr_retrieval_incomplete_notice,
@@ -45,7 +45,6 @@ from app.services.unified_lcr_retrieval import (
     build_unified_lcr_context,
     resolve_care_entity_reference,
     _assertion_conflict_groups,
-    _attach_lcr_source_lineage,
 )
 
 
@@ -154,7 +153,7 @@ def test_unified_retrieval_attaches_same_person_source_lineage(monkeypatch):
     event = {"id": "event-1", "evidence_ids": ["evidence-derived", "evidence-missing"]}
     evidence = {"id": "evidence-derived", "type": "document"}
     monkeypatch.setattr(
-        "app.services.unified_lcr_retrieval.load_evidence_lineage_scope",
+        "app.services.lcr_context.load_evidence_lineage_scope",
         lambda *args, **kwargs: {
             "evidence_rows": [
                 SimpleNamespace(
@@ -193,7 +192,7 @@ def test_companion_lineage_prompt_marks_exact_content_matches_as_review_candidat
         SimpleNamespace(id="evidence-b", parent_evidence_id=None, source_text_sha256=digest, original_source_reference=None),
     ]
     monkeypatch.setattr(
-        "app.services.unified_lcr_retrieval.load_evidence_lineage_scope",
+        "app.services.lcr_context.load_evidence_lineage_scope",
         lambda *args, **kwargs: {
             "evidence_rows": rows,
             "relationships": [],
@@ -221,7 +220,7 @@ def test_companion_lineage_prompt_marks_exact_content_matches_as_review_candidat
 def test_unified_retrieval_does_not_label_missing_evidence_references_as_independent(monkeypatch):
     event = {"id": "event-2", "evidence_ids": ["missing-evidence"]}
     monkeypatch.setattr(
-        "app.services.unified_lcr_retrieval.load_evidence_lineage_scope",
+        "app.services.lcr_context.load_evidence_lineage_scope",
         lambda *args, **kwargs: {
             "evidence_rows": [],
             "relationships": [],
