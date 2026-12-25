@@ -3021,6 +3021,22 @@ def test_handoff_snapshot_marks_corrected_and_uncheckable_events_as_historical()
     assert by_id["missing-lineage-event"]["information_status"] == "event_currentness_unknown"
     assert by_id["missing-lineage-event"]["stale_warning"] is True
 
+    # A canonical row that says "current" is still not safe when its
+    # correction lineage could not be checked.
+    incomplete_lineage = handoff_drafts._attach_event_correction_lineage([{
+        "source_table": "care_events",
+        "source_id": "incomplete-lineage-event",
+        "text": "A report whose correction lineage is unavailable.",
+        "details": {},
+    }], {"sources": {"events": {"items": [{
+        "id": "incomplete-lineage-event",
+        "information_status": "current",
+        "correction_lineage_status": "failed",
+        "interpretation_limit": "Correction history unavailable.",
+    }]}}})
+    assert incomplete_lineage[0]["stale_warning"] is True
+    assert handoff_drafts._handoff_event_is_current_for_generation(incomplete_lineage[0]) is False
+
     provenance = handoff_drafts._handoff_claim_provenance({
         "generation": {
             "status": "generated",
