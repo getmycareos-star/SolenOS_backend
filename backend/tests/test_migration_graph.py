@@ -37,6 +37,9 @@ def test_migration_graph_has_one_canonical_head_and_unique_revision_ids():
     assert "20261029_28_conflict_remainder" in revision_ids
     assert "20261029_29_ev_rel_scope" in revision_ids
     assert "20261115_03_correction_processing" in revision_ids
+    assert "20261225_01_care_dependency_reassessment_immutable" in revision_ids
+    assert "20261225_02_correction_source_payload_immutable" in revision_ids
+    assert "20261225_03_dependency_supersession_scope" in revision_ids
 
 
 def test_handoff_draft_persistence_migration_is_reachable_from_canonical_head():
