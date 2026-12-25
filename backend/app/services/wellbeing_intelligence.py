@@ -545,7 +545,10 @@ def evaluate_wellbeing_patterns(
             for _, day_rows in sorted(by_day.items())
             if len(day_rows) == 1
         ]
-        if len(ordered) < 2 or len({source for item in ordered for source in item[2]}) < 2:
+        source_families = {
+            family_id for item in ordered for family_id in _source_family_ids(item[1])
+        }
+        if len(ordered) < 2 or len(source_families) < 2:
             continue
         first, latest = ordered[0], ordered[-1]
         change_pct = ((latest[3] - first[3]) / first[3]) * Decimal("100")
@@ -567,6 +570,7 @@ def evaluate_wellbeing_patterns(
             "latest_weight_kg": str(latest[3].quantize(Decimal("0.01"))),
             "change_percent": str(change_pct.quantize(Decimal("0.01"))),
             "record_count": len(refs),
+            "distinct_source_family_count": len(source_families),
             "records": refs,
             "evidence_ids": sorted({source for item in ordered for source in item[2]}),
             "first_observed_at": refs[0]["occurred_at"],
