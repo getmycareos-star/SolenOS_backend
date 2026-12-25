@@ -734,7 +734,8 @@ def test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time(
     """Late-arriving event facts do not rewrite what the record contained earlier."""
     import json
     from datetime import datetime, timezone
-    from app.models.care_continuity import CareStateRevision
+    from app.models.care import Correction
+    from app.models.care_continuity import CareStateRevision, CareDependencyReassessment
 
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -837,6 +838,63 @@ def test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time(
                     evidence_ids=[], changed_by_caregiver_id=caregiver_id,
                     changed_at=datetime(2026, 11, 4, 11, 0, tzinfo=timezone.utc),
                 ),
+            db.add_all([
+                Correction(
+                    id=f"asof-correction-{suffix}",
+                    person_id=person_id,
+                    target_type="care_event",
+                    target_id=f"asof-mobility-event-{suffix}",
+                    original_text="Mum felt unsteady on Monday.",
+                    corrected_text="Mum felt unsteady on Tuesday.",
+                    reason="The caregiver corrected the event date.",
+                    caregiver_id=caregiver_id,
+                    idempotency_key=f"asof-correction-{suffix}",
+                    request_sha256=hashlib.sha256(f"asof-correction-{suffix}".encode()).hexdigest(),
+                    processing_status="completed",
+                    created_at=datetime(2026, 11, 4, 9, 0, tzinfo=timezone.utc),
+                    processed_at=datetime(2026, 11, 4, 9, 1, tzinfo=timezone.utc),
+                ),
+                CareDependencyReassessment(
+                    id=f"asof-dependency-pending-{suffix}",
+                    person_id=person_id,
+                    correction_id=f"asof-correction-{suffix}",
+                    changed_record_type="care_event",
+                    changed_record_id=f"asof-mobility-event-{suffix}",
+                    dependent_type="appointment",
+                    dependent_id=f"asof-appointment-{suffix}",
+                    consumer_kind="appointment",
+                    dependency_path=[
+                        {"record_type": "care_event", "record_id": f"asof-mobility-event-{suffix}"},
+                        {"record_type": "appointment", "record_id": f"asof-appointment-{suffix}"},
+                    ],
+                    prerequisite_revision_vector=[],
+                    outcome_status="review_required",
+                    reason_code="prerequisite_corrected",
+                    created_by_caregiver_id=caregiver_id,
+                    created_at=datetime(2026, 11, 4, 9, 2, tzinfo=timezone.utc),
+                ),
+                CareDependencyReassessment(
+                    id=f"asof-dependency-reviewed-{suffix}",
+                    person_id=person_id,
+                    correction_id=f"asof-correction-{suffix}",
+                    changed_record_type="care_event",
+                    changed_record_id=f"asof-mobility-event-{suffix}",
+                    dependent_type="appointment",
+                    dependent_id=f"asof-appointment-{suffix}",
+                    consumer_kind="appointment",
+                    dependency_path=[
+                        {"record_type": "care_event", "record_id": f"asof-mobility-event-{suffix}"},
+                        {"record_type": "appointment", "record_id": f"asof-appointment-{suffix}"},
+                    ],
+                    prerequisite_revision_vector=[],
+                    outcome_status="reviewed_current",
+                    supersedes_id=f"asof-dependency-pending-{suffix}",
+                    reason_code="caregiver_reviewed_current_output",
+                    review_rationale="The appointment was checked against the corrected event history.",
+                    created_by_caregiver_id=caregiver_id,
+                    created_at=datetime(2026, 11, 6, 12, 0, tzinfo=timezone.utc),
+                ),
+            ])
                 CareStateRevision(
                     id=f"asof-friday-document-r1-{suffix}", person_id=person_id,
                     target_type="capture_analyses", target_id=f"asof-late-document-{suffix}",
@@ -903,6 +961,8 @@ def test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time(
             assert f"asof-mobility-event-{suffix}" in tuesday_items
             assert f"asof-late-document-{suffix}" not in tuesday_items
             assert tuesday_items[f"asof-mobility-event-{suffix}"]["state"]["occurred_at"] == "2026-11-02T09:00:00+00:00"
+            assert tuesday_projection.json()["append_only_history"]["corrections"] == []
+            assert tuesday_projection.json()["append_only_history"]["dependency_reassessments"] == []
 
             thursday_projection = client.get(
                 "/api/v1/care-continuity/state-reconstruction/as-of",
@@ -914,6 +974,9 @@ def test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time(
             assert thursday_items[f"asof-mobility-event-{suffix}"]["state"]["occurred_at"] == "2026-11-03T09:00:00+00:00"
             assert thursday_items[f"asof-mobility-event-{suffix}"]["state"]["correction_status"] == "corrected"
             assert f"asof-late-document-{suffix}" not in thursday_items
+            thursday_history = thursday_projection.json()["append_only_history"]
+            assert [item["correction_id"] for item in thursday_history["corrections"]] == [f"asof-correction-{suffix}"]
+            assert [item["outcome_status"] for item in thursday_history["dependency_reassessments"]] == ["review_required"]
 
             saturday_projection = client.get(
                 "/api/v1/care-continuity/state-reconstruction/as-of",
@@ -925,6 +988,10 @@ def test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time(
             assert f"asof-late-document-{suffix}" in saturday_items
             assert saturday_items[f"asof-late-document-{suffix}"]["state"]["occurred_at"] == "2026-11-01T09:00:00+00:00"
             assert saturday_items[f"asof-late-document-{suffix}"]["state"]["recorded_at"] == "2026-11-06T12:00:00+00:00"
+            saturday_history = saturday_projection.json()["append_only_history"]
+            assert [item["outcome_status"] for item in saturday_history["dependency_reassessments"]] == ["review_required", "reviewed_current"]
+            assert saturday_history["dependency_reassessments"][1]["supersedes_id"] == f"asof-dependency-pending-{suffix}"
+            assert saturday_history["dependency_reassessments"][1]["supersession_scope_validation"] == "same_consumer_verified"
 
             # The bounded record-wide projection must use the same recorded-time
             # boundary and must not expose another person's revisions.
