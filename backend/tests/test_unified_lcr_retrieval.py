@@ -5503,6 +5503,8 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
     caregiver_id = "fact-reassessment-caregiver-" + uuid.uuid4().hex
     pending_fact_id = "fact-pending-" + uuid.uuid4().hex
     reviewed_fact_id = "fact-reviewed-" + uuid.uuid4().hex
+    assertion_id = "assertion-pending-" + uuid.uuid4().hex
+    appointment_id = "appointment-pending-" + uuid.uuid4().hex
     try:
         connection.exec_driver_sql("""
             CREATE TABLE care_dependency_reassessments (
@@ -5523,6 +5525,22 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
             ))
             db.flush()
             now = datetime.now(UTC)
+            db.add(CareAssertion(
+                id=assertion_id, person_id=person_id,
+                subject_type="person", subject_id=person_id,
+                field="mobility.assistance", asserted_value="Uses walking support",
+                source_label="Caregiver report", source_text="Caregiver reported walking support.",
+                source_context={}, evidence_ids=[], assertion_status="reported",
+                epistemic_state="reported", created_by_caregiver_id=caregiver_id,
+                recorded_at=now,
+            ))
+            db.add(Appointment(
+                id=appointment_id, person_id=person_id,
+                title="Synthetic follow-up appointment",
+                scheduled_at=now + timedelta(days=3), status="scheduled",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.flush()
             fact_table = ConversationSession.metadata.tables["care_facts"]
             db.execute(fact_table.insert(), [
                 {
@@ -5544,7 +5562,9 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                 VALUES
                     (:pending_id, :person_id, 'care_fact', :pending_fact_id, 'review_required', NULL),
                     (:review_required_id, :person_id, 'care_fact', :reviewed_fact_id, 'review_required', NULL),
-                    (:reviewed_id, :person_id, 'care_fact', :reviewed_fact_id, 'reviewed_current', :review_required_id)
+                    (:reviewed_id, :person_id, 'care_fact', :reviewed_fact_id, 'reviewed_current', :review_required_id),
+                    (:assertion_pending_id, :person_id, 'care_assertion', :assertion_id, 'review_required', NULL),
+                    (:appointment_pending_id, :person_id, 'appointment', :appointment_id, 'review_required', NULL)
             """), {
                 "pending_id": "pending-" + uuid.uuid4().hex,
                 "review_required_id": "review-required-" + uuid.uuid4().hex,
@@ -5552,6 +5572,10 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                 "person_id": person_id,
                 "pending_fact_id": pending_fact_id,
                 "reviewed_fact_id": reviewed_fact_id,
+                "assertion_pending_id": "pending-" + uuid.uuid4().hex,
+                "appointment_pending_id": "pending-" + uuid.uuid4().hex,
+                "assertion_id": assertion_id,
+                "appointment_id": appointment_id,
             })
             db.flush()
             context = build_lcr_context(db, person_id, limit_per_source=20)
@@ -5560,5 +5584,15 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
             }
             assert pending_fact_id not in visible_ids
             assert reviewed_fact_id in visible_ids
+            assertion_ids = {
+                str(item["id"]) for item in context["sources"]["assertions"]["items"]
+            }
+            appointment_ids = {
+                str(item["id"]) for item in context["sources"]["appointments"]["items"]
+            }
+            assert assertion_id not in assertion_ids
+            assert appointment_id not in appointment_ids
+            assert context["sources"]["assertions"]["dependency_review"]["status"] == "review_required"
+            assert context["sources"]["appointments"]["dependency_review"]["status"] == "review_required"
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
