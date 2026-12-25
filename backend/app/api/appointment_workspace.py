@@ -839,7 +839,9 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     )
     dependency_gated_lcr_sources = {
         "facts", "appointments", "assertions", "document_extractions",
-        "open_loop_records", "open_questions", "contradictions",
+        "open_loop_records", "open_loop_intelligence", "open_questions",
+        "contradictions", "claim_assessments", "evidence_freshness_assessments",
+        "evidence_completeness_assessments",
     }
 
     def current_lcr_source_ids(source_name: str) -> set[str]:
@@ -869,6 +871,10 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     current_open_loop_ids = current_lcr_source_ids("open_loop_records")
     current_open_question_ids = current_lcr_source_ids("open_questions")
     current_contradiction_ids = current_lcr_source_ids("contradictions")
+    current_open_loop_intelligence_ids = current_lcr_source_ids("open_loop_intelligence")
+    current_claim_assessment_ids = current_lcr_source_ids("claim_assessments")
+    current_freshness_assessment_ids = current_lcr_source_ids("evidence_freshness_assessments")
+    current_completeness_assessment_ids = current_lcr_source_ids("evidence_completeness_assessments")
     appointment_dependency_review = (
         lcr_sources.get("appointments", {}).get("dependency_review", {})
         if isinstance(lcr_sources.get("appointments"), dict) else {}
@@ -1077,6 +1083,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             loop_ids = [str(loop.id) for loop in open_loop_models]
             intelligence_rows = db.query(OpenLoopIntelligence).filter(
                 OpenLoopIntelligence.person_id == person_id,
+                OpenLoopIntelligence.id.in_(sorted(current_open_loop_intelligence_ids) or ["__none__"]),
                 OpenLoopIntelligence.loop_id.in_(loop_ids or ["__none__"]),
             ).all()
             intelligence_by_loop = {row.loop_id: row for row in intelligence_rows}
@@ -1707,6 +1714,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             .join(EvidenceFreshnessPolicy, EvidenceFreshnessPolicy.id == EvidenceFreshnessAssessment.policy_id)
             .filter(
                 EvidenceFreshnessAssessment.person_id == person_id,
+                EvidenceFreshnessAssessment.id.in_(sorted(current_freshness_assessment_ids) or ["__none__"]),
                 EvidenceFreshnessAssessment.evidence_id.in_(sorted(referenced_evidence_ids)),
             )
             .order_by(EvidenceFreshnessAssessment.assessed_at.desc())
@@ -1802,6 +1810,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
                 db.query(EvidenceClaimAssessment)
                 .filter(
                     EvidenceClaimAssessment.person_id == person_id,
+                    EvidenceClaimAssessment.id.in_(sorted(current_claim_assessment_ids) or ["__none__"]),
                     EvidenceClaimAssessment.claim_id.in_(assertion_ids),
                 )
                 .order_by(EvidenceClaimAssessment.created_at.desc(), EvidenceClaimAssessment.claim_version.desc())
@@ -1845,7 +1854,10 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         try:
             completeness_rows = (
                 db.query(EvidenceCompletenessAssessment)
-                .filter(EvidenceCompletenessAssessment.person_id == person_id)
+                .filter(
+                    EvidenceCompletenessAssessment.person_id == person_id,
+                    EvidenceCompletenessAssessment.id.in_(sorted(current_completeness_assessment_ids) or ["__none__"]),
+                )
                 .order_by(EvidenceCompletenessAssessment.assessed_at.desc())
                 .limit(501)
                 .all()
