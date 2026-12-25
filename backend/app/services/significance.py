@@ -488,6 +488,15 @@ def _functional_impact(events: List[CareEvent]) -> bool:
     )
 
 
+def _explicit_reporter_by_evidence_id(evidence_rows) -> dict[str, str]:
+    """Return only explicitly attributed reporters; uploaders are not reporters."""
+    return {
+        str(row.id): str(row.reported_by_caregiver_id)
+        for row in evidence_rows
+        if row.reported_by_caregiver_id
+    }
+
+
 def _reviewed_independent_corroborated_events(
     db: Session, person_id: str, events: List[CareEvent],
     valid_evidence_ids: Optional[set[str]] = None,
@@ -561,11 +570,7 @@ def _reviewed_independent_corroborated_events(
             Evidence.person_id == person_id,
             Evidence.id.in_(source_ids),
         ).all()
-        reporter_by_id = {
-            str(row.id): str(row.reported_by_caregiver_id or row.uploaded_by_caregiver_id)
-            for row in evidence_rows
-            if row.reported_by_caregiver_id or row.uploaded_by_caregiver_id
-        }
+        reporter_by_id = _explicit_reporter_by_evidence_id(evidence_rows)
         valid_pairs = []
         for relationship in relationships:
             left = str(relationship.source_evidence_id)
