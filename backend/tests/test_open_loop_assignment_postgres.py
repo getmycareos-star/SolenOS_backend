@@ -76,13 +76,29 @@ def test_open_loop_assignment_is_explicit_and_membership_scoped_postgres():
                     role="family",
                     access_scope="full_record",
                     status="active",
+                    permissions=["view_lcr", "manage_responsibilities"],
+                    granted_by_caregiver_id=creator_id,
+                ))
+                viewer_id = f"assignment-viewer-{uuid.uuid4().hex}"
+                db.add(Caregiver(
+                    id=viewer_id,
+                    name="View-only caregiver",
+                    relationship="Family",
+                    person_id=person_id,
+                ))
+                db.add(CaregiverAccessGrant(
+                    person_id=person_id,
+                    caregiver_id=viewer_id,
+                    role="family",
+                    access_scope="full_record",
+                    status="active",
                     permissions=["view_lcr"],
                     granted_by_caregiver_id=creator_id,
                 ))
                 second_token = f"assignment-viewer-{uuid.uuid4().hex}"
                 db.add(AnonymousSession(
                     person_id=person_id,
-                    caregiver_id=assignee_id,
+                    caregiver_id=viewer_id,
                     token_hash=hashlib.sha256(second_token.encode("utf-8")).hexdigest(),
                     expires_at=datetime.now(timezone.utc) + timedelta(days=1),
                 ))
@@ -109,6 +125,14 @@ def test_open_loop_assignment_is_explicit_and_membership_scoped_postgres():
             )
             assert assigned.status_code == 201, assigned.text
             assert assigned.json()["assigned_caregiver_id"] == assignee_id
+            board = client.get("/api/v1/open-loops/intelligence/board", headers=headers)
+            assert board.status_code == 200, board.text
+            assigned_board_item = next(
+                item for item in board.json()["items"]
+                if item["responsibility"]["id"] == assigned.json()["id"]
+            )
+            assert assigned_board_item["responsibility"]["owner_name"] == "Explicitly assigned caregiver"
+            assert assigned_board_item["responsibility"]["owner_assignment_active"] is True
 
             # Assignment does not hide the shared care record from another
             # authorised caregiver. Read permission is distinct from mutation
