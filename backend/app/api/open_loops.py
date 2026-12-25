@@ -259,6 +259,8 @@ def _validate_assigned_caregiver(db: Session, person_id: str, caregiver_id: str 
     ).first()
     if grant is None:
         raise HTTPException(status_code=404, detail="The selected caregiver is not an active member of this care record")
+    if not evaluate_caregiver_grant(grant, "view_lcr").allowed:
+        raise HTTPException(status_code=409, detail="The selected caregiver cannot view this care record")
     if not evaluate_caregiver_grant(grant, "manage_responsibilities").allowed:
         raise HTTPException(status_code=409, detail="The selected caregiver does not have permission to own care responsibilities")
 
