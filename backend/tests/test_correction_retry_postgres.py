@@ -11,7 +11,8 @@ import hashlib
 import uuid
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 
 import pytest
@@ -607,6 +608,22 @@ def test_postgres_real_care_event_correction_recovery_preserves_one_append_only_
             ).one()
             assert receipt.processing_status == "completed"
             assert receipt.processing_attempts == 1
+
+        # The retry worker may update processing metadata, but it must never
+        # rewrite the caregiver's original wording, target or attribution.
+        with Session() as db:
+            with pytest.raises(DBAPIError, match="correction source payload is immutable"):
+                with db.begin_nested():
+                    db.execute(
+                        text("UPDATE corrections SET corrected_text = :value WHERE id = :id"),
+                        {"value": "Attempted silent rewrite", "id": correction_id},
+                    )
+            persisted = db.query(Correction).filter(
+                Correction.id == correction_id,
+                Correction.person_id == person_id,
+            ).one()
+            assert persisted.corrected_text == payload["corrected_text"]
+            assert persisted.processing_status == "completed"
 
         # An identical replay must not repeat domain effects or create another
         # correction receipt / relationship.
