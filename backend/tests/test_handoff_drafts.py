@@ -2767,6 +2767,8 @@ def test_appointment_briefing_requires_and_retrieves_one_person_scoped_appointme
 
 
 def test_handoff_source_dependency_gate_map_matches_declared_graph_targets():
+    import ast
+    from pathlib import Path
     from app.api.handoff_drafts import SOURCES, HANDOFF_DEPENDENCY_TYPES_BY_TABLE
     from app.services.care_continuity_execution import _DEPENDENCY_TARGET_TABLES
 
@@ -2775,6 +2777,19 @@ def test_handoff_source_dependency_gate_map_matches_declared_graph_targets():
         _DEPENDENCY_TARGET_TABLES.get(dependency_type) == table_name
         for table_name, dependency_type in HANDOFF_DEPENDENCY_TYPES_BY_TABLE.items()
     )
+
+    module_path = Path(__file__).parents[1] / "app" / "api" / "handoff_drafts.py"
+    syntax_tree = ast.parse(module_path.read_text(encoding="utf-8"))
+    sources_assignment = next(
+        node for node in ast.walk(syntax_tree)
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "SOURCES" for target in node.targets)
+    )
+    source_keys = [
+        key.value for key in sources_assignment.value.keys
+        if isinstance(key, ast.Constant) and isinstance(key.value, str)
+    ]
+    assert len(source_keys) == len(set(source_keys)), "SOURCES must not silently overwrite duplicate table definitions"
 
 
 def test_postgres_enum_filter_uses_the_database_responsibility_status_label():
