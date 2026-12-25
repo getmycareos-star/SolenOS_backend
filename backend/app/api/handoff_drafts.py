@@ -42,6 +42,7 @@ from app.services.care_continuity_execution import (
     record_care_dependency_reassessment_review,
     has_unresolved_care_dependency_reassessment,
     unresolved_care_dependency_ids,
+    care_dependency_review_state,
 )
 from app.services.assertion_currentness import load_current_assertion_ids
 from app.services.lcr_context import build_lcr_context
@@ -4072,12 +4073,13 @@ def prepare_handoff_draft(
             for row in lineage_relationships
             if str(getattr(row, "id", "") or "").strip()
         }
-        pending_lineage_relationship_ids = unresolved_care_dependency_ids(
+        lineage_dependency_review = care_dependency_review_state(
             db,
             person_id=person_id,
             dependent_type="evidence_source_relationship",
             dependent_ids=lineage_relationship_ids,
-        ) if lineage_relationship_ids else set()
+        )
+        pending_lineage_relationship_ids = lineage_dependency_review["blocked_ids"]
         lineage_relationships = [
             row for row in lineage_relationships
             if str(getattr(row, "id", "") or "") not in pending_lineage_relationship_ids
@@ -4091,16 +4093,25 @@ def prepare_handoff_draft(
         evidence_lineage["lineage_nodes_examined"] = len(lineage_scope["evidence_rows"])
         evidence_lineage["relationship_records_examined"] = len(lineage_relationships)
         evidence_lineage["dependency_review_required_relationship_count"] = len(pending_lineage_relationship_ids)
+        evidence_lineage["dependency_review_checked"] = lineage_dependency_review["checked"] is True
         evidence_lineage["review_required"] = bool(
-            evidence_lineage.get("review_required") or pending_lineage_relationship_ids
+            evidence_lineage.get("review_required")
+            or pending_lineage_relationship_ids
+            or lineage_dependency_review["checked"] is not True
         )
         evidence_lineage_status = (
-            "review_required" if pending_lineage_relationship_ids
+            "unavailable" if lineage_dependency_review["checked"] is not True
+            else "review_required" if pending_lineage_relationship_ids
             else "partial" if lineage_scope["truncated"]
             else "available" if evidence_lineage.get("groups")
             else "empty"
         )
-        if pending_lineage_relationship_ids:
+        if lineage_dependency_review["checked"] is not True:
+            evidence_lineage["interpretation_limit"] = (
+                str(evidence_lineage.get("interpretation_limit") or "")
+                + " Correction-review status for source relationships could not be checked; lineage is withheld."
+            ).strip()
+        elif pending_lineage_relationship_ids:
             evidence_lineage["interpretation_limit"] = (
                 str(evidence_lineage.get("interpretation_limit") or "")
                 + " One or more source relationships are withheld pending correction review; do not use them to establish shared origin or independence."
@@ -4120,7 +4131,7 @@ def prepare_handoff_draft(
     statuses["evidence_lineage"] = {
         "status": evidence_lineage_status,
         "reason": (
-            "lineage_retrieval_failed" if evidence_lineage_status == "failed"
+            "lineage_retrieval_failed" if evidence_lineage_status in {"failed", "unavailable"}
             else "lineage_correction_review_required" if evidence_lineage_status == "review_required"
             else "lineage_scope_reached_safety_bound" if evidence_lineage_status == "partial"
             else None
