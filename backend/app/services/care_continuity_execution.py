@@ -103,10 +103,8 @@ _DEPENDENCY_TARGET_TABLES = {
     "responsibility_gap": "responsibility_gaps",
     "perspective_conflict": "perspective_conflicts",
     "duplicate_action": "duplicate_actions",
-    "evidence_freshness_assessment": "evidence_freshness_assessments",
     "evidence_review_record": "evidence_review_records",
     "evidence_completeness_policy": "evidence_completeness_policies",
-    "evidence_completeness_assessment": "evidence_completeness_assessments",
     "evidence_freshness_policy": "evidence_freshness_policies",
 }
 
