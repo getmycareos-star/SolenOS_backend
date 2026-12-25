@@ -5369,7 +5369,8 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                         for key in (
                             "subject_type", "attribute", "unit", "status", "observed_state",
                             "persistence_status", "recording_frequency", "recording_frequency_basis",
-                            "source_independence_status", "window_days", "first_event_day", "last_event_day",
+                            "source_independence_status", "source_lineage_links_examined",
+                            "window_days", "first_event_day", "last_event_day",
                             "distinct_event_days", "record_count", "distinct_reporter_count",
                             "conflicting_event_days", "window_count", "windows_returned",
                             "windows_truncated", "supporting_records_truncated",
