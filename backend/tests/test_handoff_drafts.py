@@ -2620,6 +2620,56 @@ def test_appointment_briefing_requires_and_retrieves_one_person_scoped_appointme
     }
     assert all(item["dependency_review_status"] == "clear" for item in available.json()["items"])
 
+    from app.models.care import Correction
+    from app.models.care_continuity import CareDependencyReassessment
+
+    db = TestSessionLocal()
+    correction_id = "briefing-correction-" + uuid.uuid4().hex
+    try:
+        db.add(Correction(
+            id=correction_id,
+            person_id=person_id,
+            target_type="care_event",
+            target_id="briefing-corrected-event",
+            original_text="Original event date.",
+            corrected_text="Corrected event date.",
+            reason="Handoff appointment picker regression.",
+            caregiver_id=caregiver_id,
+            idempotency_key=correction_id,
+            request_sha256=hashlib.sha256(correction_id.encode()).hexdigest(),
+            processing_status="completed",
+        ))
+        db.flush()
+        db.add(CareDependencyReassessment(
+            id="briefing-appointment-review-" + uuid.uuid4().hex,
+            person_id=person_id,
+            correction_id=correction_id,
+            changed_record_type="care_event",
+            changed_record_id="briefing-corrected-event",
+            dependent_type="appointment",
+            dependent_id="briefing-selected-appointment",
+            consumer_kind="appointment",
+            dependency_path=[],
+            prerequisite_revision_vector=[],
+            outcome_status="review_required",
+            reason_code="prerequisite_corrected",
+            created_by_caregiver_id=caregiver_id,
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    after_correction = test_client.get("/api/v1/handoff-drafts/appointments", headers=headers)
+    assert after_correction.status_code == 200, after_correction.text
+    review_status = {
+        item["id"]: item["dependency_review_status"]
+        for item in after_correction.json()["items"]
+    }
+    assert review_status["briefing-selected-appointment"] == "review_required"
+    assert review_status["briefing-unrelated-appointment"] == "clear"
+    assert after_correction.json()["dependency_review_required"] is True
+    assert after_correction.json()["withheld_appointment_count"] == 1
+
     prepared = test_client.post(
         "/api/v1/handoff-drafts/prepare",
         headers=headers,
