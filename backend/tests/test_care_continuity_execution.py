@@ -12,8 +12,11 @@ from sqlalchemy import create_engine, delete, insert, inspect
 from sqlalchemy.orm import sessionmaker
 
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
-from app.models.change import Baseline, Change
-from app.core.change_enums import BaselineType, BaselineConfidence
+from app.models.change import Baseline, Change, Pattern, Situation
+from app.core.change_enums import (
+    BaselineType, BaselineConfidence, ChangeType, PatternType,
+    PatternStrength, SituationType, SituationState,
+)
 from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency
@@ -1289,6 +1292,9 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
     evidence_id = f"baseline-impact-evidence-{suffix}"
     event_id = f"baseline-impact-event-{suffix}"
     baseline_id = f"baseline-impact-baseline-{suffix}"
+    change_id = f"baseline-impact-change-{suffix}"
+    pattern_id = f"baseline-impact-pattern-{suffix}"
+    situation_id = f"baseline-impact-situation-{suffix}"
     now = datetime.now(timezone.utc)
 
     try:
@@ -1324,6 +1330,29 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 history_completeness="partial", analysis_version="baseline-impact-test.v1",
                 evidence_ids=[evidence_id],
             ))
+            db.add(Change(
+                id=change_id, person_id=person_id,
+                subject_type="activity", subject_id="mobility",
+                change_type=ChangeType.TRANSITION, baseline_id=baseline_id,
+                evidence_ids=[evidence_id],
+            ))
+            db.add(Pattern(
+                id=pattern_id, person_id=person_id,
+                subject_type="activity", subject_id="mobility",
+                pattern_type=PatternType.TREND,
+                pattern_strength=PatternStrength.EMERGING,
+                event_ids=[event_id], change_ids=[change_id],
+                temporal_start=now - timedelta(days=30), temporal_end=now,
+                evidence_count=1,
+            ))
+            db.add(Situation(
+                id=situation_id, person_id=person_id,
+                situation_type=SituationType.FUNCTIONAL_INSTABILITY,
+                state=SituationState.ACTIVE, title="Mobility change review",
+                signal_ids=[change_id], signal_types=["change"],
+                temporal_start=now - timedelta(days=30), temporal_end=now,
+                change_ids=[change_id], pattern_ids=[pattern_id],
+            ))
             db.commit()
 
         with Session() as db:
@@ -1339,14 +1368,20 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 for item in impact["impacted_records"]
             }
             assert ("baseline", baseline_id) in impacted
+            assert ("change", change_id) in impacted
+            assert ("pattern", pattern_id) in impacted
+            assert ("situation", situation_id) in impacted
             assert impact["impact_complete"] is True
             endpoint_validation = execution._validate_typed_dependency_impact_endpoints(
                 db, person_id=person_id, impact=impact,
             )
             assert endpoint_validation["complete"] is True
-            assert endpoint_validation["verified_impacted_count"] == 1
+            assert endpoint_validation["verified_impacted_count"] == 4
     finally:
         with Session() as db:
+            db.query(Situation).filter(Situation.id == situation_id).delete(synchronize_session=False)
+            db.query(Pattern).filter(Pattern.id == pattern_id).delete(synchronize_session=False)
+            db.query(Change).filter(Change.id == change_id).delete(synchronize_session=False)
             db.query(Baseline).filter(Baseline.id == baseline_id).delete(synchronize_session=False)
             db.query(CareEvent).filter(CareEvent.id == event_id).delete(synchronize_session=False)
             db.query(Evidence).filter(Evidence.id == evidence_id).delete(synchronize_session=False)
