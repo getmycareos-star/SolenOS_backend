@@ -839,8 +839,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     )
     dependency_gated_lcr_sources = {
         "events", "evidence", "evidence_reviews", "evidence_observations",
-        "caregiver_observations", "caregiver_contexts", "caregiver_perspectives",
-        "uncertainties", "facts", "appointments", "assertions", "document_extractions",
+        "facts", "appointments", "assertions", "document_extractions",
         "open_loop_records", "open_loop_intelligence", "open_questions",
         "contradictions", "claim_assessments", "evidence_freshness_assessments",
         "evidence_completeness_assessments",
