@@ -102,3 +102,29 @@ def test_typed_dependency_impact_self_loop_is_cycle():
     result = build_typed_record_dependency_impact(rows, "care_assertion", "root")
     assert result["cycle_detected"] is True
     assert result["impact_complete"] is False
+
+
+
+def test_typed_dependency_impact_includes_assessments_and_superseding_observations():
+    rows = [
+        edge("review-source", "evidence_review_record", "review-1", "assesses", "evidence", "source-1"),
+        edge("freshness-source", "evidence_freshness_assessment", "freshness-1", "assesses", "evidence", "source-1"),
+        edge("observation-source", "evidence_observation", "observation-new", "supersedes", "evidence_observation", "observation-old"),
+    ]
+    result = build_typed_record_dependency_impact(rows, "evidence", "source-1")
+    assert result["impact_complete"] is True
+    assert {
+        (item["record_type"], item["record_id"])
+        for item in result["impacted_records"]
+    } == {
+        ("evidence_review_record", "review-1"),
+        ("evidence_freshness_assessment", "freshness-1"),
+    }
+    observation_result = build_typed_record_dependency_impact(
+        rows, "evidence_observation", "observation-old",
+    )
+    assert observation_result["impact_complete"] is True
+    assert [
+        (item["record_type"], item["record_id"])
+        for item in observation_result["impacted_records"]
+    ] == [("evidence_observation", "observation-new")]
