@@ -4992,11 +4992,13 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                                 "person_wide_barrier": source["dependency_review"].get("person_wide_barrier") is True,
                                 "checked": source["dependency_review"].get("checked") is True,
                             }
-                        } if isinstance(source.get("dependency_review"), dict) else {}),
+                        } if isinstance(source.get("dependency_review"), dict) else ({
+                            "dependency_review": {"status": "unavailable", "checked": False}
+                        } if source.get("status") == "unavailable_dependency_review" else {})),
                     }
                     for name, source in context.get("sources", {}).items()
                     if (
-                        source.get("status") in {"failed", "partial", "unsearchable"}
+                        source.get("status") in {"failed", "partial", "unsearchable", "unavailable_dependency_review"}
                         and source.get("interpretation_limit")
                     ) or (
                         isinstance(source.get("dependency_review"), dict)
