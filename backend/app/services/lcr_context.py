@@ -5415,12 +5415,21 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
             "; source_record_kind=appointment_workspace_revision_history"
             if source_name == "appointment_workspace_revisions" else ""
         )
+        dependency_review = source.get("dependency_review")
+        dependency_review_suffix = ""
+        if isinstance(dependency_review, dict):
+            dependency_review_suffix = (
+                f"; dependency_review={dependency_review.get('status', 'unknown')}"
+                f"; withheld={dependency_review.get('withheld_record_count', 'unknown')}"
+                f"; person_wide_barrier={dependency_review.get('person_wide_barrier', 'unknown')}"
+            )
         section = (
             f"[{source_name}; status={source.get('status')}{source_kind}; "
             f"returned={source.get('returned_count', 0)}; "
             f"candidates={source.get('candidate_count', 'not_counted')}; "
             f"scan_complete={source.get('candidate_scan_complete', False)}; "
-            f"has_more={source.get('has_more', False)}]"
+            f"has_more={source.get('has_more', False)}"
+            f"{dependency_review_suffix}]"
         )
         priority = (
             0 if has_retrieved_document_passage
