@@ -747,11 +747,26 @@ def create_safety_incident(
         incident = validate_incident_creation(payload)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    reporter = db.query(Caregiver.name).filter(
+    recorder = db.query(Caregiver.name).filter(
         Caregiver.id == caregiver_id,
         Caregiver.person_id == authorized_person_id,
     ).first()
-    incident["created_by_label"] = reporter[0] if reporter else None
+    recorder_label = recorder[0] if recorder else "Caregiver"
+    incident["created_by_label"] = recorder_label
+    reporter_kind = incident.get("reporter_kind", "unsure")
+    reporter_label = incident.get("reporter_label")
+    if reporter_kind == "self":
+        incident["reported_by_caregiver_id"] = caregiver_id
+        incident["reported_by_label"] = recorder_label
+    else:
+        incident["reported_by_caregiver_id"] = None
+        defaults = {
+            "family_member": "Another family member",
+            "healthcare_professional": "A healthcare professional",
+            "other": "Someone else",
+            "unsure": "Not sure",
+        }
+        incident["reported_by_label"] = reporter_label or defaults.get(reporter_kind, "Not sure")
     evidence_ids = incident["evidence_ids"]
     if evidence_ids:
         rows = db.query(Evidence).filter(
