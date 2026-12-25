@@ -5188,7 +5188,9 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                             "persistence_status", "recording_frequency", "recording_frequency_basis",
                             "window_days", "first_event_day", "last_event_day",
                             "distinct_event_days", "record_count", "distinct_reporter_count",
-                            "conflicting_event_days", "interpretation_limit",
+                            "conflicting_event_days", "window_count", "windows_returned",
+                            "windows_truncated", "supporting_records_truncated",
+                            "interpretation_limit",
                         )
                         if key in item
                     } | {
