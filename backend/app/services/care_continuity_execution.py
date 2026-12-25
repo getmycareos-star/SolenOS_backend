@@ -658,6 +658,12 @@ def _load_correction_dependency_edges(
         "care_event", "care_assertion", "evidence", "baseline", "change", "pattern",
         "situation", "open_question", "contradiction", "information_gap",
     }
+    event_ids_by_evidence: dict[str, set[str]] = {}
+    for event in event_rows[:bounded_limit]:
+        for value in (event.evidence_ids or []):
+            if isinstance(value, str) and value.strip():
+                event_ids_by_evidence.setdefault(value.strip(), set()).add(str(event.id))
+
     for baseline in baseline_rows[:bounded_limit]:
         baseline_evidence_ids = {
             str(value).strip() for value in (baseline.evidence_ids or [])
@@ -670,21 +676,21 @@ def _load_correction_dependency_edges(
                 relationship_type="uses_as_evidence",
                 target_type="evidence", target_id=evidence_id,
             ))
-        # Baselines persist evidence IDs rather than event IDs. When a baseline
-        # and event share an explicitly linked evidence item, record the typed
-        # event dependency too so correcting the event invalidates the baseline.
-        for event in event_rows[:bounded_limit]:
-            event_evidence_ids = {
-                str(value).strip() for value in (event.evidence_ids or [])
-                if isinstance(value, str) and value.strip()
-            }
-            if baseline_evidence_ids.intersection(event_evidence_ids):
-                edges.append(SimpleNamespace(
-                    id=f"baseline-event:{baseline.id}:{event.id}",
-                    source_type="baseline", source_id=str(baseline.id),
-                    relationship_type="derived_from",
-                    target_type="care_event", target_id=str(event.id),
-                ))
+        # Baselines persist evidence IDs rather than event IDs. Resolve only
+        # explicit shared evidence references, using an inverted index so graph
+        # construction remains linear in the number of source references.
+        linked_event_ids = {
+            event_id
+            for evidence_id in baseline_evidence_ids
+            for event_id in event_ids_by_evidence.get(evidence_id, set())
+        }
+        for event_id in sorted(linked_event_ids):
+            edges.append(SimpleNamespace(
+                id=f"baseline-event:{baseline.id}:{event_id}",
+                source_type="baseline", source_id=str(baseline.id),
+                relationship_type="derived_from",
+                target_type="care_event", target_id=event_id,
+            ))
 
     for change in change_rows[:bounded_limit]:
         baseline_id = str(getattr(change, "baseline_id", "") or "").strip()
