@@ -113,3 +113,57 @@ def test_daily_care_never_calls_partial_source_history_complete_even_if_flags_co
     )
     assert result["status"] == "partial"
     assert result["history_complete"] is False
+
+
+def test_daily_care_lcr_envelope_marks_missing_metadata_unavailable_and_partial():
+    from app.api.daily_care_intelligence import _safe_lcr_context_envelope
+
+    context, sources = _safe_lcr_context_envelope({
+        "sources": {
+            "events": {"status": "available", "items": [{"id": "event-1"}, None, "bad-row"]},
+            "documents": None,
+            "appointments": {"status": "failed", "items": "not-a-row-list"},
+        },
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+    })
+
+    assert context["schema_status"] == "unavailable"
+    assert context["retrieval_scan_complete"] is True
+    assert context["retrieval_projection_complete"] is True
+    assert "lcr_context_metadata" in context["missing_required_sources"]
+    assert sources["events"]["items"] == [{"id": "event-1"}]
+    assert sources["appointments"]["items"] == []
+    assert "documents" not in sources
+
+
+def test_daily_care_lcr_envelope_never_promotes_malformed_completeness_flags():
+    from app.api.daily_care_intelligence import _safe_lcr_context_envelope
+
+    context, sources = _safe_lcr_context_envelope({
+        "schema_status": "complete",
+        "sources": {"events": {"status": "available", "items": []}},
+        "missing_required_sources": "documents",
+        "missing_optional_sources": None,
+        "retrieval_scan_complete": "true",
+        "retrieval_projection_complete": 1,
+    })
+
+    assert context["schema_status"] == "complete"
+    assert context["missing_required_sources"] == []
+    assert context["missing_optional_sources"] == []
+    assert context["retrieval_scan_complete"] is False
+    assert context["retrieval_projection_complete"] is False
+    assert sources["events"]["items"] == []
+
+
+def test_daily_care_lcr_envelope_handles_non_object_context():
+    from app.api.daily_care_intelligence import _safe_lcr_context_envelope
+
+    context, sources = _safe_lcr_context_envelope(None)
+
+    assert context["schema_status"] == "unavailable"
+    assert context["missing_required_sources"] == ["lcr_context_metadata"]
+    assert context["retrieval_scan_complete"] is False
+    assert context["retrieval_projection_complete"] is False
+    assert sources == {}
