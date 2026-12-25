@@ -158,7 +158,10 @@ def build_evidence_lineage(
     # to a node outside the selected set, and must not be counted as independent.
     for evidence_id in shared_ids:
         if evidence_id in selected:
-            independence[evidence_id] = "shared_origin"
+            # Preserve contradictory reviewed declarations; the lineage edge
+            # remains visible, but independence cannot be asserted either way.
+            if independence.get(evidence_id) != "independence_conflict":
+                independence[evidence_id] = "shared_origin"
             lineage.setdefault(evidence_id, "persisted-lineage:" + evidence_id)
 
     return lineage, independence
