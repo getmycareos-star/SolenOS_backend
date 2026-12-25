@@ -19,7 +19,7 @@ from app.core.change_enums import (
 )
 from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency
+from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, EvidenceObservation
 from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
@@ -1292,6 +1292,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
     evidence_id = f"baseline-impact-evidence-{suffix}"
     event_id = f"baseline-impact-event-{suffix}"
     baseline_id = f"baseline-impact-baseline-{suffix}"
+    observation_id = f"baseline-impact-observation-{suffix}"
     change_id = f"baseline-impact-change-{suffix}"
     pattern_id = f"baseline-impact-pattern-{suffix}"
     situation_id = f"baseline-impact-situation-{suffix}"
@@ -1318,6 +1319,19 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 occurred_at=now, title="Mobility observation",
                 description="Caregiver recorded an observed mobility baseline.",
                 evidence_ids=[evidence_id],
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.add(EvidenceObservation(
+                id=observation_id, person_id=person_id, evidence_id=evidence_id,
+                observation_kind="caregiver_report", epistemic_status="reported",
+                subject_label="Person", attribute="mobility.assistance_level",
+                value_text="Walks independently", normalized_value="independent",
+                occurred_at=now, occurred_at_precision="exact",
+                observer_label="Family caregiver", observer_caregiver_id=caregiver_id,
+                source_passage="Caregiver recorded an observed mobility baseline.",
+                source_span_start=0, source_span_end=52,
+                extraction_method="structured_daily_capture",
+                extraction_version="baseline-impact-test.v1",
                 created_by_caregiver_id=caregiver_id,
             ))
             db.add(Baseline(
@@ -1377,12 +1391,31 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             )
             assert endpoint_validation["complete"] is True
             assert endpoint_validation["verified_impacted_count"] == 4
+
+            observation_impact = execution.build_typed_record_dependency_impact(
+                edges, "evidence_observation", observation_id,
+            )
+            observation_impacted = {
+                (item["record_type"], item["record_id"])
+                for item in observation_impact["impacted_records"]
+            }
+            assert ("baseline", baseline_id) in observation_impacted
+            assert ("change", change_id) in observation_impacted
+            assert ("pattern", pattern_id) in observation_impacted
+            assert ("situation", situation_id) in observation_impacted
+            assert observation_impact["impact_complete"] is True
+            observation_endpoint_validation = execution._validate_typed_dependency_impact_endpoints(
+                db, person_id=person_id, impact=observation_impact,
+            )
+            assert observation_endpoint_validation["complete"] is True
+            assert observation_endpoint_validation["verified_impacted_count"] == 4
     finally:
         with Session() as db:
             db.query(Situation).filter(Situation.id == situation_id).delete(synchronize_session=False)
             db.query(Pattern).filter(Pattern.id == pattern_id).delete(synchronize_session=False)
             db.query(Change).filter(Change.id == change_id).delete(synchronize_session=False)
             db.query(Baseline).filter(Baseline.id == baseline_id).delete(synchronize_session=False)
+            db.query(EvidenceObservation).filter(EvidenceObservation.id == observation_id).delete(synchronize_session=False)
             db.query(CareEvent).filter(CareEvent.id == event_id).delete(synchronize_session=False)
             db.query(Evidence).filter(Evidence.id == evidence_id).delete(synchronize_session=False)
             db.query(Caregiver).filter(Caregiver.id == caregiver_id).delete(synchronize_session=False)
