@@ -4513,6 +4513,13 @@ def test_invalidated_appointment_workspace_requires_acknowledged_revision_and_cl
             reason_code="prerequisite_corrected",
         ))
         db.commit()
+        persisted_workspace = db.query(AppointmentWorkspaceRecord).filter_by(
+            id=record_id, person_id=person_id,
+        ).one()
+        serialized_workspace = appointment_workspace._record_out(persisted_workspace, db)
+        assert serialized_workspace["dependency_reassessment_status"] == "review_required"
+        assert serialized_workspace["source_freshness"]["status"] == "stale"
+        assert serialized_workspace["source_freshness"]["reason"] == "care_dependency_reassessment_required"
     finally:
         db.close()
 
