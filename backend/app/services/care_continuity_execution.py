@@ -33,6 +33,7 @@ from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
 from app.services.care_record_dependency_impact import build_typed_record_dependency_impact
 from app.services.semantic_relationship_evaluation import evaluate_semantic_relationship_candidates
 logger = logging.getLogger(__name__)
+MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS = 50000
 
 
 from app.services.change_intelligence_reconciliation import (
@@ -1786,18 +1787,21 @@ def has_unresolved_care_dependency_reassessment(
 ) -> bool:
     """Return true when invalidation is pending or the ledger cannot be checked."""
     try:
-        rows = db.query(CareDependencyReassessment).filter(
-            CareDependencyReassessment.person_id == person_id,
-            or_(
-                (CareDependencyReassessment.dependent_type == dependent_type)
-                & (CareDependencyReassessment.dependent_id == dependent_id),
-                (CareDependencyReassessment.dependent_type == "__all_consumers__")
-                & (CareDependencyReassessment.dependent_id == "*"),
-            ),
-        ).order_by(
-            CareDependencyReassessment.created_at.asc(),
-            CareDependencyReassessment.id.asc(),
-        ).all()
+        with db.begin_nested():
+            rows = db.query(CareDependencyReassessment).filter(
+                CareDependencyReassessment.person_id == person_id,
+                or_(
+                    (CareDependencyReassessment.dependent_type == dependent_type)
+                    & (CareDependencyReassessment.dependent_id == dependent_id),
+                    (CareDependencyReassessment.dependent_type == "__all_consumers__")
+                    & (CareDependencyReassessment.dependent_id == "*"),
+                ),
+            ).order_by(
+                CareDependencyReassessment.created_at.asc(),
+                CareDependencyReassessment.id.asc(),
+            ).limit(MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS + 1).all()
+        if len(rows) > MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS:
+            return True
         reviewed_ids = {
             str(row.supersedes_id)
             for row in rows
@@ -1809,11 +1813,9 @@ def has_unresolved_care_dependency_reassessment(
             for row in rows
         )
     except Exception:
+        # The nested transaction owns any failed read state. Never roll back the
+        # caller's larger source/review transaction from a freshness helper.
         logger.exception("Care dependency reassessment ledger could not be checked")
-        try:
-            db.rollback()
-        except Exception:
-            logger.exception("Care dependency reassessment ledger rollback also failed")
         return True
 
 
