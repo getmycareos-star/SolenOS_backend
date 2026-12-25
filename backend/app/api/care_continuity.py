@@ -4725,7 +4725,7 @@ def current_care_projection(
             or context.get("missing_required_sources")
             or context.get("missing_optional_sources")
             or evidence_authorization_status == "failed"
-            or context.get("evidence_lineage", {}).get("status") == "failed"
+            or context.get("evidence_lineage", {}).get("status") in {"failed", "partial", "unavailable"}
             or any(non_current_claims.values())
             else "empty" if not ordered else "available"
         ),
