@@ -5510,6 +5510,7 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
     decision_outcome_id = "decision-outcome-pending-" + uuid.uuid4().hex
     event_id = "event-pending-" + uuid.uuid4().hex
     evidence_id = "evidence-pending-" + uuid.uuid4().hex
+    observation_id = "observation-pending-" + uuid.uuid4().hex
     try:
         connection.exec_driver_sql("""
             CREATE TABLE care_dependency_reassessments (
@@ -5596,7 +5597,8 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                     (:action_outcome_pending_id, :person_id, 'care_action_outcome', :action_outcome_id, 'review_required', NULL),
                     (:decision_outcome_pending_id, :person_id, 'decision_outcome', :decision_outcome_id, 'review_required', NULL),
                     (:event_pending_id, :person_id, 'care_event', :event_id, 'review_required', NULL),
-                    (:evidence_pending_id, :person_id, 'evidence', :evidence_id, 'review_required', NULL)
+                    (:evidence_pending_id, :person_id, 'evidence', :evidence_id, 'review_required', NULL),
+                    (:observation_pending_id, :person_id, 'evidence_observation', :observation_id, 'review_required', NULL)
             """), {
                 "pending_id": "pending-" + uuid.uuid4().hex,
                 "review_required_id": "review-required-" + uuid.uuid4().hex,
@@ -5614,6 +5616,8 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                 "decision_outcome_id": decision_outcome_id,
                 "event_pending_id": "pending-" + uuid.uuid4().hex,
                 "evidence_pending_id": "pending-" + uuid.uuid4().hex,
+                "observation_pending_id": "pending-" + uuid.uuid4().hex,
+                "observation_id": observation_id,
                 "event_id": event_id,
                 "evidence_id": evidence_id,
             })
@@ -5627,6 +5631,17 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                 "id": evidence_id, "person_id": person_id,
                 "evidence_status": "active", "epistemic_status": "reported",
             })
+            db.flush()
+            db.add(EvidenceObservation(
+                id=observation_id, person_id=person_id, evidence_id=evidence_id,
+                observation_kind="functional_ability", epistemic_status="reported",
+                subject_label="Person receiving care", attribute="mobility.assistance",
+                value_text="Needs help with transfers",
+                source_passage="Needs help with transfers.",
+                source_span_start=0, source_span_end=27,
+                extraction_method="caregiver_entered", extraction_version="test-v1",
+                created_by_caregiver_id=caregiver_id,
+            ))
             db.flush()
             context = build_lcr_context(db, person_id, limit_per_source=20)
             visible_ids = {
@@ -5660,5 +5675,10 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
             assert evidence_id not in evidence_ids
             assert context["sources"]["events"]["dependency_review"]["status"] == "review_required"
             assert context["sources"]["evidence"]["dependency_review"]["status"] == "review_required"
+            observation_ids = {
+                str(item["id"]) for item in context["sources"]["evidence_observations"]["items"]
+            }
+            assert observation_id not in observation_ids
+            assert context["sources"]["evidence_observations"]["dependency_review"]["status"] == "review_required"
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
