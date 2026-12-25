@@ -5051,8 +5051,10 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                     {
                         "status": candidate.get("status"),
                         "evidence_ids": [str(value)[:120] for value in candidate.get("evidence_ids", [])[:8]],
+                        "basis": str(candidate.get("basis") or "")[:80],
                         "review_required": candidate.get("review_required", True),
                         "common_origin_established": candidate.get("common_origin_established", False),
+                        "interpretation_limit": str(candidate.get("interpretation_limit") or "")[:220],
                     }
                     for candidate in lineage.get("duplicate_candidates", [])[:6]
                     if isinstance(candidate, dict)
