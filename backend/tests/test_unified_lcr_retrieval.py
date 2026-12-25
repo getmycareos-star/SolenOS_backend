@@ -1,5 +1,6 @@
 """PostgreSQL integration tests for unified Companion retrieval scope."""
 import hashlib
+from contextlib import nullcontext
 import json
 import os
 import uuid
@@ -233,6 +234,9 @@ def test_unified_retrieval_withholds_source_lineage_under_correction_review(monk
             ]
 
     class _ReviewDb:
+        def begin_nested(self):
+            return nullcontext()
+
         def query(self, *args):
             return _ReviewQuery()
 
