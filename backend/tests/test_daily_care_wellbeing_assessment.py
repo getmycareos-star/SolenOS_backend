@@ -129,8 +129,8 @@ def test_daily_care_lcr_envelope_marks_missing_metadata_unavailable_and_partial(
     })
 
     assert context["schema_status"] == "unavailable"
-    assert context["retrieval_scan_complete"] is True
-    assert context["retrieval_projection_complete"] is True
+    assert context["retrieval_scan_complete"] is False
+    assert context["retrieval_projection_complete"] is False
     assert "lcr_context_metadata" in context["missing_required_sources"]
     assert sources["events"]["items"] == [{"id": "event-1"}]
     assert sources["appointments"]["items"] == []
