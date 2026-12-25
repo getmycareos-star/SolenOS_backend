@@ -1,8 +1,8 @@
 """Conservative source-lineage projection for evidence-grounded assessments.
 
-Only explicit provenance links create shared-source groups. Text similarity and
-matching source text are deliberately excluded: they are duplicate candidates,
-not proof of common origin.
+Shared-source groups come from explicit provenance links or identical uploaded
+document bytes (same-person SHA-256). Extracted-text similarity and matching
+source text are deliberately excluded: they are not proof of common origin.
 """
 from __future__ import annotations
 
@@ -635,7 +635,8 @@ def summarize_evidence_lineage(
         "evidence_ids_considered": selected,
         "groups": groups,
         "interpretation_limit": (
-            "Only explicit parent/source references and persisted reviewed relationships are used. "
-            "Text similarity does not prove copying, common origin, or independence."
+            "Only explicit parent/source references, persisted reviewed relationships, and exact "
+            "same-person uploaded-document SHA-256 matches are used. Extracted-text similarity "
+            "does not prove copying, common origin, or independence."
         ),
     }
