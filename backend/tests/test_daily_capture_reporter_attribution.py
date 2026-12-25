@@ -136,8 +136,7 @@ def _postgres_url():
 
     value = (
         os.environ.get("SOLENOS_BENCHMARK_DATABASE_URL")
-        or os.environ.get("TEST_POSTGRES_URL")
-        or os.environ.get("DATABASE_URL", "")
+        or os.environ.get("TEST_POSTGRES_URL", "")
     )
     if value.startswith("postgresql+psycopg://"):
         value = value.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
