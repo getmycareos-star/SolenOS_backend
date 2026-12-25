@@ -19,7 +19,7 @@ from app.core.change_enums import (
 )
 from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, EvidenceObservation
+from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, EvidenceObservation, CareDeltaRun
 from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
@@ -1294,6 +1294,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
     baseline_id = f"baseline-impact-baseline-{suffix}"
     fact_id = f"baseline-impact-fact-{suffix}"
     observation_id = f"baseline-impact-observation-{suffix}"
+    delta_run_id = f"baseline-impact-delta-run-{suffix}"
     change_id = f"baseline-impact-change-{suffix}"
     pattern_id = f"baseline-impact-pattern-{suffix}"
     situation_id = f"baseline-impact-situation-{suffix}"
@@ -1333,6 +1334,13 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 source_span_start=0, source_span_end=49,
                 extraction_method="structured_daily_capture",
                 extraction_version="baseline-impact-test.v1",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.add(CareDeltaRun(
+                id=delta_run_id, person_id=person_id,
+                source="baseline-impact-test", event_date=now,
+                source_event_id=event_id, evidence_ids=[evidence_id],
+                delta_json="{}", model_name="deterministic-test",
                 created_by_caregiver_id=caregiver_id,
             ))
             db.execute(text("""
@@ -1401,6 +1409,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 for item in impact["impacted_records"]
             }
             assert ("evidence_observation", observation_id) in impacted
+            assert ("care_delta_run", delta_run_id) in impacted
             assert ("baseline", baseline_id) in impacted
             assert ("change", change_id) in impacted
             assert ("pattern", pattern_id) in impacted
@@ -1410,7 +1419,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 db, person_id=person_id, impact=impact,
             )
             assert endpoint_validation["complete"] is True
-            assert endpoint_validation["verified_impacted_count"] == 5
+            assert endpoint_validation["verified_impacted_count"] == 6
 
             evidence_impact = execution.build_typed_record_dependency_impact(
                 edges, "evidence", evidence_id,
@@ -1422,6 +1431,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             assert ("care_fact", fact_id) in evidence_impacted
             assert ("care_event", event_id) in evidence_impacted
             assert ("evidence_observation", observation_id) in evidence_impacted
+            assert ("care_delta_run", delta_run_id) in evidence_impacted
             assert ("baseline", baseline_id) in evidence_impacted
             assert ("change", change_id) in evidence_impacted
             assert ("pattern", pattern_id) in evidence_impacted
@@ -1458,6 +1468,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             db.execute(text("DELETE FROM care_facts WHERE id = :fact_id"), {"fact_id": fact_id})
             db.query(Baseline).filter(Baseline.id == baseline_id).delete(synchronize_session=False)
             db.query(EvidenceObservation).filter(EvidenceObservation.id == observation_id).delete(synchronize_session=False)
+            db.query(CareDeltaRun).filter(CareDeltaRun.id == delta_run_id).delete(synchronize_session=False)
             db.query(CareEvent).filter(CareEvent.id == event_id).delete(synchronize_session=False)
             db.query(Evidence).filter(Evidence.id == evidence_id).delete(synchronize_session=False)
             db.query(Caregiver).filter(Caregiver.id == caregiver_id).delete(synchronize_session=False)
