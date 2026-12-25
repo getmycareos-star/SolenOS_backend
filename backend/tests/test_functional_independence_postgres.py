@@ -35,7 +35,7 @@ def _postgres_url() -> str:
 
 
 
-def test_postgres_pending_source_lineage_review_blocks_dependent_assertions():
+def test_postgres_pending_source_lineage_review_blocks_assertions_and_functional_observations():
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     suffix = uuid.uuid4().hex
