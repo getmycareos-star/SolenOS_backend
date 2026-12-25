@@ -2783,7 +2783,8 @@
         "backend/live_tests/test_daily_care_prompt_budget.py::test_daily_care_prompt_preserves_correction_withheld_source_metadata",
         "backend/tests/test_handoff_drafts.py::test_handoff_source_dependency_gate_map_matches_declared_graph_targets",
         "backend/tests/test_care_continuity_execution.py::test_care_dependency_review_state_distinguishes_pending_clear_and_unavailable",
-        "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_dependent_assertions"
+        "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_dependent_assertions",
+        "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_functional_observation_history"
       ],
       "failure_mode_coverage": {
         "transitive_appointment_handoff_or_workspace_dependency_omitted": [
@@ -2819,7 +2820,8 @@
           "backend/live_tests/test_daily_care_prompt_budget.py::test_daily_care_prompt_preserves_correction_withheld_source_metadata",
           "backend/tests/test_handoff_drafts.py::test_handoff_source_dependency_gate_map_matches_declared_graph_targets",
           "backend/tests/test_care_continuity_execution.py::test_care_dependency_review_state_distinguishes_pending_clear_and_unavailable",
-          "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_dependent_assertions"
+          "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_dependent_assertions",
+          "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_functional_observation_history"
         ]
       },
       "uncovered_failure_modes": [],
