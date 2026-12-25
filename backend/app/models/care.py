@@ -1,5 +1,6 @@
 from sqlalchemy import Column, String, DateTime, Date, Boolean, Text, ForeignKey, Float, Integer, JSON, UniqueConstraint, event, inspect as sa_inspect
 from sqlalchemy.sql import func
+from sqlalchemy.orm import Session
 import hashlib
 import uuid
 from app.core.database import Base
@@ -193,4 +194,29 @@ class Correction(Base):
     processed_at = Column(DateTime(timezone=True), nullable=True)
     processing_started_at = Column(DateTime(timezone=True), nullable=True, index=True)
     next_retry_at = Column(DateTime(timezone=True), nullable=True, index=True)
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+@event.listens_for(Session, "before_flush")
+def _protect_correction_source_payload(session, flush_context, instances):
+    """Keep the submitted correction and its attribution immutable during retries."""
+    immutable_fields = (
+        "id", "person_id", "target_type", "target_id", "original_text",
+        "corrected_text", "reason", "caregiver_id", "idempotency_key",
+        "request_sha256", "created_at",
+    )
+    for correction in session.dirty:
+        if not isinstance(correction, Correction):
+            continue
+        state = sa_inspect(correction)
+        changed = [
+            field for field in immutable_fields
+            if state.attrs[field].history.has_changes()
+        ]
+        if changed:
+            raise ValueError(
+                "Correction source payload and attribution are immutable; "
+                "append a new correction instead. Changed fields: "
+                + ", ".join(changed)
+            )
