@@ -838,11 +838,15 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         else {}
     )
     dependency_gated_lcr_sources = {
-        "events", "evidence", "evidence_reviews", "evidence_observations",
-        "facts", "appointments", "assertions", "document_extractions",
-        "open_loop_records", "open_loop_intelligence", "open_questions",
-        "contradictions", "claim_assessments", "evidence_freshness_assessments",
-        "evidence_completeness_assessments",
+        "events", "evidence", "document_extractions", "evidence_observations",
+        "evidence_reviews", "appointments", "assertions", "appointment_workspaces",
+        "decisions", "decision_outcomes", "action_outcomes", "claim_assessments",
+        "significance_assessments", "open_loop_records", "open_loop_intelligence",
+        "handoffs", "timeline", "daily_intelligence", "baselines",
+        "appointment_workspace_revisions", "change_analyses",
+        "evidence_freshness_assessments", "evidence_completeness_assessments",
+        "contradictions", "uncertainty_assessments", "information_gaps",
+        "open_questions", "facts",
     }
 
     def current_lcr_source_ids(source_name: str) -> set[str]:
@@ -883,13 +887,15 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     )
     decision_source = lcr_sources.get("decisions", {}) if isinstance(lcr_sources.get("decisions"), dict) else {}
     outcome_source = lcr_sources.get("decision_outcomes", {}) if isinstance(lcr_sources.get("decision_outcomes"), dict) else {}
+    current_decision_ids = current_lcr_source_ids("decisions")
+    current_decision_outcome_ids = current_lcr_source_ids("decision_outcomes")
     prior_decisions = [
         item for item in (decision_source.get("items") or [])
-        if isinstance(item, dict)
+        if isinstance(item, dict) and str(item.get("id") or "") in current_decision_ids
     ]
     decision_outcomes = [
         item for item in (outcome_source.get("items") or [])
-        if isinstance(item, dict)
+        if isinstance(item, dict) and str(item.get("id") or "") in current_decision_outcome_ids
     ]
 
     fact_has_more = None
