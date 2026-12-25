@@ -752,6 +752,24 @@ def test_negated_conflicting_source_is_not_used_to_support_positive_claim():
     assert claim["source_references"][0]["person_scope_status"] == "matched"
 
 
+def test_document_author_and_source_label_are_not_reporter_identity():
+    provenance = build_claim_provenance(
+        "The discharge summary records a fall near the bed.",
+        [{
+            "record_type": "care_evidence",
+            "record_id": "document-source",
+            "source_text": "The discharge summary records a fall near the bed.",
+            "record_status": "uploaded",
+            "original_author": "Hospital discharge summary author",
+            "source_label": "Discharge summary",
+            "person_id": "person-1",
+        }],
+        expected_person_id="person-1",
+    )
+    reference = provenance["claims"][0]["source_references"][0]
+    assert reference["reported_by"] is None
+
+
 def test_reported_source_is_not_promoted_to_verified_by_claim_provenance():
     provenance = build_claim_provenance(
         "Caregiver reported that Mum felt dizzy.",
