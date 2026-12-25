@@ -48,10 +48,19 @@ def build_evidence_lineage(
             parent[second] = first
 
     shared_ids: set[str] = set()
+    binary_upload_groups: dict[str, list[str]] = {}
     for row in rows:
         evidence_id = str(getattr(row, "id", "") or "")
         if not evidence_id:
             continue
+        upload_sha256 = str(getattr(row, "upload_sha256", "") or "").strip().lower()
+        if (
+            upload_sha256
+            and str(getattr(row, "type", "") or "").casefold() == "document"
+            and len(upload_sha256) == 64
+            and all(char in "0123456789abcdef" for char in upload_sha256)
+        ):
+            binary_upload_groups.setdefault(upload_sha256, []).append(evidence_id)
         parent_id = str(getattr(row, "parent_evidence_id", "") or "").strip()
         if parent_id:
             # Join to the real parent node when available. Retain an explicit
@@ -75,6 +84,15 @@ def build_evidence_lineage(
         transfer_reference = " ".join(str(getattr(row, "transfer_reference", "") or "").split()).casefold()
         if transfer_source and transfer_reference:
             union(evidence_id, "transfer-ref:" + transfer_source + ":" + transfer_reference)
+            if evidence_id in selected:
+                shared_ids.add(evidence_id)
+
+    for evidence_ids in binary_upload_groups.values():
+        if len(evidence_ids) < 2:
+            continue
+        first = min(evidence_ids)
+        for evidence_id in evidence_ids:
+            union(first, evidence_id)
             if evidence_id in selected:
                 shared_ids.add(evidence_id)
 
@@ -305,7 +323,7 @@ def load_evidence_lineage_scope(
         return {"evidence_rows": [], "relationships": [], "has_more": False, "truncated": False}
     metadata = MetaData()
     metadata.reflect(bind=bind, only=[
-        name for name in ("evidence", "evidence_source_relationships")
+        name for name in ("evidence", "evidence_source_relationships", "evidence_uploads")
         if name in available_tables
     ])
     evidence = metadata.tables["evidence"]
@@ -315,7 +333,7 @@ def load_evidence_lineage_scope(
 
     evidence_fields = [
         name for name in (
-            "id", "person_id", "parent_evidence_id", "original_source_reference",
+            "id", "person_id", "type", "parent_evidence_id", "original_source_reference",
             "source_text_sha256", "transfer_source", "transfer_reference",
         )
         if name in evidence.c
@@ -486,6 +504,61 @@ def load_evidence_lineage_scope(
                 + ":" + str(row.get("relationship_type"))
             ))
             relationships_by_id[key] = SimpleNamespace(**row)
+
+    # Discover siblings that are byte-identical uploaded documents. This is
+    # stronger than matching extracted text and remains scoped to one person.
+    uploads = metadata.tables.get("evidence_uploads")
+    if uploads is not None and {"evidence_id", "sha256"}.issubset(uploads.c.keys()) and "type" in evidence.c:
+        discovered_ids = sorted(evidence_by_id)
+        upload_hashes: dict[str, str] = {}
+        if discovered_ids:
+            upload_rows = db.execute(
+                select(uploads.c.evidence_id, uploads.c.sha256).where(
+                    uploads.c.evidence_id.in_(discovered_ids)
+                )
+            ).all()
+            upload_hashes = {
+                str(row.evidence_id): str(row.sha256).strip().lower()
+                for row in upload_rows if row.sha256
+            }
+        for evidence_id, row in evidence_by_id.items():
+            if evidence_id in upload_hashes:
+                setattr(row, "upload_sha256", upload_hashes[evidence_id])
+        document_hashes = sorted({
+            upload_hashes[evidence_id]
+            for evidence_id, row in evidence_by_id.items()
+            if str(getattr(row, "type", "") or "").casefold() == "document"
+            and evidence_id in upload_hashes
+        })
+        if document_hashes:
+            available = node_limit - len(evidence_by_id)
+            if available <= 0:
+                has_more = True
+                truncated = True
+            else:
+                sibling_statement = (
+                    select(
+                        *(evidence.c[name] for name in evidence_fields),
+                        uploads.c.sha256.label("upload_sha256"),
+                    )
+                    .select_from(evidence.join(uploads, evidence.c.id == uploads.c.evidence_id))
+                    .where(
+                        evidence.c.person_id == str(person_id),
+                        evidence.c.type == "document",
+                        uploads.c.sha256.in_(document_hashes),
+                    )
+                    .order_by(evidence.c.id.asc())
+                    .limit(available + 1)
+                )
+                sibling_rows = [dict(row) for row in db.execute(sibling_statement).mappings().all()]
+                if len(sibling_rows) > available:
+                    has_more = True
+                    truncated = True
+                    sibling_rows = sibling_rows[:available]
+                for row in sibling_rows:
+                    evidence_id = str(row.get("id") or "")
+                    if evidence_id and evidence_id not in evidence_by_id:
+                        evidence_by_id[evidence_id] = SimpleNamespace(**row)
 
     return {
         "evidence_rows": list(evidence_by_id.values()),
