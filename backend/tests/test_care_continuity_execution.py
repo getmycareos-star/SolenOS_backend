@@ -13,6 +13,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
 from app.models.change import Baseline, Change
+from app.core.change_enums import BaselineType, BaselineConfidence
 from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency
@@ -1266,6 +1267,91 @@ def test_postgres_execution_receipt_is_persisted_and_concurrent_retries_are_idem
             db.execute(delete(Evidence.__table__).where(Evidence.id == evidence_id))
             db.execute(delete(Caregiver.__table__).where(Caregiver.id == caregiver_id))
             db.execute(delete(Person.__table__).where(Person.id == person_id))
+            db.commit()
+        engine.dispose()
+
+
+def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_source():
+    database_url = os.getenv("DATABASE_URL")
+    database_name = urlparse(database_url).path.rsplit("/", 1)[-1].lower() if database_url else ""
+    if not database_url or not any(token in database_name for token in ("test", "benchmark")):
+        pytest.skip("requires a disposable PostgreSQL test database")
+
+    engine = create_engine(database_url, pool_pre_ping=True)
+    inspector = inspect(engine)
+    if not inspector.has_table("persons") or not inspector.has_table("baselines"):
+        engine.dispose()
+        pytest.skip("requires the migrated PostgreSQL care and baseline schema")
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id = f"baseline-impact-person-{suffix}"
+    caregiver_id = f"baseline-impact-caregiver-{suffix}"
+    evidence_id = f"baseline-impact-evidence-{suffix}"
+    event_id = f"baseline-impact-event-{suffix}"
+    baseline_id = f"baseline-impact-baseline-{suffix}"
+    now = datetime.now(timezone.utc)
+
+    try:
+        with Session() as db:
+            db.add(Person(id=person_id, name="Baseline dependency test person"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Baseline dependency test caregiver",
+                relationship="family", person_id=person_id,
+                timezone="UTC", timezone_configured=False,
+            ))
+            db.add(Evidence(
+                id=evidence_id, person_id=person_id, type="text",
+                source_text="Caregiver recorded an observed mobility baseline.",
+                uploaded_by_caregiver_id=caregiver_id,
+                evidence_status="active", source_type="caregiver_report",
+            ))
+            db.add(CareEvent(
+                id=event_id, person_id=person_id,
+                event_type="daily_care_observation", status="recorded",
+                occurred_at=now, title="Mobility observation",
+                description="Caregiver recorded an observed mobility baseline.",
+                evidence_ids=[evidence_id],
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.add(Baseline(
+                id=baseline_id, person_id=person_id,
+                subject_type="activity", subject_id="mobility",
+                baseline_type=BaselineType.PERSONAL_HISTORICAL,
+                window_start=now - timedelta(days=30), window_end=now,
+                event_count=1, confidence=BaselineConfidence.MODERATE,
+                is_stable=False, coverage_status="partial",
+                history_completeness="partial", analysis_version="baseline-impact-test.v1",
+                evidence_ids=[evidence_id],
+            ))
+            db.commit()
+
+        with Session() as db:
+            edges, truncated = execution._load_correction_dependency_edges(
+                db, person_id=person_id,
+            )
+            assert truncated is False
+            impact = execution.build_typed_record_dependency_impact(
+                edges, "care_event", event_id,
+            )
+            impacted = {
+                (item["record_type"], item["record_id"])
+                for item in impact["impacted_records"]
+            }
+            assert ("baseline", baseline_id) in impacted
+            assert impact["impact_complete"] is True
+            endpoint_validation = execution._validate_typed_dependency_impact_endpoints(
+                db, person_id=person_id, impact=impact,
+            )
+            assert endpoint_validation["complete"] is True
+            assert endpoint_validation["verified_impacted_count"] == 1
+    finally:
+        with Session() as db:
+            db.query(Baseline).filter(Baseline.id == baseline_id).delete(synchronize_session=False)
+            db.query(CareEvent).filter(CareEvent.id == event_id).delete(synchronize_session=False)
+            db.query(Evidence).filter(Evidence.id == evidence_id).delete(synchronize_session=False)
+            db.query(Caregiver).filter(Caregiver.id == caregiver_id).delete(synchronize_session=False)
+            db.query(Person).filter(Person.id == person_id).delete(synchronize_session=False)
             db.commit()
         engine.dispose()
 
