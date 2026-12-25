@@ -609,6 +609,20 @@ def test_postgres_real_care_event_correction_recovery_preserves_one_append_only_
             assert receipt.processing_status == "completed"
             assert receipt.processing_attempts == 1
 
+        # The ORM boundary must reject the same mutation before SQL is sent.
+        # This is distinct from the PostgreSQL trigger check below: both paths
+        # are required because ordinary application writes use SQLAlchemy while
+        # bulk SQL / alternate writers bypass mapper events.
+        with Session() as db:
+            persisted = db.query(Correction).filter(
+                Correction.id == correction_id,
+                Correction.person_id == person_id,
+            ).one()
+            persisted.corrected_text = "Attempted ORM rewrite"
+            with pytest.raises(ValueError, match="Correction source payload and attribution are immutable"):
+                db.flush()
+            db.rollback()
+
         # The retry worker may update processing metadata, but it must never
         # rewrite the caregiver's original wording, target or attribution.
         with Session() as db:
