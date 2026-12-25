@@ -97,6 +97,8 @@ def build_evidence_lineage(
                 shared_ids.add(evidence_id)
 
     independence: dict[str, str] = {}
+    independently_reviewed: set[str] = set()
+    shared_origin_reviewed: set[str] = set()
     for relationship in relationships:
         left = str(getattr(relationship, "source_evidence_id", "") or "").strip()
         right = str(getattr(relationship, "related_evidence_id", "") or "").strip()
@@ -107,7 +109,7 @@ def build_evidence_lineage(
         if status in INDEPENDENT_STATUSES:
             for evidence_id in (left, right):
                 if evidence_id in selected:
-                    independence[evidence_id] = "independent"
+                    independently_reviewed.add(evidence_id)
             continue
 
         # Only explicit provenance/dependency relationships or an explicit
@@ -121,7 +123,7 @@ def build_evidence_lineage(
             union(left, right)
             for evidence_id in (left, right):
                 if evidence_id in selected:
-                    independence[evidence_id] = "shared_origin"
+                    shared_origin_reviewed.add(evidence_id)
                     shared_ids.add(evidence_id)
             origin_group = str(getattr(relationship, "origin_group_key", "") or "").strip()
             if origin_group:
@@ -132,6 +134,14 @@ def build_evidence_lineage(
             for evidence_id in (left, right):
                 if evidence_id in selected:
                     independence.setdefault(evidence_id, "independence_not_assessed")
+
+    for evidence_id in independently_reviewed | shared_origin_reviewed:
+        if evidence_id in independently_reviewed and evidence_id in shared_origin_reviewed:
+            independence[evidence_id] = "independence_conflict"
+        elif evidence_id in shared_origin_reviewed:
+            independence[evidence_id] = "shared_origin"
+        else:
+            independence[evidence_id] = "independent"
 
     groups: dict[str, list[str]] = {}
     for evidence_id in selected:
