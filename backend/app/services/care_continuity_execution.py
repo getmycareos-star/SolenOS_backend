@@ -736,11 +736,11 @@ def _load_correction_dependency_edges(
         for value in (event.evidence_ids or []):
             if isinstance(value, str) and value.strip():
                 event_ids_by_evidence.setdefault(value.strip(), set()).add(str(event.id))
-    observation_ids_by_evidence: dict[str, set[str]] = {}
+    observations_by_evidence: dict[str, list[Any]] = {}
     for observation in observation_rows[:bounded_limit]:
         evidence_id = str(observation.evidence_id or "").strip()
         if evidence_id:
-            observation_ids_by_evidence.setdefault(evidence_id, set()).add(str(observation.id))
+            observations_by_evidence.setdefault(evidence_id, []).append(observation)
         if observation.supersedes_observation_id:
             edges.append(SimpleNamespace(
                 id=f"observation-supersedes:{observation.id}:{observation.supersedes_observation_id}",
@@ -769,12 +769,23 @@ def _load_correction_dependency_edges(
                 target_type="evidence", target_id=evidence_id,
             ))
         for evidence_id in sorted(baseline_evidence_ids):
-            for observation_id in sorted(observation_ids_by_evidence.get(evidence_id, set())):
+            baseline_subject = str(baseline.subject_id or "").strip().casefold()
+            for observation in observations_by_evidence.get(evidence_id, []):
+                observation_attribute = str(observation.attribute or "").strip().casefold()
+                # Evidence can contain several unrelated observations. Only
+                # connect a baseline to an observation when the structured
+                # attribute explicitly matches the baseline subject key.
+                if not baseline_subject or not (
+                    observation_attribute == baseline_subject
+                    or observation_attribute.startswith(baseline_subject + ".")
+                    or observation_attribute.startswith(baseline_subject + "_")
+                ):
+                    continue
                 edges.append(SimpleNamespace(
-                    id=f"baseline-observation:{baseline.id}:{observation_id}",
+                    id=f"baseline-observation:{baseline.id}:{observation.id}",
                     source_type="baseline", source_id=str(baseline.id),
                     relationship_type="derived_from",
-                    target_type="evidence_observation", target_id=observation_id,
+                    target_type="evidence_observation", target_id=str(observation.id),
                 ))
         # Baselines persist evidence IDs rather than event IDs. Resolve only
         # explicit shared evidence references, using an inverted index so graph
