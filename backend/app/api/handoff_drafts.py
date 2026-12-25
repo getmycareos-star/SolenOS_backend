@@ -2696,6 +2696,24 @@ def _handoff_source_attribution(item: dict) -> dict | None:
     }
 
 
+def _handoff_fallback_event_section(item: dict) -> str:
+    """Separate superseded/uncertain event wording from current observations."""
+    status = str(item.get("information_status") or "").casefold()
+    if (
+        item.get("source_table") == "care_events"
+        and (
+            bool(item.get("stale_warning"))
+            or item.get("correction_lineage_status") != "checked"
+            or status in {
+                "historical_event", "event_correction_pending",
+                "event_currentness_unknown", "unprocessed_capture",
+            }
+        )
+    ):
+        return "Relevant historical context"
+    return "Recent observations"
+
+
 def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
     """Produce a clearly labelled extractive draft when Qwen is unavailable.
 
@@ -2827,7 +2845,7 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
         elif item["source_table"] == "actions":
             section = "Care actions and outcomes"
         elif item["source_table"] == "care_events" or item["source_type"] == "daily_care_observation":
-            section = "Recent observations"
+            section = _handoff_fallback_event_section(item)
         elif item["source_type"] == "care_conflict":
             section = "Conflicting care information"
         else:
