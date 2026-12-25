@@ -2129,6 +2129,8 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         appointment_context_code = "occurred"
     elif appointment_need_items or appointment_related_open_loops:
         appointment_context_code = "follow_up_needed"
+    elif isinstance(appointment_dependency_review, dict) and appointment_dependency_review.get("status") == "review_required":
+        appointment_context_code = "appointment_needs_review"
     elif context_retrieval_failed:
         appointment_context_code = "retrieval_failed"
     elif appointment_items:
@@ -2140,7 +2142,9 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
 
     appointment_context_status = {
         "code": appointment_context_code,
-        "has_appointment_information": bool(appointment_items or appointment_need_items or appointment_related_open_loops or appointment_recorded_events),
+        "has_appointment_information": bool(appointment_items or appointment_need_items or appointment_related_open_loops or appointment_recorded_events or (isinstance(appointment_dependency_review, dict) and appointment_dependency_review.get("withheld_record_count", 0))),
+        "dependency_review_required": isinstance(appointment_dependency_review, dict) and appointment_dependency_review.get("status") == "review_required",
+        "withheld_appointment_count": int(appointment_dependency_review.get("withheld_record_count", 0) or 0) if isinstance(appointment_dependency_review, dict) else 0,
         "date_known": (
             None if next_appointment_row is None
             else next_appointment_row.scheduled_at is not None
@@ -2163,11 +2167,25 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             {
                 "source_type": name,
                 "status": source.get("status"),
+                "dependency_review_status": (
+                    source.get("dependency_review", {}).get("status")
+                    if isinstance(source.get("dependency_review"), dict) else None
+                ),
+                "withheld_record_count": (
+                    source.get("dependency_review", {}).get("withheld_record_count")
+                    if isinstance(source.get("dependency_review"), dict) else None
+                ),
                 "interpretation_limit": source.get("interpretation_limit"),
             }
             for name, source in living_care_record_context.get("sources", {}).items()
             if isinstance(source, dict)
-            and source.get("status") in {"failed", "partial", "unsearchable"}
+            and (
+                source.get("status") in {"failed", "partial", "unsearchable", "unavailable_dependency_review"}
+                or (
+                    isinstance(source.get("dependency_review"), dict)
+                    and source.get("dependency_review", {}).get("status") == "review_required"
+                )
+            )
             and source.get("interpretation_limit")
         ][:20],
         "missing_required_sources": living_care_record_context.get("missing_required_sources", []),
@@ -2239,10 +2257,17 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             # absent; failed means the query itself could not be completed.
             "care_facts": (
                 "failed" if fact_rows is None
+                else "review_required" if not facts and isinstance(lcr_sources.get("facts"), dict)
+                and lcr_sources.get("facts", {}).get("dependency_review", {}).get("status") == "review_required"
                 else "available" if facts else "empty"
             ),
             "care_events": "available" if event_items else "empty",
-            "appointments": "available" if appointment_items else "empty",
+            "appointments": (
+                "review_required"
+                if not appointment_items and isinstance(appointment_dependency_review, dict)
+                and appointment_dependency_review.get("status") == "review_required"
+                else "available" if appointment_items else "empty"
+            ),
             "open_loops": open_loop_source_status,
             "decisions": decision_source.get("status", "unavailable"),
             "decision_outcomes": outcome_source.get("status", "unavailable"),
