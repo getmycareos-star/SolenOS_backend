@@ -161,6 +161,33 @@ def test_companion_cide_context_returns_only_current_person_scoped_decisions_and
     assert {item["status"] for item in walking["outcomes"]} == {"completed", "improved"}
     assert all("other-person" not in str(item) for item in context["decisions"])
     assert all(item["title"] != "stale-decision" for item in context["decisions"])
+
+    # An incomplete correction graph creates a person-wide barrier. Even
+    # decisions with no individual reassessment row must not remain current.
+    with Session(engine) as db:
+        db.execute(insert(reassessments), [{
+            "id": "person-wide-barrier",
+            "person_id": "person-a",
+            "correction_id": "correction-incomplete",
+            "changed_record_type": "care_event",
+            "changed_record_id": "event-incomplete",
+            "dependent_type": "__all_consumers__",
+            "dependent_id": "*",
+            "consumer_kind": "person_wide_barrier",
+            "dependency_path": [],
+            "prerequisite_revision_vector": [],
+            "outcome_status": "review_required",
+            "supersedes_id": None,
+            "reason_code": "dependency_graph_incomplete",
+            "created_by_caregiver_id": "caregiver-a",
+            "created_at": datetime(2026, 12, 7, tzinfo=timezone.utc),
+        }])
+        db.commit()
+        barrier_context = load_current_cide_decision_context(db, "person-a")
+    assert barrier_context["status"] == "dependency_review_required"
+    assert barrier_context["person_wide_dependency_barrier"] is True
+    assert barrier_context["decisions"] == []
+    assert barrier_context["review_required_decision_count"] >= 1
     engine.dispose()
 
 
