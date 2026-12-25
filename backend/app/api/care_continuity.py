@@ -4731,6 +4731,14 @@ def current_care_projection(
         ),
         "evidence_authorization_status": evidence_authorization_status,
         "evidence_lineage_status": context.get("evidence_lineage", {}).get("status", "not_assessed"),
+        "evidence_lineage": {
+            "status": context.get("evidence_lineage", {}).get("status", "not_assessed"),
+            "review_required": context.get("evidence_lineage", {}).get("review_required", False),
+            "scope_truncated": context.get("evidence_lineage", {}).get("scope_truncated", False),
+            "groups": (context.get("evidence_lineage", {}).get("groups") or [])[:8],
+            "duplicate_candidates": (context.get("evidence_lineage", {}).get("duplicate_candidates") or [])[:6],
+            "interpretation_limit": context.get("evidence_lineage", {}).get("interpretation_limit"),
+        },
         "non_current_claims": non_current_claims,
         "claim_currentness_status": (
             "blocked_or_unknown_claims_withheld"
