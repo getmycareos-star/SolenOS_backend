@@ -2136,6 +2136,8 @@ def build_lcr_context(
             "assertions": "care_assertion",
             "appointment_workspaces": "appointment_workspace_record",
             "decisions": "care_decision",
+            "decision_outcomes": "decision_outcome",
+            "action_outcomes": "care_action_outcome",
             "claim_assessments": "evidence_claim_assessment",
             "decision_outcomes": "decision_outcome",
             "action_outcomes": "care_action_outcome",
