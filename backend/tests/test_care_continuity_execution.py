@@ -12,6 +12,7 @@ from sqlalchemy import create_engine, delete, insert, inspect
 from sqlalchemy.orm import sessionmaker
 
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
+from app.models.change import Baseline, Change
 from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency
@@ -2145,6 +2146,15 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         evidence_ids=["evidence-b"],
         recorded_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
     )
+    baseline = SimpleNamespace(
+        id="baseline-dependent", evidence_ids=["evidence-b"],
+        created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    )
+    change = SimpleNamespace(
+        id="change-dependent", baseline_id="baseline-dependent",
+        subject_type="care_event", subject_id="event-root", evidence_ids=[],
+        created_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+    )
     claim_dependency = SimpleNamespace(
         id="claim-dependency-1",
         claim_id="assertion-dependent",
@@ -2217,6 +2227,8 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
         EvidenceClaimDependency: [claim_dependency],
         EvidenceClaimAssessment: [assessment],
         CareEvent: [event],
+        Baseline: [baseline],
+        Change: [change],
         AppointmentWorkspaceRevision: [workspace_revision],
         OpenLoopRecord: [follow_up_loop],
     })
@@ -2252,6 +2264,18 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
     assert (
         "care_event", "event-root", "uses_as_evidence",
         "evidence", "evidence-b",
+    ) in pairs
+    assert (
+        "baseline", "baseline-dependent", "uses_as_evidence",
+        "evidence", "evidence-b",
+    ) in pairs
+    assert (
+        "baseline", "baseline-dependent", "derived_from",
+        "care_event", "event-root",
+    ) in pairs
+    assert (
+        "change", "change-dependent", "derived_from",
+        "baseline", "baseline-dependent",
     ) in pairs
     assert (
         "appointment_workspace_revision", "workspace-revision-dependent", "derived_from",
@@ -2311,6 +2335,8 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
     assert ("appointment_workspace_record", "workspace-record-dependent") in impacted_pairs
     assert ("appointment_workspace_revision", "workspace-revision-dependent") in impacted_pairs
     assert ("open_loop_record", "follow-up-loop-dependent") in impacted_pairs
+    assert ("baseline", "baseline-dependent") in impacted_pairs
+    assert ("change", "change-dependent") in impacted_pairs
     assert impact["impact_complete"] is True
 
     nested_evidence_impact = execution.build_typed_record_dependency_impact(
@@ -2323,6 +2349,8 @@ def test_correction_dependency_loader_builds_only_explicit_assertion_assessment_
     assert ("appointment_workspace_record", "workspace-record-dependent") in nested_impacted_pairs
     assert ("appointment_workspace_revision", "workspace-revision-dependent") in nested_impacted_pairs
     assert ("open_loop_record", "follow-up-loop-dependent") in nested_impacted_pairs
+    assert ("baseline", "baseline-dependent") in nested_impacted_pairs
+    assert ("change", "change-dependent") in nested_impacted_pairs
     assert nested_evidence_impact["impact_complete"] is True
 
     historical_evidence_impact = execution.build_typed_record_dependency_impact(
