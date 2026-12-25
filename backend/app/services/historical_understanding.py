@@ -1333,6 +1333,17 @@ def _build_longitudinal_attribute_assessments(
             observed_state = "single_reported_difference"
             persistence = "not_established_from_one_different_event_day"
 
+        lineage_statuses = {
+            str(link.get("independence_status") or "").casefold()
+            for item in items
+            for link in (item.get("source_lineage") or [])
+            if isinstance(link, dict)
+        }
+        source_independence_status = (
+            "shared_origin_detected" if "shared_origin" in lineage_statuses
+            else "lineage_unavailable" if "lineage_unavailable" in lineage_statuses
+            else "not_assessed"
+        )
         total_days = (last_day - first_day).days + 1
         window_count = max(1, (total_days + window_days - 1) // window_days)
         window_items_by_index: dict[int, list[dict[str, Any]]] = defaultdict(list)
@@ -1405,7 +1416,10 @@ def _build_longitudinal_attribute_assessments(
             "distinct_reporter_count": len({
                 item["reporter_key"] for item in items if item["reporter_key"]
             }),
-            "source_independence_status": "not_assessed",
+            "source_independence_status": source_independence_status,
+            "source_lineage_links_examined": sum(
+                len(item.get("source_lineage") or []) for item in items
+            ),
             "conflicting_event_days": [day.isoformat() for day in sorted(conflicting_days)],
             "window_count": len(windows),
             "windows_returned": min(len(windows), 12),
@@ -1418,6 +1432,13 @@ def _build_longitudinal_attribute_assessments(
                 "It describes recorded values and recording frequency only. A higher or lower record "
                 "count may reflect documentation frequency, not a change in the person's condition. "
                 "It does not establish independent corroboration, clinical improvement, deterioration, cause, or what happened between observations."
+                + (
+                    " Some linked records share a source lineage and must not be counted as independent confirmations."
+                    if source_independence_status == "shared_origin_detected" else
+                    " Source lineage could not be fully checked; independence is not established."
+                    if source_independence_status == "lineage_unavailable" else
+                    " Source independence was not established by this comparison."
+                )
                 + (
                     " Retrieval was incomplete, so persistence and absence conclusions are withheld."
                     if not history_complete else ""
