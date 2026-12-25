@@ -2148,6 +2148,8 @@ def build_lcr_context(
             "appointment_workspace_revisions": "appointment_workspace_revision",
             "change_analyses": "care_delta_run",
             "document_extractions": "document_extraction",
+            "evidence_freshness_assessments": "evidence_freshness_assessment",
+            "evidence_completeness_assessments": "evidence_completeness_assessment",
             "contradictions": "contradiction",
             "uncertainty_assessments": "uncertainty_assessment",
             "information_gaps": "information_gap",
