@@ -4617,3 +4617,13 @@ def test_appointment_workspace_without_dependency_check_is_not_promoted_to_curre
     )
     assert result["status"] == "unknown"
 
+
+
+
+def test_appointment_preparation_dependency_gate_covers_every_shared_lcr_source():
+    from app.api.appointment_workspace import APPOINTMENT_DEPENDENCY_GATED_LCR_SOURCES
+    from app.services.lcr_context import _LCR_SOURCE_DEPENDENCY_TYPES
+
+    assert set(_LCR_SOURCE_DEPENDENCY_TYPES).issubset(APPOINTMENT_DEPENDENCY_GATED_LCR_SOURCES)
+    assert {"decisions", "decision_outcomes"}.issubset(APPOINTMENT_DEPENDENCY_GATED_LCR_SOURCES)
+
