@@ -633,6 +633,38 @@ jobs:
                         AND NOT tgisinternal
                   """).first()
                   assert reassessment_trigger is not None, "care dependency reassessment append-only trigger missing"
+                  for mutation in ("UPDATE", "DELETE"):
+                      with engine.connect() as probe_connection:
+                          probe_transaction = probe_connection.begin()
+                          try:
+                              probe_connection.exec_driver_sql(
+                                  "CREATE TEMP TABLE reassessment_immutability_probe (id INTEGER PRIMARY KEY, value TEXT)"
+                              )
+                              probe_connection.exec_driver_sql("""
+                                  CREATE TRIGGER reassessment_immutability_probe_guard
+                                  BEFORE UPDATE OR DELETE ON reassessment_immutability_probe
+                                  FOR EACH ROW EXECUTE FUNCTION reject_care_dependency_reassessment_mutation()
+                              """)
+                              probe_connection.exec_driver_sql(
+                                  "INSERT INTO reassessment_immutability_probe (id, value) VALUES (1, 'original')"
+                              )
+                              try:
+                                  probe_connection.exec_driver_sql(
+                                      f"{mutation} reassessment_immutability_probe SET value = 'mutated' WHERE id = 1"
+                                      if mutation == "UPDATE"
+                                      else "DELETE FROM reassessment_immutability_probe WHERE id = 1"
+                                  )
+                              except Exception as mutation_error:
+                                  assert "append-only" in str(mutation_error), (
+                                      f"{mutation} was rejected for an unexpected reason: {mutation_error}"
+                                  )
+                              else:
+                                  raise AssertionError(
+                                      f"care dependency reassessment trigger allowed {mutation}"
+                                  )
+                          finally:
+                              probe_transaction.rollback()
+              print("PASS evidence review append-only trigger")
               print("PASS evidence review append-only trigger")
               print("PASS claim assessment append-only trigger")
               print("PASS claim dependency append-only trigger")
