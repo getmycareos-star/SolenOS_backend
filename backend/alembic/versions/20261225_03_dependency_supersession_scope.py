@@ -26,6 +26,8 @@ def upgrade() -> None:
         CREATE OR REPLACE FUNCTION {FUNCTION}()
         RETURNS trigger AS $$
         DECLARE
+            correction_person_id text;
+            actor_person_id text;
             prior_person_id text;
             prior_correction_id text;
             prior_dependent_type text;
@@ -35,6 +37,26 @@ def upgrade() -> None:
             prior_consumer_kind text;
             prior_outcome_status text;
         BEGIN
+            SELECT person_id INTO correction_person_id
+            FROM corrections
+            WHERE id = NEW.correction_id
+            FOR KEY SHARE;
+            IF NOT FOUND OR correction_person_id IS DISTINCT FROM NEW.person_id THEN
+                RAISE EXCEPTION
+                    'dependency reassessment correction must belong to the same person';
+            END IF;
+
+            IF NEW.created_by_caregiver_id IS NOT NULL THEN
+                SELECT person_id INTO actor_person_id
+                FROM caregivers
+                WHERE id = NEW.created_by_caregiver_id
+                FOR KEY SHARE;
+                IF NOT FOUND OR actor_person_id IS DISTINCT FROM NEW.person_id THEN
+                    RAISE EXCEPTION
+                        'dependency reassessment caregiver must belong to the same person';
+                END IF;
+            END IF;
+
             IF NEW.supersedes_id IS NULL THEN
                 IF NEW.outcome_status <> 'review_required' THEN
                     RAISE EXCEPTION
