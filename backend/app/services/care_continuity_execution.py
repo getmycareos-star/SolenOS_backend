@@ -591,13 +591,21 @@ def _load_correction_dependency_edges(
                 truncated = True
             if inspect(bind).has_table("decision_outcomes"):
                 outcome_table = Table("decision_outcomes", metadata, autoload_with=bind)
-                outcome_required = {"id", "person_id", "decision_id", "source_event_ids", "evidence_ids"}
+                outcome_required = {"id", "person_id", "decision_id", "evidence_ids"}
                 if outcome_required.issubset(outcome_table.c.keys()):
-                    outcome_rows = db.execute(select(
+                    outcome_columns = [
                         outcome_table.c.id,
                         outcome_table.c.decision_id,
-                        outcome_table.c.source_event_ids,
                         outcome_table.c.evidence_ids,
+                    ]
+                    # source_event_ids was added after the original decision
+                    # outcome schema. Its absence must not suppress the
+                    # decision/evidence dependency edges that older supported
+                    # schemas can still prove.
+                    if "source_event_ids" in outcome_table.c:
+                        outcome_columns.append(outcome_table.c.source_event_ids)
+                    outcome_rows = db.execute(select(
+                        *outcome_columns,
                     ).where(
                         outcome_table.c.person_id == person_id,
                     ).order_by(outcome_table.c.id.asc()).limit(bounded_limit + 1)).mappings().all()
