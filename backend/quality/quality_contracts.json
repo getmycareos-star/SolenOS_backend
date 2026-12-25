@@ -2749,14 +2749,19 @@
         "unknown_entity_type_or_missing_record_accepted",
         "cross_person_typed_relationship_included",
         "cycle_or_limit_reported_complete",
-        "assessment_timestamp_treated_as_reassessment_proof"
+        "assessment_timestamp_treated_as_reassessment_proof",
+        "correction_sensitive_evidence_lineage_relationships_withheld_from_consumers"
       ],
       "test_files": [
         "backend/tests/test_care_record_dependency_impact.py",
         "backend/tests/test_unified_lcr_retrieval.py",
         "backend/tests/test_appointment_workspace_postgres.py",
         "backend/tests/test_handoff_drafts.py",
-        "backend/tests/test_decision_outcome_continuity_postgres.py"
+        "backend/tests/test_decision_outcome_continuity_postgres.py",
+        "backend/tests/test_care_continuity_execution.py",
+        "backend/tests/test_appointment_workspace.py",
+        "backend/tests/test_historical_understanding.py",
+        "backend/live_tests/test_daily_care_prompt_budget.py"
       ],
       "test_nodeids": [
         "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_walks_transitive_workflow_records_in_stable_order",
@@ -2767,7 +2772,15 @@
         "backend/tests/test_appointment_workspace_postgres.py::test_postgres_appointment_workspace_create_update_retry_and_isolation",
         "backend/tests/test_handoff_drafts.py::test_draft_persists_idempotently_and_supports_revision_and_approval[generated]",
         "backend/tests/test_handoff_drafts.py::test_draft_persists_idempotently_and_supports_revision_and_approval[source_only_fallback]",
-        "backend/tests/test_decision_outcome_continuity_postgres.py::test_decision_outcome_revision_follow_up_fresh_session_and_person_isolation"
+        "backend/tests/test_decision_outcome_continuity_postgres.py::test_decision_outcome_revision_follow_up_fresh_session_and_person_isolation",
+        "backend/tests/test_care_continuity_execution.py::test_source_lineage_dependency_edges_bind_both_evidence_endpoints",
+        "backend/tests/test_care_continuity_execution.py::test_postgres_correction_dependency_graph_includes_baseline_and_its_event_source",
+        "backend/tests/test_unified_lcr_retrieval.py::test_unified_retrieval_withholds_source_lineage_under_correction_review",
+        "backend/tests/test_unified_lcr_retrieval.py::test_unified_retrieval_does_not_call_correction_withheld_sources_not_requested",
+        "backend/tests/test_historical_understanding.py::test_longitudinal_comparison_does_not_treat_pending_lineage_review_as_independence",
+        "backend/tests/test_appointment_workspace.py::test_appointment_preparation_dependency_gate_covers_every_shared_lcr_source",
+        "backend/live_tests/test_daily_care_prompt_budget.py::test_daily_care_prompt_preserves_correction_withheld_source_metadata",
+        "backend/tests/test_handoff_drafts.py::test_handoff_source_dependency_gate_map_matches_declared_graph_targets"
       ],
       "failure_mode_coverage": {
         "transitive_appointment_handoff_or_workspace_dependency_omitted": [
@@ -2793,6 +2806,15 @@
         ],
         "assessment_timestamp_treated_as_reassessment_proof": [
           "backend/tests/test_unified_lcr_retrieval.py::test_downstream_correction_impact_builds_review_queue_and_excludes_cross_person_edges"
+        ],
+        "correction_sensitive_evidence_lineage_relationships_withheld_from_consumers": [
+          "backend/tests/test_care_continuity_execution.py::test_source_lineage_dependency_edges_bind_both_evidence_endpoints",
+          "backend/tests/test_unified_lcr_retrieval.py::test_unified_retrieval_withholds_source_lineage_under_correction_review",
+          "backend/tests/test_unified_lcr_retrieval.py::test_unified_retrieval_does_not_call_correction_withheld_sources_not_requested",
+          "backend/tests/test_historical_understanding.py::test_longitudinal_comparison_does_not_treat_pending_lineage_review_as_independence",
+          "backend/tests/test_appointment_workspace.py::test_appointment_preparation_dependency_gate_covers_every_shared_lcr_source",
+          "backend/live_tests/test_daily_care_prompt_budget.py::test_daily_care_prompt_preserves_correction_withheld_source_metadata",
+          "backend/tests/test_handoff_drafts.py::test_handoff_source_dependency_gate_map_matches_declared_graph_targets"
         ]
       },
       "uncovered_failure_modes": [],
