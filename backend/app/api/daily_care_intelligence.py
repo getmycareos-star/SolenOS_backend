@@ -564,6 +564,14 @@ def _history_bundle(
             "selection": source.get("selection"),
             "limit": source.get("limit", 50),
             "interpretation_limit": source.get("interpretation_limit"),
+            "dependency_review": (
+                {
+                    "status": source["dependency_review"].get("status"),
+                    "withheld_record_count": source["dependency_review"].get("withheld_record_count"),
+                    "person_wide_barrier": source["dependency_review"].get("person_wide_barrier"),
+                }
+                if isinstance(source.get("dependency_review"), dict) else None
+            ),
         }
         for name, source in lcr_context["sources"].items()
     }
@@ -572,10 +580,16 @@ def _history_bundle(
             "source_type": name,
             "status": source.get("status"),
             "interpretation_limit": source.get("interpretation_limit"),
+            "dependency_review": source.get("dependency_review"),
         }
         for name, source in lcr_context["sources"].items()
-        if source.get("status") in {"failed", "partial", "unsearchable"}
-        and source.get("interpretation_limit")
+        if (
+            source.get("status") in {"failed", "partial", "unsearchable"}
+            and source.get("interpretation_limit")
+        ) or (
+            isinstance(source.get("dependency_review"), dict)
+            and source["dependency_review"].get("status") == "review_required"
+        )
     ][:20]
     return {
         "records": records,
@@ -739,10 +753,16 @@ def _daily_care_lcr_context_summary(context: dict[str, Any] | None) -> dict[str,
         if not isinstance(source, dict):
             continue
         status = bounded_label(source.get("status"), 64)
+        dependency_review = source.get("dependency_review")
+        dependency_review_required = (
+            isinstance(dependency_review, dict)
+            and dependency_review.get("status") == "review_required"
+        )
         include_source = (
             name in core_sources
             or status in failure_states
             or source.get("has_more") is True
+            or dependency_review_required
         )
         if not include_source or len(source_summary) >= 10:
             continue
@@ -761,6 +781,17 @@ def _daily_care_lcr_context_summary(context: dict[str, Any] | None) -> dict[str,
             interpretation_limit = bounded_label(source.get("interpretation_limit"), 160)
             if interpretation_limit:
                 compact["interpretation_limit"] = interpretation_limit
+        if dependency_review_required:
+            compact["dependency_review"] = {
+                "status": "review_required",
+                "withheld_record_count": (
+                    dependency_review.get("withheld_record_count")
+                    if isinstance(dependency_review.get("withheld_record_count"), int)
+                    and not isinstance(dependency_review.get("withheld_record_count"), bool)
+                    else None
+                ),
+                "person_wide_barrier": dependency_review.get("person_wide_barrier") is True,
+            }
         source_name = bounded_label(str(name), 64)
         if source_name:
             source_summary[source_name] = compact
@@ -880,6 +911,7 @@ DAILY_CARE_QWEN_SYSTEM_PROMPT = (
     "Keep exact source IDs only in the structured source_records and proposals source_ids fields. Distinguish reports, documents, corrections, appointment status, and inference; preserve conflicts without choosing a winner. "
     "Treat superseded, withdrawn, rejected, or retracted assertions as historical, not current. An assertion with dependency_currentness blocked or unknown is not current support; missing dependency-currentness metadata is not proof of currentness. Preserve each row's information_status, currentness_status, source_status, and interpretation_limit. Never promote a caregiver suspicion or report into a confirmed medical fact. Never infer diagnosis, cause, medication changes, or clinical certainty; never claim an update was saved. "
     "Incomplete or failed sources and partial schemas do not prove absence. Disclose omitted or truncated records and any source with more results; never call a partial view complete. "
+    "If a source reports dependency_review=review_required, state that related information is withheld pending correction review; do not interpret its empty result as absence of information. "
     "Propose only useful, fully supported LCR updates with source IDs and uncertainty; otherwise return no proposals. Return only the required JSON."
 )
 
