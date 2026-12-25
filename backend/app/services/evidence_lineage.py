@@ -321,7 +321,10 @@ def load_evidence_lineage_scope(
     bind = db.get_bind()
     available_tables = set(__import__("sqlalchemy").inspect(bind).get_table_names())
     if "evidence" not in available_tables:
-        return {"evidence_rows": [], "relationships": [], "has_more": False, "truncated": False}
+        return {
+            "evidence_rows": [], "relationships": [], "has_more": True, "truncated": True,
+            "unavailable": True, "reason": "evidence_table_unavailable",
+        }
     metadata = MetaData()
     metadata.reflect(bind=bind, only=[
         name for name in ("evidence", "evidence_source_relationships", "evidence_uploads")
@@ -330,7 +333,10 @@ def load_evidence_lineage_scope(
     evidence = metadata.tables["evidence"]
     links = metadata.tables.get("evidence_source_relationships")
     if "id" not in evidence.c or "person_id" not in evidence.c:
-        return {"evidence_rows": [], "relationships": [], "has_more": False, "truncated": False}
+        return {
+            "evidence_rows": [], "relationships": [], "has_more": True, "truncated": True,
+            "unavailable": True, "reason": "evidence_lineage_schema_incomplete",
+        }
 
     evidence_fields = [
         name for name in (
