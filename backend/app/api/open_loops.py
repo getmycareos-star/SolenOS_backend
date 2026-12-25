@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.database import get_db, SessionLocal
 from app.core.session_cookies import require_request_session_token
 from app.services.caregiver_permissions import require_caregiver_permission
+from app.services.scal_authorization import evaluate_caregiver_grant
 from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment, record_care_dependency_reassessment_review
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
@@ -258,6 +259,8 @@ def _validate_assigned_caregiver(db: Session, person_id: str, caregiver_id: str 
     ).first()
     if grant is None:
         raise HTTPException(status_code=404, detail="The selected caregiver is not an active member of this care record")
+    if not evaluate_caregiver_grant(grant, "manage_responsibilities").allowed:
+        raise HTTPException(status_code=409, detail="The selected caregiver does not have permission to own care responsibilities")
 
 
 def _healthcare_source_evidence_ids(loop: OpenLoopRecord) -> list[str]:
