@@ -171,6 +171,8 @@ def _eligible_records(records: list[dict[str, Any]], now: datetime):
             continue
         if not item.get("id") or str(item.get("id")) in superseded:
             continue
+        if _key(item.get("lineage_scope_status")) == "not_requested_permission":
+            continue
         if item.get("superseded_by_observation_ids"):
             continue
         if _key(item.get("information_status")) in {
@@ -321,6 +323,11 @@ def build_wellbeing_assessment(
             if isinstance(link, dict)
         )
     )
+    lineage_scope_status = _key(source.get("lineage_scope_status") or "unknown")
+    lineage_scope_incomplete = (
+        lineage_scope_status in {"review_required", "unavailable", "partial", "not_requested_permission", "unknown"}
+        or source.get("lineage_scope_truncated") is True
+    )
     history_complete = bool(
         source_status in {"available", "empty"}
         and source.get("candidate_scan_complete") is True
@@ -328,6 +335,7 @@ def build_wellbeing_assessment(
         and not source.get("has_more")
         and not lineage_review_required_count
         and not lineage_unavailable_count
+        and not lineage_scope_incomplete
     )
     evaluated_at = as_of or datetime.now(timezone.utc)
     eligible = _eligible_records(records, _time(evaluated_at) or datetime.now(timezone.utc))
@@ -354,6 +362,7 @@ def build_wellbeing_assessment(
         "history_complete": history_complete,
         "source_lineage_review_required_count": lineage_review_required_count,
         "source_lineage_unavailable_count": lineage_unavailable_count,
+        "source_lineage_scope_status": lineage_scope_status,
         "interpretation_limit": (
             "The available observation history was checked for supported patterns. "
             "This is not a clinical screening result."
@@ -361,6 +370,14 @@ def build_wellbeing_assessment(
             (
                 "Some observations have source relationships awaiting correction review and were withheld from pattern assessment. "
                 if lineage_review_required_count else ""
+            )
+            + (
+                "Source lineage was not requested because this view lacks document-provenance permission; source-family completeness cannot be established. "
+                if lineage_scope_status == "not_requested_permission" else ""
+            )
+            + (
+                "The source-lineage scan was partial or unavailable; independent source-family coverage cannot be established. "
+                if lineage_scope_status in {"partial", "unavailable", "unknown"} or source.get("lineage_scope_truncated") is True else ""
             )
             + (
                 "Some observation source lineage could not be checked; those records were withheld from pattern assessment. "
