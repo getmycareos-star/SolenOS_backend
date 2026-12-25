@@ -1453,6 +1453,66 @@ def test_source_lineage_dependency_edges_bind_both_evidence_endpoints():
     assert _evidence_source_relationship_dependency_edges(SimpleNamespace(id="", source_evidence_id="a", related_evidence_id="b")) == []
 
 
+
+def test_care_dependency_review_state_distinguishes_pending_clear_and_unavailable():
+    class _ReviewQuery:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def filter(self, *args):
+            return self
+
+        def order_by(self, *args):
+            return self
+
+        def limit(self, *args):
+            return self
+
+        def all(self):
+            return self.rows
+
+    class _ReviewDb:
+        def __init__(self, rows=None, fail=False):
+            self.rows = rows or []
+            self.fail = fail
+
+        def begin_nested(self):
+            return nullcontext()
+
+        def query(self, *args):
+            if self.fail:
+                raise RuntimeError("review ledger unavailable")
+            return _ReviewQuery(self.rows)
+
+    pending = SimpleNamespace(
+        id="pending-1", dependent_id="source-link-1", supersedes_id=None,
+        outcome_status="review_required", dependent_type="evidence_source_relationship",
+    )
+    pending_state = execution.care_dependency_review_state(
+        _ReviewDb([pending]), person_id="person-1",
+        dependent_type="evidence_source_relationship", dependent_ids={"source-link-1"},
+    )
+    assert pending_state == {
+        "status": "review_required", "checked": True,
+        "blocked_ids": {"source-link-1"},
+    }
+
+    clear_state = execution.care_dependency_review_state(
+        _ReviewDb([]), person_id="person-1",
+        dependent_type="evidence_source_relationship", dependent_ids={"source-link-1"},
+    )
+    assert clear_state == {"status": "clear", "checked": True, "blocked_ids": set()}
+
+    unavailable_state = execution.care_dependency_review_state(
+        _ReviewDb(fail=True), person_id="person-1",
+        dependent_type="evidence_source_relationship", dependent_ids={"source-link-1"},
+    )
+    assert unavailable_state == {
+        "status": "unavailable", "checked": False,
+        "blocked_ids": {"source-link-1"},
+    }
+
+
 def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_source():
     database_url = os.getenv("DATABASE_URL")
     database_name = urlparse(database_url).path.rsplit("/", 1)[-1].lower() if database_url else ""
