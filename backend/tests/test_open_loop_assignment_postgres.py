@@ -162,6 +162,18 @@ def test_open_loop_assignment_is_explicit_and_membership_scoped_postgres():
             )
             assert cleared.status_code == 200, cleared.text
             assert cleared.json()["assigned_caregiver_id"] is None
+            assignment_history = client.get(
+                f"/api/v1/open-loops/{assigned.json()['id']}/history",
+                headers=headers,
+            )
+            assert assignment_history.status_code == 200, assignment_history.text
+            history_states = [
+                event.get("after_state", {}).get("assigned_caregiver_id")
+                for event in assignment_history.json()
+                if event.get("event_type") in {"created", "updated"}
+            ]
+            assert assignee_id in history_states
+            assert history_states[-1] is None
 
             insufficient_permission = client.post(
                 "/api/v1/open-loops",
