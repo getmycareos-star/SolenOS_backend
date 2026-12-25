@@ -74,9 +74,19 @@ def _decode(event: SafetyEventModel) -> dict[str, Any] | None:
             or len(value["summary"]) > 2000
         ):
             return None
-        reporter_label = value.get("created_by_label")
+        recorder_label = value.get("created_by_label")
+        if recorder_label is not None and (
+            not isinstance(recorder_label, str) or len(recorder_label) > 200
+        ):
+            return None
+        reporter_label = value.get("reported_by_label")
+        reporter_id = value.get("reported_by_caregiver_id")
         if reporter_label is not None and (
             not isinstance(reporter_label, str) or len(reporter_label) > 200
+        ):
+            return None
+        if reporter_id is not None and (
+            not isinstance(reporter_id, str) or not reporter_id.strip()
         ):
             return None
         source_ids = value.get("evidence_ids", [])
@@ -305,7 +315,10 @@ def list_incidents(db: Session, person_id: str, *, include_closed: bool = True) 
                 "created_at": event.timestamp.isoformat() if event.timestamp else None,
                 "updated_at": event.timestamp.isoformat() if event.timestamp else None,
                 "created_by_caregiver_id": event.created_by_caregiver_id,
+                "recorded_by_caregiver_id": event.created_by_caregiver_id,
                 "created_by_label": payload.get("created_by_label"),
+                "reported_by_caregiver_id": payload.get("reported_by_caregiver_id"),
+                "reported_by_label": payload.get("reported_by_label"),
                 "history": [],
             }
             projections[incident_id] = projection
@@ -659,10 +672,20 @@ def validate_incident_creation(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Evidence references must be a list of at most 100 IDs")
     if len(set(evidence_ids)) != len(evidence_ids):
         raise ValueError("Duplicate evidence references are not allowed")
+    reporter_kind = payload.get("reporter_kind", "unsure")
+    if reporter_kind not in {"self", "family_member", "healthcare_professional", "other", "unsure"}:
+        raise ValueError("Choose a valid original reporter")
+    reporter_label = payload.get("reporter_label")
+    if reporter_label is not None and (
+        not isinstance(reporter_label, str) or len(reporter_label) > 120
+    ):
+        raise ValueError("Reporter description must be 120 characters or fewer")
     return {
         "category": category, "summary": summary,
         "event_occurred_at": str(event_time) if event_time else None,
         "event_time_precision": precision, "evidence_ids": evidence_ids,
+        "reporter_kind": reporter_kind,
+        "reporter_label": reporter_label.strip() if isinstance(reporter_label, str) and reporter_label.strip() else None,
     }
 
 
@@ -703,8 +726,8 @@ def build_incident_recurrence(incidents: list[dict[str, Any]]) -> list[dict[str,
         grouped.setdefault(category, []).append({
             "incident_id": incident["id"],
             "summary": incident.get("summary"),
-            "reported_by_caregiver_id": incident.get("created_by_caregiver_id"),
-            "reported_by_label": incident.get("created_by_label"),
+            "reported_by_caregiver_id": incident.get("reported_by_caregiver_id"),
+            "reported_by_label": incident.get("reported_by_label"),
             "recorded_at": incident.get("created_at"),
             "event_date": event_date,
             "event_time_precision": precision,
