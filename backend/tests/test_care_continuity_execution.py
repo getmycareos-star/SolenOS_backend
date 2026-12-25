@@ -2821,6 +2821,68 @@ def test_global_correction_barrier_blocks_all_consumer_types_until_superseded():
     ) is False
 
 
+def test_bulk_dependency_lookup_returns_only_pending_requested_consumers():
+    pending_a = SimpleNamespace(
+        id="pending-a", person_id="person-bulk", dependent_type="appointment",
+        dependent_id="appointment-a", outcome_status="review_required", supersedes_id=None,
+    )
+    pending_b = SimpleNamespace(
+        id="pending-b", person_id="person-bulk", dependent_type="appointment",
+        dependent_id="appointment-b", outcome_status="review_required", supersedes_id=None,
+    )
+    reviewed_a = SimpleNamespace(
+        id="reviewed-a", person_id="person-bulk", dependent_type="appointment",
+        dependent_id="appointment-a", outcome_status="reviewed_current", supersedes_id="pending-a",
+    )
+    db = _session({CareDependencyReassessment: [pending_a, reviewed_a, pending_b]})
+    db.begin_nested.return_value = nullcontext()
+
+    result = execution.unresolved_care_dependency_ids(
+        db,
+        person_id="person-bulk",
+        dependent_type="appointment",
+        dependent_ids={"appointment-a", "appointment-b", "appointment-not-returned"},
+    )
+
+    assert result == {"appointment-b"}
+    db.rollback.assert_not_called()
+
+
+def test_bulk_dependency_lookup_person_wide_barrier_withholds_every_requested_consumer():
+    barrier = SimpleNamespace(
+        id="global-pending", person_id="person-bulk-global",
+        dependent_type="__all_consumers__", dependent_id="*",
+        outcome_status="review_required", supersedes_id=None,
+    )
+    db = _session({CareDependencyReassessment: [barrier]})
+    db.begin_nested.return_value = nullcontext()
+
+    result = execution.unresolved_care_dependency_ids(
+        db,
+        person_id="person-bulk-global",
+        dependent_type="appointment",
+        dependent_ids={"appointment-a", "appointment-b"},
+    )
+
+    assert result == {"appointment-a", "appointment-b"}
+
+
+def test_bulk_dependency_lookup_fails_closed_for_all_requested_consumers():
+    db = Mock()
+    db.begin_nested.return_value = nullcontext()
+    db.query.side_effect = RuntimeError("simulated dependency ledger outage")
+
+    result = execution.unresolved_care_dependency_ids(
+        db,
+        person_id="person-bulk-failure",
+        dependent_type="appointment",
+        dependent_ids={"appointment-a", "appointment-b"},
+    )
+
+    assert result == {"appointment-a", "appointment-b"}
+    db.rollback.assert_not_called()
+
+
 def test_dependency_freshness_ledger_read_is_bounded_and_fails_closed(monkeypatch):
     pending = SimpleNamespace(
         id="bounded-review-pending", outcome_status="review_required",
