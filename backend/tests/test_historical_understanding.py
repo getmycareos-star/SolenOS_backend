@@ -21,6 +21,28 @@ def test_longitudinal_attribute_assessment_distinguishes_repeated_difference_and
     assert "not a change in the person's condition" in result[0]["interpretation_limit"]
 
 
+
+def test_longitudinal_attribute_assessment_separates_more_reporting_from_value_change():
+    days = ["2026-01-01", "2026-01-15", "2026-01-30", "2026-01-31", "2026-02-10", "2026-02-20", "2026-03-01"]
+    records = [{
+        "record_id": f"same-{index}",
+        "subject_type": "person",
+        "subject_id": "p1",
+        "attribute": "mobility_support",
+        "unit": "level",
+        "value": "needs_help",
+        "event_day": day,
+    } for index, day in enumerate(days)]
+
+    result = _build_longitudinal_attribute_assessments(records, history_complete=True)
+
+    assert result[0]["observed_state"] == "same_reported_value_on_multiple_days"
+    assert result[0]["recording_frequency"] == "increased"
+    assert result[0]["recording_frequency_basis"] == "record_count_per_equal_length_observation_window"
+    assert "not a change in the person's condition" in result[0]["interpretation_limit"]
+
+
+
 def test_longitudinal_attribute_assessment_labels_return_to_prior_value_without_claiming_recovery():
     records = [
         {"record_id": "a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01"},
