@@ -4333,11 +4333,7 @@ def current_care_projection(
         primary_source = linked_sources[0] if linked_sources else None
         source_label = (
             row.get("source_label")
-            or row.get("author_label")
-            or row.get("observer_label")
             or ("Caregiver report" if source_name == "action_outcomes" else None)
-            or (primary_source.reported_by_label if primary_source else None)
-            or (primary_source.original_author if primary_source else None)
             or (
                 "Caregiver report"
                 if primary_source and primary_source.evidence_kind == "caregiver_report"
