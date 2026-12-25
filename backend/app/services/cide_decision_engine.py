@@ -1399,8 +1399,9 @@ def load_current_cide_decision_context(
             })
         return {
             "status": (
-                "available" if summaries
-                else "review_required_decisions_only" if review_required_decision_ids
+                "dependency_review_required" if global_barrier_active
+                else "available" if summaries
+                else "review_required_decisions_only" if review_required_decision_count
                 else "no_current_decisions"
             ),
             "decisions": summaries,
