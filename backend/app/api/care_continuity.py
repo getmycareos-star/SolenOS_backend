@@ -4773,6 +4773,14 @@ def current_care_projection(
             "count": len(
                 (context.get("historical_understanding") or {}).get("longitudinal_attribute_assessments") or []
             ),
+            "total_count": (
+                ((context.get("historical_understanding") or {}).get("coverage") or {})
+                .get("projection_counts", {}).get("longitudinal_attribute_assessments")
+            ),
+            "has_more": "longitudinal_attribute_assessments" in (
+                ((context.get("historical_understanding") or {}).get("coverage") or {})
+                .get("truncated_sections", []) or []
+            ),
             "limit": 12,
         },
         "person_understanding": _caregiver_person_understanding_projection(
