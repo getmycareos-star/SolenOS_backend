@@ -144,6 +144,20 @@ def test_longitudinal_comparison_marks_source_independence_unavailable_when_line
 
 
 
+
+def test_longitudinal_comparison_does_not_treat_pending_lineage_review_as_independence():
+    records = [
+        {"record_id": "a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01", "source_lineage": [{"evidence_id": "evidence-a", "independence_status": "lineage_review_required"}]},
+        {"record_id": "b", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "needs_help", "event_day": "2026-01-10"},
+    ]
+
+    result = _build_longitudinal_attribute_assessments(records, history_complete=True)
+
+    assert result[0]["source_independence_status"] == "lineage_review_required"
+    assert "awaiting correction review" in result[0]["interpretation_limit"]
+    assert "independence is not established" in result[0]["interpretation_limit"]
+
+
 def test_longitudinal_attribute_assessment_withholds_persistence_when_history_is_incomplete():
     records = [
         {"record_id": "a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01"},
