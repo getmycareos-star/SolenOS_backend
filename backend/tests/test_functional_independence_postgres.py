@@ -9,11 +9,12 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
-from app.models.care_continuity import CareAssertion, CareDependencyReassessment, EvidenceObservation
+from app.models.care_continuity import CareAssertion, CareDependencyReassessment, EvidenceObservation, EvidenceSourceRelationship
 from app.models.change import Baseline
 from app.models.observation_coverage import ObservationCoverage
 from app.core.change_enums import BaselineConfidence, BaselineType
 from app.services.functional_independence import build_functional_independence_intelligence
+from app.services.assertion_currentness import load_current_assertion_ids
 from app.services.functional_independence_retrieval import (
     load_functional_independence_observations,
     load_functional_independence_observations_with_coverage,
@@ -31,6 +32,100 @@ def _postgres_url() -> str:
     if make_url(value).host not in {"localhost", "127.0.0.1", "::1"}:
         pytest.skip("PostgreSQL integration tests are restricted to disposable local databases")
     return value
+
+
+
+def test_postgres_pending_source_lineage_review_blocks_dependent_assertions():
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    suffix = uuid.uuid4().hex
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    evidence_a_id = f"lineage-evidence-a-{suffix}"
+    evidence_b_id = f"lineage-evidence-b-{suffix}"
+    relationship_id = f"lineage-relationship-{suffix}"
+    assertion_id = f"lineage-assertion-{suffix}"
+    correction_id = f"lineage-correction-{suffix}"
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+
+    try:
+        with SessionLocal() as db:
+            db.add(Person(id=person_id, name="Lineage review recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Lineage review caregiver",
+                relationship="family", person_id=person_id,
+            ))
+            db.flush()
+            db.add_all([
+                Evidence(
+                    id=evidence_a_id, person_id=person_id, type="text",
+                    source_text="Accepted caregiver-reviewed mobility statement.",
+                    uploaded_by_caregiver_id=caregiver_id,
+                    evidence_status="active", source_type="caregiver_report",
+                ),
+                Evidence(
+                    id=evidence_b_id, person_id=person_id, type="text",
+                    source_text="Forwarded copy of the same underlying statement.",
+                    uploaded_by_caregiver_id=caregiver_id,
+                    evidence_status="active", source_type="caregiver_report",
+                ),
+            ])
+            db.flush()
+            db.add(Correction(
+                id=correction_id, person_id=person_id,
+                target_type="evidence", target_id=evidence_a_id,
+                original_text="Accepted caregiver-reviewed mobility statement.",
+                corrected_text="The source relationship is being reviewed.",
+                reason="A source detail was corrected.",
+                caregiver_id=caregiver_id,
+                idempotency_key=f"lineage-review-{suffix}",
+                request_sha256=("b" * 64),
+                processing_status="completed",
+            ))
+            db.add(EvidenceSourceRelationship(
+                id=relationship_id, person_id=person_id,
+                source_evidence_id=evidence_a_id,
+                related_evidence_id=evidence_b_id,
+                relationship_type="same_origin",
+                scope_type="evidence_pair",
+                scope_id="",
+                source_independence_status="not_independent",
+                origin_group_key=f"origin-{suffix}",
+                rationale="Both uploads derive from one source.",
+                reviewed_by_caregiver_id=caregiver_id,
+            ))
+            db.add(CareAssertion(
+                id=assertion_id, person_id=person_id,
+                subject_type="person", subject_id=person_id,
+                field="observation", assertion_kind="document_reviewed_observation",
+                asserted_value="Mobility assistance was reported.",
+                evidence_ids=[evidence_a_id],
+                source_label="Caregiver-reviewed source",
+                assertion_status="accepted", epistemic_state="reported",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.flush()
+            db.add(CareDependencyReassessment(
+                person_id=person_id, correction_id=correction_id,
+                changed_record_type="evidence", changed_record_id=evidence_a_id,
+                dependent_type="evidence_source_relationship",
+                dependent_id=relationship_id,
+                consumer_kind="evidence_lineage",
+                dependency_path=[{"record_type": "evidence", "record_id": evidence_a_id}],
+                prerequisite_revision_vector=[],
+                outcome_status="review_required",
+                reason_code="source_lineage_prerequisite_corrected",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.flush()
+
+            eligible_ids, currentness_complete = load_current_assertion_ids(db, person_id)
+
+            assert currentness_complete is True
+            assert assertion_id not in eligible_ids
+    finally:
+        engine.dispose()
 
 
 def test_person_understanding_uses_full_scoped_functional_history_not_recent_lcr_slice():
