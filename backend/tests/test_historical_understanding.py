@@ -17,6 +17,7 @@ def test_longitudinal_attribute_assessment_distinguishes_repeated_difference_and
     assert result[0]["persistence_status"] == "new_value_repeated_across_distinct_days"
     assert result[0]["recording_frequency"] == "not_comparable"
     assert result[0]["distinct_event_days"] == 3
+    assert result[0]["source_independence_status"] == "not_assessed"
     assert "does not establish clinical improvement" in result[0]["interpretation_limit"]
     assert "not a change in the person's condition" in result[0]["interpretation_limit"]
 
