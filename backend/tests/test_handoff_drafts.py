@@ -2691,6 +2691,18 @@ def test_appointment_briefing_requires_and_retrieves_one_person_scoped_appointme
     assert after_correction.json()["dependency_review_required"] is True
     assert after_correction.json()["withheld_appointment_count"] == 1
 
+    blocked_prepare = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers=headers,
+        json={
+            "purpose": "professional_appointment",
+            "audience": "professional",
+            "window_days": 30,
+            "appointment_id": "briefing-selected-appointment",
+        },
+    )
+    assert blocked_prepare.status_code == 409, blocked_prepare.text
+
 
 
 def test_postgres_enum_filter_uses_the_database_responsibility_status_label():
