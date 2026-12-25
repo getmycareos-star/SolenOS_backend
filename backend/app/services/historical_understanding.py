@@ -1422,6 +1422,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
     retrieval_contract = context.get("retrieval_contract") if isinstance(context.get("retrieval_contract"), dict) else {}
     person_scope = str(retrieval_contract.get("person_scope") or "").strip()
     evidence, preferences, changes, corrections, conflicts, missing = [], [], [], [], [], []
+    longitudinal_attribute_records: list[dict[str, Any]] = []
     document_sources: list[dict[str, Any]] = []
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
     attribute_records: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
@@ -1558,6 +1559,37 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 "evidence_ids": row.get("evidence_ids") if isinstance(row.get("evidence_ids"), list) else ([str(row.get("evidence_id"))] if row.get("evidence_id") else []),
             }
             evidence.append(record)
+            structured_value = (
+                row.get("normalized_value")
+                if row.get("normalized_value") not in (None, "")
+                else row.get("value_text")
+                if row.get("value_text") not in (None, "")
+                else row.get("asserted_value")
+                if row.get("asserted_value") not in (None, "")
+                else row.get("fact_value")
+                if row.get("fact_value") not in (None, "")
+                else None
+            )
+            if (
+                record.get("subject_type") and record.get("subject_id")
+                and record.get("field") and event_day
+                and isinstance(structured_value, (str, int, float))
+                and not isinstance(structured_value, bool)
+            ):
+                longitudinal_attribute_records.append({
+                    "record_id": record["record_id"],
+                    "source_type": name,
+                    "subject_type": record["subject_type"],
+                    "subject_id": record["subject_id"],
+                    "attribute": record["field"],
+                    "unit": row.get("units") or row.get("unit"),
+                    "value": str(structured_value),
+                    "event_day": event_day,
+                    "recorded_at": record["recorded_at"],
+                    "reporter_key": record.get("reported_by") or record.get("reported_by_label"),
+                    "epistemic_status": record.get("epistemic_status"),
+                    "information_status": record.get("information_status"),
+                })
             if name in {"events", "evidence_observations", "caregiver_observations"}:
                 if name != "events" and "preference" in (
                     str(row.get("observation_kind") or "") + " "
@@ -1968,12 +2000,17 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         subject_scope=("person", person_scope) if person_scope else None,
         max_candidates=None,
     )
+    longitudinal_attribute_assessments = _build_longitudinal_attribute_assessments(
+        longitudinal_attribute_records,
+        history_complete=bool(scan and complete),
+    )
     projection_limits = {
         "evidence": 40,
         "document_sources": 20,
         "patterns": 12,
         "temporal_cooccurrence_candidates": 8,
         "trajectory_candidates": 12,
+        "longitudinal_attribute_assessments": 12,
         "preferences": 20,
         "changes": 20,
         "conflicts": 20,
@@ -1986,6 +2023,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         "patterns": len(patterns),
         "temporal_cooccurrence_candidates": len(temporal_cooccurrence_candidates),
         "trajectory_candidates": len(trajectory_candidates),
+        "longitudinal_attribute_assessments": len(longitudinal_attribute_assessments),
         "preferences": len(preferences),
         "changes": len(changes),
         "conflicts": len(conflicts),
@@ -2023,6 +2061,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
         "patterns": patterns[:projection_limits["patterns"]],
         "temporal_cooccurrence_candidates": temporal_cooccurrence_candidates[:projection_limits["temporal_cooccurrence_candidates"]],
         "trajectory_candidates": trajectory_candidates[:projection_limits["trajectory_candidates"]],
+        "longitudinal_attribute_assessments": longitudinal_attribute_assessments[:projection_limits["longitudinal_attribute_assessments"]],
         "preferences": preferences[:projection_limits["preferences"]],
         "personal_baseline_understanding": _build_personal_baseline_understanding(sources),
         "relationships": _build_relationship_understanding(sources),
