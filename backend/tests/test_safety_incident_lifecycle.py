@@ -106,6 +106,16 @@ def test_creation_requires_valid_category_and_keeps_unknown_time_unknown():
     })
     assert value["event_occurred_at"] is None
     assert value["event_time_precision"] == "unknown"
+    assert value["reporter_kind"] == "unsure"
+    assert value["reporter_label"] is None
+    named_reporter = validate_incident_creation({
+        "category": "fall_or_near_fall",
+        "summary": "A family member reported a fall",
+        "reporter_kind": "family_member",
+        "reporter_label": "Aunt Mary",
+    })
+    assert named_reporter["reporter_kind"] == "family_member"
+    assert named_reporter["reporter_label"] == "Aunt Mary"
     with pytest.raises(ValueError):
         validate_incident_creation({"category": "fall", "summary": "Invalid category"})
 
@@ -879,6 +889,50 @@ def test_incident_cannot_be_resolved_or_dismissed_while_follow_ups_are_open():
             {"status": "cancelled"},
         ],
     }) is True
+
+
+def test_incident_recurrence_never_treats_recorder_as_original_reporter():
+    patterns = build_incident_recurrence([
+        {
+            "id": "fall-recorded-by-caregiver",
+            "category": "fall_or_near_fall",
+            "summary": "Caregiver entered a report on behalf of a family member",
+            "event_occurred_at": "2026-12-01",
+            "event_time_precision": "date_only",
+            "status": "open",
+            "source_review_state": "linked_sources_current",
+            "journal_integrity_status": "current",
+            "created_by_caregiver_id": "recorder-1",
+            "created_by_label": "Caregiver who entered the report",
+            "reported_by_caregiver_id": None,
+            "reported_by_label": None,
+        }
+    ])
+    record = patterns[0]["records"][0]
+    assert record["reported_by_caregiver_id"] is None
+    assert record["reported_by_label"] is None
+
+
+def test_incident_recurrence_uses_only_explicit_reporter_metadata():
+    patterns = build_incident_recurrence([
+        {
+            "id": "fall-reported-by-family",
+            "category": "fall_or_near_fall",
+            "summary": "Family member reported a fall",
+            "event_occurred_at": "2026-12-01",
+            "event_time_precision": "date_only",
+            "status": "open",
+            "source_review_state": "linked_sources_current",
+            "journal_integrity_status": "current",
+            "created_by_caregiver_id": "recorder-1",
+            "created_by_label": "Caregiver who entered the report",
+            "reported_by_caregiver_id": None,
+            "reported_by_label": "Aunt Mary",
+        }
+    ])
+    record = patterns[0]["records"][0]
+    assert record["reported_by_caregiver_id"] is None
+    assert record["reported_by_label"] == "Aunt Mary"
 
 
 def test_incident_recurrence_counts_distinct_event_days_not_incident_count():
