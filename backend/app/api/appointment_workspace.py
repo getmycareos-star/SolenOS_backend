@@ -2224,6 +2224,9 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         "schema_status": living_care_record_context.get("schema_status"),
         "scan_complete": living_care_record_context.get("retrieval_scan_complete") is True,
         "projection_complete": living_care_record_context.get("retrieval_projection_complete") is True,
+        "evidence_lineage_status": evidence_lineage.get("status"),
+        "evidence_lineage_review_required": evidence_lineage.get("review_required") is True,
+        "evidence_lineage_review_required_relationship_count": len(pending_lineage_relationship_ids),
         "failed_sources": list(dict.fromkeys(
             list(living_care_record_context.get("failed_sources", []) or [])
             + source_retrieval_failures
