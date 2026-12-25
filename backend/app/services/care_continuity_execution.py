@@ -529,8 +529,8 @@ def _load_correction_dependency_edges(
         bind = db.get_bind()
         dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
         if isinstance(dialect_name, str):
+            metadata = MetaData()
             if inspect(bind).has_table("care_decisions"):
-                metadata = MetaData()
                 decision_table = Table("care_decisions", metadata, autoload_with=bind)
                 required = {"id", "person_id", "source_snapshot", "evidence_ids"}
                 if required.issubset(decision_table.c.keys()):
