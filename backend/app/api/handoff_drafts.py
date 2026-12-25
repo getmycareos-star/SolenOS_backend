@@ -952,13 +952,12 @@ def _handoff_claim_provenance(content: dict, source_snapshot: dict) -> dict:
                 "interpretation_limit": source.get("interpretation_limit"),
                 "reporter_label": (
                     next((
-                        str(evidence.get("reported_by_label") or evidence.get("original_author")).strip()
+                        str(evidence.get("reported_by_label")).strip()
                         for evidence in (source.get("evidence_sources") or [])
                         if isinstance(evidence, dict)
-                        and (evidence.get("reported_by_label") or evidence.get("original_author"))
+                        and isinstance(evidence.get("reported_by_label"), str)
+                        and evidence.get("reported_by_label").strip()
                     ), None)
-                    or str((source.get("details") or {}).get("source_label") or "").strip()
-                    or None
                 ),
                 "source_state_label": (
                     "This original report was corrected or withdrawn; keep it as history, not the current account."
