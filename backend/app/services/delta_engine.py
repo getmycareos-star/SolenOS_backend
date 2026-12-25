@@ -2142,7 +2142,7 @@ def reconcile_event(db: Session, *, person_id: str, event_date: datetime | None,
                         "source_excerpt": (evidence.source_text or "")[:700],
                         "occurred_at": evidence.occurred_at.isoformat() if evidence.occurred_at else None,
                         "recorded_at": evidence.ingested_at.isoformat() if evidence.ingested_at else (evidence.uploaded_at.isoformat() if evidence.uploaded_at else None),
-                        "reported_by": evidence.reported_by_label or evidence.original_author or caregiver_names.get(str(evidence.reported_by_caregiver_id or "")),
+                        "reported_by": evidence.reported_by_label or caregiver_names.get(str(evidence.reported_by_caregiver_id or "")),
                         "entered_by": caregiver_names.get(str(evidence.uploaded_by_caregiver_id or "")),
                     })
             enriched.append(item)
