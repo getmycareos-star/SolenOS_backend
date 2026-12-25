@@ -837,6 +837,41 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         and isinstance(living_care_record_context.get("sources"), dict)
         else {}
     )
+    dependency_gated_lcr_sources = {
+        "facts", "appointments", "assertions", "open_loop_records",
+        "open_questions", "contradictions",
+    }
+
+    def current_lcr_source_ids(source_name: str) -> set[str]:
+        source = lcr_sources.get(source_name)
+        if not isinstance(source, dict) or source.get("status") not in {"available", "empty"}:
+            return set()
+        dependency_review = source.get("dependency_review")
+        if source_name in dependency_gated_lcr_sources:
+            if not isinstance(dependency_review, dict) or dependency_review.get("checked") is not True:
+                return set()
+        elif isinstance(dependency_review, dict) and dependency_review.get("checked") is not True:
+            return set()
+        return {
+            str(item.get("id"))
+            for item in (source.get("items") or [])
+            if isinstance(item, dict) and item.get("id")
+        }
+
+    # The legacy appointment-preparation payload is a projection of the same
+    # shared LCR. Never let its direct table reads reintroduce a derived record
+    # that the authoritative dependency review withheld.
+    current_fact_ids = current_lcr_source_ids("facts")
+    current_appointment_ids = current_lcr_source_ids("appointments")
+    current_event_ids = current_lcr_source_ids("events")
+    current_assertion_ids_from_lcr = current_lcr_source_ids("assertions")
+    current_open_loop_ids = current_lcr_source_ids("open_loop_records")
+    current_open_question_ids = current_lcr_source_ids("open_questions")
+    current_contradiction_ids = current_lcr_source_ids("contradictions")
+    appointment_dependency_review = (
+        lcr_sources.get("appointments", {}).get("dependency_review", {})
+        if isinstance(lcr_sources.get("appointments"), dict) else {}
+    )
     decision_source = lcr_sources.get("decisions", {}) if isinstance(lcr_sources.get("decisions"), dict) else {}
     outcome_source = lcr_sources.get("decision_outcomes", {}) if isinstance(lcr_sources.get("decision_outcomes"), dict) else {}
     prior_decisions = [
@@ -866,7 +901,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             "ORDER BY COALESCE(updated_at, created_at) DESC LIMIT 41"
         ), {"person_id": person_id}).mappings().all()
         fact_has_more = len(fact_rows) > 40
-        fact_rows = fact_rows[:40]
+        fact_rows = [row for row in fact_rows[:40] if str(row["id"]) in current_fact_ids]
     except Exception:
         db.rollback()
         fact_rows = None
@@ -875,9 +910,10 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         Appointment.person_id == person_id,
     ).order_by(Appointment.scheduled_at.desc().nullslast(), Appointment.created_at.desc()).limit(31).all()
     appointments_has_more = len(fetched_appointments) > 30
-    appointments = fetched_appointments[:30]
+    appointments = [row for row in fetched_appointments[:30] if str(row.id) in current_appointment_ids]
     previous_appointment_row = db.query(Appointment).filter(
         Appointment.person_id == person_id,
+        Appointment.id.in_(sorted(current_appointment_ids) or ["__none__"]),
         Appointment.status.in_(["completed", "resolved", "historical"]),
         Appointment.scheduled_at.is_not(None),
         Appointment.scheduled_at <= now,
@@ -921,6 +957,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         event_change_predicates.append(CareEvent.id.in_(correction_event_ids))
     fetched_events = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
+        CareEvent.id.in_(sorted(current_event_ids) or ["__none__"]),
         or_(*event_change_predicates),
     ).order_by(
         CareEvent.updated_at.desc().nullslast(),
@@ -948,6 +985,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     # upcoming scheduled visit rather than the furthest future appointment.
     next_appointment_row = db.query(Appointment).filter(
         Appointment.person_id == person_id,
+            Appointment.id.in_(sorted(current_appointment_ids) or ["__none__"]),
         Appointment.status.in_(["scheduled", "upcoming", "today", "rescheduled"]),
         Appointment.scheduled_at.is_not(None),
         Appointment.scheduled_at >= now,
@@ -955,6 +993,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     if next_appointment_row is None:
         next_appointment_row = db.query(Appointment).filter(
             Appointment.person_id == person_id,
+            Appointment.id.in_(sorted(current_appointment_ids) or ["__none__"]),
             Appointment.status.in_(["date_unknown", "scheduled", "upcoming", "rescheduled"]),
             Appointment.scheduled_at.is_(None),
         ).order_by(Appointment.updated_at.desc(), Appointment.created_at.desc()).first()
@@ -963,6 +1002,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         # caregiver confirmation instead of silently treating it as completed.
         next_appointment_row = db.query(Appointment).filter(
             Appointment.person_id == person_id,
+            Appointment.id.in_(sorted(current_appointment_ids) or ["__none__"]),
             Appointment.status == "overdue",
             Appointment.scheduled_at.is_not(None),
             Appointment.scheduled_at <= now,
@@ -972,6 +1012,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         # reschedule, without presenting them as active appointments.
         next_appointment_row = db.query(Appointment).filter(
             Appointment.person_id == person_id,
+            Appointment.id.in_(sorted(current_appointment_ids) or ["__none__"]),
             Appointment.status.in_(["cancelled", "canceled"]),
         ).order_by(Appointment.updated_at.desc(), Appointment.created_at.desc()).first()
     next_appointment = ({
@@ -996,6 +1037,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     try:
         fetched_open_loops = db.query(OpenLoopRecord).filter(
             OpenLoopRecord.person_id == person_id,
+            OpenLoopRecord.id.in_(sorted(current_open_loop_ids) or ["__none__"]),
             OpenLoopRecord.status.notin_(["closed", "cancelled"]),
         ).order_by(
             case(
@@ -1103,7 +1145,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         else:
             fetched_assertions = db.query(CareAssertion).filter(
                 CareAssertion.person_id == person_id,
-                CareAssertion.id.in_(sorted(current_assertion_ids)),
+                CareAssertion.id.in_(sorted(current_assertion_ids.intersection(current_assertion_ids_from_lcr))),
                 CareAssertion.assertion_status.in_(["reported", "review_required", "accepted", "caregiver_reviewed"]),
             ).order_by(CareAssertion.recorded_at.desc()).limit(41).all()
             assertions_has_more = len(fetched_assertions) > 40
@@ -1529,6 +1571,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     try:
         question_rows = db.query(OpenQuestion).filter(
             OpenQuestion.person_id == person_id,
+            OpenQuestion.id.in_(sorted(current_open_question_ids) or ["__none__"]),
             OpenQuestion.status.in_(["open", "unresolved"]),
             OpenQuestion.necessity == "necessary",
         ).order_by(OpenQuestion.asked_at.desc()).all()
@@ -1578,6 +1621,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     try:
         fetched_contradictions = db.query(Contradiction).filter(
             Contradiction.person_id == person_id,
+            Contradiction.id.in_(sorted(current_contradiction_ids) or ["__none__"]),
             Contradiction.resolution_status.in_(["unresolved", "qualified"]),
         ).order_by(Contradiction.created_at.desc()).limit(31).all()
         contradictions_has_more = len(fetched_contradictions) > 30
