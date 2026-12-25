@@ -139,6 +139,42 @@ def test_daily_care_prompt_preserves_correction_withheld_source_metadata():
 
 
 
+
+def test_daily_care_prompt_discloses_unavailable_correction_review_ledger():
+    context = {
+        "schema_status": "partial",
+        "retrieval_completeness": "partial",
+        "sources": {
+            "baselines": {
+                "status": "unavailable_dependency_review",
+                "count": 0,
+                "has_more": False,
+                "interpretation_limit": "Correction review could not be checked.",
+            },
+        },
+    }
+
+    summary = _daily_care_lcr_context_summary(context)
+    assert summary["sources"]["baselines"]["dependency_review"] == {
+        "status": "unavailable",
+        "withheld_record_count": None,
+        "person_wide_barrier": False,
+        "checked": False,
+    }
+
+    prompt, _selected, _omitted, _truncated = _fit_daily_care_prompt_context(
+        "What do we know about mobility?",
+        [],
+        context,
+        False,
+        matching_records_in_database=0,
+    )
+    baseline_coverage = prompt["retrieval_metadata"]["lcr_context"]["sources"]["baselines"]
+    assert baseline_coverage["dependency_review"]["status"] == "unavailable"
+    assert baseline_coverage["dependency_review"]["checked"] is False
+
+
+
 def test_daily_care_prompt_bounds_pathological_lcr_metadata_without_dropping_evidence():
     record = {
         "source_type": "care_event",
