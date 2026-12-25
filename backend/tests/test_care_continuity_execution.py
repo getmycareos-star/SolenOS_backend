@@ -1400,6 +1400,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 (item["record_type"], item["record_id"])
                 for item in impact["impacted_records"]
             }
+            assert ("evidence_observation", observation_id) in impacted
             assert ("baseline", baseline_id) in impacted
             assert ("change", change_id) in impacted
             assert ("pattern", pattern_id) in impacted
@@ -1409,7 +1410,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 db, person_id=person_id, impact=impact,
             )
             assert endpoint_validation["complete"] is True
-            assert endpoint_validation["verified_impacted_count"] == 4
+            assert endpoint_validation["verified_impacted_count"] == 5
 
             evidence_impact = execution.build_typed_record_dependency_impact(
                 edges, "evidence", evidence_id,
@@ -1420,6 +1421,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             }
             assert ("care_fact", fact_id) in evidence_impacted
             assert ("care_event", event_id) in evidence_impacted
+            assert ("evidence_observation", observation_id) in evidence_impacted
             assert ("baseline", baseline_id) in evidence_impacted
             assert ("change", change_id) in evidence_impacted
             assert ("pattern", pattern_id) in evidence_impacted
