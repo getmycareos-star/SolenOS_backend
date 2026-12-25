@@ -1901,17 +1901,17 @@ def _persist_correction_dependency_reassessments(
     }
 
 
-def unresolved_care_dependency_ids(
+def care_dependency_review_state(
     db: Session,
     *,
     person_id: str,
     dependent_type: str,
     dependent_ids: list[str] | set[str],
-) -> set[str]:
-    """Return pending dependent IDs in one bounded query; fail closed on uncertainty."""
+) -> dict[str, Any]:
+    """Return explicit clear/pending/unavailable state for a bounded dependent set."""
     requested_ids = {str(value).strip() for value in dependent_ids if str(value).strip()}
     if not requested_ids:
-        return set()
+        return {"status": "clear", "checked": True, "blocked_ids": set()}
     try:
         with db.begin_nested():
             rows = db.query(CareDependencyReassessment).filter(
@@ -1927,7 +1927,7 @@ def unresolved_care_dependency_ids(
                 CareDependencyReassessment.id.asc(),
             ).limit(MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS + 1).all()
         if len(rows) > MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS:
-            return set(requested_ids)
+            return {"status": "unavailable", "checked": False, "blocked_ids": set(requested_ids)}
         reviewed_ids = {
             str(row.supersedes_id)
             for row in rows
@@ -1941,9 +1941,7 @@ def unresolved_care_dependency_ids(
             and str(row.id) not in reviewed_ids
             for row in rows
         )
-        if global_barrier:
-            return set(requested_ids)
-        return {
+        blocked_ids = set(requested_ids) if global_barrier else {
             str(row.dependent_id)
             for row in rows
             if row.dependent_type == dependent_type
@@ -1951,9 +1949,30 @@ def unresolved_care_dependency_ids(
             and str(row.id) not in reviewed_ids
             and str(row.dependent_id) in requested_ids
         }
+        return {
+            "status": "review_required" if blocked_ids else "clear",
+            "checked": True,
+            "blocked_ids": blocked_ids,
+        }
     except Exception:
         logger.exception("Bulk care dependency reassessment lookup failed")
-        return set(requested_ids)
+        return {"status": "unavailable", "checked": False, "blocked_ids": set(requested_ids)}
+
+
+def unresolved_care_dependency_ids(
+    db: Session,
+    *,
+    person_id: str,
+    dependent_type: str,
+    dependent_ids: list[str] | set[str],
+) -> set[str]:
+    """Return pending dependent IDs in one bounded query; fail closed on uncertainty."""
+    return care_dependency_review_state(
+        db,
+        person_id=person_id,
+        dependent_type=dependent_type,
+        dependent_ids=dependent_ids,
+    )["blocked_ids"]
 
 
 def has_unresolved_care_dependency_reassessment(
