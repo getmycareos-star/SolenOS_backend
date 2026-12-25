@@ -1,5 +1,51 @@
-from app.services.historical_understanding import build_historical_understanding
+from app.services.historical_understanding import build_historical_understanding, _build_longitudinal_attribute_assessments
 from app.services.temporal import parse_occurred_at
+
+
+
+def test_longitudinal_attribute_assessment_distinguishes_repeated_difference_and_reporting_frequency():
+    records = [
+        {"record_id": "r1", "subject_type": "person", "subject_id": "p1", "attribute": "mobility_support", "unit": "level", "value": "independent", "event_day": "2026-01-01", "recorded_at": "2026-01-01T09:00:00Z", "reporter_key": "caregiver-a"},
+        {"record_id": "r2", "subject_type": "person", "subject_id": "p1", "attribute": "mobility_support", "unit": "level", "value": "needs_help", "event_day": "2026-01-12", "recorded_at": "2026-01-12T09:00:00Z", "reporter_key": "caregiver-a"},
+        {"record_id": "r3", "subject_type": "person", "subject_id": "p1", "attribute": "mobility_support", "unit": "level", "value": "needs_help", "event_day": "2026-01-20", "recorded_at": "2026-01-20T09:00:00Z", "reporter_key": "caregiver-b"},
+    ]
+
+    result = _build_longitudinal_attribute_assessments(records, history_complete=True)
+
+    assert len(result) == 1
+    assert result[0]["observed_state"] == "repeated_reported_difference"
+    assert result[0]["persistence_status"] == "new_value_repeated_across_distinct_days"
+    assert result[0]["recording_frequency"] == "not_comparable"
+    assert result[0]["distinct_event_days"] == 3
+    assert "does not establish clinical improvement" in result[0]["interpretation_limit"]
+
+
+def test_longitudinal_attribute_assessment_labels_return_to_prior_value_without_claiming_recovery():
+    records = [
+        {"record_id": "a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01"},
+        {"record_id": "b", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "assistance", "event_day": "2026-01-10"},
+        {"record_id": "c", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-20"},
+    ]
+
+    result = _build_longitudinal_attribute_assessments(records, history_complete=True)
+
+    assert result[0]["observed_state"] == "reported_return_to_prior_value"
+    assert result[0]["persistence_status"] == "variation_and_return_reported"
+    assert "does not establish clinical improvement" in result[0]["interpretation_limit"]
+
+
+def test_longitudinal_attribute_assessment_withholds_persistence_when_history_is_incomplete():
+    records = [
+        {"record_id": "a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01"},
+        {"record_id": "b", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "assistance", "event_day": "2026-01-10"},
+    ]
+
+    result = _build_longitudinal_attribute_assessments(records, history_complete=False)
+
+    assert result[0]["status"] == "partial_history"
+    assert result[0]["persistence_status"] == "not_established_due_to_incomplete_retrieval"
+    assert "Retrieval was incomplete" in result[0]["interpretation_limit"]
+
 
 
 def test_delayed_entry_preserves_event_and_recording_times():
