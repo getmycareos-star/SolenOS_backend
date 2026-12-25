@@ -32,6 +32,34 @@ logger = logging.getLogger(__name__)
 
 # Only caregiver-relevant fields are exposed. Internal storage paths, raw tokens,
 # and operational secrets are deliberately excluded.
+_LCR_SOURCE_DEPENDENCY_TYPES = {
+    "document_extractions": "document_extraction",
+    "appointments": "appointment",
+    "assertions": "care_assertion",
+    "appointment_workspaces": "appointment_workspace_record",
+    "decisions": "care_decision",
+    "decision_outcomes": "decision_outcome",
+    "action_outcomes": "care_action_outcome",
+    "claim_assessments": "evidence_claim_assessment",
+    "significance_assessments": "significance_assessment",
+    "open_loop_records": "open_loop_record",
+    "open_loop_intelligence": "open_loop_intelligence",
+    "handoffs": "caregiver_handoff",
+    "timeline": "care_timeline_entry",
+    "daily_intelligence": "daily_intelligence",
+    "baselines": "baseline",
+    "appointment_workspace_revisions": "appointment_workspace_revision",
+    "change_analyses": "care_delta_run",
+    "evidence_freshness_assessments": "evidence_freshness_assessment",
+    "evidence_completeness_assessments": "evidence_completeness_assessment",
+    "contradictions": "contradiction",
+    "uncertainty_assessments": "uncertainty_assessment",
+    "information_gaps": "information_gap",
+    "open_questions": "open_question",
+    "facts": "care_fact",
+}
+
+
 SOURCE_SPECS: dict[str, dict[str, Any]] = {
     "living_record": {
         "table": "living_care_records",
@@ -2130,33 +2158,7 @@ def build_lcr_context(
             field_names.insert(0, "id")
         selected_columns = [table.c[name] for name in field_names]
         statement = select(*selected_columns).where(table.c.person_id == str(person_id))
-        dependency_type_by_source = {
-            "document_extractions": "document_extraction",
-            "appointments": "appointment",
-            "assertions": "care_assertion",
-            "appointment_workspaces": "appointment_workspace_record",
-            "decisions": "care_decision",
-            "decision_outcomes": "decision_outcome",
-            "action_outcomes": "care_action_outcome",
-            "claim_assessments": "evidence_claim_assessment",
-            "significance_assessments": "significance_assessment",
-            "open_loop_records": "open_loop_record",
-            "open_loop_intelligence": "open_loop_intelligence",
-            "handoffs": "caregiver_handoff",
-            "timeline": "care_timeline_entry",
-            "daily_intelligence": "daily_intelligence",
-            "baselines": "baseline",
-            "appointment_workspace_revisions": "appointment_workspace_revision",
-            "change_analyses": "care_delta_run",
-            "evidence_freshness_assessments": "evidence_freshness_assessment",
-            "evidence_completeness_assessments": "evidence_completeness_assessment",
-            "contradictions": "contradiction",
-            "uncertainty_assessments": "uncertainty_assessment",
-            "information_gaps": "information_gap",
-            "open_questions": "open_question",
-            "facts": "care_fact",
-        }
-        dependency_type = dependency_type_by_source.get(source_name)
+        dependency_type = _LCR_SOURCE_DEPENDENCY_TYPES.get(source_name)
         dependency_review_metadata: dict[str, Any] | None = None
         if dependency_type:
             reassessment_table = metadata.tables.get("care_dependency_reassessments")
