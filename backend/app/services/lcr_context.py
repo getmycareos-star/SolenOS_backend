@@ -2034,6 +2034,7 @@ def _behavioural_sort_datetime(value: Any) -> datetime | None:
 
 
 MAX_LCR_LINEAGE_SEED_IDS = 120
+MAX_LCR_LINEAGE_DEPENDENCY_REASSESSMENTS = 50000
 
 
 def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: str) -> None:
@@ -2165,8 +2166,8 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
                 ).order_by(
                     CareDependencyReassessment.created_at.asc(),
                     CareDependencyReassessment.id.asc(),
-                ).limit(len(relationship_ids) * 4 + 1).all()
-                if len(reassessment_rows) > len(relationship_ids) * 4:
+                ).limit(MAX_LCR_LINEAGE_DEPENDENCY_REASSESSMENTS + 1).all()
+                if len(reassessment_rows) > MAX_LCR_LINEAGE_DEPENDENCY_REASSESSMENTS:
                     raise RuntimeError("evidence_lineage_dependency_review_scope_exceeded")
                 reviewed_lineage_ids = {
                     str(row.supersedes_id)
