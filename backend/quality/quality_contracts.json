@@ -2761,7 +2761,8 @@
         "backend/tests/test_care_continuity_execution.py",
         "backend/tests/test_appointment_workspace.py",
         "backend/tests/test_historical_understanding.py",
-        "backend/live_tests/test_daily_care_prompt_budget.py"
+        "backend/live_tests/test_daily_care_prompt_budget.py",
+        "backend/tests/test_functional_independence_postgres.py"
       ],
       "test_nodeids": [
         "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_walks_transitive_workflow_records_in_stable_order",
@@ -2781,7 +2782,8 @@
         "backend/tests/test_appointment_workspace.py::test_appointment_preparation_dependency_gate_covers_every_shared_lcr_source",
         "backend/live_tests/test_daily_care_prompt_budget.py::test_daily_care_prompt_preserves_correction_withheld_source_metadata",
         "backend/tests/test_handoff_drafts.py::test_handoff_source_dependency_gate_map_matches_declared_graph_targets",
-        "backend/tests/test_care_continuity_execution.py::test_care_dependency_review_state_distinguishes_pending_clear_and_unavailable"
+        "backend/tests/test_care_continuity_execution.py::test_care_dependency_review_state_distinguishes_pending_clear_and_unavailable",
+        "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_dependent_assertions"
       ],
       "failure_mode_coverage": {
         "transitive_appointment_handoff_or_workspace_dependency_omitted": [
@@ -2816,7 +2818,8 @@
           "backend/tests/test_appointment_workspace.py::test_appointment_preparation_dependency_gate_covers_every_shared_lcr_source",
           "backend/live_tests/test_daily_care_prompt_budget.py::test_daily_care_prompt_preserves_correction_withheld_source_metadata",
           "backend/tests/test_handoff_drafts.py::test_handoff_source_dependency_gate_map_matches_declared_graph_targets",
-          "backend/tests/test_care_continuity_execution.py::test_care_dependency_review_state_distinguishes_pending_clear_and_unavailable"
+          "backend/tests/test_care_continuity_execution.py::test_care_dependency_review_state_distinguishes_pending_clear_and_unavailable",
+          "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_dependent_assertions"
         ]
       },
       "uncovered_failure_modes": [],
