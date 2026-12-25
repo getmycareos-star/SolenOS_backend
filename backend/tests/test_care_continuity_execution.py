@@ -76,6 +76,19 @@ def _session(rows):
     return db
 
 
+def test_lcr_correction_gates_only_reference_declared_dependency_graph_types():
+    from app.services.lcr_context import SOURCE_SPECS, _LCR_SOURCE_DEPENDENCY_TYPES
+
+    assert set(_LCR_SOURCE_DEPENDENCY_TYPES).issubset(set(SOURCE_SPECS))
+    assert set(_LCR_SOURCE_DEPENDENCY_TYPES.values()).issubset(
+        set(execution._DEPENDENCY_TARGET_TABLES)
+    )
+    assert _LCR_SOURCE_DEPENDENCY_TYPES["events"] == "care_event"
+    assert _LCR_SOURCE_DEPENDENCY_TYPES["evidence"] == "evidence"
+    assert _LCR_SOURCE_DEPENDENCY_TYPES["evidence_observations"] == "evidence_observation"
+    assert _LCR_SOURCE_DEPENDENCY_TYPES["evidence_reviews"] == "evidence_review_record"
+
+
 def test_snapshot_fingerprint_changes_when_reviewed_content_changes():
     first = execution._snapshot_fingerprint({"purpose": "neurology", "questions": ["A", "B"]})
     same_content = execution._snapshot_fingerprint({"questions": ["A", "B"], "purpose": "neurology"})
