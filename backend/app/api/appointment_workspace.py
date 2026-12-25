@@ -57,7 +57,7 @@ from app.services.care_continuity import (
     has_valid_caregiver_necessity,
     prioritize_caregiver_questions,
 )
-from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review, has_unresolved_care_dependency_reassessment, unresolved_care_dependency_ids
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review, has_unresolved_care_dependency_reassessment, unresolved_care_dependency_ids, care_dependency_review_state
 from app.services.assertion_currentness import load_current_assertion_ids
 from app.services.appointment_followup_sync import sync_appointment_followups
 from app.services.healthcare_interaction_contract import (
@@ -1954,12 +1954,13 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         for row in lineage_relationships
         if str(getattr(row, "id", "") or "").strip()
     }
-    pending_lineage_relationship_ids = unresolved_care_dependency_ids(
+    lineage_dependency_review = care_dependency_review_state(
         db,
         person_id=person_id,
         dependent_type="evidence_source_relationship",
         dependent_ids=lineage_relationship_ids,
-    ) if lineage_relationship_ids else set()
+    )
+    pending_lineage_relationship_ids = lineage_dependency_review["blocked_ids"]
     lineage_relationships = [
         row for row in lineage_relationships
         if str(getattr(row, "id", "") or "") not in pending_lineage_relationship_ids
@@ -1973,16 +1974,25 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     evidence_lineage["lineage_nodes_examined"] = len(lineage_scope["evidence_rows"])
     evidence_lineage["relationship_records_examined"] = len(lineage_relationships)
     evidence_lineage["dependency_review_required_relationship_count"] = len(pending_lineage_relationship_ids)
+    evidence_lineage["dependency_review_checked"] = lineage_dependency_review["checked"] is True
     evidence_lineage["review_required"] = bool(
-        evidence_lineage.get("review_required") or pending_lineage_relationship_ids
+        evidence_lineage.get("review_required")
+        or pending_lineage_relationship_ids
+        or lineage_dependency_review["checked"] is not True
     )
     evidence_lineage["status"] = (
-        "review_required" if pending_lineage_relationship_ids
+        "unavailable" if lineage_dependency_review["checked"] is not True
+        else "review_required" if pending_lineage_relationship_ids
         else "partial" if lineage_scope["truncated"]
         else "assessed" if evidence_lineage.get("groups")
         else "empty"
     )
-    if pending_lineage_relationship_ids:
+    if lineage_dependency_review["checked"] is not True:
+        evidence_lineage["interpretation_limit"] = (
+            str(evidence_lineage.get("interpretation_limit") or "")
+            + " Correction-review status for source relationships could not be checked; lineage is withheld."
+        ).strip()
+    elif pending_lineage_relationship_ids:
         evidence_lineage["interpretation_limit"] = (
             str(evidence_lineage.get("interpretation_limit") or "")
             + " One or more source relationships are withheld pending correction review; do not use them to establish shared origin or independence."
@@ -2108,11 +2118,13 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             "has_more": bool(lineage_scope.get("truncated")),
             "retrieval_complete": (
                 lineage_scope.get("truncated") is False
+                and lineage_dependency_review["checked"] is True
                 and not pending_lineage_relationship_ids
                 and evidence_lineage.get("status") not in {"failed", "unavailable"}
             ),
             "status": evidence_lineage.get("status"),
             "review_required_relationship_count": len(pending_lineage_relationship_ids),
+            "dependency_review_checked": lineage_dependency_review["checked"] is True,
             "interpretation_limit": evidence_lineage.get("interpretation_limit"),
         },
     }
@@ -2234,6 +2246,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         "projection_complete": living_care_record_context.get("retrieval_projection_complete") is True,
         "evidence_lineage_status": evidence_lineage.get("status"),
         "evidence_lineage_review_required": evidence_lineage.get("review_required") is True,
+        "evidence_lineage_dependency_review_checked": lineage_dependency_review["checked"] is True,
         "evidence_lineage_review_required_relationship_count": len(pending_lineage_relationship_ids),
         "failed_sources": list(dict.fromkeys(
             list(living_care_record_context.get("failed_sources", []) or [])
