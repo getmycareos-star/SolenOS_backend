@@ -665,7 +665,6 @@ jobs:
                           finally:
                               probe_transaction.rollback()
               print("PASS evidence review append-only trigger")
-              print("PASS evidence review append-only trigger")
               print("PASS claim assessment append-only trigger")
               print("PASS claim dependency append-only trigger")
               print("PASS persisted conflict resolution scope column")
