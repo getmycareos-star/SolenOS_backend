@@ -1439,6 +1439,11 @@ def list_briefing_appointments(request: Request, db: Session = Depends(get_db)):
             "provider": row.provider,
             "healthcare_org": row.healthcare_org,
             "status": row.status,
+            "dependency_review_status": (
+                "review_required" if has_unresolved_care_dependency_reassessment(
+                    db, person_id=person_id, dependent_type="appointment", dependent_id=str(row.id),
+                ) else "clear"
+            ),
         } for row in rows],
         "count": len(rows),
     }
