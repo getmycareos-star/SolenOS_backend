@@ -1688,6 +1688,8 @@ def build_unified_lcr_context(
         "full_source_scan_requested": bool(include_all_history),
         "source_offsets": context.get("source_offsets", {}),
         "retrieval_strategy": context.get("retrieval_strategy") or ("person_scoped_full_source_scan" if include_all_history else "person_scoped_lexical_temporal"),
+        "source_lineage_status": (context.get("source_lineage") or {}).get("status", "unavailable"),
+        "source_lineage_scope_truncated": bool((context.get("source_lineage") or {}).get("scope_truncated", True)),
         "temporal_window": temporal_window,
         "caregiver_timezone_status": "configured" if timezone_configured else "not_configured",
         "reference_time": trusted_reference_time.isoformat(),
