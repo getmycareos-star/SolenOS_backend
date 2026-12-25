@@ -73,7 +73,7 @@ def _safe_lcr_context_envelope(value: Any) -> tuple[dict[str, Any], dict[str, di
     context = {**context, "sources": sources}
     context["missing_required_sources"] = _names(context.get("missing_required_sources"))
     context["missing_optional_sources"] = _names(context.get("missing_optional_sources"))
-    metadata_available = bool(context.get("schema_status"))
+    metadata_available = bool(context.get("schema_status")) and isinstance(raw_sources, dict)
     if not metadata_available:
         context["missing_required_sources"] = sorted(
             set(context["missing_required_sources"]) | {"lcr_context_metadata"}
