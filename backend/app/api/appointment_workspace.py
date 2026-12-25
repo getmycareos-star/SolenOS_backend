@@ -367,6 +367,28 @@ def _sync_appointment_document_links(
     ))
 
 
+def _apply_dependency_reassessment_freshness(
+    freshness: dict[str, Any],
+    dependency_reassessment_status: str,
+) -> dict[str, Any]:
+    """Prevent a correction barrier from coexisting with a current snapshot claim."""
+    result = dict(freshness)
+    if dependency_reassessment_status == "review_required":
+        if result.get("status") != "stale":
+            result.update({
+                "status": "stale",
+                "reason": "care_dependency_reassessment_required",
+                "interpretation_limit": (
+                    "A care-record correction may affect this appointment preparation, "
+                    "or its dependency history could not be checked. Keep this saved "
+                    "version as history; review the changed care information and rebuild "
+                    "the preparation before relying on it."
+                ),
+            })
+        result["dependency_reassessment_status"] = "review_required_or_ledger_unavailable"
+    return result
+
+
 def _record_out(record: AppointmentWorkspaceRecord, db: Session | None = None) -> dict:
     """Serialize a workspace and fail closed when its care context may have changed.
 
@@ -450,22 +472,9 @@ def _record_out(record: AppointmentWorkspaceRecord, db: Session | None = None) -
             dependent_id=record.id,
         ) else "no_pending_reassessment"
     )
-    # A separate review flag is insufficient: clients commonly render the
-    # source_freshness projection as the authority for whether this snapshot
-    # can be relied on. Never leave that projection at "current" while a
-    # correction barrier is unresolved (including an unreadable ledger).
-    if dependency_reassessment_status == "review_required":
-        freshness.update({
-            "status": "stale",
-            "reason": "care_dependency_reassessment_required",
-            "dependency_reassessment_status": "review_required_or_ledger_unavailable",
-            "interpretation_limit": (
-                "A care-record correction may affect this appointment preparation, "
-                "or its dependency history could not be checked. Keep this saved "
-                "version as history; review the changed care information and rebuild "
-                "the preparation before relying on it."
-            ),
-        })
+    freshness = _apply_dependency_reassessment_freshness(
+        freshness, dependency_reassessment_status,
+    )
     return {
         "id": record.id,
         "appointment_id": record.appointment_id,
