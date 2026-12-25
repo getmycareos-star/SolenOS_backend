@@ -3656,6 +3656,22 @@ def prepare_handoff_draft(
                     person_voice_scan_status = "failed"
                     person_voice_scan_failed = True
                     source_has_more = True
+            dependency_review_withheld_count = 0
+            dependency_type = HANDOFF_DEPENDENCY_TYPES_BY_TABLE.get(table_name)
+            if dependency_type and rows:
+                blocked_ids = unresolved_care_dependency_ids(
+                    db,
+                    person_id=person_id,
+                    dependent_type=dependency_type,
+                    dependent_ids={str(row.get("id")) for row in rows if row.get("id")},
+                )
+                if blocked_ids:
+                    dependency_review_withheld_count = len(blocked_ids)
+                    rows = [
+                        row for row in rows
+                        if str(row.get("id") or "") not in blocked_ids
+                    ]
+
             if rows and spec.get("validate_necessity"):
                 # Handoffs are caregiver-facing work products. Do not copy
                 # an unassessed or malformed question into the handoff merely
@@ -3683,7 +3699,7 @@ def prepare_handoff_draft(
                     for item in correction_lineage_by_event.values()
                 )
             source_status = (
-                "partial" if correction_lineage_incomplete or person_voice_scan_failed
+                "partial" if dependency_review_withheld_count or correction_lineage_incomplete or person_voice_scan_failed
                 else "available" if rows else "empty"
             )
             statuses[table_name] = {
@@ -3692,9 +3708,15 @@ def prepare_handoff_draft(
                 "count": len(rows),
                 "returned_count": len(rows),
                 "has_more": source_has_more,
-                "retrieval_complete": not source_has_more and not correction_lineage_incomplete and not person_voice_scan_failed,
+                "retrieval_complete": (
+                    not source_has_more and not dependency_review_withheld_count
+                    and not correction_lineage_incomplete and not person_voice_scan_failed
+                ),
+                "dependency_review_status": "review_required" if dependency_review_withheld_count else "clear",
+                "withheld_record_count": dependency_review_withheld_count,
                 "reason": (
-                    "event_correction_fingerprint_unavailable" if correction_lineage_incomplete
+                    "correction_dependency_review_required" if dependency_review_withheld_count
+                    else "event_correction_fingerprint_unavailable" if correction_lineage_incomplete
                     else "person_voice_history_scan_failed" if person_voice_scan_failed
                     else None
                 ),
