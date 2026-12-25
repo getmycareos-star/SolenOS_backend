@@ -4169,7 +4169,7 @@ def prepare_handoff_draft(
     gaps = [
         {"source": name, "status": info["status"], "reason": info.get("reason")}
         for name, info in statuses.items()
-        if info["status"] in {"unavailable", "not_authorized", "failed", "partial"}
+        if info["status"] in {"unavailable", "not_authorized", "failed", "partial", "review_required"}
     ]
     partial_sources = [
         {
@@ -4191,7 +4191,7 @@ def prepare_handoff_draft(
     # successfully scanned care-record projection incomplete.
     retrieval_blocking_gaps = [
         item for item in gaps
-        if item.get("status") in {"unavailable", "failed", "partial"}
+        if item.get("status") in {"unavailable", "failed", "partial", "review_required"}
     ]
     retrieval_complete = not retrieval_blocking_gaps
     # Persist the complete source snapshot and initial generated revision in the
