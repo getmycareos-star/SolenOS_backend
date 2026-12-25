@@ -91,15 +91,17 @@ def test_current_care_source_label_uses_source_type_for_caregiver_reports():
     assert care_continuity_api._current_care_source_label({}, "action_outcomes", None) == "Caregiver report"
 
 
-def test_current_care_projection_preserves_explicit_observer_metadata():
+def test_current_care_projection_preserves_observer_separately_from_reporter():
     actors = care_continuity_api._current_care_source_actors({
         "created_by_caregiver_id": "caregiver-recorder",
         "observer_caregiver_id": "caregiver-observer",
         "observer_label": "Visiting nurse",
     })
     assert actors["recorded_by_caregiver_id"] == "caregiver-recorder"
-    assert actors["reported_by_caregiver_id"] == "caregiver-observer"
-    assert actors["reported_by_label"] == "Visiting nurse"
+    assert actors["reported_by_caregiver_id"] is None
+    assert actors["reported_by_label"] is None
+    assert actors["observer_caregiver_id"] == "caregiver-observer"
+    assert actors["observer_label"] == "Visiting nurse"
 
 
 def test_current_care_projection_does_not_treat_document_author_as_reporter():
