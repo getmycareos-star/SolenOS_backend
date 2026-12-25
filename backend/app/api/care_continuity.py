@@ -4139,21 +4139,19 @@ def _current_care_source_actors(row, primary_source=None):
     )
     reported_by_caregiver_id = (
         row.get("reported_by_caregiver_id")
-        or row.get("observer_caregiver_id")
-        or (
-            getattr(primary_source, "reported_by_caregiver_id", None)
-            or getattr(primary_source, "observer_caregiver_id", None)
-            if primary_source else None
-        )
+        or (getattr(primary_source, "reported_by_caregiver_id", None) if primary_source else None)
     )
     reported_by_label = (
         row.get("reported_by_label")
-        or row.get("observer_label")
-        or (
-            getattr(primary_source, "reported_by_label", None)
-            or getattr(primary_source, "observer_label", None)
-            if primary_source else None
-        )
+        or (getattr(primary_source, "reported_by_label", None) if primary_source else None)
+    )
+    observer_caregiver_id = (
+        row.get("observer_caregiver_id")
+        or (getattr(primary_source, "observer_caregiver_id", None) if primary_source else None)
+    )
+    observer_label = (
+        row.get("observer_label")
+        or (getattr(primary_source, "observer_label", None) if primary_source else None)
     )
     return {
         "recorded_by_caregiver_id": recorded_by_caregiver_id,
@@ -4161,6 +4159,8 @@ def _current_care_source_actors(row, primary_source=None):
         "uploaded_by_caregiver_id": uploaded_by_caregiver_id,
         "reported_by_caregiver_id": reported_by_caregiver_id,
         "reported_by_label": reported_by_label,
+        "observer_caregiver_id": observer_caregiver_id,
+        "observer_label": observer_label,
     }
 
 
