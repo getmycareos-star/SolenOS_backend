@@ -1405,8 +1405,9 @@ def _build_longitudinal_attribute_assessments(
             "supporting_records_truncated": len(items) > 40,
             "interpretation_limit": (
                 "This compares structured reports for the same subject, attribute and unit. "
-                "It describes recorded values and recording frequency only. It does not establish "
-                "clinical improvement, deterioration, cause, or what happened between observations."
+                "It describes recorded values and recording frequency only. A higher or lower record "
+                "count may reflect documentation frequency, not a change in the person's condition. "
+                "It does not establish clinical improvement, deterioration, cause, or what happened between observations."
                 + (
                     " Retrieval was incomplete, so persistence and absence conclusions are withheld."
                     if not history_complete else ""
