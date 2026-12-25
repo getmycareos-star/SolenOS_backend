@@ -70,6 +70,18 @@ from app.services.cide_decision_engine import load_current_cide_decision_context
 
 logger = logging.getLogger(__name__)
 
+APPOINTMENT_DEPENDENCY_GATED_LCR_SOURCES = {
+    "events", "evidence", "document_extractions", "evidence_observations",
+    "evidence_reviews", "appointments", "assertions", "appointment_workspaces",
+    "decisions", "decision_outcomes", "action_outcomes", "claim_assessments",
+    "significance_assessments", "open_loop_records", "open_loop_intelligence",
+    "handoffs", "timeline", "daily_intelligence", "baselines",
+    "appointment_workspace_revisions", "change_analyses",
+    "evidence_freshness_assessments", "evidence_completeness_assessments",
+    "contradictions", "uncertainty_assessments", "information_gaps",
+    "open_questions", "facts",
+}
+
 
 def _appointment_assertion_integrity_projection(assertion: Any, canonical: dict | None) -> dict:
     """Carry canonical LCR currentness into appointment-facing assertion context."""
@@ -837,17 +849,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         and isinstance(living_care_record_context.get("sources"), dict)
         else {}
     )
-    dependency_gated_lcr_sources = {
-        "events", "evidence", "document_extractions", "evidence_observations",
-        "evidence_reviews", "appointments", "assertions", "appointment_workspaces",
-        "decisions", "decision_outcomes", "action_outcomes", "claim_assessments",
-        "significance_assessments", "open_loop_records", "open_loop_intelligence",
-        "handoffs", "timeline", "daily_intelligence", "baselines",
-        "appointment_workspace_revisions", "change_analyses",
-        "evidence_freshness_assessments", "evidence_completeness_assessments",
-        "contradictions", "uncertainty_assessments", "information_gaps",
-        "open_questions", "facts",
-    }
+    dependency_gated_lcr_sources = APPOINTMENT_DEPENDENCY_GATED_LCR_SOURCES
 
     def current_lcr_source_ids(source_name: str) -> set[str]:
         source = lcr_sources.get(source_name)
