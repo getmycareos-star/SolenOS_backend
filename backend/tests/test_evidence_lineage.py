@@ -3,6 +3,28 @@ from types import SimpleNamespace
 from app.services.evidence_lineage import build_evidence_lineage, find_exact_content_duplicate_candidates
 
 
+
+def test_lineage_scope_fails_closed_when_evidence_table_is_unavailable(monkeypatch):
+    import sqlalchemy
+    from app.services.evidence_lineage import load_evidence_lineage_scope
+
+    class Inspector:
+        def get_table_names(self):
+            return []
+
+    monkeypatch.setattr(sqlalchemy, "inspect", lambda _bind: Inspector())
+    db = SimpleNamespace(get_bind=lambda: object())
+
+    result = load_evidence_lineage_scope(db, "person-lineage-unavailable", ["evidence-1"])
+
+    assert result["evidence_rows"] == []
+    assert result["relationships"] == []
+    assert result["truncated"] is True
+    assert result["has_more"] is True
+    assert result["unavailable"] is True
+    assert result["reason"] == "evidence_table_unavailable"
+
+
 def test_parent_evidence_is_shared_origin_even_when_parent_is_not_selected():
     child = SimpleNamespace(id="child", parent_evidence_id="original", original_source_reference=None)
     lineage, independence = build_evidence_lineage([child], [], ["child"])
