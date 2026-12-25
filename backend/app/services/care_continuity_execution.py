@@ -26,7 +26,7 @@ from app.models.significance import SignificanceAssessment
 from app.models.open_loop import OpenLoopRecord, OpenLoopDependency, OpenLoopEvent
 from app.models.open_loop_intelligence import OpenLoopIntelligence
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome)
+from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome, EvidenceObservation)
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
@@ -43,6 +43,7 @@ from app.services.change_intelligence_reconciliation import (
 _DEPENDENCY_TARGET_TABLES = {
     "care_event": "care_events",
     "baseline": "baselines",
+    "evidence_observation": "evidence_observations",
     "care_assertion": "care_assertions",
     "claim": "care_assertions",
     "appointment": "appointments",
@@ -81,6 +82,7 @@ _DEPENDENCY_TARGET_TABLES = {
     "insight": "insights",
     "assessment": "evidence_claim_assessments",
     "evidence": "evidence",
+    "evidence_observation": "evidence_observations",
     "contradiction_resolution_event": "contradiction_resolution_events",
     "caregiver_profile": "caregiver_profiles",
     "caregiver_role": "caregiver_roles",
@@ -355,6 +357,9 @@ def _load_correction_dependency_edges(
     event_rows = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
     ).order_by(CareEvent.recorded_at.asc(), CareEvent.id.asc()).limit(bounded_limit + 1).all()
+    observation_rows = db.query(EvidenceObservation).filter(
+        EvidenceObservation.person_id == person_id,
+    ).order_by(EvidenceObservation.recorded_at.asc(), EvidenceObservation.id.asc()).limit(bounded_limit + 1).all()
     baseline_rows = db.query(Baseline).filter(
         Baseline.person_id == person_id,
     ).order_by(Baseline.created_at.asc(), Baseline.id.asc()).limit(bounded_limit + 1).all()
@@ -424,7 +429,7 @@ def _load_correction_dependency_edges(
         len(rows) > bounded_limit
         for rows in (
             relationship_rows, assertion_rows, claim_dependency_rows,
-            claim_assessment_rows, event_rows, baseline_rows, change_rows, pattern_rows,
+            claim_assessment_rows, event_rows, observation_rows, baseline_rows, change_rows, pattern_rows,
             situation_rows, contradiction_rows, gap_rows, question_rows,
             uncertainty_rows, action_rows, transition_rows,
             daily_intelligence_rows, significance_rows, action_outcome_rows,
@@ -655,7 +660,7 @@ def _load_correction_dependency_edges(
                     target_type="evidence", target_id=evidence_id.strip(),
                 ))
     supported_subject_types = {
-        "care_event", "care_assertion", "evidence", "baseline", "change", "pattern",
+        "care_event", "care_assertion", "evidence", "evidence_observation", "baseline", "change", "pattern",
         "situation", "open_question", "contradiction", "information_gap",
     }
     event_ids_by_evidence: dict[str, set[str]] = {}
@@ -663,6 +668,25 @@ def _load_correction_dependency_edges(
         for value in (event.evidence_ids or []):
             if isinstance(value, str) and value.strip():
                 event_ids_by_evidence.setdefault(value.strip(), set()).add(str(event.id))
+    observation_ids_by_evidence: dict[str, set[str]] = {}
+    for observation in observation_rows[:bounded_limit]:
+        evidence_id = str(observation.evidence_id or "").strip()
+        if evidence_id:
+            observation_ids_by_evidence.setdefault(evidence_id, set()).add(str(observation.id))
+        if observation.supersedes_observation_id:
+            edges.append(SimpleNamespace(
+                id=f"observation-supersedes:{observation.id}:{observation.supersedes_observation_id}",
+                source_type="evidence_observation", source_id=str(observation.id),
+                relationship_type="supersedes",
+                target_type="evidence_observation", target_id=str(observation.supersedes_observation_id),
+            ))
+        if evidence_id:
+            edges.append(SimpleNamespace(
+                id=f"observation-evidence:{observation.id}:{evidence_id}",
+                source_type="evidence_observation", source_id=str(observation.id),
+                relationship_type="uses_as_evidence",
+                target_type="evidence", target_id=evidence_id,
+            ))
 
     for baseline in baseline_rows[:bounded_limit]:
         baseline_evidence_ids = {
@@ -676,6 +700,14 @@ def _load_correction_dependency_edges(
                 relationship_type="uses_as_evidence",
                 target_type="evidence", target_id=evidence_id,
             ))
+        for evidence_id in sorted(baseline_evidence_ids):
+            for observation_id in sorted(observation_ids_by_evidence.get(evidence_id, set())):
+                edges.append(SimpleNamespace(
+                    id=f"baseline-observation:{baseline.id}:{observation_id}",
+                    source_type="baseline", source_id=str(baseline.id),
+                    relationship_type="derived_from",
+                    target_type="evidence_observation", target_id=observation_id,
+                ))
         # Baselines persist evidence IDs rather than event IDs. Resolve only
         # explicit shared evidence references, using an inverted index so graph
         # construction remains linear in the number of source references.
