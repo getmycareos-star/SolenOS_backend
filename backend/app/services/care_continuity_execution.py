@@ -158,6 +158,39 @@ _HANDOFF_SOURCE_TABLE_TYPES = {
 }
 
 
+def _decision_outcome_dependency_edges(outcome_rows: list[Any]) -> list[Any]:
+    """Build decision-outcome lineage without requiring newer optional columns."""
+    edges: list[Any] = []
+    for outcome in outcome_rows:
+        outcome_id = str(outcome.get("id") or "").strip()
+        decision_id = str(outcome.get("decision_id") or "").strip()
+        if not outcome_id or not decision_id:
+            continue
+        edges.append(SimpleNamespace(
+            id=f"decision-outcome:{outcome_id}",
+            source_type="decision_outcome", source_id=outcome_id,
+            relationship_type="informed_by",
+            target_type="care_decision", target_id=decision_id,
+        ))
+        for event_id in (outcome.get("source_event_ids") or []):
+            if isinstance(event_id, str) and event_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"decision-outcome-event:{outcome_id}:{event_id}",
+                    source_type="decision_outcome", source_id=outcome_id,
+                    relationship_type="informed_by",
+                    target_type="care_event", target_id=event_id.strip(),
+                ))
+        for evidence_id in (outcome.get("evidence_ids") or []):
+            if isinstance(evidence_id, str) and evidence_id.strip():
+                edges.append(SimpleNamespace(
+                    id=f"decision-outcome-evidence:{outcome_id}:{evidence_id}",
+                    source_type="decision_outcome", source_id=outcome_id,
+                    relationship_type="uses_as_evidence",
+                    target_type="evidence", target_id=evidence_id.strip(),
+                ))
+    return edges
+
+
 def _handoff_snapshot_dependency_edges(
     snapshot: Any,
     *,
@@ -611,29 +644,9 @@ def _load_correction_dependency_edges(
                     ).order_by(outcome_table.c.id.asc()).limit(bounded_limit + 1)).mappings().all()
                     if len(outcome_rows) > bounded_limit:
                         truncated = True
-                    for outcome in outcome_rows[:bounded_limit]:
-                        legacy_decision_edges.append(SimpleNamespace(
-                            id=f"decision-outcome:{outcome['id']}",
-                            source_type="decision_outcome", source_id=str(outcome["id"]),
-                            relationship_type="informed_by",
-                            target_type="care_decision", target_id=str(outcome["decision_id"]),
-                        ))
-                        for event_id in (outcome.get("source_event_ids") or []):
-                            if isinstance(event_id, str) and event_id.strip():
-                                legacy_decision_edges.append(SimpleNamespace(
-                                    id=f"decision-outcome-event:{outcome['id']}:{event_id}",
-                                    source_type="decision_outcome", source_id=str(outcome["id"]),
-                                    relationship_type="informed_by",
-                                    target_type="care_event", target_id=event_id.strip(),
-                                ))
-                        for evidence_id in (outcome.get("evidence_ids") or []):
-                            if isinstance(evidence_id, str) and evidence_id.strip():
-                                legacy_decision_edges.append(SimpleNamespace(
-                                    id=f"decision-outcome-evidence:{outcome['id']}:{evidence_id}",
-                                    source_type="decision_outcome", source_id=str(outcome["id"]),
-                                    relationship_type="uses_as_evidence",
-                                    target_type="evidence", target_id=evidence_id.strip(),
-                                ))
+                    legacy_decision_edges.extend(
+                        _decision_outcome_dependency_edges(outcome_rows[:bounded_limit])
+                    )
     except Exception:
         # An unreadable prerequisite family means the graph cannot be certified
         # complete. The correction remains review-required rather than guessing.
