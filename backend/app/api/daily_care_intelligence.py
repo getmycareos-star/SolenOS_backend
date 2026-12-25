@@ -399,6 +399,12 @@ def _history_bundle(
         query=context_query if context_query is not None else query,
         can_view_documents=can_view_documents,
     )
+    # Treat an incomplete context contract as unavailable, never as a complete
+    # care picture. Optional metadata must not turn a source read into HTTP 500.
+    if not isinstance(lcr_context, dict):
+        lcr_context = {}
+    raw_lcr_sources = lcr_context.get("sources")
+    lcr_sources = raw_lcr_sources if isinstance(raw_lcr_sources, dict) else {}
     existing_keys = {
         (str(row.get("source_type") or ""), str(row.get("source_id") or ""))
         for row in records
@@ -424,7 +430,7 @@ def _history_bundle(
         "appointments": "appointment",
     }
     lcr_added = 0
-    for source_name, source in lcr_context["sources"].items():
+    for source_name, source in lcr_sources.items():
         if source_name == "living_record":
             continue
         canonical_type = source_type_by_name.get(source_name)
@@ -556,14 +562,18 @@ def _history_bundle(
             "matched_records": len(records),
         },
         "lcr_context": {
-            "schema_status": lcr_context["schema_status"],
-            "history_coverage": lcr_context["history_coverage"],
-            "retrieval_scan_complete": lcr_context.get("retrieval_scan_complete", False),
-            "retrieval_projection_complete": lcr_context.get("retrieval_projection_complete", False),
+            "schema_status": lcr_context.get("schema_status") or "unavailable",
+            "history_coverage": lcr_context.get("history_coverage") or "partial_source_history",
+            "retrieval_scan_complete": lcr_context.get("retrieval_scan_complete") is True,
+            "retrieval_projection_complete": lcr_context.get("retrieval_projection_complete") is True,
             "retrieval_strategy": lcr_context.get("retrieval_strategy"),
-            "query_applied": lcr_context["query_applied"],
-            "missing_required_sources": lcr_context["missing_required_sources"],
-            "missing_optional_sources": lcr_context["missing_optional_sources"],
+            "query_applied": lcr_context.get("query_applied") is True,
+            "missing_required_sources": sorted(set(
+                str(value) for value in (lcr_context.get("missing_required_sources") or [])
+                if value
+            ) | ({"lcr_context_metadata"} if not lcr_context.get("schema_status") else set())),
+            "missing_optional_sources": lcr_context.get("missing_optional_sources")
+            if isinstance(lcr_context.get("missing_optional_sources"), list) else [],
             "source_limits": source_limits,
             "sources": source_summary,
         },
