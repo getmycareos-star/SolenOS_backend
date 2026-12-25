@@ -7902,6 +7902,10 @@ def reconstruct_recorded_state_as_of(
         "truncated": truncated,
         "items": items,
         "append_only_history": {
+            "corrections": correction_history,
+            "corrections_status": correction_history_status,
+            "dependency_reassessments": dependency_reassessment_history,
+            "dependency_reassessments_status": dependency_reassessment_history_status,
             "evidence_reviews": evidence_review_history,
             "evidence_reviews_status": evidence_review_history_status,
             "claim_assessments": claim_assessment_history,
@@ -7913,7 +7917,7 @@ def reconstruct_recorded_state_as_of(
             "truncated": append_only_history_truncated,
         },
         "interpretation_limit": (
-            "This projection reconstructs targets with persisted care_state_revisions and the append-only review and assessment streams explicitly listed above at or before the requested instant. "
+            "This projection reconstructs targets with persisted care_state_revisions, immutable correction requests, dependency reassessment outcomes, and the append-only review and assessment streams explicitly listed above at or before the requested instant. "
             "It is not a complete historical Living Care Record, does not establish unrecorded facts, and does not prove the truth of stored content."
         ),
     }
