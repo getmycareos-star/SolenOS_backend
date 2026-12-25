@@ -94,6 +94,9 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
         context["source_lineage"] = {
             "status": "not_requested",
             "seed_count": 0,
+            "evidence_ids_considered": [],
+            "scope_truncated": False,
+            "review_required": False,
             "evidence_nodes_examined": 0,
             "relationship_records_examined": 0,
             "groups": [],
