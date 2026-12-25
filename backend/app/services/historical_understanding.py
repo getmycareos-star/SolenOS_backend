@@ -1397,8 +1397,12 @@ def _build_longitudinal_attribute_assessments(
                 item["reporter_key"] for item in items if item["reporter_key"]
             }),
             "conflicting_event_days": [day.isoformat() for day in sorted(conflicting_days)],
+            "window_count": len(windows),
+            "windows_returned": min(len(windows), 12),
+            "windows_truncated": len(windows) > 12,
             "windows": windows[:12],
             "supporting_record_ids": [item["record_id"] for item in items[:40]],
+            "supporting_records_truncated": len(items) > 40,
             "interpretation_limit": (
                 "This compares structured reports for the same subject, attribute and unit. "
                 "It describes recorded values and recording frequency only. It does not establish "
