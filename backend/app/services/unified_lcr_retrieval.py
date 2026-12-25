@@ -24,12 +24,6 @@ from app.services.lcr_context import (
     _retrieval_score,
     build_lcr_context,
 )
-from app.services.evidence_lineage import (
-    build_evidence_lineage,
-    find_exact_content_duplicate_candidates,
-    load_evidence_lineage_scope,
-    summarize_evidence_lineage,
-)
 
 MAX_CONVERSATION_CONTEXT_ITEMS = 96
 MAX_CONVERSATION_MESSAGE_CHARS = 1600
@@ -48,151 +42,6 @@ _TEMPORAL_LOOKUP_LEAD = re.compile(
 
 
 
-
-MAX_LCR_LINEAGE_SEED_IDS = 120
-
-
-def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: str) -> None:
-    """Attach bounded same-person evidence lineage to the shared retrieval result.
-
-    Lineage is provenance metadata only. It does not promote evidence, establish
-    claim support, or turn a source relationship into corroboration.
-    """
-    sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
-    evidence_ids: list[str] = []
-    item_links: list[tuple[dict[str, Any], list[str]]] = []
-    for source_name, source in sources.items():
-        if not isinstance(source, dict):
-            continue
-        items = source.get("items")
-        if not isinstance(items, list):
-            continue
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            linked: list[str] = []
-            if source_name == "evidence" and item.get("id"):
-                linked.append(str(item["id"]))
-            for key in ("evidence_id", "source_evidence_id"):
-                value = item.get(key)
-                if isinstance(value, str) and value.strip():
-                    linked.append(value.strip())
-            for key in ("evidence_ids", "supporting_evidence_ids"):
-                values = item.get(key)
-                if isinstance(values, (list, tuple, set)):
-                    linked.extend(
-                        value.strip() for value in values
-                        if isinstance(value, str) and value.strip()
-                    )
-            linked = list(dict.fromkeys(linked))
-            if linked:
-                item_links.append((item, linked))
-                evidence_ids.extend(linked)
-
-    seeds = list(dict.fromkeys(evidence_ids))
-    if not seeds:
-        context["source_lineage"] = {
-            "status": "not_requested",
-            "seed_count": 0,
-            "evidence_ids_considered": [],
-            "scope_truncated": False,
-            "review_required": False,
-            "evidence_nodes_examined": 0,
-            "relationship_records_examined": 0,
-            "groups": [],
-            "duplicate_candidates": [],
-            "interpretation_limit": "No evidence references were present in the retrieved source page.",
-        }
-        return
-
-    selected = seeds[:MAX_LCR_LINEAGE_SEED_IDS]
-    try:
-        scope = load_evidence_lineage_scope(
-            db, str(person_id), selected,
-            max_depth=12, max_nodes=250, max_relationships=450,
-        )
-        rows = scope.get("evidence_rows") if isinstance(scope.get("evidence_rows"), list) else []
-        relationships = scope.get("relationships") if isinstance(scope.get("relationships"), list) else []
-        loaded_ids = {
-            str(getattr(row, "id", "") or "") for row in rows
-            if str(getattr(row, "id", "") or "")
-        }
-        missing_seed_ids = sorted(set(selected) - loaded_ids)
-        scope_incomplete = bool(
-            scope.get("truncated")
-            or len(seeds) > len(selected)
-            or missing_seed_ids
-        )
-        lineage_by_id, independence_by_id = build_evidence_lineage(
-            rows, relationships, selected,
-        )
-        summary = summarize_evidence_lineage(rows, relationships, selected)
-        duplicate_candidates = find_exact_content_duplicate_candidates(rows, selected)
-        for item, linked_ids in item_links:
-            item["source_lineage"] = [
-                {
-                    "evidence_id": evidence_id,
-                    "lineage_id": lineage_by_id.get(evidence_id),
-                    "independence_status": (
-                        independence_by_id.get(evidence_id, "independence_not_assessed")
-                        if evidence_id in loaded_ids else "lineage_unavailable"
-                    ),
-                }
-                for evidence_id in linked_ids
-            ]
-        context["source_lineage"] = {
-            "status": (
-                "unavailable" if scope.get("unavailable")
-                else "partial" if scope_incomplete
-                else "assessed"
-            ),
-            "seed_count": len(seeds),
-            "seed_count_examined": len(selected),
-            "evidence_ids_considered": selected,
-            "independent_corroboration_established": False,
-            "review_required": bool(scope_incomplete or duplicate_candidates),
-            "evidence_nodes_examined": len(rows),
-            "relationship_records_examined": len(relationships),
-            "missing_seed_count": len(missing_seed_ids),
-            "scope_truncated": scope_incomplete,
-            "groups": summary.get("groups", []),
-            "duplicate_candidates": duplicate_candidates,
-            "interpretation_limit": (
-                "Source lineage describes recorded provenance only. It does not establish claim truth, "
-                "clinical correctness, or independent corroboration. "
-                + (
-                    "Some evidence references could not be resolved or the bounded lineage scan was incomplete; "
-                    "missing links must not be interpreted as proof of independence."
-                    if scope_incomplete else
-                    "No missing lineage links were detected within the retrieved same-person evidence scope."
-                )
-            ),
-        }
-    except Exception:
-        context["source_lineage"] = {
-            "status": "unavailable",
-            "seed_count": len(seeds),
-            "seed_count_examined": len(selected),
-            "evidence_nodes_examined": 0,
-            "relationship_records_examined": 0,
-            "missing_seed_count": len(selected),
-            "scope_truncated": True,
-            "groups": [],
-            "duplicate_candidates": [],
-            "interpretation_limit": (
-                "The evidence provenance scope could not be checked. Missing links do not prove "
-                "independence or absence of a shared source."
-            ),
-        }
-        for item, linked_ids in item_links:
-            item["source_lineage"] = [
-                {
-                    "evidence_id": evidence_id,
-                    "lineage_id": None,
-                    "independence_status": "lineage_unavailable",
-                }
-                for evidence_id in linked_ids
-            ]
 
 def _is_temporal_lookup_request(query: str | None) -> bool:
     """Distinguish history questions from caregiver statements that mention dates."""
@@ -1598,24 +1447,6 @@ def build_unified_lcr_context(
         event_ids=event_ids,
         can_view_documents=can_view_documents,
     )
-    if can_view_documents:
-        _attach_lcr_source_lineage(db, context, str(person_id))
-    else:
-        context["source_lineage"] = {
-            "status": "not_requested_permission",
-            "seed_count": 0,
-            "evidence_ids_considered": [],
-            "scope_truncated": False,
-            "review_required": False,
-            "evidence_nodes_examined": 0,
-            "relationship_records_examined": 0,
-            "groups": [],
-            "duplicate_candidates": [],
-            "interpretation_limit": (
-                "Source lineage was not retrieved because this view does not have permission "
-                "to inspect document provenance."
-            ),
-        }
     entity_resolution = resolve_care_entity_reference(
         calendar_query,
         context.get("sources", {}),
@@ -1708,8 +1539,8 @@ def build_unified_lcr_context(
         "full_source_scan_requested": bool(include_all_history),
         "source_offsets": context.get("source_offsets", {}),
         "retrieval_strategy": context.get("retrieval_strategy") or ("person_scoped_full_source_scan" if include_all_history else "person_scoped_lexical_temporal"),
-        "source_lineage_status": (context.get("source_lineage") or {}).get("status", "unavailable"),
-        "source_lineage_scope_truncated": bool((context.get("source_lineage") or {}).get("scope_truncated", True)),
+        "source_lineage_status": (context.get("evidence_lineage") or {}).get("status", "unavailable"),
+        "source_lineage_scope_truncated": bool((context.get("evidence_lineage") or {}).get("scope_truncated", True)),
         "temporal_window": temporal_window,
         "caregiver_timezone_status": "configured" if timezone_configured else "not_configured",
         "reference_time": trusted_reference_time.isoformat(),
