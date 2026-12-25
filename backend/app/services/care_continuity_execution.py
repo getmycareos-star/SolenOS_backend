@@ -89,8 +89,6 @@ _DEPENDENCY_TARGET_TABLES = {
     "insight": "insights",
     "assessment": "evidence_claim_assessments",
     "evidence": "evidence",
-    "evidence_observation": "evidence_observations",
-    "care_delta_run": "care_delta_runs",
     "contradiction_resolution_event": "contradiction_resolution_events",
     "caregiver_profile": "caregiver_profiles",
     "caregiver_role": "caregiver_roles",
