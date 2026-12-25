@@ -2143,6 +2143,7 @@ def build_lcr_context(
             "handoffs": "caregiver_handoff",
             "timeline": "care_timeline_entry",
             "daily_intelligence": "daily_intelligence",
+            "baselines": "baseline",
             "appointment_workspace_revisions": "appointment_workspace_revision",
             "change_analyses": "change",
             "contradictions": "contradiction",
