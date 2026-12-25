@@ -740,7 +740,7 @@ def _daily_care_lcr_context_summary(context: dict[str, Any] | None) -> dict[str,
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
     source_summary = {}
     core_sources = {"events", "evidence", "facts", "assertions", "decisions", "appointments"}
-    failure_states = {"failed", "partial", "partial_source_history", "partial_search_coverage", "unsearchable"}
+    failure_states = {"failed", "partial", "partial_source_history", "partial_search_coverage", "unsearchable", "unavailable_dependency_review"}
 
     def bounded_label(value: Any, maximum: int = 96) -> str | None:
         if not isinstance(value, str) or not value.strip():
@@ -761,8 +761,11 @@ def _daily_care_lcr_context_summary(context: dict[str, Any] | None) -> dict[str,
         status = bounded_label(source.get("status"), 64)
         dependency_review = source.get("dependency_review")
         dependency_review_required = (
-            isinstance(dependency_review, dict)
-            and dependency_review.get("status") == "review_required"
+            (
+                isinstance(dependency_review, dict)
+                and dependency_review.get("status") in {"review_required", "unavailable"}
+            )
+            or status == "unavailable_dependency_review"
         )
         include_source = (
             name in core_sources
@@ -789,14 +792,26 @@ def _daily_care_lcr_context_summary(context: dict[str, Any] | None) -> dict[str,
                 compact["interpretation_limit"] = interpretation_limit
         if dependency_review_required:
             compact["dependency_review"] = {
-                "status": "review_required",
+                "status": (
+                    dependency_review.get("status")
+                    if isinstance(dependency_review, dict)
+                    else "unavailable"
+                ),
                 "withheld_record_count": (
                     dependency_review.get("withheld_record_count")
-                    if isinstance(dependency_review.get("withheld_record_count"), int)
+                    if isinstance(dependency_review, dict)
+                    and isinstance(dependency_review.get("withheld_record_count"), int)
                     and not isinstance(dependency_review.get("withheld_record_count"), bool)
                     else None
                 ),
-                "person_wide_barrier": dependency_review.get("person_wide_barrier") is True,
+                "person_wide_barrier": (
+                    isinstance(dependency_review, dict)
+                    and dependency_review.get("person_wide_barrier") is True
+                ),
+                "checked": (
+                    isinstance(dependency_review, dict)
+                    and dependency_review.get("checked") is True
+                ),
             }
         source_name = bounded_label(str(name), 64)
         if source_name:
