@@ -923,10 +923,13 @@ def _attach_event_correction_lineage(source_records: list[dict], lcr_context: di
             "pending_corrections": pending,
         })
         record["details"] = details
-        if status in {
-            "historical_event", "event_correction_pending",
-            "event_currentness_unknown", "unprocessed_capture",
-        }:
+        if (
+            lineage_status != "checked"
+            or status in {
+                "historical_event", "event_correction_pending",
+                "event_currentness_unknown", "unprocessed_capture",
+            }
+        ):
             record["stale_warning"] = True
     return source_records
 
@@ -952,6 +955,10 @@ def _handoff_claim_provenance(content: dict, source_snapshot: dict) -> dict:
         stale = bool(source and (
             source.get("stale_warning")
             or source.get("source_revision_status") in {"stale", "changed", "unavailable"}
+            or (
+                source.get("source_table") == "care_events"
+                and source.get("correction_lineage_status") != "checked"
+            )
             or source_information_status in {
                 "historical_event", "event_correction_pending",
                 "event_currentness_unknown", "unprocessed_capture",
