@@ -2974,12 +2974,27 @@ def list_appointments(person_id: str, request: Request, db: Session = Depends(ge
     _require_session_scope(request, db, person_id)
     require_request_caregiver_permission(request, db, "view_lcr")
 
-    return (
+    appointments = (
         db.query(AppointmentModel)
         .filter(AppointmentModel.person_id == person_id)
         .order_by(AppointmentModel.scheduled_at.asc().nullslast())
         .all()
     )
+    # Appointment rows remain in history, but a corrected prerequisite means
+    # their previous scheduling context is not safe to present as current.
+    return [
+        AppointmentSchema.model_validate(appointment).model_copy(update={
+            "dependency_review_status": (
+                "review_required" if has_unresolved_care_dependency_reassessment(
+                    db,
+                    person_id=person_id,
+                    dependent_type="appointment",
+                    dependent_id=str(appointment.id),
+                ) else "clear"
+            )
+        })
+        for appointment in appointments
+    ]
 
 
 class AppointmentDependencyReview(BaseModel):
