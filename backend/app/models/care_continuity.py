@@ -107,6 +107,12 @@ class CareDependencyReassessment(Base):
             "ix_care_dependency_reassessments_person_correction",
             "person_id", "correction_id", "created_at",
         ),
+        Index(
+            "uq_care_dependency_reassessments_supersedes",
+            "supersedes_id",
+            unique=True,
+            postgresql_where=text("supersedes_id IS NOT NULL"),
+        ),
     )
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
