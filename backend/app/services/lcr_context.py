@@ -4332,6 +4332,24 @@ def build_lcr_context(
         **(result.get("retrieval_contract") if isinstance(result.get("retrieval_contract"), dict) else {}),
         "person_scope": str(person_id),
     }
+    if can_view_documents:
+        _attach_lcr_source_lineage(db, result, str(person_id))
+    else:
+        result["evidence_lineage"] = {
+            "status": "not_requested_permission",
+            "seed_count": 0,
+            "evidence_ids_considered": [],
+            "scope_truncated": False,
+            "review_required": False,
+            "evidence_nodes_examined": 0,
+            "relationship_records_examined": 0,
+            "groups": [],
+            "duplicate_candidates": [],
+            "interpretation_limit": (
+                "Source lineage was not retrieved because this view does not have permission "
+                "to inspect document provenance."
+            ),
+        }
     from app.services.historical_understanding import build_historical_understanding
     result["historical_understanding"] = build_historical_understanding(result, query=query)
 
@@ -4439,24 +4457,6 @@ def build_lcr_context(
         wellbeing_intelligence=result.get("wellbeing_intelligence"),
         caregiver_id=str(caregiver_id) if caregiver_id else None,
     )
-    if can_view_documents:
-        _attach_lcr_source_lineage(db, result, str(person_id))
-    else:
-        result["evidence_lineage"] = {
-            "status": "not_requested_permission",
-            "seed_count": 0,
-            "evidence_ids_considered": [],
-            "scope_truncated": False,
-            "review_required": False,
-            "evidence_nodes_examined": 0,
-            "relationship_records_examined": 0,
-            "groups": [],
-            "duplicate_candidates": [],
-            "interpretation_limit": (
-                "Source lineage was not retrieved because this view does not have permission "
-                "to inspect document provenance."
-            ),
-        }
     return result
 
 
