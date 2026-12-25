@@ -441,6 +441,11 @@ def test_10000_real_api_care_to_lcr_lifecycles_preserve_provenance_and_isolation
                 assert correction_item["evidence_ids"] == [correction_evidence_id]
                 assert correction_item["supersedes_observation_id"] == original_observation_id
                 assert correction_item["correction_rationale"]
+                assert correction_item["reported_by_caregiver_id"] == roles["reporter"]
+                assert correction_item["reported_by_label"] == f"Reporter {person_index:04d}"
+                assert correction_item["observer_caregiver_id"] == roles["observer"]
+                assert correction_item["observer_label"] == f"Observer {person_index:04d}"
+                assert correction_item["recorded_by_caregiver_id"] == roles["uploader"]
 
                 # Every journey independently attempts a cross-person read
                 # using another caregiver's server-issued session.
