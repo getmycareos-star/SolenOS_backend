@@ -109,6 +109,27 @@ def _source_ids(item: dict[str, Any]) -> list[str]:
     return []
 
 
+def _source_family_ids(item: dict[str, Any]) -> list[str]:
+    """Collapse reviewed shared-origin copies; never treat pending lineage as independent."""
+    links = item.get("source_lineage")
+    if not isinstance(links, list):
+        return _source_ids(item)
+    family_ids: set[str] = set()
+    for link in links:
+        if not isinstance(link, dict):
+            continue
+        status = _key(link.get("independence_status"))
+        if status in {"lineage_review_required", "lineage_unavailable", "lineage_review_unavailable"}:
+            return []
+        lineage_id = str(link.get("lineage_id") or "").strip()
+        evidence_id = str(link.get("evidence_id") or "").strip()
+        if status in {"shared_origin", "shared_origin_detected"} and lineage_id:
+            family_ids.add("lineage:" + lineage_id)
+        elif evidence_id:
+            family_ids.add("evidence:" + evidence_id)
+    return sorted(family_ids) if family_ids else _source_ids(item)
+
+
 def _record_reference(item: dict[str, Any], domain: str) -> dict[str, Any]:
     return {
         "source": str(item.get("source") or "unknown"),
@@ -156,6 +177,15 @@ def _eligible_records(records: list[dict[str, Any]], now: datetime):
             "historical_observation", "historical_observation_source_retired",
             "observation_source_review_blocked", "observation_source_currentness_unknown",
         }:
+            continue
+        lineage_statuses = {
+            _key(link.get("independence_status"))
+            for link in (item.get("source_lineage") or [])
+            if isinstance(link, dict)
+        }
+        if lineage_statuses.intersection({
+            "lineage_review_required", "lineage_unavailable", "lineage_review_unavailable",
+        }):
             continue
         epistemic = _key(item.get("epistemic_status") or item.get("epistemic_state"))
         if epistemic not in _ACCEPTED_EPISTEMIC:
@@ -335,7 +365,7 @@ def evaluate_wellbeing_patterns(
     for (subject, domain), rows in by_subject_domain.items():
         distinct_records = {str(row[3]["id"]): row for row in rows}
         distinct_days = {row[2].date() for row in rows}
-        distinct_sources = {source for row in rows for source in row[4]}
+        distinct_sources = {source for row in rows for source in _source_family_ids(row[3])}
         if len(distinct_records) >= 2 and len(distinct_days) >= 2 and len(distinct_sources) >= 2:
             ordered = sorted(distinct_records.values(), key=lambda row: row[2])
             refs = [_record_reference(row[3], domain) for row in ordered]
@@ -355,6 +385,7 @@ def evaluate_wellbeing_patterns(
                 "pattern_type": "wellbeing_domain_recurrence",
                 "wellbeing_domain": domain,
                 "record_count": len(refs),
+                "distinct_source_family_count": len(distinct_sources),
                 "records": refs,
                 "evidence_ids": sorted({source for row in ordered for source in row[4]}),
                 "first_observed_at": refs[0]["occurred_at"],
