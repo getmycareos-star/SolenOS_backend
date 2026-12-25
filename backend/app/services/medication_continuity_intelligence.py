@@ -390,8 +390,8 @@ def assess_medication_continuity(
             "occurred_at": _iso(_value(event, "occurred_at")),
             "recorded_at": _iso(_value(event, "recorded_at")),
             "reported_by_caregiver_id": str(_value(event, "reported_by_caregiver_id") or "") or None,
-                    "reported_by_label": _value(event, "reported_by_label"),
-                    "recorded_by_caregiver_id": str(_value(event, "created_by_caregiver_id") or "") or None,
+            "reported_by_label": _value(event, "reported_by_label"),
+            "recorded_by_caregiver_id": str(_value(event, "created_by_caregiver_id") or "") or None,
             "evidence_ids": list(_value(event, "evidence_ids") or [])[:20],
             "event_time_precision": str(_value(event, "occurred_at_precision") or "unknown"),
         }
