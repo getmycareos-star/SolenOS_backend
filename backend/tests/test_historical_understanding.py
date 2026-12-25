@@ -58,6 +58,31 @@ def test_longitudinal_attribute_assessment_labels_return_to_prior_value_without_
 
 
 
+
+def test_longitudinal_attribute_assessment_bounds_returned_windows_and_discloses_truncation():
+    from datetime import date, timedelta
+
+    start = date(2025, 1, 1)
+    records = [{
+        "record_id": f"window-{index}",
+        "subject_type": "person",
+        "subject_id": "p1",
+        "attribute": "mobility",
+        "value": "independent",
+        "event_day": (start + timedelta(days=index * 30)).isoformat(),
+    } for index in range(15)]
+
+    result = _build_longitudinal_attribute_assessments(records, history_complete=True)
+
+    assert result[0]["window_count"] == 15
+    assert result[0]["windows_returned"] == 12
+    assert result[0]["windows_truncated"] is True
+    assert len(result[0]["windows"]) == 12
+    assert result[0]["windows"][0]["window_start"] == "2025-01-01"
+    assert result[0]["windows"][-1]["window_start"] == (start + timedelta(days=14 * 30)).isoformat()
+
+
+
 def test_longitudinal_attribute_assessment_preserves_same_day_disagreement():
     records = [
         {"record_id": "a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01", "reporter_key": "caregiver-a"},
