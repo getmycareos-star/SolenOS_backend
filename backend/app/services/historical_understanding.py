@@ -1405,6 +1405,7 @@ def _build_longitudinal_attribute_assessments(
             "distinct_reporter_count": len({
                 item["reporter_key"] for item in items if item["reporter_key"]
             }),
+            "source_independence_status": "not_assessed",
             "conflicting_event_days": [day.isoformat() for day in sorted(conflicting_days)],
             "window_count": len(windows),
             "windows_returned": min(len(windows), 12),
@@ -1416,7 +1417,7 @@ def _build_longitudinal_attribute_assessments(
                 "This compares structured reports for the same subject, attribute and unit. "
                 "It describes recorded values and recording frequency only. A higher or lower record "
                 "count may reflect documentation frequency, not a change in the person's condition. "
-                "It does not establish clinical improvement, deterioration, cause, or what happened between observations."
+                "It does not establish independent corroboration, clinical improvement, deterioration, cause, or what happened between observations."
                 + (
                     " Retrieval was incomplete, so persistence and absence conclusions are withheld."
                     if not history_complete else ""
