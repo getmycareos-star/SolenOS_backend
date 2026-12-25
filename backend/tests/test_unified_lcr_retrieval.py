@@ -18,7 +18,7 @@ from app.models.time_location import Appointment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.caregiver_intelligence import CaregiverHandoff, CaregiverProfile
 from app.core.caregiver_enums import HandoffAcceptanceStatus
-from app.models.care_continuity import CareActionOutcome, CareAssertion, CareRecordRelationship, CareStateRevision, EvidenceObservation, EvidenceClaimAssessment, EvidenceClaimDependency
+from app.models.care_continuity import CareActionOutcome, CareAssertion, CareRecordRelationship, CareStateRevision, EvidenceObservation, EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceClaimDependency
 from app.models.collaboration import ConversationMessage, ConversationSession, EvidenceUpload
 from app.models.ai_output_governance import AIOutputLCRProposal, AIOutputLCRDecision
 from app.models.cuaf import (
@@ -5511,6 +5511,7 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
     event_id = "event-pending-" + uuid.uuid4().hex
     evidence_id = "evidence-pending-" + uuid.uuid4().hex
     observation_id = "observation-pending-" + uuid.uuid4().hex
+    evidence_review_id = "evidence-review-pending-" + uuid.uuid4().hex
     try:
         connection.exec_driver_sql("""
             CREATE TABLE care_dependency_reassessments (
@@ -5598,7 +5599,8 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                     (:decision_outcome_pending_id, :person_id, 'decision_outcome', :decision_outcome_id, 'review_required', NULL),
                     (:event_pending_id, :person_id, 'care_event', :event_id, 'review_required', NULL),
                     (:evidence_pending_id, :person_id, 'evidence', :evidence_id, 'review_required', NULL),
-                    (:observation_pending_id, :person_id, 'evidence_observation', :observation_id, 'review_required', NULL)
+                    (:observation_pending_id, :person_id, 'evidence_observation', :observation_id, 'review_required', NULL),
+                    (:evidence_review_pending_id, :person_id, 'evidence_review_record', :evidence_review_id, 'review_required', NULL)
             """), {
                 "pending_id": "pending-" + uuid.uuid4().hex,
                 "review_required_id": "review-required-" + uuid.uuid4().hex,
@@ -5618,6 +5620,8 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                 "evidence_pending_id": "pending-" + uuid.uuid4().hex,
                 "observation_pending_id": "pending-" + uuid.uuid4().hex,
                 "observation_id": observation_id,
+                "evidence_review_pending_id": "pending-" + uuid.uuid4().hex,
+                "evidence_review_id": evidence_review_id,
                 "event_id": event_id,
                 "evidence_id": evidence_id,
             })
@@ -5641,6 +5645,14 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                 source_span_start=0, source_span_end=27,
                 extraction_method="caregiver_entered", extraction_version="test-v1",
                 created_by_caregiver_id=caregiver_id,
+            ))
+            db.add(EvidenceReviewRecord(
+                id=evidence_review_id, person_id=person_id, evidence_id=evidence_id,
+                review_type="source_integrity", outcome="accepted",
+                rationale="Synthetic test review.",
+                criteria=["source_attribution"], policy_version="test-v1",
+                source_attribution_snapshot="{}",
+                reviewed_by_caregiver_id=caregiver_id,
             ))
             db.flush()
             context = build_lcr_context(db, person_id, limit_per_source=20)
@@ -5680,5 +5692,10 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
             }
             assert observation_id not in observation_ids
             assert context["sources"]["evidence_observations"]["dependency_review"]["status"] == "review_required"
+            evidence_review_ids = {
+                str(item["id"]) for item in context["sources"]["evidence_reviews"]["items"]
+            }
+            assert evidence_review_id not in evidence_review_ids
+            assert context["sources"]["evidence_reviews"]["dependency_review"]["status"] == "review_required"
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
