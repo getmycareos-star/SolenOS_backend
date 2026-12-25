@@ -142,7 +142,11 @@ def _iso(value: Any) -> str | None:
     return value.isoformat() if value else None
 
 
-def _event_json(event: CareEvent, capture_processing: dict | None = None) -> dict:
+def _event_json(
+    event: CareEvent,
+    capture_processing: dict | None = None,
+    primary_evidence: EvidenceModel | None = None,
+) -> dict:
     row = {
         "source_type": "care_event",
         "source_id": str(event.id),
@@ -156,6 +160,16 @@ def _event_json(event: CareEvent, capture_processing: dict | None = None) -> dic
         "evidence_ids": [str(x) for x in (event.evidence_ids or [])],
         "tags": event.tags or [],
         "created_by_caregiver_id": str(event.created_by_caregiver_id),
+        "recorded_by_caregiver_id": str(event.created_by_caregiver_id),
+        "reported_by_caregiver_id": (
+            str(primary_evidence.reported_by_caregiver_id)
+            if primary_evidence and primary_evidence.reported_by_caregiver_id else None
+        ),
+        "reported_by_label": primary_evidence.reported_by_label if primary_evidence else None,
+        "uploaded_by_caregiver_id": (
+            str(primary_evidence.uploaded_by_caregiver_id)
+            if primary_evidence and primary_evidence.uploaded_by_caregiver_id else None
+        ),
     }
     if capture_processing is not None:
         row["capture_processing"] = capture_processing
@@ -245,6 +259,7 @@ def _history_bundle(
         appointments_query = appointments_query.limit(history_window)
     appointments = appointments_query.all()
 
+    evidence_by_id = {str(item.id): item for item in evidence}
     daily_event_ids = [
         str(event.id) for event in events
         if event.event_type in {
@@ -310,7 +325,11 @@ def _history_bundle(
                     else None
                 ),
             }
-        records.append(_event_json(event, capture_processing))
+        primary_evidence = (
+            evidence_by_id.get(str((event.evidence_ids or [None])[0]))
+            if event.evidence_ids else None
+        )
+        records.append(_event_json(event, capture_processing, primary_evidence))
     for correction in corrections:
         records.append({
             "source_type": "correction",
