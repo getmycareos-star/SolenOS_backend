@@ -139,6 +139,51 @@ def test_daily_care_prompt_preserves_correction_withheld_source_metadata():
 
 
 
+def test_daily_care_prompt_preserves_correction_withheld_source_metadata():
+    context = {
+        "schema_status": "complete",
+        "retrieval_completeness": "complete",
+        "answer_restriction": "correction_review_pending",
+        "missing_required_sources": [],
+        "failed_sources": [],
+        "failed_optional_sources": [],
+        "sources": {
+            "baselines": {
+                "status": "empty",
+                "count": 0,
+                "has_more": False,
+                "dependency_review": {
+                    "status": "review_required",
+                    "withheld_record_count": 2,
+                    "person_wide_barrier": True,
+                    "checked": True,
+                },
+            },
+        },
+    }
+    summary = _daily_care_lcr_context_summary(context)
+    assert summary["sources"]["baselines"]["dependency_review"] == {
+        "status": "review_required",
+        "withheld_record_count": 2,
+        "person_wide_barrier": True,
+    }
+
+    prompt, selected, omitted, truncated = _fit_daily_care_prompt_context(
+        "What do we know about mobility?",
+        [{"source_type": "care_event", "source_id": "event-current", "text": "One caregiver report."}],
+        context,
+        False,
+        matching_records_in_database=1,
+    )
+    baseline_coverage = prompt["retrieval_metadata"]["lcr_context"]["sources"]["baselines"]
+    assert baseline_coverage["dependency_review"]["status"] == "review_required"
+    assert baseline_coverage["dependency_review"]["withheld_record_count"] == 2
+    assert selected[0]["source_id"] == "event-current"
+    assert omitted == 0
+    assert truncated is False
+
+
+
 def test_daily_care_prompt_bounds_pathological_lcr_metadata_without_dropping_evidence():
     record = {
         "source_type": "care_event",
