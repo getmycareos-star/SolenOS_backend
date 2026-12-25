@@ -21,6 +21,7 @@ from app.core.session_cookies import require_request_session_token
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment, record_care_dependency_reassessment_review
 from app.models.anonymous_session import AnonymousSession
+from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care import Evidence
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care_continuity import EvidenceReviewRecord
@@ -53,6 +54,8 @@ class LoopCreate(BaseModel):
     source_id: Optional[str] = Field(default=None, max_length=160)
     owner_role: Optional[str] = Field(default=None, max_length=100)
     owner_label: Optional[str] = Field(default=None, max_length=200)
+    # The creator is not implicitly assigned responsibility.
+    assigned_caregiver_id: Optional[str] = Field(default=None, max_length=160)
     deadline_at: Optional[datetime] = None
     deadline_source: Optional[str] = None
     deadline_timezone: Optional[str] = Field(default=None, max_length=80)
@@ -96,6 +99,8 @@ class LoopUpdate(BaseModel):
     description: Optional[str] = Field(default=None, min_length=1, max_length=12000)
     owner_role: Optional[str] = Field(default=None, max_length=100)
     owner_label: Optional[str] = Field(default=None, max_length=200)
+    # Explicit null clears assignment; omission leaves it unchanged.
+    assigned_caregiver_id: Optional[str] = Field(default=None, max_length=160)
     deadline_at: Optional[datetime] = None
     deadline_source: Optional[str] = None
     deadline_timezone: Optional[str] = Field(default=None, max_length=80)
@@ -238,6 +243,21 @@ def _scope(request: Request, db: Session) -> tuple[str, str]:
     if session is None:
         raise HTTPException(status_code=401, detail="Session is invalid or expired")
     return str(session.person_id), str(session.caregiver_id)
+
+
+def _validate_assigned_caregiver(db: Session, person_id: str, caregiver_id: str | None) -> None:
+    """Require an explicit assignment to an active full-record member."""
+    if caregiver_id is None:
+        return
+    grant = db.query(CaregiverAccessGrant.id).filter(
+        CaregiverAccessGrant.person_id == str(person_id),
+        CaregiverAccessGrant.caregiver_id == str(caregiver_id),
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+        CaregiverAccessGrant.access_scope == "full_record",
+    ).first()
+    if grant is None:
+        raise HTTPException(status_code=404, detail="The selected caregiver is not an active member of this care record")
 
 
 def _healthcare_source_evidence_ids(loop: OpenLoopRecord) -> list[str]:
@@ -718,6 +738,7 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
     _validate_source_evidence_references(db, person_id, payload.evidence)
     _validate_source_record_reference(db, person_id, payload.source_type, payload.source_id)
+    _validate_assigned_caregiver(db, person_id, payload.assigned_caregiver_id)
     deadline = _utc(payload.deadline_at)
     if deadline and not payload.deadline_source:
         raise HTTPException(status_code=422, detail="A deadline requires an explicit source")
@@ -815,7 +836,8 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
         db.commit()
         return {**_snapshot(recurrence), "recurrence_detected": True, "occurrence_id": occurrence.id}
     loop = OpenLoopRecord(
-        person_id=person_id, caregiver_id=caregiver_id, assigned_caregiver_id=caregiver_id, loop_type=payload.loop_type,
+        person_id=person_id, caregiver_id=caregiver_id,
+        assigned_caregiver_id=payload.assigned_caregiver_id, loop_type=payload.loop_type,
         title=payload.title.strip(), description=payload.description.strip(), evidence=payload.evidence,
         uncertainty=payload.uncertainty, source_type=payload.source_type, source_id=payload.source_id,
         source_fingerprint=fingerprint, owner_role=payload.owner_role, owner_label=payload.owner_label,
@@ -1091,6 +1113,8 @@ def update_loop(loop_id: str, payload: LoopUpdate, request: Request, db: Session
                 raise HTTPException(status_code=409, detail="A mandatory prerequisite is still open. This matter cannot be moved out of blocked status yet.")
             loop.dependency_blocked = False
         loop.status = requested_status
+    if "assigned_caregiver_id" in changes:
+        _validate_assigned_caregiver(db, person_id, changes["assigned_caregiver_id"])
     if "deadline_at" in changes:
         deadline = _utc(changes["deadline_at"])
         if deadline and not (changes.get("deadline_source") or loop.deadline_source):
