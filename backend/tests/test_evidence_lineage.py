@@ -447,3 +447,49 @@ def test_corroboration_marks_only_explicit_origin_relationships_as_shared():
     assert result["unassessed_relationship_pairs"] == []
     assert result["independent_corroboration_established"] is False
 
+
+ 
+
+def test_identical_uploaded_document_bytes_share_source_family_even_when_extraction_differs():
+    digest = "a" * 64
+    rows = [
+        SimpleNamespace(
+            id="document-upload-a", type="document",
+            source_text_sha256="1" * 64, upload_sha256=digest,
+        ),
+        SimpleNamespace(
+            id="document-upload-b", type="document",
+            source_text_sha256="2" * 64, upload_sha256=digest,
+        ),
+    ]
+    lineage, independence = build_evidence_lineage(
+        rows, [], ["document-upload-a", "document-upload-b"],
+    )
+    assert lineage["document-upload-a"] == lineage["document-upload-b"]
+    assert independence["document-upload-a"] == "shared_origin"
+    assert independence["document-upload-b"] == "shared_origin"
+
+
+def test_matching_extracted_text_or_non_document_upload_hash_does_not_merge_sources():
+    digest = "b" * 64
+    rows = [
+        SimpleNamespace(
+            id="document-a", type="document",
+            source_text_sha256="c" * 64, upload_sha256=digest,
+        ),
+        SimpleNamespace(
+            id="document-b", type="document",
+            source_text_sha256="c" * 64, upload_sha256="d" * 64,
+        ),
+        SimpleNamespace(
+            id="caregiver-report", type="caregiver_report",
+            upload_sha256=digest,
+        ),
+    ]
+    lineage, independence = build_evidence_lineage(
+        rows, [], ["document-a", "document-b", "caregiver-report"],
+    )
+    assert "document-a" not in lineage
+    assert "document-b" not in lineage
+    assert "caregiver-report" not in lineage
+    assert independence == {}
