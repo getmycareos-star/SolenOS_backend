@@ -1867,6 +1867,61 @@ def _persist_correction_dependency_reassessments(
     }
 
 
+def unresolved_care_dependency_ids(
+    db: Session,
+    *,
+    person_id: str,
+    dependent_type: str,
+    dependent_ids: list[str] | set[str],
+) -> set[str]:
+    """Return pending dependent IDs in one bounded query; fail closed on uncertainty."""
+    requested_ids = {str(value).strip() for value in dependent_ids if str(value).strip()}
+    if not requested_ids:
+        return set()
+    try:
+        with db.begin_nested():
+            rows = db.query(CareDependencyReassessment).filter(
+                CareDependencyReassessment.person_id == person_id,
+                or_(
+                    (CareDependencyReassessment.dependent_type == dependent_type)
+                    & (CareDependencyReassessment.dependent_id.in_(sorted(requested_ids))),
+                    (CareDependencyReassessment.dependent_type == "__all_consumers__")
+                    & (CareDependencyReassessment.dependent_id == "*"),
+                ),
+            ).order_by(
+                CareDependencyReassessment.created_at.asc(),
+                CareDependencyReassessment.id.asc(),
+            ).limit(MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS + 1).all()
+        if len(rows) > MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS:
+            return set(requested_ids)
+        reviewed_ids = {
+            str(row.supersedes_id)
+            for row in rows
+            if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
+            and row.supersedes_id
+        }
+        global_barrier = any(
+            row.dependent_type == "__all_consumers__"
+            and row.dependent_id == "*"
+            and row.outcome_status == "review_required"
+            and str(row.id) not in reviewed_ids
+            for row in rows
+        )
+        if global_barrier:
+            return set(requested_ids)
+        return {
+            str(row.dependent_id)
+            for row in rows
+            if row.dependent_type == dependent_type
+            and row.outcome_status == "review_required"
+            and str(row.id) not in reviewed_ids
+            and str(row.dependent_id) in requested_ids
+        }
+    except Exception:
+        logger.exception("Bulk care dependency reassessment lookup failed")
+        return set(requested_ids)
+
+
 def has_unresolved_care_dependency_reassessment(
     db: Session,
     *,
