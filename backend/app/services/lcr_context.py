@@ -2096,17 +2096,43 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
 
     seeds = list(dict.fromkeys(evidence_ids))
     if not seeds:
+        source_dependency_reviews = [
+            source.get("dependency_review")
+            for source in sources.values()
+            if isinstance(source, dict) and isinstance(source.get("dependency_review"), dict)
+        ]
+        dependency_review_required = any(
+            review.get("status") == "review_required"
+            for review in source_dependency_reviews
+        )
+        dependency_review_unavailable = any(
+            review.get("status") == "unavailable" or review.get("checked") is False
+            for review in source_dependency_reviews
+        ) or any(
+            isinstance(source, dict) and source.get("status") == "unavailable_dependency_review"
+            for source in sources.values()
+        )
         context["evidence_lineage"] = {
-            "status": "not_requested",
+            "status": (
+                "review_required" if dependency_review_required
+                else "unavailable" if dependency_review_unavailable
+                else "not_requested"
+            ),
             "seed_count": 0,
             "evidence_ids_considered": [],
-            "scope_truncated": False,
-            "review_required": False,
+            "scope_truncated": dependency_review_unavailable,
+            "review_required": dependency_review_required or dependency_review_unavailable,
             "evidence_nodes_examined": 0,
             "relationship_records_examined": 0,
             "groups": [],
             "duplicate_candidates": [],
-            "interpretation_limit": "No evidence references were present in the retrieved source page.",
+            "interpretation_limit": (
+                "Evidence lineage was not retrieved because related care information is withheld pending correction review."
+                if dependency_review_required else
+                "Evidence lineage could not be checked because correction-review status is unavailable."
+                if dependency_review_unavailable else
+                "No evidence references were present in the retrieved source page."
+            ),
         }
         return
 
