@@ -7898,6 +7898,14 @@ def reconstruct_recorded_state_as_of(
         "requested_as_of": as_of.isoformat(),
         "reconstruction_type": "bounded_latest_revision_per_target",
         "coverage_status": "partial_revision_history",
+        "temporal_semantics": {
+            "as_of_basis": "recorded_change_at",
+            "event_time_role": "preserved_in_each_revision_snapshot",
+            "late_arrival_rule": (
+                "A revision recorded after the requested instant is excluded even when its event time is earlier."
+            ),
+            "answers_event_time_question": False,
+        },
         "target_count": len(items),
         "truncated": truncated,
         "items": items,
