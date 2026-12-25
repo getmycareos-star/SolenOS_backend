@@ -838,7 +838,9 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         else {}
     )
     dependency_gated_lcr_sources = {
-        "facts", "appointments", "assertions", "document_extractions",
+        "events", "evidence", "evidence_reviews", "evidence_observations",
+        "caregiver_observations", "caregiver_contexts", "caregiver_perspectives",
+        "uncertainties", "facts", "appointments", "assertions", "document_extractions",
         "open_loop_records", "open_loop_intelligence", "open_questions",
         "contradictions", "claim_assessments", "evidence_freshness_assessments",
         "evidence_completeness_assessments",
@@ -863,10 +865,11 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     # The legacy appointment-preparation payload is a projection of the same
     # shared LCR. Never let its direct table reads reintroduce a derived record
     # that the authoritative dependency review withheld.
+    current_event_ids = current_lcr_source_ids("events")
+    current_evidence_ids = current_lcr_source_ids("evidence")
     current_fact_ids = current_lcr_source_ids("facts")
     current_appointment_ids = current_lcr_source_ids("appointments")
     current_document_extraction_ids = current_lcr_source_ids("document_extractions")
-    current_event_ids = current_lcr_source_ids("events")
     current_assertion_ids_from_lcr = current_lcr_source_ids("assertions")
     current_open_loop_ids = current_lcr_source_ids("open_loop_records")
     current_open_question_ids = current_lcr_source_ids("open_questions")
@@ -1251,6 +1254,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
                 source_evidence = db.query(Evidence).filter(
                     Evidence.id == extraction.source_evidence_id,
                     Evidence.person_id == person_id,
+                    Evidence.id.in_(sorted(current_evidence_ids) or ["__none__"]),
                     Evidence.type == "document",
                 ).first()
             if source_evidence is None:
@@ -1671,7 +1675,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     if referenced_evidence_ids:
         evidence_query = db.query(Evidence).filter(
             Evidence.person_id == person_id,
-            Evidence.id.in_(sorted(referenced_evidence_ids)),
+            Evidence.id.in_(sorted(referenced_evidence_ids.intersection(current_evidence_ids))),
         )
         if not can_view_documents:
             evidence_query = evidence_query.filter(
