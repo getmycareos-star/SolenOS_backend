@@ -461,6 +461,7 @@ def test_reported_weight_change_is_included_without_becoming_a_numeric_weight_me
 def test_shared_assessment_marks_complete_empty_source_as_available_without_claiming_normality():
     result = build_wellbeing_assessment({
         "status": "empty",
+        "lineage_scope_status": "assessed",
         "items": [],
         "candidate_scan_complete": True,
         "returned_history_complete": True,
@@ -477,6 +478,7 @@ def test_shared_assessment_marks_complete_empty_source_as_available_without_clai
 def test_shared_assessment_marks_partial_source_as_partial_even_if_no_patterns_found():
     result = build_wellbeing_assessment({
         "status": "partial",
+        "lineage_scope_status": "assessed",
         "items": [],
         "candidate_scan_complete": True,
         "returned_history_complete": True,
@@ -519,6 +521,7 @@ def test_shared_assessment_preserves_single_eligible_observation_without_inventi
     row = observation("single", "fluid_intake", 2, value="250", units="ml", evidence=["source-1"])
     result = build_wellbeing_assessment({
         "status": "available",
+        "lineage_scope_status": "assessed",
         "items": [row],
         "candidate_scan_complete": True,
         "returned_history_complete": True,
@@ -535,6 +538,7 @@ def test_shared_assessment_preserves_single_eligible_observation_without_inventi
 def test_shared_assessment_unavailable_source_keeps_empty_observation_schema():
     result = build_wellbeing_assessment({
         "status": "unavailable",
+        "lineage_scope_status": "assessed",
         "items": [],
     }, NOW)
     assert result["status"] == "unavailable"
