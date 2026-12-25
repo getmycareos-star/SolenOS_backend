@@ -2647,16 +2647,28 @@ def test_appointment_briefing_requires_and_retrieves_one_person_scoped_appointme
     db = TestSessionLocal()
     correction_id = "briefing-correction-" + uuid.uuid4().hex
     try:
-        db.add(CareEvent(
-            id="briefing-corrected-event",
-            person_id=person_id,
-            event_type="fall_report",
-            status="recorded",
-            occurred_at=datetime.now(timezone.utc),
-            title="Synthetic event awaiting correction review",
-            description="Synthetic caregiver-reported event for handoff source filtering.",
-            created_by_caregiver_id=caregiver_id,
-        ))
+        db.add_all([
+            CareEvent(
+                id="briefing-corrected-event",
+                person_id=person_id,
+                event_type="fall_report",
+                status="recorded",
+                occurred_at=datetime.now(timezone.utc),
+                title="Synthetic event awaiting correction review",
+                description="Synthetic caregiver-reported event for handoff source filtering.",
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareEvent(
+                id="briefing-current-event",
+                person_id=person_id,
+                event_type="fall_report",
+                status="recorded",
+                occurred_at=datetime.now(timezone.utc),
+                title="Synthetic current care event",
+                description="Independent current event retained in the handoff source list.",
+                created_by_caregiver_id=caregiver_id,
+            ),
+        ])
         db.flush()
         db.add(Correction(
             id=correction_id,
@@ -2740,6 +2752,11 @@ def test_appointment_briefing_requires_and_retrieves_one_person_scoped_appointme
     family_body = family_draft.json()
     assert all(
         item["source_id"] != "briefing-corrected-event"
+        for item in family_body["source_references"]
+        if item.get("source_table") == "care_events"
+    )
+    assert any(
+        item["source_id"] == "briefing-current-event"
         for item in family_body["source_references"]
         if item.get("source_table") == "care_events"
     )
