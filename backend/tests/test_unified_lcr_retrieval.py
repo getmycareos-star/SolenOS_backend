@@ -71,6 +71,23 @@ def test_current_care_projection_keeps_recorder_distinct_from_reporter():
     }
 
 
+def test_current_care_projection_does_not_treat_document_author_as_reporter():
+    linked_evidence = SimpleNamespace(
+        uploaded_by_caregiver_id="document-uploader",
+        reported_by_caregiver_id=None,
+        reported_by_label=None,
+        original_author="Hospital discharge summary author",
+    )
+    actors = care_continuity_api._current_care_source_actors(
+        {"created_by_caregiver_id": "caregiver-who-recorded"},
+        linked_evidence,
+    )
+    assert actors["recorded_by_caregiver_id"] == "caregiver-who-recorded"
+    assert actors["uploaded_by_caregiver_id"] == "document-uploader"
+    assert actors["reported_by_caregiver_id"] is None
+    assert actors["reported_by_label"] is None
+
+
 def test_current_care_projection_uses_only_explicit_reporter_identity():
     linked_evidence = SimpleNamespace(
         reported_by_caregiver_id="caregiver-who-reported",
