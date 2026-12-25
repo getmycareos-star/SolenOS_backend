@@ -425,6 +425,74 @@ def _load_correction_dependency_edges(
         AppointmentWorkspaceRevision.person_id == person_id,
     ).order_by(AppointmentWorkspaceRevision.changed_at.asc(), AppointmentWorkspaceRevision.id.asc()).limit(bounded_limit + 1).all()
 
+    # Canonical care facts are projections over evidence, but they are stored in
+    # migration-owned tables rather than ORM models. Reflect their explicit
+    # evidence links so evidence corrections/withdrawals invalidate the facts
+    # that actually consume that source. Missing lineage schema is not treated
+    # as an empty graph: it makes the impact scan incomplete and activates the
+    # person-wide fail-closed barrier.
+    care_fact_rows: list[Any] = []
+    care_fact_evidence_rows: list[Any] = []
+    try:
+        dependency_bind = db.get_bind()
+        dependency_inspector = inspect(dependency_bind)
+        if dependency_inspector.has_table("care_facts"):
+            fact_metadata = MetaData()
+            care_fact_table = Table("care_facts", fact_metadata, autoload_with=dependency_bind)
+            if not {"id", "person_id"}.issubset(care_fact_table.c.keys()):
+                truncated = True
+            else:
+                care_fact_rows = db.execute(
+                    select(care_fact_table.c.id).where(
+                        care_fact_table.c.person_id == person_id,
+                    ).order_by(care_fact_table.c.id.asc()).limit(bounded_limit + 1)
+                ).mappings().all()
+                if len(care_fact_rows) > bounded_limit:
+                    truncated = True
+                if not dependency_inspector.has_table("care_fact_evidence"):
+                    truncated = True
+                else:
+                    fact_link_table = Table(
+                        "care_fact_evidence", fact_metadata, autoload_with=dependency_bind,
+                    )
+                    required_link_columns = {"person_id", "fact_id", "evidence_id"}
+                    if not required_link_columns.issubset(fact_link_table.c.keys()):
+                        truncated = True
+                    else:
+                        care_fact_evidence_rows = db.execute(
+                            select(
+                                fact_link_table.c.fact_id,
+                                fact_link_table.c.evidence_id,
+                            ).where(
+                                fact_link_table.c.person_id == person_id,
+                            ).order_by(
+                                fact_link_table.c.fact_id.asc(),
+                                fact_link_table.c.evidence_id.asc(),
+                            ).limit(bounded_limit + 1)
+                        ).mappings().all()
+                        if len(care_fact_evidence_rows) > bounded_limit:
+                            truncated = True
+        elif dependency_inspector.has_table("care_fact_evidence"):
+            # An orphaned link registry cannot be reconciled against its owner.
+            truncated = True
+    except Exception:
+        logger.exception("Care-fact evidence dependency scan failed for person %s", person_id)
+        truncated = True
+
+    known_fact_ids = {str(row["id"]) for row in care_fact_rows[:bounded_limit]}
+    for link in care_fact_evidence_rows[:bounded_limit]:
+        fact_id = str(link.get("fact_id") or "").strip()
+        evidence_id = str(link.get("evidence_id") or "").strip()
+        if fact_id in known_fact_ids and evidence_id:
+            edges.append(SimpleNamespace(
+                id=f"care-fact-evidence:{fact_id}:{evidence_id}",
+                source_type="care_fact",
+                source_id=fact_id,
+                relationship_type="uses_as_evidence",
+                target_type="evidence",
+                target_id=evidence_id,
+            ))
+
     truncated = any(
         len(rows) > bounded_limit
         for rows in (
