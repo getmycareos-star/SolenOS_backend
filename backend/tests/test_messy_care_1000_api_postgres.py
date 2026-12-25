@@ -957,6 +957,9 @@ def test_postgres_as_of_reconstruction_uses_recorded_change_time_not_event_time(
                 params={"as_of": "2026-11-03T23:59:00+00:00"},
             )
             assert tuesday_projection.status_code == 200, tuesday_projection.text
+            temporal_semantics = tuesday_projection.json()["temporal_semantics"]
+            assert temporal_semantics["as_of_basis"] == "recorded_change_at"
+            assert temporal_semantics["answers_event_time_question"] is False
             tuesday_items = {item["target_id"]: item for item in tuesday_projection.json()["items"]}
             assert f"asof-mobility-event-{suffix}" in tuesday_items
             assert f"asof-late-document-{suffix}" not in tuesday_items
