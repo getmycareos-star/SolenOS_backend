@@ -163,6 +163,17 @@ def test_open_loop_assignment_is_explicit_and_membership_scoped_postgres():
             assert cleared.status_code == 200, cleared.text
             assert cleared.json()["assigned_caregiver_id"] is None
 
+            insufficient_permission = client.post(
+                "/api/v1/open-loops",
+                headers=headers,
+                json={
+                    **payload,
+                    "title": "Reject a view-only caregiver as owner",
+                    "assigned_caregiver_id": viewer_id,
+                },
+            )
+            assert insufficient_permission.status_code == 409, insufficient_permission.text
+
             foreign_assignment = client.post(
                 "/api/v1/open-loops",
                 headers=headers,
