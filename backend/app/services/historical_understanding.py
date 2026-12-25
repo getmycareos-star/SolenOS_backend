@@ -1,7 +1,7 @@
 """Read-only, deterministic historical understanding over canonical LCR projections."""
 from __future__ import annotations
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import math
@@ -1239,6 +1239,183 @@ def _build_trajectory_candidates(
         tuple(item["supporting_record_ids"]),
     ), reverse=True)
     return candidates if max_candidates is None else candidates[:max_candidates]
+
+
+
+def _build_longitudinal_attribute_assessments(
+    records: list[dict[str, Any]],
+    *,
+    history_complete: bool,
+    window_days: int = 30,
+    max_assessments: int = 20,
+) -> list[dict[str, Any]]:
+    """Compare repeated structured reports without turning them into clinical trends.
+
+    Comparisons require the same explicit person/subject, attribute and unit.
+    Event dates determine the sequence; recorded timestamps only break ties.
+    The output describes what was recorded and how often, not what caused it.
+    """
+    if window_days < 1 or max_assessments < 1:
+        raise ValueError("longitudinal assessment bounds must be positive")
+
+    grouped: dict[tuple[str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in records:
+        if not isinstance(row, dict):
+            continue
+        subject_type = str(row.get("subject_type") or "").strip().casefold()
+        subject_id = str(row.get("subject_id") or "").strip()
+        attribute = str(row.get("attribute") or "").strip().casefold()
+        unit = " ".join(str(row.get("unit") or "").split()).casefold()
+        event_day = str(row.get("event_day") or "").strip()
+        value = " ".join(str(row.get("value") or "").split()).casefold()
+        record_id = str(row.get("record_id") or "").strip()
+        if not all((subject_type, subject_id, attribute, event_day, value, record_id)):
+            continue
+        try:
+            parsed_day = date.fromisoformat(event_day[:10])
+        except ValueError:
+            continue
+        grouped[(subject_type, subject_id, attribute, unit)].append({
+            "record_id": record_id,
+            "event_day": parsed_day,
+            "value": value[:240],
+            "recorded_at": str(row.get("recorded_at") or ""),
+            "reporter_key": str(row.get("reporter_key") or "").strip() or None,
+            "source_type": str(row.get("source_type") or "unknown"),
+            "epistemic_status": str(row.get("epistemic_status") or "unspecified"),
+            "information_status": str(row.get("information_status") or "source_record"),
+        })
+
+    assessments: list[dict[str, Any]] = []
+    for (subject_type, subject_id, attribute, unit), items in grouped.items():
+        items.sort(key=lambda item: (
+            item["event_day"], item["recorded_at"], item["record_id"],
+        ))
+        first_day, last_day = items[0]["event_day"], items[-1]["event_day"]
+        day_values: dict[date, set[str]] = defaultdict(set)
+        day_records: dict[date, list[dict[str, Any]]] = defaultdict(list)
+        for item in items:
+            day_values[item["event_day"]].add(item["value"])
+            day_records[item["event_day"]].append(item)
+
+        distinct_days = sorted(day_values)
+        conflicting_days = [day for day, values in day_values.items() if len(values) > 1]
+        ordered_values = [
+            (day, next(iter(day_values[day])))
+            for day in distinct_days if len(day_values[day]) == 1
+        ]
+        value_sequence = [value for _day, value in ordered_values]
+        repeated_values = {
+            value for value in set(value_sequence)
+            if sum(1 for _day, observed in ordered_values if observed == value) >= 2
+        }
+        reported_return = bool(
+            len(value_sequence) >= 3
+            and value_sequence[0] == value_sequence[-1]
+            and any(value != value_sequence[0] for value in value_sequence[1:-1])
+        )
+        if conflicting_days:
+            observed_state = "conflicting_reports_on_same_event_day"
+            persistence = "not_established_due_to_conflicting_reports"
+        elif len(distinct_days) < 2:
+            observed_state = "single_event_day_only"
+            persistence = "insufficient_distinct_event_days"
+        elif reported_return:
+            observed_state = "reported_return_to_prior_value"
+            persistence = "variation_and_return_reported"
+        elif len(set(value_sequence)) == 1:
+            observed_state = "same_reported_value_on_multiple_days"
+            persistence = "repeated_across_distinct_days"
+        elif value_sequence and value_sequence[-1] in repeated_values:
+            observed_state = "repeated_reported_difference"
+            persistence = "new_value_repeated_across_distinct_days"
+        else:
+            observed_state = "single_reported_difference"
+            persistence = "not_established_from_one_different_event_day"
+
+        total_days = (last_day - first_day).days + 1
+        window_count = max(1, (total_days + window_days - 1) // window_days)
+        windows = []
+        for index in range(window_count):
+            start = first_day + timedelta(days=index * window_days)
+            end = min(last_day, start + timedelta(days=window_days - 1))
+            window_items = [
+                item for item in items if start <= item["event_day"] <= end
+            ]
+            observed_days = sorted({item["event_day"] for item in window_items})
+            windows.append({
+                "window_start": start.isoformat(),
+                "window_end": end.isoformat(),
+                "window_days": (end - start).days + 1,
+                "record_count": len(window_items),
+                "distinct_event_days": len(observed_days),
+                "distinct_reporter_count": len({
+                    item["reporter_key"] for item in window_items if item["reporter_key"]
+                }),
+                "reported_values": sorted({item["value"] for item in window_items})[:6],
+                "coverage_status": (
+                    "observations_recorded"
+                    if len(observed_days) >= 2
+                    else "sparse_or_single_day"
+                ),
+            })
+
+        full_windows = [window for window in windows if window["window_days"] == window_days]
+        if len(full_windows) >= 2:
+            first_count = full_windows[0]["record_count"]
+            last_count = full_windows[-1]["record_count"]
+            if last_count > first_count:
+                recording_frequency = "increased"
+            elif last_count < first_count:
+                recording_frequency = "decreased"
+            else:
+                recording_frequency = "unchanged"
+            frequency_basis = "record_count_per_equal_length_observation_window"
+        else:
+            recording_frequency = "not_comparable"
+            frequency_basis = "fewer_than_two_complete_equal_length_windows"
+
+        assessments.append({
+            "subject_type": subject_type,
+            "subject_id": subject_id,
+            "attribute": attribute,
+            "unit": unit or None,
+            "status": "assessed" if history_complete else "partial_history",
+            "observed_state": observed_state,
+            "persistence_status": (
+                persistence if history_complete
+                else "not_established_due_to_incomplete_retrieval"
+            ),
+            "recording_frequency": recording_frequency,
+            "recording_frequency_basis": frequency_basis,
+            "window_days": window_days,
+            "first_event_day": first_day.isoformat(),
+            "last_event_day": last_day.isoformat(),
+            "distinct_event_days": len(distinct_days),
+            "record_count": len(items),
+            "distinct_reporter_count": len({
+                item["reporter_key"] for item in items if item["reporter_key"]
+            }),
+            "conflicting_event_days": [day.isoformat() for day in sorted(conflicting_days)],
+            "windows": windows[:12],
+            "supporting_record_ids": [item["record_id"] for item in items[:40]],
+            "interpretation_limit": (
+                "This compares structured reports for the same subject, attribute and unit. "
+                "It describes recorded values and recording frequency only. It does not establish "
+                "clinical improvement, deterioration, cause, or what happened between observations."
+                + (
+                    " Retrieval was incomplete, so persistence and absence conclusions are withheld."
+                    if not history_complete else ""
+                )
+            ),
+        })
+
+    assessments.sort(key=lambda item: (
+        item["last_event_day"], item["subject_type"], item["subject_id"],
+        item["attribute"], item.get("unit") or "",
+    ), reverse=True)
+    return assessments[:max_assessments]
+
 
 def build_historical_understanding(context: dict[str, Any], query: str | None = None) -> dict[str, Any]:
     sources = context.get("sources") if isinstance(context.get("sources"), dict) else {}
