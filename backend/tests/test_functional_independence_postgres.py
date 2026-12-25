@@ -1059,7 +1059,7 @@ def test_functional_retrieval_reports_currentness_failure_separately_from_histor
 def test_lcr_retrieval_reports_and_withholds_baselines_pending_correction_review():
     """A filtered derived source must expose why its history is incomplete."""
     from app.core.change_enums import BaselineConfidence, BaselineType
-    from app.services.lcr_context import build_lcr_context
+    from app.services.lcr_context import build_lcr_context, format_lcr_context_for_prompt
 
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -1125,6 +1125,9 @@ def test_lcr_retrieval_reports_and_withholds_baselines_pending_correction_review
                 "person_wide_barrier": False,
                 "checked": True,
             }
+            prompt = format_lcr_context_for_prompt(context)
+            assert "dependency_review=review_required" in prompt
+            assert "withheld=1" in prompt
 
         with SessionLocal() as db:
             db.add(CareDependencyReassessment(
