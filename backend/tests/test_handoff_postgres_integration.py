@@ -600,7 +600,7 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     assert stale_inbox.status_code == 401, stale_inbox.text
 
 
-def test_postgres_handoff_freshness_ignores_unreviewed_daily_extraction_but_detects_new_document_extraction():
+def test_postgres_handoff_freshness_ignores_unreviewed_daily_extraction_but_detects_new_document_extraction(monkeypatch):
     from types import SimpleNamespace
 
     import app.api.handoff_drafts as handoff_drafts
@@ -742,6 +742,8 @@ def test_postgres_handoff_freshness_ignores_unreviewed_daily_extraction_but_dete
         }
         snapshot["snapshot_sha256"] = handoff_drafts._fingerprint(snapshot_hash_payload)
         draft = SimpleNamespace(
+            draft_id=str(uuid.uuid4()),
+            revision_number=1,
             person_id=person_id,
             caregiver_id=caregiver_id,
             created_at=draft_created_at,
@@ -766,6 +768,23 @@ def test_postgres_handoff_freshness_ignores_unreviewed_daily_extraction_but_dete
 
         daily_freshness = handoff_drafts._draft_source_freshness(db, draft)
         assert daily_freshness["status"] == "current", daily_freshness
+
+        # A matching source fingerprint is insufficient after a correction has
+        # invalidated the generated draft. The durable dependency gate is part
+        # of freshness and must prevent this draft from appearing shareable.
+        monkeypatch.setattr(
+            handoff_drafts,
+            "has_unresolved_care_dependency_reassessment",
+            lambda *args, **kwargs: True,
+        )
+        dependency_freshness = handoff_drafts._draft_source_freshness(db, draft)
+        assert dependency_freshness["status"] == "stale", dependency_freshness
+        assert dependency_freshness["reason"] == "correction_dependent_review_required"
+        monkeypatch.setattr(
+            handoff_drafts,
+            "has_unresolved_care_dependency_reassessment",
+            lambda *args, **kwargs: False,
+        )
 
         document_analysis_time = draft_created_at + timedelta(seconds=2)
         db.add(CaptureAnalysis(
