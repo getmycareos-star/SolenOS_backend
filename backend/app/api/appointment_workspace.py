@@ -838,8 +838,8 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         else {}
     )
     dependency_gated_lcr_sources = {
-        "facts", "appointments", "assertions", "open_loop_records",
-        "open_questions", "contradictions",
+        "facts", "appointments", "assertions", "document_extractions",
+        "open_loop_records", "open_questions", "contradictions",
     }
 
     def current_lcr_source_ids(source_name: str) -> set[str]:
@@ -863,6 +863,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     # that the authoritative dependency review withheld.
     current_fact_ids = current_lcr_source_ids("facts")
     current_appointment_ids = current_lcr_source_ids("appointments")
+    current_document_extraction_ids = current_lcr_source_ids("document_extractions")
     current_event_ids = current_lcr_source_ids("events")
     current_assertion_ids_from_lcr = current_lcr_source_ids("assertions")
     current_open_loop_ids = current_lcr_source_ids("open_loop_records")
@@ -1171,7 +1172,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
                 db.query(CareAssertion)
                 .filter(
                     CareAssertion.person_id == person_id,
-                    CareAssertion.id.in_(sorted(current_assertion_ids)),
+                    CareAssertion.id.in_(sorted(current_assertion_ids.intersection(current_assertion_ids_from_lcr))),
                     CareAssertion.field.like("persons_voice.%"),
                     CareAssertion.assertion_status.in_(["reported", "review_required", "accepted", "caregiver_reviewed"]),
                 )
@@ -1215,7 +1216,10 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         require_caregiver_permission(db, person_id, caregiver_id, "view_documents")
         fetched_extraction_rows = (
             db.query(CaptureAnalysis)
-            .filter(CaptureAnalysis.person_id == person_id)
+            .filter(
+                CaptureAnalysis.person_id == person_id,
+                CaptureAnalysis.id.in_(sorted(current_document_extraction_ids) or ["__none__"]),
+            )
             .order_by(CaptureAnalysis.created_at.desc())
             .limit(51)
             .all()
