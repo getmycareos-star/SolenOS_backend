@@ -4762,12 +4762,13 @@ def current_care_projection(
         )[:12],
         "longitudinal_attribute_coverage": {
             "status": (
-                "partial" if not (
-                    (context.get("historical_understanding") or {}).get("coverage") or {}
-                ).get("retrieval_scan_complete")
-                or not (
-                    (context.get("historical_understanding") or {}).get("coverage") or {}
-                ).get("retrieval_projection_complete")
+                "partial" if (
+                    not ((context.get("historical_understanding") or {}).get("coverage") or {}).get("retrieval_scan_complete")
+                    or not ((context.get("historical_understanding") or {}).get("coverage") or {}).get("retrieval_projection_complete")
+                    or "longitudinal_attribute_assessments" in (
+                        ((context.get("historical_understanding") or {}).get("coverage") or {}).get("truncated_sections", []) or []
+                    )
+                )
                 else "available"
             ),
             "count": len(
