@@ -2674,7 +2674,7 @@ def test_appointment_workspace_becomes_stale_when_linked_appointment_changes(cli
     assert response.json()["payload"]["visit_purpose"] == "Review recent changes"
 
 
-def test_appointment_workspace_freshness_watermark_is_person_scoped(client):
+def test_appointment_workspace_freshness_watermark_ignores_other_person_event_revision(client):
     test_client, owner, other = client
     headers = {"Authorization": f"Bearer {owner['access_token']}"}
     created = test_client.post(
