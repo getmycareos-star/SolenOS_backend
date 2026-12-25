@@ -62,6 +62,7 @@ class AppointmentLifecycleUpdate(BaseModel):
 class Appointment(AppointmentBase):
     id: str
     created_at: datetime
+    dependency_review_status: Optional[str] = None
     updated_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     resolved_at: Optional[datetime] = None
