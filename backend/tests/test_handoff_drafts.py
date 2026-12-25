@@ -2647,6 +2647,17 @@ def test_appointment_briefing_requires_and_retrieves_one_person_scoped_appointme
     db = TestSessionLocal()
     correction_id = "briefing-correction-" + uuid.uuid4().hex
     try:
+        db.add(CareEvent(
+            id="briefing-corrected-event",
+            person_id=person_id,
+            event_type="fall_report",
+            status="recorded",
+            occurred_at=datetime.now(timezone.utc),
+            title="Synthetic event awaiting correction review",
+            description="Synthetic caregiver-reported event for handoff source filtering.",
+            created_by_caregiver_id=caregiver_id,
+        ))
+        db.flush()
         db.add(Correction(
             id=correction_id,
             person_id=person_id,
@@ -2661,6 +2672,23 @@ def test_appointment_briefing_requires_and_retrieves_one_person_scoped_appointme
             processing_status="completed",
         ))
         db.flush()
+        db.add(CareDependencyReassessment(
+            id="briefing-event-review-" + uuid.uuid4().hex,
+            person_id=person_id,
+            correction_id=correction_id,
+            changed_record_type="care_event",
+            changed_record_id="briefing-corrected-event",
+            dependent_type="care_event",
+            dependent_id="briefing-corrected-event",
+            consumer_kind="care_event",
+            dependency_path=[
+                {"record_type": "care_event", "record_id": "briefing-corrected-event"},
+            ],
+            prerequisite_revision_vector=[],
+            outcome_status="review_required",
+            reason_code="prerequisite_corrected",
+            created_by_caregiver_id=caregiver_id,
+        ))
         db.add(CareDependencyReassessment(
             id="briefing-appointment-review-" + uuid.uuid4().hex,
             person_id=person_id,
@@ -2702,6 +2730,22 @@ def test_appointment_briefing_requires_and_retrieves_one_person_scoped_appointme
         },
     )
     assert blocked_prepare.status_code == 409, blocked_prepare.text
+
+    family_draft = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers=headers,
+        json={"purpose": "family_transition", "audience": "family", "window_days": 30},
+    )
+    assert family_draft.status_code == 200, family_draft.text
+    family_body = family_draft.json()
+    assert all(
+        item["source_id"] != "briefing-corrected-event"
+        for item in family_body["source_references"]
+        if item.get("source_table") == "care_events"
+    )
+    assert family_body["source_statuses"]["care_events"]["dependency_review_status"] == "review_required"
+    assert family_body["source_statuses"]["care_events"]["withheld_record_count"] == 1
+    assert family_body["retrieval_complete"] is False
 
 
 
