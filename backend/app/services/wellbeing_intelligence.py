@@ -119,7 +119,7 @@ def _source_family_ids(item: dict[str, Any]) -> list[str]:
         if not isinstance(link, dict):
             continue
         status = _key(link.get("independence_status"))
-        if status in {"lineage_review_required", "lineage_unavailable", "lineage_review_unavailable"}:
+        if status in {"lineage_review_required", "lineage_unavailable", "lineage_review_unavailable", "independence_conflict"}:
             return []
         lineage_id = str(link.get("lineage_id") or "").strip()
         evidence_id = str(link.get("evidence_id") or "").strip()
@@ -316,7 +316,7 @@ def build_wellbeing_assessment(
     lineage_unavailable_count = sum(
         1 for item in records
         if any(
-            _key(link.get("independence_status")) in {"lineage_unavailable", "lineage_review_unavailable"}
+            _key(link.get("independence_status")) in {"lineage_unavailable", "lineage_review_unavailable", "independence_conflict"}
             for link in (item.get("source_lineage") or [])
             if isinstance(link, dict)
         )
