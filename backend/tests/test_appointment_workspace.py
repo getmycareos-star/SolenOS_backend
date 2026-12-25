@@ -4523,6 +4523,13 @@ def test_invalidated_appointment_workspace_requires_acknowledged_revision_and_cl
     finally:
         db.close()
 
+    listed = test_client.get("/api/v1/appointment-workspaces", headers=headers)
+    assert listed.status_code == 200, listed.text
+    listed_workspace = next(item for item in listed.json()["items"] if item["id"] == record_id)
+    assert listed_workspace["dependency_reassessment_status"] == "review_required"
+    assert listed_workspace["source_freshness"]["status"] == "stale"
+    assert listed_workspace["source_freshness"]["reason"] == "care_dependency_reassessment_required"
+
     update_payload = {
         "expected_version": 1,
         "status": "preparation",
