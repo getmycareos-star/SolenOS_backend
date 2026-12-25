@@ -2223,15 +2223,19 @@ def build_lcr_context(
                 # Report derived records withheld by correction review instead of
                 # making a filtered-empty source look like no information exists.
                 with db.begin_nested():
-                    withheld_count = int(db.execute(
-                        select(func.count()).select_from(table).where(
-                            table.c.person_id == str(person_id),
-                            table.c.id.in_(pending_dependent_ids),
-                        )
-                    ).scalar_one() or 0)
                     global_barrier_active = bool(db.execute(
                         select(global_barrier_pending)
                     ).scalar_one())
+                    withheld_count_statement = select(func.count()).select_from(table).where(
+                        table.c.person_id == str(person_id),
+                    )
+                    if not global_barrier_active:
+                        withheld_count_statement = withheld_count_statement.where(
+                            table.c.id.in_(pending_dependent_ids)
+                        )
+                    withheld_count = int(
+                        db.execute(withheld_count_statement).scalar_one() or 0
+                    )
                 dependency_review_metadata = {
                     "status": "review_required" if withheld_count or global_barrier_active else "clear",
                     "withheld_record_count": withheld_count,
