@@ -487,6 +487,8 @@ def _load_correction_dependency_edges(
     # person-wide fail-closed barrier.
     care_fact_rows: list[Any] = []
     care_fact_evidence_rows: list[Any] = []
+    # Preserve failures discovered while reflecting canonical fact lineage.
+    truncated = False
     try:
         dependency_bind = db.get_bind()
         dependency_inspector = inspect(dependency_bind)
@@ -547,7 +549,7 @@ def _load_correction_dependency_edges(
                 target_id=evidence_id,
             ))
 
-    truncated = any(
+    truncated = truncated or any(
         len(rows) > bounded_limit
         for rows in (
             relationship_rows, assertion_rows, claim_dependency_rows,
