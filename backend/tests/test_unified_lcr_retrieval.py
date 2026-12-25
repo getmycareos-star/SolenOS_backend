@@ -71,6 +71,17 @@ def test_current_care_projection_keeps_recorder_distinct_from_reporter():
     }
 
 
+def test_current_care_projection_preserves_explicit_observer_metadata():
+    actors = care_continuity_api._current_care_source_actors({
+        "created_by_caregiver_id": "caregiver-recorder",
+        "observer_caregiver_id": "caregiver-observer",
+        "observer_label": "Visiting nurse",
+    })
+    assert actors["recorded_by_caregiver_id"] == "caregiver-recorder"
+    assert actors["reported_by_caregiver_id"] == "caregiver-observer"
+    assert actors["reported_by_label"] == "Visiting nurse"
+
+
 def test_current_care_projection_does_not_treat_document_author_as_reporter():
     linked_evidence = SimpleNamespace(
         uploaded_by_caregiver_id="document-uploader",
