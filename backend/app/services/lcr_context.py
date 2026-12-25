@@ -21,7 +21,7 @@ from sqlalchemy import MetaData, String, Table, and_, case, cast, desc, exists, 
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.models.care_continuity import CareStateRevision, EvidenceReviewRecord
+from app.models.care_continuity import CareStateRevision, EvidenceReviewRecord, CareDependencyReassessment
 from app.models.care import Evidence
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.services.epistemic_contract import assertion_information_status, assertion_is_current_for_intelligence
@@ -2118,6 +2118,55 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
         )
         rows = scope.get("evidence_rows") if isinstance(scope.get("evidence_rows"), list) else []
         relationships = scope.get("relationships") if isinstance(scope.get("relationships"), list) else []
+        pending_lineage_relationship_ids: set[str] = set()
+        pending_lineage_evidence_ids: set[str] = set()
+        if relationships:
+            relationship_ids = {
+                str(getattr(row, "id", "") or "").strip()
+                for row in relationships
+                if str(getattr(row, "id", "") or "").strip()
+            }
+            if relationship_ids:
+                reassessment_rows = db.query(
+                    CareDependencyReassessment.id,
+                    CareDependencyReassessment.dependent_id,
+                    CareDependencyReassessment.supersedes_id,
+                    CareDependencyReassessment.outcome_status,
+                ).filter(
+                    CareDependencyReassessment.person_id == str(person_id),
+                    CareDependencyReassessment.dependent_type == "evidence_source_relationship",
+                    CareDependencyReassessment.dependent_id.in_(sorted(relationship_ids)),
+                ).order_by(
+                    CareDependencyReassessment.created_at.asc(),
+                    CareDependencyReassessment.id.asc(),
+                ).limit(len(relationship_ids) * 4 + 1).all()
+                if len(reassessment_rows) > len(relationship_ids) * 4:
+                    raise RuntimeError("evidence_lineage_dependency_review_scope_exceeded")
+                reviewed_lineage_ids = {
+                    str(row.supersedes_id)
+                    for row in reassessment_rows
+                    if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
+                    and row.supersedes_id
+                }
+                pending_lineage_relationship_ids = {
+                    str(row.dependent_id)
+                    for row in reassessment_rows
+                    if row.outcome_status == "review_required"
+                    and str(row.id) not in reviewed_lineage_ids
+                }
+                if pending_lineage_relationship_ids:
+                    for relationship in relationships:
+                        if str(getattr(relationship, "id", "") or "") in pending_lineage_relationship_ids:
+                            for evidence_id in (
+                                getattr(relationship, "source_evidence_id", None),
+                                getattr(relationship, "related_evidence_id", None),
+                            ):
+                                if evidence_id:
+                                    pending_lineage_evidence_ids.add(str(evidence_id))
+                    relationships = [
+                        relationship for relationship in relationships
+                        if str(getattr(relationship, "id", "") or "") not in pending_lineage_relationship_ids
+                    ]
         loaded_ids = {
             str(getattr(row, "id", "") or "") for row in rows
             if str(getattr(row, "id", "") or "")
@@ -2139,9 +2188,13 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
             item["source_lineage"] = [
                 {
                     "evidence_id": evidence_id,
-                    "lineage_id": lineage_by_id.get(evidence_id),
+                    "lineage_id": (
+                        None if evidence_id in pending_lineage_evidence_ids
+                        else lineage_by_id.get(evidence_id)
+                    ),
                     "independence_status": (
-                        independence_by_id.get(evidence_id, "independence_not_assessed")
+                        "lineage_review_required" if evidence_id in pending_lineage_evidence_ids
+                        else independence_by_id.get(evidence_id, "independence_not_assessed")
                         if evidence_id in loaded_ids else "lineage_unavailable"
                     ),
                 }
@@ -2150,6 +2203,7 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
         context["evidence_lineage"] = {
             "status": (
                 "unavailable" if scope.get("unavailable")
+                else "review_required" if pending_lineage_relationship_ids
                 else "partial" if scope_incomplete
                 else "assessed"
             ),
@@ -2157,7 +2211,8 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
             "seed_count_examined": len(selected),
             "evidence_ids_considered": selected,
             "independent_corroboration_established": False,
-            "review_required": bool(scope_incomplete or duplicate_candidates),
+            "review_required": bool(scope_incomplete or duplicate_candidates or pending_lineage_relationship_ids),
+            "dependency_review_required_relationship_count": len(pending_lineage_relationship_ids),
             "evidence_nodes_examined": len(rows),
             "relationship_records_examined": len(relationships),
             "missing_seed_count": len(missing_seed_ids),
@@ -2171,6 +2226,8 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
                     "Some evidence references could not be resolved or the bounded lineage scan was incomplete; "
                     "missing links must not be interpreted as proof of independence."
                     if scope_incomplete else
+                    "A source-lineage relationship is awaiting correction review; it is withheld from lineage grouping."
+                    if pending_lineage_relationship_ids else
                     "No missing lineage links were detected within the retrieved same-person evidence scope."
                 )
             ),
