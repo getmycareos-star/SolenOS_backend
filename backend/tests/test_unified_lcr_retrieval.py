@@ -185,6 +185,37 @@ def test_unified_retrieval_attaches_same_person_source_lineage(monkeypatch):
 
 
 
+
+def test_shared_lcr_lineage_resolves_nested_claim_evidence_links(monkeypatch):
+    assertion = {
+        "id": "assertion-1",
+        "evidence_links": [{"evidence_id": "evidence-claim-source"}],
+    }
+    monkeypatch.setattr(
+        "app.services.lcr_context.load_evidence_lineage_scope",
+        lambda _db, _person_id, selected, **kwargs: {
+            "evidence_rows": [
+                SimpleNamespace(
+                    id="evidence-claim-source",
+                    parent_evidence_id=None,
+                    source_text_sha256=None,
+                    original_source_reference=None,
+                ),
+            ],
+            "relationships": [],
+            "has_more": False,
+            "truncated": False,
+        },
+    )
+    context = {"sources": {"claim_assessments": {"items": [assertion]}}}
+
+    _attach_lcr_source_lineage(object(), context, "person-1")
+
+    assert context["evidence_lineage"]["status"] == "assessed"
+    assert assertion["source_lineage"][0]["evidence_id"] == "evidence-claim-source"
+
+
+
 def test_companion_lineage_prompt_marks_exact_content_matches_as_review_candidates(monkeypatch):
     digest = "a" * 64
     rows = [
