@@ -3038,6 +3038,40 @@ def test_handoff_snapshot_marks_corrected_and_uncheckable_events_as_historical()
         "The corrected caregiver account."
     )
 
+
+def test_handoff_model_excludes_historical_or_unverified_care_events_from_current_narration():
+    current = {
+        "source_table": "care_events",
+        "correction_lineage_status": "checked",
+        "information_status": "current",
+        "stale_warning": False,
+    }
+    historical = {
+        "source_table": "care_events",
+        "correction_lineage_status": "checked",
+        "information_status": "historical_event",
+        "stale_warning": True,
+    }
+    pending = {
+        "source_table": "care_events",
+        "correction_lineage_status": "checked",
+        "information_status": "event_correction_pending",
+        "stale_warning": True,
+    }
+    unknown = {
+        "source_table": "care_events",
+        "correction_lineage_status": "failed",
+        "information_status": "event_currentness_unknown",
+        "stale_warning": True,
+    }
+    non_event = {"source_table": "appointments", "stale_warning": True}
+    assert handoff_drafts._handoff_event_is_current_for_generation(current) is True
+    assert handoff_drafts._handoff_event_is_current_for_generation(historical) is False
+    assert handoff_drafts._handoff_event_is_current_for_generation(pending) is False
+    assert handoff_drafts._handoff_event_is_current_for_generation(unknown) is False
+    assert handoff_drafts._handoff_event_is_current_for_generation(non_event) is True
+
+
 def test_handoff_generation_receives_correction_status_and_corrected_wording(monkeypatch):
     import app.api.handoff_drafts as handoff_drafts
 
