@@ -186,6 +186,66 @@ def test_unified_retrieval_attaches_same_person_source_lineage(monkeypatch):
 
 
 
+
+def test_unified_retrieval_withholds_source_lineage_under_correction_review(monkeypatch):
+    class _ReviewQuery:
+        def filter(self, *args):
+            return self
+
+        def order_by(self, *args):
+            return self
+
+        def limit(self, *args):
+            return self
+
+        def all(self):
+            return [
+                SimpleNamespace(
+                    id="reassessment-1",
+                    dependent_id="source-link-1",
+                    supersedes_id=None,
+                    outcome_status="review_required",
+                ),
+            ]
+
+    class _ReviewDb:
+        def query(self, *args):
+            return _ReviewQuery()
+
+    event = {"id": "event-lineage-review", "evidence_ids": ["evidence-a", "evidence-b"]}
+    relationship = SimpleNamespace(
+        id="source-link-1",
+        source_evidence_id="evidence-a",
+        related_evidence_id="evidence-b",
+        relationship_type="same_origin",
+        source_independence_status="shared_origin",
+        origin_group_key="origin-1",
+    )
+    monkeypatch.setattr(
+        "app.services.lcr_context.load_evidence_lineage_scope",
+        lambda *args, **kwargs: {
+            "evidence_rows": [
+                SimpleNamespace(id="evidence-a", parent_evidence_id=None, original_source_reference=None),
+                SimpleNamespace(id="evidence-b", parent_evidence_id=None, original_source_reference=None),
+            ],
+            "relationships": [relationship],
+            "has_more": False,
+            "truncated": False,
+        },
+    )
+    context = {"sources": {"events": {"items": [event]}}}
+
+    _attach_lcr_source_lineage(_ReviewDb(), context, "person-1")
+
+    assert context["evidence_lineage"]["status"] == "review_required"
+    assert context["evidence_lineage"]["review_required"] is True
+    assert context["evidence_lineage"]["dependency_review_required_relationship_count"] == 1
+    assert event["source_lineage"] == [
+        {"evidence_id": "evidence-a", "lineage_id": None, "independence_status": "lineage_review_required"},
+        {"evidence_id": "evidence-b", "lineage_id": None, "independence_status": "lineage_review_required"},
+    ]
+
+
 def test_shared_lcr_lineage_resolves_nested_claim_evidence_links(monkeypatch):
     assertion = {
         "id": "assertion-1",
