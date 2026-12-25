@@ -73,13 +73,16 @@ def _safe_lcr_context_envelope(value: Any) -> tuple[dict[str, Any], dict[str, di
     context = {**context, "sources": sources}
     context["missing_required_sources"] = _names(context.get("missing_required_sources"))
     context["missing_optional_sources"] = _names(context.get("missing_optional_sources"))
-    if not context.get("schema_status"):
+    metadata_available = bool(context.get("schema_status"))
+    if not metadata_available:
         context["missing_required_sources"] = sorted(
             set(context["missing_required_sources"]) | {"lcr_context_metadata"}
         )
         context["schema_status"] = "unavailable"
-    context["retrieval_scan_complete"] = context.get("retrieval_scan_complete") is True
-    context["retrieval_projection_complete"] = context.get("retrieval_projection_complete") is True
+    # Completeness claims are meaningful only when the retrieval envelope itself
+    # is present. A partial/malformed envelope cannot certify a complete scan.
+    context["retrieval_scan_complete"] = metadata_available and context.get("retrieval_scan_complete") is True
+    context["retrieval_projection_complete"] = metadata_available and context.get("retrieval_projection_complete") is True
     return context, sources
 
 
