@@ -3168,6 +3168,21 @@ def test_appointment_workspace_revision_tracks_parent_and_validated_evidence():
     assert not any(edge.target_id == "evidence-not-a-source" for edge in edges)
 
 
+def test_decision_outcome_lineage_survives_older_schema_without_event_ids():
+    edges = execution._decision_outcome_dependency_edges([{
+        "id": "outcome-legacy",
+        "decision_id": "decision-legacy",
+        "evidence_ids": ["evidence-legacy"],
+    }])
+    assert {
+        (edge.source_type, edge.source_id, edge.relationship_type, edge.target_type, edge.target_id)
+        for edge in edges
+    } == {
+        ("decision_outcome", "outcome-legacy", "informed_by", "care_decision", "decision-legacy"),
+        ("decision_outcome", "outcome-legacy", "uses_as_evidence", "evidence", "evidence-legacy"),
+    }
+
+
 def test_appointment_workspace_revision_malformed_sources_fail_closed():
     malformed_payload = SimpleNamespace(
         id="workspace-revision-2",
