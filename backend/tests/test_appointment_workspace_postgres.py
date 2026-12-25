@@ -57,6 +57,7 @@ def test_postgres_appointment_workspace_create_update_retry_and_isolation(monkey
     create_ms: list[float] = []
     update_ms: list[float] = []
     record_ids: list[str] = []
+    linked_appointment_id: str | None = None
 
     try:
         with TestClient(app) as client:
@@ -71,6 +72,7 @@ def test_postgres_appointment_workspace_create_update_retry_and_isolation(monkey
                 appointment_id = None
                 if index == 0:
                     appointment_id = str(uuid.uuid4())
+                    linked_appointment_id = appointment_id
                     setup_db = test_session_local()
                     try:
                         setup_db.add(Appointment(
