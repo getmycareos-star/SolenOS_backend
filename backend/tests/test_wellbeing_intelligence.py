@@ -52,6 +52,7 @@ def test_repeated_nutrition_observations_emit_domain_specific_review():
     item = next(item for item in result if item["pattern_type"] == "wellbeing_domain_recurrence")
     assert item["wellbeing_domain"] == "nutrition"
     assert item["record_count"] == 2
+    assert item["distinct_source_reference_count"] == 2
     assert set(item["evidence_ids"]) == {"evidence-o1", "evidence-o2"}
     assert "do not by themselves show" in item["reason"]
 
@@ -66,6 +67,7 @@ def test_cross_domain_cooccurrence_requires_multiple_days_and_source_linkage():
     cluster = next(item for item in result if item["pattern_type"] == "wellbeing_cross_domain_cooccurrence")
     assert set(cluster["wellbeing_domains"]) == {"nutrition", "hydration", "sleep"}
     assert len(cluster["records"]) == 3
+    assert cluster["distinct_source_reference_count"] == 3
     assert "does not establish" in cluster["reason"]
 
 
