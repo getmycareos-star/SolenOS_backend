@@ -3039,6 +3039,28 @@ def test_handoff_snapshot_marks_corrected_and_uncheckable_events_as_historical()
     )
 
 
+
+def test_handoff_source_only_fallback_labels_corrected_events_as_history():
+    assert handoff_drafts._handoff_fallback_event_section({
+        "source_table": "care_events",
+        "information_status": "historical_event",
+        "correction_lineage_status": "checked",
+        "stale_warning": True,
+    }) == "Relevant historical context"
+    assert handoff_drafts._handoff_fallback_event_section({
+        "source_table": "care_events",
+        "information_status": "event_currentness_unknown",
+        "correction_lineage_status": "failed",
+        "stale_warning": True,
+    }) == "Relevant historical context"
+    assert handoff_drafts._handoff_fallback_event_section({
+        "source_table": "care_events",
+        "information_status": "current",
+        "correction_lineage_status": "checked",
+        "stale_warning": False,
+    }) == "Recent observations"
+
+
 def test_handoff_model_excludes_historical_or_unverified_care_events_from_current_narration():
     current = {
         "source_table": "care_events",
