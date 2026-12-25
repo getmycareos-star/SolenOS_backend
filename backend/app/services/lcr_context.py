@@ -2125,6 +2125,8 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
         missing_seed_ids = sorted(set(selected) - loaded_ids)
         scope_incomplete = bool(
             scope.get("truncated")
+            or scope.get("has_more")
+            or scope.get("unavailable")
             or len(seeds) > len(selected)
             or missing_seed_ids
         )
