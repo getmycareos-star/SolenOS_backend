@@ -185,6 +185,39 @@ def test_unified_retrieval_attaches_same_person_source_lineage(monkeypatch):
     assert "missing links must not be interpreted as proof of independence" in prompt_context.lower()
 
 
+
+def test_companion_lineage_prompt_marks_exact_content_matches_as_review_candidates(monkeypatch):
+    digest = "a" * 64
+    rows = [
+        SimpleNamespace(id="evidence-a", parent_evidence_id=None, source_text_sha256=digest, original_source_reference=None),
+        SimpleNamespace(id="evidence-b", parent_evidence_id=None, source_text_sha256=digest, original_source_reference=None),
+    ]
+    monkeypatch.setattr(
+        "app.services.unified_lcr_retrieval.load_evidence_lineage_scope",
+        lambda *args, **kwargs: {
+            "evidence_rows": rows,
+            "relationships": [],
+            "has_more": False,
+            "truncated": False,
+        },
+    )
+    context = {
+        "sources": {
+            "evidence": {"items": [{"id": "evidence-a"}, {"id": "evidence-b"}]},
+        },
+    }
+
+    _attach_lcr_source_lineage(object(), context, "person-1")
+    prompt_context = format_lcr_context_for_prompt(context)
+
+    assert context["source_lineage"]["status"] == "assessed"
+    assert context["source_lineage"]["review_required"] is True
+    assert context["source_lineage"]["duplicate_candidates"][0]["review_required"] is True
+    assert "exact_content_duplicate_candidate" in prompt_context
+    assert "independent_corroboration_established" in prompt_context
+
+
+
 def test_unified_retrieval_does_not_label_missing_evidence_references_as_independent(monkeypatch):
     event = {"id": "event-2", "evidence_ids": ["missing-evidence"]}
     monkeypatch.setattr(
