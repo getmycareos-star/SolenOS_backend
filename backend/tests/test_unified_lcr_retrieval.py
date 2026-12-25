@@ -5494,3 +5494,72 @@ def test_postgres_full_text_dialogue_search_expands_appetite_to_meal_language():
         assert result["search_mode"] == "postgres_full_text"
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
+
+
+def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment():
+    """Canonical facts must not look current while a source correction is unreviewed."""
+    engine, connection, schema = _postgres_conversation_db()
+    person_id = "fact-reassessment-person-" + uuid.uuid4().hex
+    caregiver_id = "fact-reassessment-caregiver-" + uuid.uuid4().hex
+    pending_fact_id = "fact-pending-" + uuid.uuid4().hex
+    reviewed_fact_id = "fact-reviewed-" + uuid.uuid4().hex
+    try:
+        connection.exec_driver_sql("""
+            CREATE TABLE care_dependency_reassessments (
+                id VARCHAR PRIMARY KEY,
+                person_id VARCHAR NOT NULL,
+                dependent_type VARCHAR NOT NULL,
+                dependent_id VARCHAR NOT NULL,
+                outcome_status VARCHAR NOT NULL,
+                supersedes_id VARCHAR
+            )
+        """)
+        with Session(bind=connection) as db:
+            db.add(Person(id=person_id, name="Synthetic correction recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Synthetic correction caregiver",
+                relationship="family", person_id=person_id,
+            ))
+            db.flush()
+            now = datetime.now(UTC)
+            facts = db.get_bind().dialect
+            fact_table = ConversationSession.metadata.tables["care_facts"]
+            db.execute(fact_table.insert(), [
+                {
+                    "id": pending_fact_id, "person_id": person_id,
+                    "subject_type": "person", "subject_id": person_id,
+                    "fact_type": "mobility", "fact_value": "uses walking support",
+                    "epistemic_status": "reported", "recorded_at": now, "created_at": now,
+                },
+                {
+                    "id": reviewed_fact_id, "person_id": person_id,
+                    "subject_type": "person", "subject_id": person_id,
+                    "fact_type": "mobility", "fact_value": "uses a cane outdoors",
+                    "epistemic_status": "reported", "recorded_at": now, "created_at": now,
+                },
+            ])
+            db.execute(text("""
+                INSERT INTO care_dependency_reassessments
+                    (id, person_id, dependent_type, dependent_id, outcome_status, supersedes_id)
+                VALUES
+                    (:pending_id, :person_id, 'care_fact', :pending_fact_id, 'review_required', NULL),
+                    (:review_required_id, :person_id, 'care_fact', :reviewed_fact_id, 'review_required', NULL),
+                    (:reviewed_id, :person_id, 'care_fact', :reviewed_fact_id, 'reviewed_current', :review_required_id)
+            """), {
+                "pending_id": "pending-" + uuid.uuid4().hex,
+                "review_required_id": "review-required-" + uuid.uuid4().hex,
+                "reviewed_id": "reviewed-" + uuid.uuid4().hex,
+                "person_id": person_id,
+                "pending_fact_id": pending_fact_id,
+                "reviewed_fact_id": reviewed_fact_id,
+            })
+            db.flush()
+            context = build_lcr_context(db, person_id, limit_per_source=20)
+            visible_ids = {
+                str(item["id"]) for item in context["sources"]["facts"]["items"]
+            }
+            assert pending_fact_id not in visible_ids
+            assert reviewed_fact_id in visible_ids
+    finally:
+        _close_postgres_conversation_db(engine, connection, schema)
