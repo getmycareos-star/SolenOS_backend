@@ -149,6 +149,30 @@ def test_unified_retrieval_marks_unrequested_lineage_as_not_truncated():
     assert context["evidence_lineage"]["review_required"] is False
 
 
+
+def test_unified_retrieval_does_not_call_correction_withheld_sources_not_requested():
+    context = {
+        "sources": {
+            "baselines": {
+                "status": "empty",
+                "items": [],
+                "dependency_review": {
+                    "status": "review_required",
+                    "withheld_record_count": 2,
+                    "person_wide_barrier": True,
+                    "checked": True,
+                },
+            },
+        },
+    }
+
+    _attach_lcr_source_lineage(object(), context, "person-1")
+
+    assert context["evidence_lineage"]["status"] == "review_required"
+    assert context["evidence_lineage"]["review_required"] is True
+    assert "withheld pending correction review" in context["evidence_lineage"]["interpretation_limit"]
+
+
 def test_unified_retrieval_attaches_same_person_source_lineage(monkeypatch):
     event = {"id": "event-1", "evidence_ids": ["evidence-derived", "evidence-missing"]}
     evidence = {"id": "evidence-derived", "type": "document"}
