@@ -2762,7 +2762,8 @@
         "backend/tests/test_appointment_workspace.py",
         "backend/tests/test_historical_understanding.py",
         "backend/live_tests/test_daily_care_prompt_budget.py",
-        "backend/tests/test_functional_independence_postgres.py"
+        "backend/tests/test_functional_independence_postgres.py",
+        "backend/tests/test_wellbeing_intelligence.py"
       ],
       "test_nodeids": [
         "backend/tests/test_care_record_dependency_impact.py::test_typed_dependency_impact_walks_transitive_workflow_records_in_stable_order",
@@ -2784,7 +2785,9 @@
         "backend/tests/test_handoff_drafts.py::test_handoff_source_dependency_gate_map_matches_declared_graph_targets",
         "backend/tests/test_care_continuity_execution.py::test_care_dependency_review_state_distinguishes_pending_clear_and_unavailable",
         "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_dependent_assertions",
-        "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_functional_observation_history"
+        "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_functional_observation_history",
+        "backend/tests/test_wellbeing_intelligence.py::test_copied_source_family_is_not_counted_as_multiple_wellbeing_sources",
+        "backend/tests/test_wellbeing_intelligence.py::test_wellbeing_history_is_partial_when_source_lineage_is_pending_or_unavailable"
       ],
       "failure_mode_coverage": {
         "transitive_appointment_handoff_or_workspace_dependency_omitted": [
@@ -2821,7 +2824,9 @@
           "backend/tests/test_handoff_drafts.py::test_handoff_source_dependency_gate_map_matches_declared_graph_targets",
           "backend/tests/test_care_continuity_execution.py::test_care_dependency_review_state_distinguishes_pending_clear_and_unavailable",
           "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_dependent_assertions",
-          "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_functional_observation_history"
+          "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_functional_observation_history",
+          "backend/tests/test_wellbeing_intelligence.py::test_copied_source_family_is_not_counted_as_multiple_wellbeing_sources",
+          "backend/tests/test_wellbeing_intelligence.py::test_wellbeing_history_is_partial_when_source_lineage_is_pending_or_unavailable"
         ]
       },
       "uncovered_failure_modes": [],
