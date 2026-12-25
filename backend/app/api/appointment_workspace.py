@@ -57,7 +57,7 @@ from app.services.care_continuity import (
     has_valid_caregiver_necessity,
     prioritize_caregiver_questions,
 )
-from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review, has_unresolved_care_dependency_reassessment
+from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review, has_unresolved_care_dependency_reassessment, unresolved_care_dependency_ids
 from app.services.assertion_currentness import load_current_assertion_ids
 from app.services.appointment_followup_sync import sync_appointment_followups
 from app.services.healthcare_interaction_contract import (
@@ -1937,14 +1937,48 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
 
     from app.services.evidence_lineage import load_evidence_lineage_scope, summarize_evidence_lineage
     lineage_scope = load_evidence_lineage_scope(db, person_id, referenced_evidence_ids)
+    lineage_relationships = (
+        lineage_scope.get("relationships")
+        if isinstance(lineage_scope.get("relationships"), list) else []
+    )
+    lineage_relationship_ids = {
+        str(getattr(row, "id", "") or "").strip()
+        for row in lineage_relationships
+        if str(getattr(row, "id", "") or "").strip()
+    }
+    pending_lineage_relationship_ids = unresolved_care_dependency_ids(
+        db,
+        person_id=person_id,
+        dependent_type="evidence_source_relationship",
+        dependent_ids=lineage_relationship_ids,
+    ) if lineage_relationship_ids else set()
+    lineage_relationships = [
+        row for row in lineage_relationships
+        if str(getattr(row, "id", "") or "") not in pending_lineage_relationship_ids
+    ]
     evidence_lineage = summarize_evidence_lineage(
         lineage_scope["evidence_rows"],
-        lineage_scope["relationships"],
+        lineage_relationships,
         referenced_evidence_ids,
     )
     evidence_lineage["scope_truncated"] = bool(lineage_scope["truncated"])
     evidence_lineage["lineage_nodes_examined"] = len(lineage_scope["evidence_rows"])
-    evidence_lineage["relationship_records_examined"] = len(lineage_scope["relationships"])
+    evidence_lineage["relationship_records_examined"] = len(lineage_relationships)
+    evidence_lineage["dependency_review_required_relationship_count"] = len(pending_lineage_relationship_ids)
+    evidence_lineage["review_required"] = bool(
+        evidence_lineage.get("review_required") or pending_lineage_relationship_ids
+    )
+    evidence_lineage["status"] = (
+        "review_required" if pending_lineage_relationship_ids
+        else "partial" if lineage_scope["truncated"]
+        else "assessed" if evidence_lineage.get("groups")
+        else "empty"
+    )
+    if pending_lineage_relationship_ids:
+        evidence_lineage["interpretation_limit"] = (
+            str(evidence_lineage.get("interpretation_limit") or "")
+            + " One or more source relationships are withheld pending correction review; do not use them to establish shared origin or independence."
+        ).strip()
     if lineage_scope["truncated"]:
         evidence_lineage["interpretation_limit"] += (
             " Provenance retrieval reached a safety bound; unreturned lineage is unknown, not absent."
@@ -2060,6 +2094,18 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             "retrieval_complete": completeness_status in {"available", "empty"} and not completeness_has_more,
             "status": completeness_status,
             "record_limit": 500,
+        },
+        "evidence_lineage": {
+            "returned_count": len(evidence_lineage.get("groups", [])),
+            "has_more": bool(lineage_scope.get("truncated")),
+            "retrieval_complete": (
+                lineage_scope.get("truncated") is False
+                and not pending_lineage_relationship_ids
+                and evidence_lineage.get("status") not in {"failed", "unavailable"}
+            ),
+            "status": evidence_lineage.get("status"),
+            "review_required_relationship_count": len(pending_lineage_relationship_ids),
+            "interpretation_limit": evidence_lineage.get("interpretation_limit"),
         },
     }
     appointment_related_open_loops = [
