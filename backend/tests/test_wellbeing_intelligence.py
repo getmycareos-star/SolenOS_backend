@@ -639,6 +639,28 @@ def test_copied_source_family_is_not_counted_as_multiple_wellbeing_sources():
     assert result["patterns"] == []
 
 
+
+def test_wellbeing_patterns_are_withheld_when_document_lineage_permission_was_not_requested():
+    rows = [
+        observation("permission-a", "appetite", 5, evidence=["evidence-a"]),
+        observation("permission-b", "appetite", 2, evidence=["evidence-b"]),
+    ]
+    source = {
+        "status": "available", "items": rows,
+        "lineage_scope_status": "not_requested_permission",
+        "candidate_scan_complete": True, "returned_history_complete": True,
+        "has_more": False, "candidate_count": 2, "returned_count": 2,
+    }
+
+    result = build_wellbeing_assessment(source, as_of=NOW)
+
+    assert result["status"] == "partial"
+    assert result["history_complete"] is False
+    assert result["eligible_observations_count"] == 0
+    assert result["patterns"] == []
+    assert "document-provenance permission" in result["interpretation_limit"]
+
+
 def test_wellbeing_history_is_partial_when_source_lineage_is_pending_or_unavailable():
     pending = observation(
         "pending-lineage", "appetite", 5, value="reduced_appetite_or_intake",
