@@ -1598,7 +1598,24 @@ def build_unified_lcr_context(
         event_ids=event_ids,
         can_view_documents=can_view_documents,
     )
-    _attach_lcr_source_lineage(db, context, str(person_id))
+    if can_view_documents:
+        _attach_lcr_source_lineage(db, context, str(person_id))
+    else:
+        context["source_lineage"] = {
+            "status": "not_requested_permission",
+            "seed_count": 0,
+            "evidence_ids_considered": [],
+            "scope_truncated": False,
+            "review_required": False,
+            "evidence_nodes_examined": 0,
+            "relationship_records_examined": 0,
+            "groups": [],
+            "duplicate_candidates": [],
+            "interpretation_limit": (
+                "Source lineage was not retrieved because this view does not have permission "
+                "to inspect document provenance."
+            ),
+        }
     entity_resolution = resolve_care_entity_reference(
         calendar_query,
         context.get("sources", {}),
