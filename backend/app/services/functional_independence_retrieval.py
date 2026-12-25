@@ -10,12 +10,12 @@ from typing import Any
 from datetime import datetime, timedelta, timezone
 import json
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES
 from app.models.care import CareEvent, Evidence
-from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.models.care_continuity import CareAssertion, EvidenceObservation, EvidenceSourceRelationship
 from app.services.assertion_currentness import load_current_assertion_ids
 from app.models.change import Baseline
 from app.core.change_enums import BaselineConfidence, BaselineType
@@ -345,6 +345,81 @@ def load_functional_independence_observations_with_coverage(
     else:
         observation_pairs = observation_probe
 
+    observation_pairs = list(observation_pairs)
+    observation_ids = {str(observation.id) for observation, _evidence in observation_pairs}
+    evidence_ids_for_observations = {
+        str(observation.evidence_id)
+        for observation, _evidence in observation_pairs
+        if observation.evidence_id
+    }
+    from app.services.care_continuity_execution import care_dependency_review_state
+    observation_review = care_dependency_review_state(
+        db, person_id=person_id, dependent_type="evidence_observation",
+        dependent_ids=observation_ids,
+    )
+    evidence_review = care_dependency_review_state(
+        db, person_id=person_id, dependent_type="evidence",
+        dependent_ids=evidence_ids_for_observations,
+    )
+    lineage_relationship_rows = []
+    lineage_review = {"status": "clear", "checked": True, "blocked_ids": set()}
+    if evidence_ids_for_observations:
+        try:
+            lineage_relationship_rows = db.query(EvidenceSourceRelationship).filter(
+                EvidenceSourceRelationship.person_id == person_id,
+                or_(
+                    EvidenceSourceRelationship.source_evidence_id.in_(sorted(evidence_ids_for_observations)),
+                    EvidenceSourceRelationship.related_evidence_id.in_(sorted(evidence_ids_for_observations)),
+                ),
+            ).order_by(
+                EvidenceSourceRelationship.created_at.asc(),
+                EvidenceSourceRelationship.id.asc(),
+            ).limit(MAX_FUNCTIONAL_INDEPENDENCE_OBSERVATIONS * 2 + 1).all()
+            if len(lineage_relationship_rows) > MAX_FUNCTIONAL_INDEPENDENCE_OBSERVATIONS * 2:
+                lineage_review = {
+                    "status": "unavailable", "checked": False,
+                    "blocked_ids": {str(row.id) for row in lineage_relationship_rows},
+                }
+                lineage_relationship_rows = []
+            else:
+                lineage_review = care_dependency_review_state(
+                    db, person_id=person_id,
+                    dependent_type="evidence_source_relationship",
+                    dependent_ids={str(row.id) for row in lineage_relationship_rows},
+                )
+        except Exception:
+            lineage_review = {
+                "status": "unavailable", "checked": False,
+                "blocked_ids": set(),
+            }
+    pending_lineage_evidence_ids = set()
+    if lineage_review["status"] == "unavailable":
+        pending_lineage_evidence_ids.update(evidence_ids_for_observations)
+    elif lineage_review["blocked_ids"]:
+        for relationship in lineage_relationship_rows:
+            if str(relationship.id) in lineage_review["blocked_ids"]:
+                for evidence_id in (relationship.source_evidence_id, relationship.related_evidence_id):
+                    if evidence_id:
+                        pending_lineage_evidence_ids.add(str(evidence_id))
+
+    blocked_observation_ids = set(observation_review["blocked_ids"])
+    blocked_evidence_ids = (
+        set(evidence_review["blocked_ids"]) | pending_lineage_evidence_ids
+    )
+    observation_currentness_complete = (
+        observation_review["checked"] is True
+        and evidence_review["checked"] is True
+        and lineage_review["checked"] is True
+        and not blocked_observation_ids
+        and not blocked_evidence_ids
+    )
+    observation_pairs = [
+        (observation, evidence)
+        for observation, evidence in observation_pairs
+        if str(observation.id) not in blocked_observation_ids
+        and str(observation.evidence_id) not in blocked_evidence_ids
+    ]
+
     source_rows: list[dict[str, Any]] = []
     for observation, _evidence in observation_pairs:
         source_rows.append({
@@ -626,7 +701,9 @@ def load_functional_independence_observations_with_coverage(
         or len(daily_assertions) > bounded_limit * 2
         or combined_truncated
     )
-    return source_rows, history_truncated, bool(assertion_currentness_complete)
+    return source_rows, history_truncated, bool(
+        assertion_currentness_complete and observation_currentness_complete
+    )
 
 
 def load_functional_independence_observations(
