@@ -305,11 +305,29 @@ def build_wellbeing_assessment(
         {**item, "source": "evidence_observations"}
         for item in items if isinstance(item, dict)
     ]
+    lineage_review_required_count = sum(
+        1 for item in records
+        if any(
+            _key(link.get("independence_status")) == "lineage_review_required"
+            for link in (item.get("source_lineage") or [])
+            if isinstance(link, dict)
+        )
+    )
+    lineage_unavailable_count = sum(
+        1 for item in records
+        if any(
+            _key(link.get("independence_status")) in {"lineage_unavailable", "lineage_review_unavailable"}
+            for link in (item.get("source_lineage") or [])
+            if isinstance(link, dict)
+        )
+    )
     history_complete = bool(
         source_status in {"available", "empty"}
         and source.get("candidate_scan_complete") is True
         and source.get("returned_history_complete") is True
         and not source.get("has_more")
+        and not lineage_review_required_count
+        and not lineage_unavailable_count
     )
     evaluated_at = as_of or datetime.now(timezone.utc)
     eligible = _eligible_records(records, _time(evaluated_at) or datetime.now(timezone.utc))
@@ -334,11 +352,21 @@ def build_wellbeing_assessment(
         "returned_count": source.get("returned_count", len(records)),
         "has_more": bool(source.get("has_more")),
         "history_complete": history_complete,
+        "source_lineage_review_required_count": lineage_review_required_count,
+        "source_lineage_unavailable_count": lineage_unavailable_count,
         "interpretation_limit": (
             "The available observation history was checked for supported patterns. "
             "This is not a clinical screening result."
             if history_complete else
-            "This review covers only the observations retrieved. Older or additional records may exist; "
+            (
+                "Some observations have source relationships awaiting correction review and were withheld from pattern assessment. "
+                if lineage_review_required_count else ""
+            )
+            + (
+                "Some observation source lineage could not be checked; those records were withheld from pattern assessment. "
+                if lineage_unavailable_count else ""
+            )
+            + "This review covers only the observations retrieved. Older or additional records may exist; "
             "no pattern found here does not establish that no change occurred."
         ),
     }
