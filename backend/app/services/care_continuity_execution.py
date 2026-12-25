@@ -21,6 +21,7 @@ from app.models.care import CareEvent, Correction, Evidence, Person
 from app.request_metrics import current_request_id
 from app.models.action import Action
 from app.models.change import Baseline, Change, Pattern, Situation
+from app.models.capture_analysis import CaptureAnalysis
 from app.models.time_location import CareTransition, DailyIntelligence
 from app.models.significance import SignificanceAssessment
 from app.models.open_loop import OpenLoopRecord, OpenLoopDependency, OpenLoopEvent
@@ -46,6 +47,7 @@ _DEPENDENCY_TARGET_TABLES = {
     "baseline": "baselines",
     "evidence_observation": "evidence_observations",
     "care_delta_run": "care_delta_runs",
+    "document_extraction": "capture_analyses",
     "care_assertion": "care_assertions",
     "claim": "care_assertions",
     "appointment": "appointments",
@@ -111,6 +113,7 @@ _HANDOFF_SOURCE_TABLE_TYPES = {
     "baselines": "baseline",
     "care_assertions": "care_assertion",
     "evidence": "evidence",
+    "capture_analyses": "document_extraction",
     "appointments": "appointment",
     "appointment_workspace_records": "appointment_workspace_record",
     "caregiver_handoffs": "caregiver_handoff",
@@ -372,6 +375,9 @@ def _load_correction_dependency_edges(
     delta_run_rows = db.query(CareDeltaRun).filter(
         CareDeltaRun.person_id == person_id,
     ).order_by(CareDeltaRun.created_at.asc(), CareDeltaRun.id.asc()).limit(bounded_limit + 1).all()
+    capture_analysis_rows = db.query(CaptureAnalysis).filter(
+        CaptureAnalysis.person_id == person_id,
+    ).order_by(CaptureAnalysis.created_at.asc(), CaptureAnalysis.id.asc()).limit(bounded_limit + 1).all()
     pattern_rows = db.query(Pattern).filter(
         Pattern.person_id == person_id,
     ).order_by(Pattern.created_at.asc(), Pattern.id.asc()).limit(bounded_limit + 1).all()
@@ -503,7 +509,7 @@ def _load_correction_dependency_edges(
         len(rows) > bounded_limit
         for rows in (
             relationship_rows, assertion_rows, claim_dependency_rows,
-            claim_assessment_rows, event_rows, observation_rows, baseline_rows, change_rows, delta_run_rows, pattern_rows,
+            claim_assessment_rows, event_rows, observation_rows, baseline_rows, change_rows, delta_run_rows, capture_analysis_rows, pattern_rows,
             situation_rows, contradiction_rows, gap_rows, question_rows,
             uncertainty_rows, action_rows, transition_rows,
             daily_intelligence_rows, significance_rows, action_outcome_rows,
@@ -734,7 +740,7 @@ def _load_correction_dependency_edges(
                     target_type="evidence", target_id=evidence_id.strip(),
                 ))
     supported_subject_types = {
-        "care_event", "care_assertion", "evidence", "evidence_observation", "baseline", "change", "care_delta_run", "pattern",
+        "care_event", "care_assertion", "evidence", "evidence_observation", "baseline", "change", "care_delta_run", "document_extraction", "pattern",
         "situation", "open_question", "contradiction", "information_gap",
     }
     event_ids_by_evidence: dict[str, set[str]] = {}
@@ -807,6 +813,22 @@ def _load_correction_dependency_edges(
                 source_type="baseline", source_id=str(baseline.id),
                 relationship_type="derived_from",
                 target_type="care_event", target_id=event_id,
+            ))
+
+    for capture_analysis in capture_analysis_rows[:bounded_limit]:
+        if capture_analysis.source_event_id:
+            edges.append(SimpleNamespace(
+                id=f"document-extraction-event:{capture_analysis.id}:{capture_analysis.source_event_id}",
+                source_type="document_extraction", source_id=str(capture_analysis.id),
+                relationship_type="derived_from",
+                target_type="care_event", target_id=str(capture_analysis.source_event_id),
+            ))
+        if capture_analysis.source_evidence_id:
+            edges.append(SimpleNamespace(
+                id=f"document-extraction-evidence:{capture_analysis.id}:{capture_analysis.source_evidence_id}",
+                source_type="document_extraction", source_id=str(capture_analysis.id),
+                relationship_type="uses_as_evidence",
+                target_type="evidence", target_id=str(capture_analysis.source_evidence_id),
             ))
 
     for delta_run in delta_run_rows[:bounded_limit]:
