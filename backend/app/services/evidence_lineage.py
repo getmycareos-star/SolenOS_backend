@@ -623,7 +623,10 @@ def summarize_evidence_lineage(
             "evidence_ids": ids,
             "origin_group_keys": sorted(origin_keys.get(lineage_id, set())),
             "source_independence_status": (
-                "shared_origin" if any(independence_by_id.get(eid) == "shared_origin" for eid in ids)
+                "independence_conflict"
+                if any(independence_by_id.get(eid) == "independence_conflict" for eid in ids)
+                else "shared_origin"
+                if any(independence_by_id.get(eid) == "shared_origin" for eid in ids)
                 else "independence_not_assessed"
             ),
             "basis": "persisted_provenance_or_identical_uploaded_document",
@@ -631,15 +634,24 @@ def summarize_evidence_lineage(
         })
     # Report explicit independent-source reviews separately. They are not
     # merged into shared-origin groups and do not establish factual truth.
-    independent_pairs = set()
+    independent_pairs: set[tuple[str, str]] = set()
+    shared_pairs: set[tuple[str, str]] = set()
     for relationship in relationships:
         status = str(getattr(relationship, "source_independence_status", "") or "").strip().lower()
-        if status not in INDEPENDENT_STATUSES:
-            continue
+        relationship_type = str(getattr(relationship, "relationship_type", "") or "").strip().casefold().replace("-", "_").replace(" ", "_")
         left = str(getattr(relationship, "source_evidence_id", "") or "").strip()
         right = str(getattr(relationship, "related_evidence_id", "") or "").strip()
-        if left in selected and right in selected and left != right:
-            independent_pairs.add(tuple(sorted((left, right))))
+        if left not in selected or right not in selected or left == right:
+            continue
+        pair = tuple(sorted((left, right)))
+        if status in INDEPENDENT_STATUSES:
+            independent_pairs.add(pair)
+        if status in {"shared_origin", "copied_or_same_origin"} or relationship_type in {
+            "same_origin", "copied_from", "forwarded_from", "derived_from",
+        }:
+            shared_pairs.add(pair)
+    # Contradictory reviews must not be exported as a positive independent pair.
+    independent_pairs.difference_update(independent_pairs & shared_pairs)
     for left, right in sorted(independent_pairs):
         groups.append({
             "lineage_id": "reviewed-independent-pair:" + left + ":" + right,
