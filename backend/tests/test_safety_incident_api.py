@@ -92,7 +92,14 @@ def authorized_client(person_id: str, caregiver_id: str = "caregiver-1") -> Test
     return client
 
 
-def create_incident(client: TestClient, person_id: str, category: str, summary: str) -> dict:
+def create_incident(
+    client: TestClient,
+    person_id: str,
+    category: str,
+    summary: str,
+    reporter_kind: str = "unsure",
+    reporter_label: str | None = None,
+) -> dict:
     response = client.post(
         f"/api/v1/safety/incidents/{person_id}",
         json={
@@ -100,11 +107,29 @@ def create_incident(client: TestClient, person_id: str, category: str, summary: 
             "summary": summary,
             "event_occurred_at": None,
             "event_time_precision": "unknown",
+            "reporter_kind": reporter_kind,
+            "reporter_label": reporter_label,
             "evidence_ids": [],
         },
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def test_safety_incident_keeps_external_reporter_separate_from_authenticated_recorder():
+    client = authorized_client("person-1")
+    incident = create_incident(
+        client,
+        "person-1",
+        "fall_or_near_fall",
+        "Aunt Mary reported a fall near the bed.",
+        reporter_kind="family_member",
+        reporter_label="Aunt Mary",
+    )
+    assert incident["created_by_label"] == "Test Caregiver"
+    assert incident["recorded_by_caregiver_id"] == "caregiver-1"
+    assert incident["reported_by_label"] == "Aunt Mary"
+    assert incident["reported_by_caregiver_id"] is None
 
 
 def test_safety_incident_supervision_and_follow_up_lifecycle_is_scoped_and_gated():
@@ -115,6 +140,9 @@ def test_safety_incident_supervision_and_follow_up_lifecycle_is_scoped_and_gated
     )
     incident_id = incident["id"]
     assert incident["created_by_label"] == "Test Caregiver"
+    assert incident["recorded_by_caregiver_id"] == "caregiver-1"
+    assert incident["reported_by_caregiver_id"] is None
+    assert incident["reported_by_label"] == "Not sure"
 
     supervision = client.patch(
         f"/api/v1/safety/incidents/{incident_id}",
