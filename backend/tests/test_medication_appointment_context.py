@@ -32,7 +32,8 @@ def test_projects_workspace_medication_notes_and_exact_evidence_link_without_pro
     assert item["source_type"] == "caregiver_authored_appointment_workspace"
     assert item["epistemic_status"] == "caregiver_reported_context"
     assert item["current_instruction_authority"] is False
-    assert item["reported_by_caregiver_id"] == "caregiver-2"
+    assert item["recorded_by_caregiver_id"] == "caregiver-2"
+    assert item["reported_by_caregiver_id"] is None
     assert {field["field"] for field in item["fields"]} == {"medicationReconciliation", "medicationQuestions"}
     assert item["linked_medication_assertions"][0]["assertion_id"] == "assertion-1"
     assert item["linked_medication_assertions"][0]["current_instruction_authority"] is False
