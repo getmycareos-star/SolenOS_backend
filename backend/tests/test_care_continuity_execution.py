@@ -1503,6 +1503,19 @@ def test_care_dependency_review_state_distinguishes_pending_clear_and_unavailabl
     )
     assert clear_state == {"status": "clear", "checked": True, "blocked_ids": set()}
 
+    global_barrier = SimpleNamespace(
+        id="global-barrier-1", dependent_id="*", supersedes_id=None,
+        outcome_status="review_required", dependent_type="__all_consumers__",
+    )
+    global_state = execution.care_dependency_review_state(
+        _ReviewDb([global_barrier]), person_id="person-1",
+        dependent_type="evidence_source_relationship", dependent_ids={"source-link-1", "source-link-2"},
+    )
+    assert global_state == {
+        "status": "review_required", "checked": True,
+        "blocked_ids": {"source-link-1", "source-link-2"},
+    }
+
     unavailable_state = execution.care_dependency_review_state(
         _ReviewDb(fail=True), person_id="person-1",
         dependent_type="evidence_source_relationship", dependent_ids={"source-link-1"},
