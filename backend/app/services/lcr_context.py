@@ -2154,19 +2154,20 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
                 if str(getattr(row, "id", "") or "").strip()
             }
             if relationship_ids:
-                reassessment_rows = db.query(
-                    CareDependencyReassessment.id,
-                    CareDependencyReassessment.dependent_id,
-                    CareDependencyReassessment.supersedes_id,
-                    CareDependencyReassessment.outcome_status,
-                ).filter(
-                    CareDependencyReassessment.person_id == str(person_id),
-                    CareDependencyReassessment.dependent_type == "evidence_source_relationship",
-                    CareDependencyReassessment.dependent_id.in_(sorted(relationship_ids)),
-                ).order_by(
-                    CareDependencyReassessment.created_at.asc(),
-                    CareDependencyReassessment.id.asc(),
-                ).limit(MAX_LCR_LINEAGE_DEPENDENCY_REASSESSMENTS + 1).all()
+                with db.begin_nested():
+                    reassessment_rows = db.query(
+                        CareDependencyReassessment.id,
+                        CareDependencyReassessment.dependent_id,
+                        CareDependencyReassessment.supersedes_id,
+                        CareDependencyReassessment.outcome_status,
+                    ).filter(
+                        CareDependencyReassessment.person_id == str(person_id),
+                        CareDependencyReassessment.dependent_type == "evidence_source_relationship",
+                        CareDependencyReassessment.dependent_id.in_(sorted(relationship_ids)),
+                    ).order_by(
+                        CareDependencyReassessment.created_at.asc(),
+                        CareDependencyReassessment.id.asc(),
+                    ).limit(MAX_LCR_LINEAGE_DEPENDENCY_REASSESSMENTS + 1).all()
                 if len(reassessment_rows) > MAX_LCR_LINEAGE_DEPENDENCY_REASSESSMENTS:
                     raise RuntimeError("evidence_lineage_dependency_review_scope_exceeded")
                 reviewed_lineage_ids = {
