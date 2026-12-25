@@ -365,16 +365,17 @@ def load_functional_independence_observations_with_coverage(
     lineage_review = {"status": "clear", "checked": True, "blocked_ids": set()}
     if evidence_ids_for_observations:
         try:
-            lineage_relationship_rows = db.query(EvidenceSourceRelationship).filter(
-                EvidenceSourceRelationship.person_id == person_id,
-                or_(
-                    EvidenceSourceRelationship.source_evidence_id.in_(sorted(evidence_ids_for_observations)),
-                    EvidenceSourceRelationship.related_evidence_id.in_(sorted(evidence_ids_for_observations)),
-                ),
-            ).order_by(
-                EvidenceSourceRelationship.created_at.asc(),
-                EvidenceSourceRelationship.id.asc(),
-            ).limit(MAX_FUNCTIONAL_INDEPENDENCE_OBSERVATIONS * 2 + 1).all()
+            with db.begin_nested():
+                lineage_relationship_rows = db.query(EvidenceSourceRelationship).filter(
+                    EvidenceSourceRelationship.person_id == person_id,
+                    or_(
+                        EvidenceSourceRelationship.source_evidence_id.in_(sorted(evidence_ids_for_observations)),
+                        EvidenceSourceRelationship.related_evidence_id.in_(sorted(evidence_ids_for_observations)),
+                    ),
+                ).order_by(
+                    EvidenceSourceRelationship.created_at.asc(),
+                    EvidenceSourceRelationship.id.asc(),
+                ).limit(MAX_FUNCTIONAL_INDEPENDENCE_OBSERVATIONS * 2 + 1).all()
             if len(lineage_relationship_rows) > MAX_FUNCTIONAL_INDEPENDENCE_OBSERVATIONS * 2:
                 lineage_review = {
                     "status": "unavailable", "checked": False,
