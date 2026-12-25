@@ -4946,6 +4946,8 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
         )
     )
     lineage = context.get("evidence_lineage")
+    if not isinstance(lineage, dict):
+        lineage = context.get("source_lineage")
     lineage = lineage if isinstance(lineage, dict) else {}
     entity_resolution = context.get("entity_resolution")
     entity_resolution = entity_resolution if isinstance(entity_resolution, dict) else {}
