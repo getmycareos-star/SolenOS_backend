@@ -21,7 +21,7 @@ from app.core.change_enums import (
 )
 from app.models.action import Action
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, EvidenceObservation, CareDeltaRun
+from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, EvidenceObservation, CareDeltaRun, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment
 from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
@@ -1298,6 +1298,10 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
     observation_id = f"baseline-impact-observation-{suffix}"
     delta_run_id = f"baseline-impact-delta-run-{suffix}"
     capture_analysis_id = f"baseline-impact-capture-analysis-{suffix}"
+    freshness_policy_id = f"baseline-impact-freshness-policy-{suffix}"
+    freshness_assessment_id = f"baseline-impact-freshness-assessment-{suffix}"
+    completeness_policy_id = f"baseline-impact-completeness-policy-{suffix}"
+    completeness_assessment_id = f"baseline-impact-completeness-assessment-{suffix}"
     change_id = f"baseline-impact-change-{suffix}"
     pattern_id = f"baseline-impact-pattern-{suffix}"
     situation_id = f"baseline-impact-situation-{suffix}"
@@ -1352,6 +1356,37 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 source_evidence_id=evidence_id,
                 source_text="Caregiver recorded an observed mobility baseline.",
                 extraction_status="available", candidates=[],
+            ))
+            db.add(EvidenceFreshnessPolicy(
+                id=freshness_policy_id, person_id=person_id,
+                domain_key="mobility", policy_version="baseline-impact.v1",
+                max_age_days=30, rationale="Test freshness policy.",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.add(EvidenceFreshnessAssessment(
+                id=freshness_assessment_id, person_id=person_id,
+                evidence_id=evidence_id, policy_id=freshness_policy_id,
+                policy_version="baseline-impact.v1", freshness_status="current",
+                source_time=now, source_time_kind="event_occurrence",
+                assessed_at=now, age_days=0, rationale="Test assessment.",
+                assessed_by_caregiver_id=caregiver_id,
+            ))
+            db.add(EvidenceCompletenessPolicy(
+                id=completeness_policy_id, person_id=person_id,
+                domain_key="mobility", purpose_key="appointment_preparation",
+                policy_version="baseline-impact.v1", required_fields=["mobility"],
+                rationale="Test completeness policy.",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.add(EvidenceCompletenessAssessment(
+                id=completeness_assessment_id, person_id=person_id,
+                policy_id=completeness_policy_id, policy_version="baseline-impact.v1",
+                subject_type="care_event", subject_id=event_id,
+                assessment_status="partial", required_fields=["mobility"],
+                satisfied_fields=["mobility"], missing_fields=[],
+                field_evidence_json='{"mobility": ["' + evidence_id + '"]}',
+                evidence_ids=[evidence_id], rationale="Test completeness assessment.",
+                assessed_by_caregiver_id=caregiver_id, assessed_at=now,
             ))
             db.execute(text("""
                 INSERT INTO care_facts (
@@ -1421,6 +1456,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             assert ("evidence_observation", observation_id) in impacted
             assert ("care_delta_run", delta_run_id) in impacted
             assert ("document_extraction", capture_analysis_id) in impacted
+            assert ("evidence_completeness_assessment", completeness_assessment_id) in impacted
             assert ("baseline", baseline_id) in impacted
             assert ("change", change_id) in impacted
             assert ("pattern", pattern_id) in impacted
@@ -1430,7 +1466,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 db, person_id=person_id, impact=impact,
             )
             assert endpoint_validation["complete"] is True
-            assert endpoint_validation["verified_impacted_count"] == 7
+            assert endpoint_validation["verified_impacted_count"] == 8
 
             evidence_impact = execution.build_typed_record_dependency_impact(
                 edges, "evidence", evidence_id,
@@ -1444,6 +1480,8 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             assert ("evidence_observation", observation_id) in evidence_impacted
             assert ("care_delta_run", delta_run_id) in evidence_impacted
             assert ("document_extraction", capture_analysis_id) in evidence_impacted
+            assert ("evidence_freshness_assessment", freshness_assessment_id) in evidence_impacted
+            assert ("evidence_completeness_assessment", completeness_assessment_id) in evidence_impacted
             assert ("baseline", baseline_id) in evidence_impacted
             assert ("change", change_id) in evidence_impacted
             assert ("pattern", pattern_id) in evidence_impacted
@@ -1482,6 +1520,10 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             db.query(EvidenceObservation).filter(EvidenceObservation.id == observation_id).delete(synchronize_session=False)
             db.query(CareDeltaRun).filter(CareDeltaRun.id == delta_run_id).delete(synchronize_session=False)
             db.query(CaptureAnalysis).filter(CaptureAnalysis.id == capture_analysis_id).delete(synchronize_session=False)
+            db.query(EvidenceFreshnessAssessment).filter(EvidenceFreshnessAssessment.id == freshness_assessment_id).delete(synchronize_session=False)
+            db.query(EvidenceCompletenessAssessment).filter(EvidenceCompletenessAssessment.id == completeness_assessment_id).delete(synchronize_session=False)
+            db.query(EvidenceFreshnessPolicy).filter(EvidenceFreshnessPolicy.id == freshness_policy_id).delete(synchronize_session=False)
+            db.query(EvidenceCompletenessPolicy).filter(EvidenceCompletenessPolicy.id == completeness_policy_id).delete(synchronize_session=False)
             db.query(CareEvent).filter(CareEvent.id == event_id).delete(synchronize_session=False)
             db.query(Evidence).filter(Evidence.id == evidence_id).delete(synchronize_session=False)
             db.query(Caregiver).filter(Caregiver.id == caregiver_id).delete(synchronize_session=False)
