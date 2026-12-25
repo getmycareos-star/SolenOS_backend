@@ -209,6 +209,60 @@ def test_postgres_appointment_workspace_create_update_retry_and_isolation(monkey
                 "persisted appointment follow-ups must be returned in the PostgreSQL-backed preparation brief"
             )
 
+            from app.models.care import Correction
+            from app.models.care_continuity import CareDependencyReassessment
+
+            correction_db = test_session_local()
+            correction_id = str(uuid.uuid4())
+            changed_event_id = "appointment-review-event-" + suffix
+            try:
+                correction_db.add(Correction(
+                    id=correction_id,
+                    person_id=owner.json()["person"]["id"],
+                    target_type="care_event",
+                    target_id=changed_event_id,
+                    original_text="The original event date was reported.",
+                    corrected_text="The caregiver corrected the event date.",
+                    reason="PostgreSQL appointment correction propagation test.",
+                    caregiver_id=owner.json()["caregiver"]["id"],
+                    idempotency_key="appointment-review-" + suffix,
+                    request_sha256=uuid.uuid4().hex + uuid.uuid4().hex,
+                    processing_status="completed",
+                ))
+                correction_db.flush()
+                correction_db.add(CareDependencyReassessment(
+                    id=str(uuid.uuid4()),
+                    person_id=owner.json()["person"]["id"],
+                    correction_id=correction_id,
+                    changed_record_type="care_event",
+                    changed_record_id=changed_event_id,
+                    dependent_type="appointment",
+                    dependent_id=linked_appointment_id,
+                    consumer_kind="appointment",
+                    dependency_path=[
+                        {"record_type": "care_event", "record_id": changed_event_id},
+                        {"record_type": "appointment", "record_id": linked_appointment_id},
+                    ],
+                    prerequisite_revision_vector=[],
+                    outcome_status="review_required",
+                    reason_code="prerequisite_corrected",
+                    created_by_caregiver_id=owner.json()["caregiver"]["id"],
+                ))
+                correction_db.commit()
+            finally:
+                correction_db.close()
+
+            corrected_brief = client.get(
+                "/api/v1/appointment-workspaces/preparation-brief?window_days=90",
+                headers=headers,
+            )
+            assert corrected_brief.status_code == 200, corrected_brief.text
+            corrected_body = corrected_brief.json()
+            assert all(item.get("source_id") != linked_appointment_id for item in corrected_body["appointments"])
+            assert corrected_body["appointment_context_status"]["dependency_review_required"] is True
+            assert corrected_body["appointment_context_status"]["withheld_appointment_count"] == 1
+            assert corrected_body["source_coverage"]["appointments"] == "review_required"
+
             other_brief = client.get(
                 "/api/v1/appointment-workspaces/preparation-brief?window_days=90",
                 headers=other_headers,
