@@ -177,7 +177,7 @@ import uuid
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url, text
+from sqlalchemy import make_url, text
 from sqlalchemy.orm import sessionmaker
 from starlette.datastructures import Headers, UploadFile
 from starlette.requests import Request
