@@ -167,3 +167,19 @@ def test_daily_care_lcr_envelope_handles_non_object_context():
     assert context["retrieval_scan_complete"] is False
     assert context["retrieval_projection_complete"] is False
     assert sources == {}
+
+
+def test_daily_care_lcr_envelope_requires_source_registry_before_completeness():
+    from app.api.daily_care_intelligence import _safe_lcr_context_envelope
+
+    context, sources = _safe_lcr_context_envelope({
+        "schema_status": "complete",
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+    })
+
+    assert context["schema_status"] == "unavailable"
+    assert "lcr_context_metadata" in context["missing_required_sources"]
+    assert context["retrieval_scan_complete"] is False
+    assert context["retrieval_projection_complete"] is False
+    assert sources == {}
