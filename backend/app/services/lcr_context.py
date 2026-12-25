@@ -5180,6 +5180,37 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                         (context.get("historical_understanding") or {}).get("trajectory_candidates", []) or []
                     )[:2] if isinstance(item, dict)
                 ],
+                "longitudinal_attribute_assessments": [
+                    {
+                        key: item.get(key)
+                        for key in (
+                            "subject_type", "attribute", "unit", "status", "observed_state",
+                            "persistence_status", "recording_frequency", "recording_frequency_basis",
+                            "window_days", "first_event_day", "last_event_day",
+                            "distinct_event_days", "record_count", "distinct_reporter_count",
+                            "conflicting_event_days", "interpretation_limit",
+                        )
+                        if key in item
+                    } | {
+                        "supporting_record_ids": list(item.get("supporting_record_ids") or [])[:6],
+                        "windows": [
+                            {
+                                key: window.get(key)
+                                for key in (
+                                    "window_start", "window_end", "window_days",
+                                    "record_count", "distinct_event_days",
+                                    "distinct_reporter_count", "reported_values", "coverage_status",
+                                )
+                                if key in window
+                            }
+                            for window in (item.get("windows") or [])[:4]
+                            if isinstance(window, dict)
+                        ],
+                    }
+                    for item in (
+                        (context.get("historical_understanding") or {}).get("longitudinal_attribute_assessments", []) or []
+                    )[:5] if isinstance(item, dict)
+                ],
                 "conflicts": (context.get("historical_understanding") or {}).get("conflicts", [])[:3],
                 "corrections": (context.get("historical_understanding") or {}).get("corrections", [])[:3],
                 "missing_information": (context.get("historical_understanding") or {}).get("missing_information", [])[:4],
