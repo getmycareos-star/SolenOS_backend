@@ -1112,7 +1112,18 @@ def test_lcr_retrieval_reports_and_withholds_baselines_pending_correction_review
                 reason_code="prerequisite_corrected",
                 created_by_caregiver_id=caregiver_id,
             )
-            db.add(pending)
+            global_pending = CareDependencyReassessment(
+                person_id=person_id, correction_id=correction_id,
+                changed_record_type="care_event", changed_record_id=f"event-{suffix}",
+                dependent_type="__all_consumers__", dependent_id="*",
+                consumer_kind="person_understanding",
+                dependency_path=[{"record_type": "care_event", "record_id": f"event-{suffix}"}],
+                prerequisite_revision_vector=[],
+                outcome_status="review_required",
+                reason_code="dependency_graph_incomplete",
+                created_by_caregiver_id=caregiver_id,
+            )
+            db.add_all([pending, global_pending])
             db.commit()
 
         with SessionLocal() as db:
@@ -1122,7 +1133,7 @@ def test_lcr_retrieval_reports_and_withholds_baselines_pending_correction_review
             assert source["dependency_review"] == {
                 "status": "review_required",
                 "withheld_record_count": 1,
-                "person_wide_barrier": False,
+                "person_wide_barrier": True,
                 "checked": True,
             }
             prompt = format_lcr_context_for_prompt(context)
@@ -1141,6 +1152,19 @@ def test_lcr_retrieval_reports_and_withholds_baselines_pending_correction_review
                 supersedes_id=pending.id,
                 review_rationale="Caregiver reviewed the baseline against the corrected source.",
                 reason_code="caregiver_reviewed_current",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.add(CareDependencyReassessment(
+                person_id=person_id, correction_id=correction_id,
+                changed_record_type="care_event", changed_record_id=f"event-{suffix}",
+                dependent_type="__all_consumers__", dependent_id="*",
+                consumer_kind="person_understanding",
+                dependency_path=[{"record_type": "care_event", "record_id": f"event-{suffix}"}],
+                prerequisite_revision_vector=[],
+                outcome_status="reviewed_current",
+                supersedes_id=global_pending.id,
+                review_rationale="The complete dependency graph was reviewed.",
+                reason_code="caregiver_reviewed_global_impact",
                 created_by_caregiver_id=caregiver_id,
             ))
             db.commit()
