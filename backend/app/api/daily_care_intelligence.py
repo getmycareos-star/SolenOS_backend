@@ -580,15 +580,21 @@ def _history_bundle(
             "source_type": name,
             "status": source.get("status"),
             "interpretation_limit": source.get("interpretation_limit"),
-            "dependency_review": source.get("dependency_review"),
+            "dependency_review": (
+                source.get("dependency_review")
+                if isinstance(source.get("dependency_review"), dict)
+                else {"status": "unavailable", "checked": False}
+                if source.get("status") == "unavailable_dependency_review"
+                else None
+            ),
         }
         for name, source in lcr_context["sources"].items()
         if (
-            source.get("status") in {"failed", "partial", "unsearchable"}
+            source.get("status") in {"failed", "partial", "unsearchable", "unavailable_dependency_review"}
             and source.get("interpretation_limit")
         ) or (
             isinstance(source.get("dependency_review"), dict)
-            and source["dependency_review"].get("status") == "review_required"
+            and source["dependency_review"].get("status") in {"review_required", "unavailable"}
         )
     ][:20]
     return {
