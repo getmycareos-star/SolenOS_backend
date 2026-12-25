@@ -4757,6 +4757,24 @@ def current_care_projection(
             context.get("decision_support_projection")
             or ((context.get("historical_understanding") or {}).get("decision_support") or {})
         ),
+        "longitudinal_attribute_assessments": (
+            (context.get("historical_understanding") or {}).get("longitudinal_attribute_assessments") or []
+        )[:12],
+        "longitudinal_attribute_coverage": {
+            "status": (
+                "partial" if not (
+                    (context.get("historical_understanding") or {}).get("coverage") or {}
+                ).get("retrieval_scan_complete")
+                or not (
+                    (context.get("historical_understanding") or {}).get("coverage") or {}
+                ).get("retrieval_projection_complete")
+                else "available"
+            ),
+            "count": len(
+                (context.get("historical_understanding") or {}).get("longitudinal_attribute_assessments") or []
+            ),
+            "limit": 12,
+        },
         "person_understanding": _caregiver_person_understanding_projection(
             context.get("person_understanding")
         ),
