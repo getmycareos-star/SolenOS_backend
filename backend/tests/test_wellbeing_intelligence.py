@@ -162,6 +162,39 @@ def test_weight_sequence_requires_two_distinct_source_ids():
 
 
 
+
+def test_weight_and_cross_domain_sequences_collapse_reviewed_shared_source_family():
+    def shared(record_id, attribute, day, evidence_id, value, units=None):
+        return observation(
+            record_id, attribute, day, value=value, units=units,
+            evidence=[evidence_id],
+            source_lineage=[{
+                "evidence_id": evidence_id,
+                "lineage_id": "same-hospital-document",
+                "independence_status": "shared_origin",
+            }],
+        )
+
+    weight_rows = [
+        shared("weight-a", "weight", 7, "weight-evidence-a", "70", "kg"),
+        shared("weight-b", "weight", 1, "weight-evidence-b", "69", "kg"),
+    ]
+    assert not any(
+        item["pattern_type"] == "wellbeing_weight_measurement_sequence"
+        for item in evaluate_wellbeing_patterns(weight_rows, NOW)
+    )
+
+    cross_domain_rows = [
+        shared("appetite-a", "appetite", 7, "appetite-evidence", "reduced_appetite_or_intake"),
+        shared("fluid-a", "fluid_intake", 4, "fluid-evidence", "500", "ml"),
+        shared("sleep-a", "sleep", 1, "sleep-evidence", "5", "hours"),
+    ]
+    assert not any(
+        item["pattern_type"] == "wellbeing_cross_domain_cooccurrence"
+        for item in evaluate_wellbeing_patterns(cross_domain_rows, NOW)
+    )
+
+
 def test_cross_domain_cluster_requires_a_bounded_shared_window():
     rows = [
         observation("old-appetite", "appetite", 29),
