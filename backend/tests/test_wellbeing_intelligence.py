@@ -567,3 +567,70 @@ def test_fluid_measurement_sequence_converts_fluid_ounces_to_millilitres():
     assert sequence["measurement_unit"] == "mL"
     assert sequence["first_volume_ml"] == "236.59"
     assert sequence["latest_volume_ml"] == "500.00"
+
+
+
+def test_copied_source_family_is_not_counted_as_multiple_wellbeing_sources():
+    first = observation(
+        "copied-a", "appetite", 5, value="reduced_appetite_or_intake",
+        evidence=["evidence-a"],
+        source_lineage=[{
+            "evidence_id": "evidence-a", "lineage_id": "hospital-document-family",
+            "independence_status": "shared_origin",
+        }],
+    )
+    second = observation(
+        "copied-b", "appetite", 2, value="reduced_appetite_or_intake",
+        evidence=["evidence-b"],
+        source_lineage=[{
+            "evidence_id": "evidence-b", "lineage_id": "hospital-document-family",
+            "independence_status": "shared_origin",
+        }],
+    )
+    source = {
+        "status": "available", "items": [first, second],
+        "candidate_scan_complete": True, "returned_history_complete": True,
+        "has_more": False, "candidate_count": 2, "returned_count": 2,
+    }
+
+    result = build_wellbeing_assessment(source, as_of=NOW)
+
+    assert result["history_complete"] is True
+    assert result["eligible_observations_count"] == 2
+    assert result["patterns"] == []
+
+
+def test_wellbeing_history_is_partial_when_source_lineage_is_pending_or_unavailable():
+    pending = observation(
+        "pending-lineage", "appetite", 5, value="reduced_appetite_or_intake",
+        evidence=["evidence-pending"],
+        source_lineage=[{
+            "evidence_id": "evidence-pending", "lineage_id": None,
+            "independence_status": "lineage_review_required",
+        }],
+    )
+    unavailable = observation(
+        "unavailable-lineage", "appetite", 2, value="reduced_appetite_or_intake",
+        evidence=["evidence-unavailable"],
+        source_lineage=[{
+            "evidence_id": "evidence-unavailable", "lineage_id": None,
+            "independence_status": "lineage_unavailable",
+        }],
+    )
+    source = {
+        "status": "available", "items": [pending, unavailable],
+        "candidate_scan_complete": True, "returned_history_complete": True,
+        "has_more": False, "candidate_count": 2, "returned_count": 2,
+    }
+
+    result = build_wellbeing_assessment(source, as_of=NOW)
+
+    assert result["status"] == "partial"
+    assert result["history_complete"] is False
+    assert result["eligible_observations_count"] == 0
+    assert result["patterns"] == []
+    assert result["source_lineage_review_required_count"] == 1
+    assert result["source_lineage_unavailable_count"] == 1
+    assert "awaiting correction review" in result["interpretation_limit"]
+    assert "lineage could not be checked" in result["interpretation_limit"]
+
