@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import MetaData, Table, case, func, insert, select, text
+from sqlalchemy import MetaData, Table, case, func, insert, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1254,7 +1254,11 @@ def load_current_cide_decision_context(
             }
         dependency_review_rows = db.query(CareDependencyReassessment).filter(
             CareDependencyReassessment.person_id == str(person_id),
-            CareDependencyReassessment.dependent_type == "care_decision",
+            or_(
+                CareDependencyReassessment.dependent_type == "care_decision",
+                (CareDependencyReassessment.dependent_type == "__all_consumers__")
+                & (CareDependencyReassessment.dependent_id == "*"),
+            ),
         ).all()
         reviewed_reassessment_ids = {
             str(item.supersedes_id)
@@ -1265,9 +1269,17 @@ def load_current_cide_decision_context(
         review_required_decision_ids = {
             str(item.dependent_id)
             for item in dependency_review_rows
-            if item.outcome_status == "review_required"
+            if item.dependent_type == "care_decision"
+            and item.outcome_status == "review_required"
             and str(item.id) not in reviewed_reassessment_ids
         }
+        global_barrier_active = any(
+            item.dependent_type == "__all_consumers__"
+            and item.dependent_id == "*"
+            and item.outcome_status == "review_required"
+            and str(item.id) not in reviewed_reassessment_ids
+            for item in dependency_review_rows
+        )
         superseded_ids = select(decisions.c.supersedes_decision_id).where(
             decisions.c.person_id == str(person_id),
             decisions.c.decision_engine_version.is_not(None),
@@ -1279,25 +1291,36 @@ def load_current_cide_decision_context(
             (decisions.c.urgency == "routine", 2),
             else_=3,
         )
-        rows = db.execute(select(
-            decisions.c.id, decisions.c.decision_scope_key, decisions.c.classification,
-            decisions.c.urgency, decisions.c.title, decisions.c.decision_text,
-            decisions.c.recommended_action, decisions.c.escalation_reason,
-            decisions.c.known_information, decisions.c.missing_information,
-            decisions.c.conflicting_information, decisions.c.baseline_comparison,
-            decisions.c.temporal_assessment, decisions.c.evidence_ids,
-            decisions.c.source_snapshot, decisions.c.created_at,
-        ).where(
-            decisions.c.person_id == str(person_id),
-            decisions.c.decision_engine_version.is_not(None),
-            ~decisions.c.id.in_(superseded_ids),
-            *(
-                [~decisions.c.id.in_(review_required_decision_ids)]
-                if review_required_decision_ids else []
-            ),
-        ).order_by(
-            urgency_order, decisions.c.created_at.desc(), decisions.c.id.desc(),
-        ).limit(max(1, min(int(limit), 6)))).mappings().all()
+        if global_barrier_active:
+            rows = []
+            review_required_decision_count = int(db.execute(
+                select(func.count()).select_from(decisions).where(
+                    decisions.c.person_id == str(person_id),
+                    decisions.c.decision_engine_version.is_not(None),
+                    ~decisions.c.id.in_(superseded_ids),
+                )
+            ).scalar_one() or 0)
+        else:
+            rows = db.execute(select(
+                decisions.c.id, decisions.c.decision_scope_key, decisions.c.classification,
+                decisions.c.urgency, decisions.c.title, decisions.c.decision_text,
+                decisions.c.recommended_action, decisions.c.escalation_reason,
+                decisions.c.known_information, decisions.c.missing_information,
+                decisions.c.conflicting_information, decisions.c.baseline_comparison,
+                decisions.c.temporal_assessment, decisions.c.evidence_ids,
+                decisions.c.source_snapshot, decisions.c.created_at,
+            ).where(
+                decisions.c.person_id == str(person_id),
+                decisions.c.decision_engine_version.is_not(None),
+                ~decisions.c.id.in_(superseded_ids),
+                *(
+                    [~decisions.c.id.in_(review_required_decision_ids)]
+                    if review_required_decision_ids else []
+                ),
+            ).order_by(
+                urgency_order, decisions.c.created_at.desc(), decisions.c.id.desc(),
+            ).limit(max(1, min(int(limit), 6)))).mappings().all()
+            review_required_decision_count = len(review_required_decision_ids)
 
         scope_keys = list(dict.fromkeys(
             str(row["decision_scope_key"]) for row in rows if row["decision_scope_key"]
@@ -1381,7 +1404,8 @@ def load_current_cide_decision_context(
                 else "no_current_decisions"
             ),
             "decisions": summaries,
-            "review_required_decision_count": len(review_required_decision_ids),
+            "review_required_decision_count": review_required_decision_count,
+            "person_wide_dependency_barrier": global_barrier_active,
             "source_scan_truncated": any(item["source_scan_truncated"] for item in summaries),
             "interpretation_limit": (
                 "These are advisory care decisions, not diagnoses or accepted LCR facts. "
