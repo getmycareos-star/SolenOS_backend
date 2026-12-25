@@ -5506,6 +5506,8 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
     assertion_id = "assertion-pending-" + uuid.uuid4().hex
     appointment_id = "appointment-pending-" + uuid.uuid4().hex
     action_outcome_id = "action-outcome-pending-" + uuid.uuid4().hex
+    decision_id = "decision-pending-" + uuid.uuid4().hex
+    decision_outcome_id = "decision-outcome-pending-" + uuid.uuid4().hex
     try:
         connection.exec_driver_sql("""
             CREATE TABLE care_dependency_reassessments (
@@ -5549,6 +5551,22 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                 created_by_caregiver_id=caregiver_id,
             ))
             db.flush()
+            db.execute(ConversationSession.metadata.tables["care_decisions"].insert(), {
+                "id": decision_id, "person_id": person_id,
+                "title": "Mobility support decision",
+                "decision_text": "Arrange support for transfers.",
+                "decision_status": "recorded", "decided_at": now,
+                "recorded_at": now, "context": "Synthetic test decision.",
+                "evidence_ids": [], "created_by_caregiver_id": caregiver_id,
+                "created_at": now,
+            })
+            db.execute(ConversationSession.metadata.tables["decision_outcomes"].insert(), {
+                "id": decision_outcome_id, "person_id": person_id,
+                "decision_id": decision_id, "outcome_status": "achieved",
+                "observed_at": now, "description": "Support was arranged.",
+                "evidence_ids": [], "is_intended_outcome": True,
+                "created_by_caregiver_id": caregiver_id, "created_at": now,
+            })
             fact_table = ConversationSession.metadata.tables["care_facts"]
             db.execute(fact_table.insert(), [
                 {
@@ -5573,7 +5591,8 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                     (:reviewed_id, :person_id, 'care_fact', :reviewed_fact_id, 'reviewed_current', :review_required_id),
                     (:assertion_pending_id, :person_id, 'care_assertion', :assertion_id, 'review_required', NULL),
                     (:appointment_pending_id, :person_id, 'appointment', :appointment_id, 'review_required', NULL),
-                    (:action_outcome_pending_id, :person_id, 'care_action_outcome', :action_outcome_id, 'review_required', NULL)
+                    (:action_outcome_pending_id, :person_id, 'care_action_outcome', :action_outcome_id, 'review_required', NULL),
+                    (:decision_outcome_pending_id, :person_id, 'decision_outcome', :decision_outcome_id, 'review_required', NULL)
             """), {
                 "pending_id": "pending-" + uuid.uuid4().hex,
                 "review_required_id": "review-required-" + uuid.uuid4().hex,
@@ -5587,6 +5606,8 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                 "assertion_id": assertion_id,
                 "appointment_id": appointment_id,
                 "action_outcome_id": action_outcome_id,
+                "decision_outcome_pending_id": "pending-" + uuid.uuid4().hex,
+                "decision_outcome_id": decision_outcome_id,
             })
             db.flush()
             context = build_lcr_context(db, person_id, limit_per_source=20)
@@ -5610,5 +5631,10 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
             }
             assert action_outcome_id not in action_outcome_ids
             assert context["sources"]["action_outcomes"]["dependency_review"]["status"] == "review_required"
+            decision_outcome_ids = {
+                str(item["id"]) for item in context["sources"]["decision_outcomes"]["items"]
+            }
+            assert decision_outcome_id not in decision_outcome_ids
+            assert context["sources"]["decision_outcomes"]["dependency_review"]["status"] == "review_required"
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
