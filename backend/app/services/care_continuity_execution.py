@@ -27,7 +27,7 @@ from app.models.significance import SignificanceAssessment
 from app.models.open_loop import OpenLoopRecord, OpenLoopDependency, OpenLoopEvent
 from app.models.open_loop_intelligence import OpenLoopIntelligence
 from app.models.collaboration import ConversationMessage, ConversationSession
-from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome, EvidenceObservation, CareDeltaRun, EvidenceFreshnessAssessment, EvidenceCompletenessAssessment, EvidenceReviewRecord)
+from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome, EvidenceObservation, CareDeltaRun, EvidenceFreshnessAssessment, EvidenceCompletenessAssessment, EvidenceReviewRecord, EvidenceSourceRelationship)
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
@@ -48,6 +48,7 @@ _DEPENDENCY_TARGET_TABLES = {
     "evidence_observation": "evidence_observations",
     "care_delta_run": "care_delta_runs",
     "document_extraction": "capture_analyses",
+    "evidence_source_relationship": "evidence_source_relationships",
     "evidence_freshness_assessment": "evidence_freshness_assessments",
     "evidence_completeness_assessment": "evidence_completeness_assessments",
     "care_assertion": "care_assertions",
@@ -422,6 +423,9 @@ def _load_correction_dependency_edges(
     evidence_review_rows = db.query(EvidenceReviewRecord).filter(
         EvidenceReviewRecord.person_id == person_id,
     ).order_by(EvidenceReviewRecord.created_at.asc(), EvidenceReviewRecord.id.asc()).limit(bounded_limit + 1).all()
+    source_relationship_rows = db.query(EvidenceSourceRelationship).filter(
+        EvidenceSourceRelationship.person_id == person_id,
+    ).order_by(EvidenceSourceRelationship.created_at.asc(), EvidenceSourceRelationship.id.asc()).limit(bounded_limit + 1).all()
     pattern_rows = db.query(Pattern).filter(
         Pattern.person_id == person_id,
     ).order_by(Pattern.created_at.asc(), Pattern.id.asc()).limit(bounded_limit + 1).all()
@@ -555,7 +559,7 @@ def _load_correction_dependency_edges(
         len(rows) > bounded_limit
         for rows in (
             relationship_rows, assertion_rows, claim_dependency_rows,
-            claim_assessment_rows, event_rows, observation_rows, baseline_rows, change_rows, delta_run_rows, capture_analysis_rows, freshness_assessment_rows, completeness_assessment_rows, evidence_review_rows, pattern_rows,
+            claim_assessment_rows, event_rows, observation_rows, baseline_rows, change_rows, delta_run_rows, capture_analysis_rows, freshness_assessment_rows, completeness_assessment_rows, evidence_review_rows, source_relationship_rows, pattern_rows,
             situation_rows, contradiction_rows, gap_rows, question_rows,
             uncertainty_rows, action_rows, transition_rows,
             daily_intelligence_rows, significance_rows, action_outcome_rows,
@@ -774,7 +778,7 @@ def _load_correction_dependency_edges(
                     target_type="evidence", target_id=evidence_id.strip(),
                 ))
     supported_subject_types = {
-        "care_event", "care_assertion", "evidence", "evidence_observation", "evidence_review_record", "baseline", "change", "care_delta_run", "document_extraction", "evidence_freshness_assessment", "evidence_completeness_assessment", "pattern",
+        "care_event", "care_assertion", "evidence", "evidence_observation", "evidence_review_record", "baseline", "change", "care_delta_run", "document_extraction", "evidence_freshness_assessment", "evidence_completeness_assessment", "evidence_source_relationship", "pattern",
         "situation", "open_question", "contradiction", "information_gap",
     }
     event_ids_by_evidence: dict[str, set[str]] = {}
@@ -857,6 +861,20 @@ def _load_correction_dependency_edges(
                 relationship_type="assesses",
                 target_type="evidence", target_id=str(assessment.evidence_id),
             ))
+
+    for source_relationship in source_relationship_rows[:bounded_limit]:
+        relationship_id = str(source_relationship.id)
+        for endpoint_label, evidence_id in (
+            ("source", source_relationship.source_evidence_id),
+            ("related", source_relationship.related_evidence_id),
+        ):
+            if evidence_id:
+                edges.append(SimpleNamespace(
+                    id=f"source-lineage-{endpoint_label}:{relationship_id}:{evidence_id}",
+                    source_type="evidence_source_relationship", source_id=relationship_id,
+                    relationship_type="assesses",
+                    target_type="evidence", target_id=str(evidence_id),
+                ))
 
     for review in evidence_review_rows[:bounded_limit]:
         if review.evidence_id:
