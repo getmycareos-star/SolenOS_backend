@@ -68,6 +68,8 @@ def test_current_care_projection_keeps_recorder_distinct_from_reporter():
         "uploaded_by_caregiver_id": "caregiver-who-uploaded-evidence",
         "reported_by_caregiver_id": None,
         "reported_by_label": "My sister",
+        "observer_caregiver_id": None,
+        "observer_label": None,
     }
 
 
