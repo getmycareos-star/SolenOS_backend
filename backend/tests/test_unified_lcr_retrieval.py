@@ -45,7 +45,62 @@ from app.services.unified_lcr_retrieval import (
     build_unified_lcr_context,
     resolve_care_entity_reference,
     _assertion_conflict_groups,
+    _attach_lcr_source_lineage,
 )
+
+
+
+def test_unified_retrieval_attaches_same_person_source_lineage(monkeypatch):
+    event = {"id": "event-1", "evidence_ids": ["evidence-derived"]}
+    evidence = {"id": "evidence-derived", "type": "document"}
+    monkeypatch.setattr(
+        "app.services.unified_lcr_retrieval.load_evidence_lineage_scope",
+        lambda *args, **kwargs: {
+            "evidence_rows": [
+                SimpleNamespace(
+                    id="evidence-derived",
+                    parent_evidence_id="evidence-original",
+                    original_source_reference=None,
+                ),
+            ],
+            "relationships": [],
+            "has_more": False,
+            "truncated": False,
+        },
+    )
+    context = {"sources": {
+        "events": {"items": [event]},
+        "evidence": {"items": [evidence]},
+    }}
+
+    _attach_lcr_source_lineage(object(), context, "person-1")
+
+    assert context["source_lineage"]["status"] == "partial"
+    assert context["source_lineage"]["missing_seed_count"] == 1
+    assert event["source_lineage"][0]["independence_status"] == "shared_origin"
+    assert evidence["source_lineage"][0]["independence_status"] == "lineage_unavailable"
+    assert context["source_lineage"]["scope_truncated"] is True
+
+
+def test_unified_retrieval_does_not_label_missing_evidence_references_as_independent(monkeypatch):
+    event = {"id": "event-2", "evidence_ids": ["missing-evidence"]}
+    monkeypatch.setattr(
+        "app.services.unified_lcr_retrieval.load_evidence_lineage_scope",
+        lambda *args, **kwargs: {
+            "evidence_rows": [],
+            "relationships": [],
+            "has_more": True,
+            "truncated": True,
+            "unavailable": True,
+            "reason": "evidence_table_unavailable",
+        },
+    )
+    context = {"sources": {"events": {"items": [event]}}}
+
+    _attach_lcr_source_lineage(object(), context, "person-1")
+
+    assert context["source_lineage"]["status"] == "unavailable"
+    assert event["source_lineage"][0]["independence_status"] == "lineage_unavailable"
 
 
 
