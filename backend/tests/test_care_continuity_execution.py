@@ -2398,6 +2398,62 @@ def test_shared_coordinator_blocks_reconciliation_when_correction_impact_is_inco
     db.commit.assert_not_called()
 
 
+def test_complete_reenumeration_supersedes_global_barrier_with_original_lineage():
+    barrier = SimpleNamespace(
+        id="global-barrier-original",
+        person_id="person-global-recovery",
+        correction_id="correction-original",
+        changed_record_type="care_event",
+        changed_record_id="event-original",
+        dependent_type="__all_consumers__",
+        dependent_id="*",
+        consumer_kind="global",
+        dependency_path={"record_type": "care_event", "record_id": "event-original"},
+        prerequisite_revision_vector=[],
+        outcome_status="review_required",
+        correction_revision_sha256="original-correction-hash",
+    )
+    correction = SimpleNamespace(
+        id="correction-original",
+        target_type="care_event",
+        target_id="event-original",
+        request_sha256="a" * 64,
+        created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    )
+    db = _session({
+        CareStateRevision: [],
+        CareDependencyReassessment: [barrier],
+    })
+
+    result = execution._persist_correction_dependency_reassessments(
+        db,
+        person_id="person-global-recovery",
+        correction=correction,
+        impact={
+            "changed_record": {"record_type": "care_event", "record_id": "event-original"},
+            "impact_complete": True,
+            "impacted_records": [],
+        },
+        caregiver_id="caregiver-global-recovery",
+        request_id="request-global-recovery",
+    )
+
+    assert result["created_count"] == 1
+    review = next(
+        item for call in db.add.call_args_list
+        for item in call.args
+        if isinstance(item, CareDependencyReassessment)
+    )
+    assert review.supersedes_id == barrier.id
+    assert review.correction_id == barrier.correction_id
+    assert review.changed_record_type == barrier.changed_record_type
+    assert review.changed_record_id == barrier.changed_record_id
+    assert review.dependent_type == barrier.dependent_type
+    assert review.dependent_id == barrier.dependent_id
+    assert review.consumer_kind == barrier.consumer_kind
+    assert review.correction_revision_sha256 == barrier.correction_revision_sha256
+
+
 def test_correction_dependency_outcomes_capture_consumer_and_prerequisite_revision_vector():
     person = SimpleNamespace(id="person-vector")
     correction = SimpleNamespace(
