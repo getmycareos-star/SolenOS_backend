@@ -2063,11 +2063,32 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
                     linked.append(value.strip())
             for key in ("evidence_ids", "supporting_evidence_ids"):
                 values = item.get(key)
+                if isinstance(values, str) and values.lstrip().startswith("["):
+                    try:
+                        values = json.loads(values)
+                    except (TypeError, ValueError):
+                        values = None
                 if isinstance(values, (list, tuple, set)):
                     linked.extend(
                         value.strip() for value in values
                         if isinstance(value, str) and value.strip()
                     )
+            evidence_links = item.get("evidence_links")
+            if isinstance(evidence_links, str) and evidence_links.lstrip().startswith(("[", "{")):
+                try:
+                    evidence_links = json.loads(evidence_links)
+                except (TypeError, ValueError):
+                    evidence_links = None
+            if isinstance(evidence_links, dict):
+                evidence_links = evidence_links.get("items") or evidence_links.get("links") or []
+            if isinstance(evidence_links, (list, tuple)):
+                for evidence_link in evidence_links:
+                    if isinstance(evidence_link, str) and evidence_link.strip():
+                        linked.append(evidence_link.strip())
+                    elif isinstance(evidence_link, dict):
+                        evidence_id = evidence_link.get("evidence_id") or evidence_link.get("source_evidence_id")
+                        if isinstance(evidence_id, str) and evidence_id.strip():
+                            linked.append(evidence_id.strip())
             linked = list(dict.fromkeys(linked))
             if linked:
                 item_links.append((item, linked))
