@@ -17,6 +17,7 @@ from app.models.care_continuity import (
     CareDependencyReassessment,
     CareStateRevision,
     EvidenceClaimDependency,
+    EvidenceSourceRelationship,
 )
 from app.models.collaboration import ConversationMessage, ConversationSession
 MAX_ASSERTIONS_FOR_CURRENTNESS = 10000
@@ -142,6 +143,7 @@ def load_current_assertion_ids(
         pending_semantic_assertion_ids: set[str] = set()
         pending_event_ids: set[str] = set()
         pending_evidence_ids: set[str] = set()
+        pending_lineage_relationship_ids: set[str] = set()
         global_barrier = False
         for row in reassessments:
             if row.outcome_status != "review_required" or str(row.id) in reviewed_ids:
@@ -155,6 +157,8 @@ def load_current_assertion_ids(
                 pending_event_ids.add(str(row.dependent_id))
             elif dependent_type == "evidence":
                 pending_evidence_ids.add(str(row.dependent_id))
+            elif dependent_type == "evidence_source_relationship":
+                pending_lineage_relationship_ids.add(str(row.dependent_id))
             elif dependent_type == "semantic_relationship_candidate":
                 rationale = row.review_rationale
                 if isinstance(rationale, str):
@@ -169,11 +173,33 @@ def load_current_assertion_ids(
 
         if global_barrier:
             return set(), False
+        pending_lineage_evidence_ids: set[str] = set()
+        if pending_lineage_relationship_ids:
+            if len(pending_lineage_relationship_ids) > MAX_LINEAGE_ROWS_FOR_CURRENTNESS:
+                return set(), False
+            lineage_relationship_rows = db.query(EvidenceSourceRelationship).filter(
+                EvidenceSourceRelationship.person_id == person_id,
+                EvidenceSourceRelationship.id.in_(sorted(pending_lineage_relationship_ids)),
+            ).limit(len(pending_lineage_relationship_ids) + 1).all()
+            if len(lineage_relationship_rows) != len(pending_lineage_relationship_ids):
+                return set(), False
+            for relationship in lineage_relationship_rows:
+                for evidence_id in (
+                    relationship.source_evidence_id,
+                    relationship.related_evidence_id,
+                ):
+                    if evidence_id:
+                        pending_lineage_evidence_ids.add(str(evidence_id))
+
         pending_source_assertion_ids = {
             str(row.id) for row in assertions
             if (
                 (row.source_event_id and str(row.source_event_id) in pending_event_ids)
-                or bool({str(value) for value in (row.evidence_ids or []) if value}.intersection(pending_evidence_ids))
+                or bool({
+                    str(value) for value in (row.evidence_ids or []) if value
+                }.intersection(
+                    pending_evidence_ids | pending_lineage_evidence_ids
+                ))
             )
         }
         blocked_ids = (
