@@ -2787,7 +2787,8 @@
         "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_assertions_and_functional_observations",
         "backend/tests/test_wellbeing_intelligence.py::test_copied_source_family_is_not_counted_as_multiple_wellbeing_sources",
         "backend/tests/test_wellbeing_intelligence.py::test_wellbeing_history_is_partial_when_source_lineage_is_pending_or_unavailable",
-        "backend/tests/test_wellbeing_intelligence.py::test_weight_and_cross_domain_sequences_collapse_reviewed_shared_source_family"
+        "backend/tests/test_wellbeing_intelligence.py::test_weight_and_cross_domain_sequences_collapse_reviewed_shared_source_family",
+        "backend/tests/test_wellbeing_intelligence.py::test_wellbeing_patterns_are_withheld_when_document_lineage_permission_was_not_requested"
       ],
       "failure_mode_coverage": {
         "transitive_appointment_handoff_or_workspace_dependency_omitted": [
@@ -2826,7 +2827,8 @@
           "backend/tests/test_functional_independence_postgres.py::test_postgres_pending_source_lineage_review_blocks_assertions_and_functional_observations",
           "backend/tests/test_wellbeing_intelligence.py::test_copied_source_family_is_not_counted_as_multiple_wellbeing_sources",
           "backend/tests/test_wellbeing_intelligence.py::test_wellbeing_history_is_partial_when_source_lineage_is_pending_or_unavailable",
-          "backend/tests/test_wellbeing_intelligence.py::test_weight_and_cross_domain_sequences_collapse_reviewed_shared_source_family"
+          "backend/tests/test_wellbeing_intelligence.py::test_weight_and_cross_domain_sequences_collapse_reviewed_shared_source_family",
+          "backend/tests/test_wellbeing_intelligence.py::test_wellbeing_patterns_are_withheld_when_document_lineage_permission_was_not_requested"
         ]
       },
       "uncovered_failure_modes": [],
