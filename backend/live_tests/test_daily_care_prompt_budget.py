@@ -175,6 +175,31 @@ def test_daily_care_prompt_discloses_unavailable_correction_review_ledger():
 
 
 
+
+def test_daily_care_prompt_discloses_incomplete_source_lineage_without_claiming_independence():
+    context = {
+        "schema_status": "complete",
+        "retrieval_completeness": "complete",
+        "sources": {},
+        "evidence_lineage": {
+            "status": "partial",
+            "review_required": True,
+            "scope_truncated": True,
+            "duplicate_candidates": [{"status": "exact_content_duplicate_candidate"}],
+            "interpretation_limit": "Some evidence references could not be checked; missing links do not prove independence.",
+        },
+    }
+
+    summary = _daily_care_lcr_context_summary(context)
+
+    assert summary["evidence_lineage"]["status"] == "partial"
+    assert summary["evidence_lineage"]["review_required"] is True
+    assert summary["evidence_lineage"]["scope_truncated"] is True
+    assert summary["evidence_lineage"]["duplicate_candidate_count"] == 1
+    assert "missing links do not prove independence" in summary["evidence_lineage"]["interpretation_limit"]
+
+
+
 def test_daily_care_prompt_bounds_pathological_lcr_metadata_without_dropping_evidence():
     record = {
         "source_type": "care_event",
