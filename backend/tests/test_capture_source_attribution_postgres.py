@@ -25,8 +25,7 @@ from app.models.care import CareEvent, Caregiver, Evidence, Person
 
 DATABASE_URL = (
     os.getenv("SOLENOS_BENCHMARK_DATABASE_URL")
-    or os.getenv("TEST_POSTGRES_URL")
-    or os.getenv("DATABASE_URL", "")
+    or os.getenv("TEST_POSTGRES_URL", "")
 )
 if DATABASE_URL.startswith("postgresql+psycopg://"):
     DATABASE_URL = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
