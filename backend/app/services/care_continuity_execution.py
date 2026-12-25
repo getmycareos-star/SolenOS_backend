@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.models.care import CareEvent, Correction, Evidence, Person
 from app.request_metrics import current_request_id
 from app.models.action import Action
-from app.models.change import Change, Pattern, Situation
+from app.models.change import Baseline, Change, Pattern, Situation
 from app.models.time_location import CareTransition, DailyIntelligence
 from app.models.significance import SignificanceAssessment
 from app.models.open_loop import OpenLoopRecord, OpenLoopDependency, OpenLoopEvent
@@ -42,6 +42,7 @@ from app.services.change_intelligence_reconciliation import (
 
 _DEPENDENCY_TARGET_TABLES = {
     "care_event": "care_events",
+    "baseline": "baselines",
     "care_assertion": "care_assertions",
     "claim": "care_assertions",
     "appointment": "appointments",
@@ -102,6 +103,7 @@ _DEPENDENCY_TARGET_TABLES = {
 
 _HANDOFF_SOURCE_TABLE_TYPES = {
     "care_events": "care_event",
+    "baselines": "baseline",
     "care_assertions": "care_assertion",
     "evidence": "evidence",
     "appointments": "appointment",
@@ -353,6 +355,9 @@ def _load_correction_dependency_edges(
     event_rows = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
     ).order_by(CareEvent.recorded_at.asc(), CareEvent.id.asc()).limit(bounded_limit + 1).all()
+    baseline_rows = db.query(Baseline).filter(
+        Baseline.person_id == person_id,
+    ).order_by(Baseline.created_at.asc(), Baseline.id.asc()).limit(bounded_limit + 1).all()
     change_rows = db.query(Change).filter(
         Change.person_id == person_id,
     ).order_by(Change.created_at.asc(), Change.id.asc()).limit(bounded_limit + 1).all()
@@ -419,7 +424,7 @@ def _load_correction_dependency_edges(
         len(rows) > bounded_limit
         for rows in (
             relationship_rows, assertion_rows, claim_dependency_rows,
-            claim_assessment_rows, event_rows, change_rows, pattern_rows,
+            claim_assessment_rows, event_rows, baseline_rows, change_rows, pattern_rows,
             situation_rows, contradiction_rows, gap_rows, question_rows,
             uncertainty_rows, action_rows, transition_rows,
             daily_intelligence_rows, significance_rows, action_outcome_rows,
@@ -650,10 +655,46 @@ def _load_correction_dependency_edges(
                     target_type="evidence", target_id=evidence_id.strip(),
                 ))
     supported_subject_types = {
-        "care_event", "care_assertion", "evidence", "change", "pattern",
+        "care_event", "care_assertion", "evidence", "baseline", "change", "pattern",
         "situation", "open_question", "contradiction", "information_gap",
     }
+    for baseline in baseline_rows[:bounded_limit]:
+        baseline_evidence_ids = {
+            str(value).strip() for value in (baseline.evidence_ids or [])
+            if isinstance(value, str) and value.strip()
+        }
+        for evidence_id in sorted(baseline_evidence_ids):
+            edges.append(SimpleNamespace(
+                id=f"baseline-evidence:{baseline.id}:{evidence_id}",
+                source_type="baseline", source_id=str(baseline.id),
+                relationship_type="uses_as_evidence",
+                target_type="evidence", target_id=evidence_id,
+            ))
+        # Baselines persist evidence IDs rather than event IDs. When a baseline
+        # and event share an explicitly linked evidence item, record the typed
+        # event dependency too so correcting the event invalidates the baseline.
+        for event in event_rows[:bounded_limit]:
+            event_evidence_ids = {
+                str(value).strip() for value in (event.evidence_ids or [])
+                if isinstance(value, str) and value.strip()
+            }
+            if baseline_evidence_ids.intersection(event_evidence_ids):
+                edges.append(SimpleNamespace(
+                    id=f"baseline-event:{baseline.id}:{event.id}",
+                    source_type="baseline", source_id=str(baseline.id),
+                    relationship_type="derived_from",
+                    target_type="care_event", target_id=str(event.id),
+                ))
+
     for change in change_rows[:bounded_limit]:
+        baseline_id = str(getattr(change, "baseline_id", "") or "").strip()
+        if baseline_id:
+            edges.append(SimpleNamespace(
+                id=f"change-baseline:{change.id}:{baseline_id}",
+                source_type="change", source_id=str(change.id),
+                relationship_type="derived_from",
+                target_type="baseline", target_id=baseline_id,
+            ))
         subject_type = str(change.subject_type or "").strip()
         subject_id = str(change.subject_id or "").strip()
         if subject_type in supported_subject_types and subject_id:
