@@ -8,7 +8,7 @@ from threading import Barrier, current_thread
 from urllib.parse import urlparse
 
 import pytest
-from sqlalchemy import create_engine, delete, insert, inspect
+from sqlalchemy import create_engine, delete, insert, inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
