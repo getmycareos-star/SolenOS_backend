@@ -145,7 +145,7 @@ HANDOFF_DEPENDENCY_TYPES_BY_TABLE = {
     "information_gaps": "information_gap",
     "care_timeline_entries": "care_timeline_entry",
     "care_transitions": "care_transition",
-    "actions": "action",
+    "actions": "care_action",
     "caregiver_handoffs": "caregiver_handoff",
     "evidence_freshness_assessments": "evidence_freshness_assessment",
     "evidence_review_records": "evidence_review_record",
