@@ -5007,7 +5007,12 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 # can conclude. Put these caveats ahead of partial-source
                 # warnings so a long source registry cannot truncate away the
                 # fact that a topic was never searched in that source.
-                key=lambda item: item["status"] != "unsearchable",
+                key=lambda item: (
+                    0 if isinstance(item.get("dependency_review"), dict)
+                    and item["dependency_review"].get("status") in {"review_required", "unavailable"}
+                    else 1 if item["status"] == "unsearchable"
+                    else 2
+                ),
             )[:16],
             "source_caveats": source_caveats[:20],
             "history_coverage": context.get("history_coverage"),
