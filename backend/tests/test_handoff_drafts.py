@@ -2621,6 +2621,26 @@ def test_appointment_briefing_requires_and_retrieves_one_person_scoped_appointme
     }
     assert all(item["dependency_review_status"] == "clear" for item in available.json()["items"])
 
+    prepared = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers=headers,
+        json={
+            "purpose": "professional_appointment",
+            "audience": "professional",
+            "window_days": 30,
+            "appointment_id": "briefing-selected-appointment",
+        },
+    )
+    assert prepared.status_code == 200, prepared.text
+    body = prepared.json()
+    assert body["appointment_id"] == "briefing-selected-appointment"
+    assert body["selected_appointment"]["title"] == "Primary care follow-up"
+    appointment_refs = [
+        item for item in body["source_references"]
+        if item["source_table"] == "appointments"
+    ]
+    assert [item["source_id"] for item in appointment_refs] == ["briefing-selected-appointment"]
+
     from app.models.care import Correction
     from app.models.care_continuity import CareDependencyReassessment
 
@@ -2671,25 +2691,6 @@ def test_appointment_briefing_requires_and_retrieves_one_person_scoped_appointme
     assert after_correction.json()["dependency_review_required"] is True
     assert after_correction.json()["withheld_appointment_count"] == 1
 
-    prepared = test_client.post(
-        "/api/v1/handoff-drafts/prepare",
-        headers=headers,
-        json={
-            "purpose": "professional_appointment",
-            "audience": "professional",
-            "window_days": 30,
-            "appointment_id": "briefing-selected-appointment",
-        },
-    )
-    assert prepared.status_code == 200, prepared.text
-    body = prepared.json()
-    assert body["appointment_id"] == "briefing-selected-appointment"
-    assert body["selected_appointment"]["title"] == "Primary care follow-up"
-    appointment_refs = [
-        item for item in body["source_references"]
-        if item["source_table"] == "appointments"
-    ]
-    assert [item["source_id"] for item in appointment_refs] == ["briefing-selected-appointment"]
 
 
 def test_postgres_enum_filter_uses_the_database_responsibility_status_label():
