@@ -2770,7 +2770,7 @@ def test_handoff_source_dependency_gate_map_matches_declared_graph_targets():
     from app.api.handoff_drafts import SOURCES, HANDOFF_DEPENDENCY_TYPES_BY_TABLE
     from app.services.care_continuity_execution import _DEPENDENCY_TARGET_TABLES
 
-    assert set(HANDOFF_DEPENDENCY_TYPES_BY_TABLE).issubset(set(SOURCES))
+    assert set(HANDOFF_DEPENDENCY_TYPES_BY_TABLE) == set(SOURCES)
     assert all(
         _DEPENDENCY_TARGET_TABLES.get(dependency_type) == table_name
         for table_name, dependency_type in HANDOFF_DEPENDENCY_TYPES_BY_TABLE.items()
