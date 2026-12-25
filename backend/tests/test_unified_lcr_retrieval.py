@@ -50,6 +50,17 @@ from app.services.unified_lcr_retrieval import (
 
 
 
+
+def test_unified_retrieval_marks_unrequested_lineage_as_not_truncated():
+    context = {"sources": {"events": {"items": [{"id": "event-no-evidence"}]}}}
+
+    _attach_lcr_source_lineage(object(), context, "person-1")
+
+    assert context["source_lineage"]["status"] == "not_requested"
+    assert context["source_lineage"]["scope_truncated"] is False
+    assert context["source_lineage"]["review_required"] is False
+
+
 def test_unified_retrieval_attaches_same_person_source_lineage(monkeypatch):
     event = {"id": "event-1", "evidence_ids": ["evidence-derived", "evidence-missing"]}
     evidence = {"id": "evidence-derived", "type": "document"}
