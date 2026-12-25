@@ -4063,19 +4063,48 @@ def prepare_handoff_draft(
         if evidence_lookup_failed:
             raise RuntimeError("evidence_reference_lookup_failed")
         lineage_scope = load_evidence_lineage_scope(db, person_id, referenced_evidence_ids)
+        lineage_relationships = (
+            lineage_scope.get("relationships")
+            if isinstance(lineage_scope.get("relationships"), list) else []
+        )
+        lineage_relationship_ids = {
+            str(getattr(row, "id", "") or "").strip()
+            for row in lineage_relationships
+            if str(getattr(row, "id", "") or "").strip()
+        }
+        pending_lineage_relationship_ids = unresolved_care_dependency_ids(
+            db,
+            person_id=person_id,
+            dependent_type="evidence_source_relationship",
+            dependent_ids=lineage_relationship_ids,
+        ) if lineage_relationship_ids else set()
+        lineage_relationships = [
+            row for row in lineage_relationships
+            if str(getattr(row, "id", "") or "") not in pending_lineage_relationship_ids
+        ]
         evidence_lineage = summarize_evidence_lineage(
             lineage_scope["evidence_rows"],
-            lineage_scope["relationships"],
+            lineage_relationships,
             referenced_evidence_ids,
         )
         evidence_lineage["scope_truncated"] = bool(lineage_scope["truncated"])
         evidence_lineage["lineage_nodes_examined"] = len(lineage_scope["evidence_rows"])
-        evidence_lineage["relationship_records_examined"] = len(lineage_scope["relationships"])
+        evidence_lineage["relationship_records_examined"] = len(lineage_relationships)
+        evidence_lineage["dependency_review_required_relationship_count"] = len(pending_lineage_relationship_ids)
+        evidence_lineage["review_required"] = bool(
+            evidence_lineage.get("review_required") or pending_lineage_relationship_ids
+        )
         evidence_lineage_status = (
-            "partial" if lineage_scope["truncated"]
+            "review_required" if pending_lineage_relationship_ids
+            else "partial" if lineage_scope["truncated"]
             else "available" if evidence_lineage.get("groups")
             else "empty"
         )
+        if pending_lineage_relationship_ids:
+            evidence_lineage["interpretation_limit"] = (
+                str(evidence_lineage.get("interpretation_limit") or "")
+                + " One or more source relationships are withheld pending correction review; do not use them to establish shared origin or independence."
+            ).strip()
         if lineage_scope["truncated"]:
             evidence_lineage["interpretation_limit"] += (
                 " We could only check some of the saved links between these records. We do not know whether other links exist."
@@ -4092,6 +4121,7 @@ def prepare_handoff_draft(
         "status": evidence_lineage_status,
         "reason": (
             "lineage_retrieval_failed" if evidence_lineage_status == "failed"
+            else "lineage_correction_review_required" if evidence_lineage_status == "review_required"
             else "lineage_scope_reached_safety_bound" if evidence_lineage_status == "partial"
             else None
         ),
