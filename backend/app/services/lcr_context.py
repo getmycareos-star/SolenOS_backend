@@ -5045,6 +5045,18 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                 if isinstance(lineage.get("failed_corroboration_pairs"), list) else 0,
                 "independent_corroboration_established": lineage.get("independent_corroboration_established", False),
                 "review_required": lineage.get("review_required", False),
+                "scope_truncated": lineage.get("scope_truncated", False),
+                "missing_seed_count": lineage.get("missing_seed_count", 0),
+                "duplicate_candidates": [
+                    {
+                        "status": candidate.get("status"),
+                        "evidence_ids": [str(value)[:120] for value in candidate.get("evidence_ids", [])[:8]],
+                        "review_required": candidate.get("review_required", True),
+                        "common_origin_established": candidate.get("common_origin_established", False),
+                    }
+                    for candidate in lineage.get("duplicate_candidates", [])[:6]
+                    if isinstance(candidate, dict)
+                ],
             },
             "care_intelligence_decisions": context.get(
                 "care_intelligence_decisions",
