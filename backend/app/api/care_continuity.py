@@ -4790,6 +4790,7 @@ def current_care_projection(
         "source_coverage": {
             name: {
                 "status": value.get("status"),
+                "dependency_review": value.get("dependency_review"),
                 "returned_count": value.get("returned_count", 0),
                 "candidate_count": value.get("candidate_count"),
                 "has_more": value.get("has_more", False),
@@ -4808,6 +4809,13 @@ def current_care_projection(
             "Some care claims were withheld because their source lineage is blocked or could not be checked. "
             "Review the underlying record history before relying on those claims. "
             if any(non_current_claims.values()) else ""
+        ) + (
+            "Some saved care information is temporarily withheld while a correction is reviewed. Its history is retained; the current view will update after review. "
+            if any(
+                isinstance(value.get("dependency_review"), dict)
+                and value.get("dependency_review", {}).get("status") == "review_required"
+                for value in sources.values()
+            ) else ""
         ) + "This summary uses the care information currently available. Different reports are kept separate when they do not agree. It is not a diagnosis or medical advice.",
     }
 
