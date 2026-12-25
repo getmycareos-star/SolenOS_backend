@@ -46,6 +46,26 @@ def test_reported_missed_dose_is_not_conflated_with_missing_record():
     assert result["safety_boundaries"]["missing_administration_record_means_missed_dose"] is False
 
 
+def test_medication_event_does_not_treat_creator_as_original_reporter():
+    event = SimpleNamespace(
+        id="event-recorder-reporter",
+        event_type="medication_started",
+        title="Medication started",
+        description="A caregiver entered a medication update on behalf of a family member.",
+        occurred_at=None,
+        recorded_at=datetime.now(timezone.utc),
+        evidence_ids=[],
+        created_by_caregiver_id="caregiver-recorder",
+        reported_by_caregiver_id=None,
+        reported_by_label=None,
+    )
+    result = assess_medication_continuity([], [event])
+    record = result["reported_medication_events"][0]
+    assert record["reported_by_caregiver_id"] is None
+    assert record["reported_by_label"] is None
+    assert record["recorded_by_caregiver_id"] == "caregiver-recorder"
+
+
 def test_possible_side_effect_is_not_attributed_to_medicine():
     event = SimpleNamespace(
         id="event-2", event_type="medication_side_effect_reported",
