@@ -318,7 +318,15 @@ def build_wellbeing_assessment(
     lineage_unavailable_count = sum(
         1 for item in records
         if any(
-            _key(link.get("independence_status")) in {"lineage_unavailable", "lineage_review_unavailable", "independence_conflict"}
+            _key(link.get("independence_status")) in {"lineage_unavailable", "lineage_review_unavailable"}
+            for link in (item.get("source_lineage") or [])
+            if isinstance(link, dict)
+        )
+    )
+    lineage_conflict_count = sum(
+        1 for item in records
+        if any(
+            _key(link.get("independence_status")) == "independence_conflict"
             for link in (item.get("source_lineage") or [])
             if isinstance(link, dict)
         )
@@ -335,6 +343,7 @@ def build_wellbeing_assessment(
         and not source.get("has_more")
         and not lineage_review_required_count
         and not lineage_unavailable_count
+        and not lineage_conflict_count
         and not lineage_scope_incomplete
     )
     evaluated_at = as_of or datetime.now(timezone.utc)
@@ -362,6 +371,7 @@ def build_wellbeing_assessment(
         "history_complete": history_complete,
         "source_lineage_review_required_count": lineage_review_required_count,
         "source_lineage_unavailable_count": lineage_unavailable_count,
+        "source_lineage_conflict_count": lineage_conflict_count,
         "source_lineage_scope_status": lineage_scope_status,
         "interpretation_limit": (
             "The available observation history was checked for supported patterns. "
@@ -378,6 +388,10 @@ def build_wellbeing_assessment(
             + (
                 "The source-lineage scan was partial or unavailable; independent source-family coverage cannot be established. "
                 if lineage_scope_status in {"partial", "unavailable", "unknown"} or source.get("lineage_scope_truncated") is True else ""
+            )
+            + (
+                "Some observation source lineage remains contradictory; those records were withheld from pattern assessment. "
+                if lineage_conflict_count else ""
             )
             + (
                 "Some observation source lineage could not be checked; those records were withheld from pattern assessment. "
