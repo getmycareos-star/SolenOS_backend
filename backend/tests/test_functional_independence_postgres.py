@@ -8,8 +8,8 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
-from app.models.care import CareEvent, Caregiver, Evidence, Person
-from app.models.care_continuity import CareAssertion, EvidenceObservation
+from app.models.care import CareEvent, Caregiver, Correction, Evidence, Person
+from app.models.care_continuity import CareAssertion, CareDependencyReassessment, EvidenceObservation
 from app.models.change import Baseline
 from app.models.observation_coverage import ObservationCoverage
 from app.core.change_enums import BaselineConfidence, BaselineType
@@ -1055,3 +1055,108 @@ def test_functional_retrieval_reports_currentness_failure_separately_from_histor
             assert incomplete is True
     finally:
         engine.dispose()
+
+def test_lcr_retrieval_reports_and_withholds_baselines_pending_correction_review():
+    """A filtered derived source must expose why its history is incomplete."""
+    from app.core.change_enums import BaselineConfidence, BaselineType
+    from app.services.lcr_context import build_lcr_context
+
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    suffix = uuid.uuid4().hex
+    person_id = str(uuid.uuid4())
+    caregiver_id = str(uuid.uuid4())
+    correction_id = str(uuid.uuid4())
+    baseline_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+
+    try:
+        with SessionLocal() as db:
+            db.add(Person(id=person_id, name="LCR dependency review recipient"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="LCR dependency review caregiver",
+                relationship="family", person_id=person_id,
+            ))
+            db.flush()
+            correction = Correction(
+                id=correction_id, person_id=person_id,
+                target_type="care_event", target_id=f"event-{suffix}",
+                original_text="Mobility observation occurred Monday.",
+                corrected_text="Mobility observation occurred Sunday.",
+                reason="The caregiver checked the original date.",
+                caregiver_id=caregiver_id,
+                idempotency_key=f"lcr-review-{suffix}",
+                request_sha256=("a" * 64),
+            )
+            baseline = Baseline(
+                id=baseline_id, person_id=person_id,
+                subject_type="activity", subject_id="mobility",
+                baseline_type=BaselineType.PERSONAL_HISTORICAL,
+                window_start=now - timedelta(days=30), window_end=now,
+                event_count=2, confidence=BaselineConfidence.MODERATE,
+                is_stable=False, coverage_status="partial",
+                history_completeness="partial", analysis_version="lcr-review-test.v1",
+                evidence_ids=[],
+            )
+            db.add_all([correction, baseline])
+            db.flush()
+            pending = CareDependencyReassessment(
+                person_id=person_id, correction_id=correction_id,
+                changed_record_type="care_event", changed_record_id=f"event-{suffix}",
+                dependent_type="baseline", dependent_id=baseline_id,
+                consumer_kind="person_understanding",
+                dependency_path=[{"record_type": "care_event", "record_id": f"event-{suffix}"}],
+                prerequisite_revision_vector=[],
+                outcome_status="review_required",
+                reason_code="prerequisite_corrected",
+                created_by_caregiver_id=caregiver_id,
+            )
+            db.add(pending)
+            db.commit()
+
+        with SessionLocal() as db:
+            context = build_lcr_context(db, person_id, only_sources={"baselines"})
+            source = context["sources"]["baselines"]
+            assert source["items"] == []
+            assert source["dependency_review"] == {
+                "status": "review_required",
+                "withheld_record_count": 1,
+                "person_wide_barrier": False,
+                "checked": True,
+            }
+
+        with SessionLocal() as db:
+            db.add(CareDependencyReassessment(
+                person_id=person_id, correction_id=correction_id,
+                changed_record_type="care_event", changed_record_id=f"event-{suffix}",
+                dependent_type="baseline", dependent_id=baseline_id,
+                consumer_kind="person_understanding",
+                dependency_path=[{"record_type": "care_event", "record_id": f"event-{suffix}"}],
+                prerequisite_revision_vector=[],
+                outcome_status="reviewed_current",
+                supersedes_id=pending.id,
+                review_rationale="Caregiver reviewed the baseline against the corrected source.",
+                reason_code="caregiver_reviewed_current",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.commit()
+
+        with SessionLocal() as db:
+            context = build_lcr_context(db, person_id, only_sources={"baselines"})
+            source = context["sources"]["baselines"]
+            assert [item["id"] for item in source["items"]] == [baseline_id]
+            assert source["dependency_review"]["status"] == "clear"
+            assert source["dependency_review"]["withheld_record_count"] == 0
+    finally:
+        with SessionLocal() as db:
+            db.query(CareDependencyReassessment).filter(
+                CareDependencyReassessment.person_id == person_id,
+            ).delete(synchronize_session=False)
+            db.query(Baseline).filter(Baseline.id == baseline_id).delete(synchronize_session=False)
+            db.query(Correction).filter(Correction.id == correction_id).delete(synchronize_session=False)
+            db.query(Caregiver).filter(Caregiver.id == caregiver_id).delete(synchronize_session=False)
+            db.query(Person).filter(Person.id == person_id).delete(synchronize_session=False)
+            db.commit()
+        engine.dispose()
+
