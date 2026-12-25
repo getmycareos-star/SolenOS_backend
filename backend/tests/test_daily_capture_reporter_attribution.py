@@ -5,9 +5,11 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1 import _daily_capture_reporter_attribution
+from app.core.database import get_db
 from app.main import app
 from app.models.care import CareEvent, Caregiver, Evidence
 
@@ -62,6 +64,16 @@ def test_reporter_label_is_bounded(caregiver):
 
 def test_daily_capture_api_persists_reporter_separately_from_recorder_postgres():
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    SessionFactory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+    def override_get_db():
+        db = SessionFactory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
     cases = [
         ("self", None, None),
         ("family_member", "Aunt Mary", "Aunt Mary"),
@@ -115,15 +127,26 @@ def test_daily_capture_api_persists_reporter_separately_from_recorder_postgres()
                     caregiver_id if kind == "self" else None
                 )
     finally:
+        app.dependency_overrides.pop(get_db, None)
         engine.dispose()
 
 
 def _postgres_url():
     import os
 
-    value = os.environ.get("DATABASE_URL", "")
+    value = (
+        os.environ.get("SOLENOS_BENCHMARK_DATABASE_URL")
+        or os.environ.get("TEST_POSTGRES_URL")
+        or os.environ.get("DATABASE_URL", "")
+    )
     if value.startswith("postgresql+psycopg://"):
         value = value.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
-    if not value.startswith(("postgresql://", "postgresql+psycopg2://")):
-        pytest.skip("Reporter attribution integration requires PostgreSQL DATABASE_URL")
+    try:
+        parsed = make_url(value)
+    except Exception:
+        pytest.skip("Reporter attribution integration requires a PostgreSQL test URL")
+    if parsed.drivername not in {"postgresql", "postgresql+psycopg2"}:
+        pytest.skip("Reporter attribution integration requires PostgreSQL")
+    if parsed.host not in {"localhost", "127.0.0.1", "::1"}:
+        pytest.skip("Reporter attribution integration is restricted to disposable local PostgreSQL")
     return value
