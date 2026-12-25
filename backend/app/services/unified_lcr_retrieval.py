@@ -147,7 +147,7 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
             "seed_count_examined": len(selected),
             "evidence_ids_considered": selected,
             "independent_corroboration_established": False,
-            "review_required": True,
+            "review_required": bool(scope_incomplete or duplicate_candidates),
             "evidence_nodes_examined": len(rows),
             "relationship_records_examined": len(relationships),
             "missing_seed_count": len(missing_seed_ids),
