@@ -1276,6 +1276,94 @@ def test_postgres_execution_receipt_is_persisted_and_concurrent_retries_are_idem
         engine.dispose()
 
 
+def test_postgres_dependency_review_supersession_is_same_consumer_and_single_use():
+    from sqlalchemy.exc import DBAPIError, IntegrityError
+
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url or not database_url.startswith(("postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://")):
+        pytest.skip("dependency supersession integrity requires PostgreSQL")
+    if database_url.startswith("postgresql+psycopg://"):
+        database_url = database_url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+    engine = create_engine(database_url, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id = "dependency-scope-person-" + suffix
+    caregiver_id = "dependency-scope-caregiver-" + suffix
+    correction_id = "dependency-scope-correction-" + suffix
+    pending_id = "dependency-scope-pending-" + suffix
+    try:
+        with Session() as db:
+            db.add(Person(id=person_id, name="Dependency scope test person"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id, name="Dependency scope reviewer",
+                relationship="family", person_id=person_id,
+            ))
+            db.flush()
+            db.add(Correction(
+                id=correction_id, person_id=person_id,
+                target_type="care_event", target_id="dependency-scope-event-" + suffix,
+                original_text="Original event detail.", corrected_text="Corrected event detail.",
+                reason="PostgreSQL supersession-scope regression.",
+                caregiver_id=caregiver_id,
+                idempotency_key="dependency-scope-" + suffix,
+                request_sha256=uuid.uuid4().hex + uuid.uuid4().hex,
+                processing_status="completed",
+            ))
+            db.flush()
+            db.add(CareDependencyReassessment(
+                id=pending_id, person_id=person_id, correction_id=correction_id,
+                changed_record_type="care_event", changed_record_id="dependency-scope-event-" + suffix,
+                dependent_type="appointment", dependent_id="appointment-a-" + suffix,
+                consumer_kind="appointment", dependency_path=[], prerequisite_revision_vector=[],
+                outcome_status="review_required", reason_code="prerequisite_corrected",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.commit()
+
+            with pytest.raises(DBAPIError, match="same person, correction, consumer"):
+                with db.begin_nested():
+                    db.add(CareDependencyReassessment(
+                        id="wrong-scope-review-" + suffix,
+                        person_id=person_id, correction_id=correction_id,
+                        changed_record_type="care_event", changed_record_id="dependency-scope-event-" + suffix,
+                        dependent_type="appointment", dependent_id="appointment-b-" + suffix,
+                        consumer_kind="appointment", dependency_path=[], prerequisite_revision_vector=[],
+                        outcome_status="reviewed_current", supersedes_id=pending_id,
+                        reason_code="caregiver_reviewed_current_output",
+                        created_by_caregiver_id=caregiver_id,
+                    ))
+                    db.flush()
+
+            reviewed_id = "valid-scope-review-" + suffix
+            db.add(CareDependencyReassessment(
+                id=reviewed_id, person_id=person_id, correction_id=correction_id,
+                changed_record_type="care_event", changed_record_id="dependency-scope-event-" + suffix,
+                dependent_type="appointment", dependent_id="appointment-a-" + suffix,
+                consumer_kind="appointment", dependency_path=[], prerequisite_revision_vector=[],
+                outcome_status="reviewed_current", supersedes_id=pending_id,
+                reason_code="caregiver_reviewed_current_output",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.commit()
+
+            with pytest.raises(IntegrityError):
+                with db.begin_nested():
+                    db.add(CareDependencyReassessment(
+                        id="duplicate-scope-review-" + suffix,
+                        person_id=person_id, correction_id=correction_id,
+                        changed_record_type="care_event", changed_record_id="dependency-scope-event-" + suffix,
+                        dependent_type="appointment", dependent_id="appointment-a-" + suffix,
+                        consumer_kind="appointment", dependency_path=[], prerequisite_revision_vector=[],
+                        outcome_status="reviewed_corrected", supersedes_id=pending_id,
+                        reason_code="caregiver_corrected_dependent_output",
+                        created_by_caregiver_id=caregiver_id,
+                    ))
+                    db.flush()
+    finally:
+        engine.dispose()
+
+
 def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_source():
     database_url = os.getenv("DATABASE_URL")
     database_name = urlparse(database_url).path.rsplit("/", 1)[-1].lower() if database_url else ""
