@@ -5523,7 +5523,6 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
             ))
             db.flush()
             now = datetime.now(UTC)
-            facts = db.get_bind().dialect
             fact_table = ConversationSession.metadata.tables["care_facts"]
             db.execute(fact_table.insert(), [
                 {
