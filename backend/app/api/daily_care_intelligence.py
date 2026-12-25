@@ -826,6 +826,19 @@ def _daily_care_lcr_context_summary(context: dict[str, Any] | None) -> dict[str,
         "failed_optional_sources": bounded_names(context.get("failed_optional_sources")),
         "sources": source_summary,
     }
+    lineage = context.get("evidence_lineage")
+    if isinstance(lineage, dict) and (
+        lineage.get("review_required") is True
+        or lineage.get("status") in {"partial", "unavailable"}
+    ):
+        summary["evidence_lineage"] = {
+            "status": bounded_label(lineage.get("status"), 40),
+            "review_required": lineage.get("review_required") is True,
+            "scope_truncated": lineage.get("scope_truncated") is True,
+            "duplicate_candidate_count": len(lineage.get("duplicate_candidates", []))
+            if isinstance(lineage.get("duplicate_candidates"), list) else 0,
+            "interpretation_limit": bounded_label(lineage.get("interpretation_limit"), 140),
+        }
     # A hard metadata ceiling guarantees room for at least one bounded evidence
     # record in the Daily Care prompt, even when upstream coverage diagnostics
     # contain unexpectedly long labels or many failed-source entries.
@@ -851,8 +864,12 @@ def _daily_care_lcr_context_summary(context: dict[str, Any] | None) -> dict[str,
             # remain available in the API's full retrieval-coverage metadata.
             if len(summary["missing_required_sources"]) > 1:
                 summary["missing_required_sources"].pop()
+            elif "evidence_lineage" in summary:
+                summary.pop("evidence_lineage")
             else:
                 break
+        elif "evidence_lineage" in summary:
+            summary.pop("evidence_lineage")
         else:
             break
     return summary
