@@ -78,6 +78,48 @@ def test_companion_prompt_discloses_sources_withheld_for_correction_review():
 
 
 
+
+def test_companion_prompt_receives_qualified_longitudinal_attribute_assessments():
+    context = {
+        "sources": {},
+        "historical_understanding": {
+            "longitudinal_attribute_assessments": [{
+                "subject_type": "person",
+                "attribute": "mobility_support",
+                "unit": "level",
+                "status": "partial_history",
+                "observed_state": "repeated_reported_difference",
+                "persistence_status": "not_established_due_to_incomplete_retrieval",
+                "recording_frequency": "not_comparable",
+                "first_event_day": "2026-01-01",
+                "last_event_day": "2026-01-20",
+                "distinct_event_days": 3,
+                "record_count": 3,
+                "supporting_record_ids": ["r1", "r2", "r3"],
+                "interpretation_limit": "Retrieval was incomplete; persistence is not established.",
+                "windows": [{
+                    "window_start": "2026-01-01",
+                    "window_end": "2026-01-20",
+                    "window_days": 20,
+                    "record_count": 3,
+                    "distinct_event_days": 3,
+                    "distinct_reporter_count": 2,
+                    "reported_values": ["independent", "needs_help"],
+                    "coverage_status": "observations_recorded",
+                }],
+            }],
+        },
+    }
+
+    prompt_context = format_lcr_context_for_prompt(context)
+
+    assert "longitudinal_attribute_assessments" in prompt_context
+    assert "repeated_reported_difference" in prompt_context
+    assert "not_established_due_to_incomplete_retrieval" in prompt_context
+    assert "Retrieval was incomplete" in prompt_context
+
+
+
 def test_companion_prompt_discloses_unavailable_dependency_review_ledger():
     context = {
         "sources": {
