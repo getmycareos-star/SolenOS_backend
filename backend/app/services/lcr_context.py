@@ -41,6 +41,7 @@ logger = logging.getLogger(__name__)
 _LCR_SOURCE_DEPENDENCY_TYPES = {
     "events": "care_event",
     "evidence": "evidence",
+    "evidence_source_relationships": "evidence_source_relationship",
     "document_extractions": "document_extraction",
     "evidence_observations": "evidence_observation",
     "evidence_reviews": "evidence_review_record",
@@ -181,6 +182,16 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
             "semantic_sufficiency", "assessed_by_caregiver_id", "assessed_at",
         ],
         "order": ["assessed_at"],
+    },
+    "evidence_source_relationships": {
+        "table": "evidence_source_relationships",
+        "required": False,
+        "fields": [
+            "id", "source_evidence_id", "related_evidence_id", "relationship_type",
+            "scope_type", "scope_id", "source_independence_status", "origin_group_key",
+            "rationale", "reviewed_by_caregiver_id", "created_at",
+        ],
+        "order": ["created_at"],
     },
     "evidence_observations": {
         "table": "evidence_observations",
