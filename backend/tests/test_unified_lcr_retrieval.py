@@ -51,7 +51,7 @@ from app.services.unified_lcr_retrieval import (
 
 
 def test_unified_retrieval_attaches_same_person_source_lineage(monkeypatch):
-    event = {"id": "event-1", "evidence_ids": ["evidence-derived"]}
+    event = {"id": "event-1", "evidence_ids": ["evidence-derived", "evidence-missing"]}
     evidence = {"id": "evidence-derived", "type": "document"}
     monkeypatch.setattr(
         "app.services.unified_lcr_retrieval.load_evidence_lineage_scope",
