@@ -1423,6 +1423,7 @@ def _build_longitudinal_attribute_assessments(
                 item["reporter_key"] for item in items if item["reporter_key"]
             }),
             "source_independence_status": source_independence_status,
+            "source_lineage_scope_truncated": source_lineage_scope_truncated,
             "source_lineage_links_examined": sum(
                 len(item.get("source_lineage") or []) for item in items
             ),
