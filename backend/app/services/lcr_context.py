@@ -2153,6 +2153,7 @@ def build_lcr_context(
             "facts": "care_fact",
         }
         dependency_type = dependency_type_by_source.get(source_name)
+        dependency_review_metadata: dict[str, Any] | None = None
         if dependency_type:
             reassessment_table = metadata.tables.get("care_dependency_reassessments")
             if reassessment_table is None and inspector.has_table("care_dependency_reassessments"):
@@ -2218,6 +2219,46 @@ def build_lcr_context(
                     ~reassessment_table.c.id.in_(global_reviewed_ids),
                 )
             )
+            try:
+                # Report derived records withheld by correction review instead of
+                # making a filtered-empty source look like no information exists.
+                with db.begin_nested():
+                    withheld_count = int(db.execute(
+                        select(func.count()).select_from(table).where(
+                            table.c.person_id == str(person_id),
+                            table.c.id.in_(pending_dependent_ids),
+                        )
+                    ).scalar_one() or 0)
+                    global_barrier_active = bool(db.execute(
+                        select(global_barrier_pending)
+                    ).scalar_one())
+                dependency_review_metadata = {
+                    "status": "review_required" if withheld_count or global_barrier_active else "clear",
+                    "withheld_record_count": withheld_count,
+                    "person_wide_barrier": global_barrier_active,
+                    "checked": True,
+                }
+            except SQLAlchemyError:
+                sources[source_name] = {
+                    "status": "unavailable_dependency_review",
+                    "table": table_name,
+                    "items": [],
+                    "returned_count": 0,
+                    "candidate_count": None,
+                    "candidate_scan_complete": False,
+                    "returned_history_complete": False,
+                    "has_more": False,
+                    "limit": limit,
+                    "dependency_review": {
+                        "status": "unavailable", "checked": False,
+                    },
+                    "interpretation_limit": (
+                        "Derived care information was withheld because the system could not establish "
+                        "whether a correction requires its review."
+                    ),
+                }
+                (missing_required if spec["required"] else missing_optional).append(source_name)
+                continue
             statement = statement.where(
                 ~table.c.id.in_(pending_dependent_ids),
                 ~global_barrier_pending,
@@ -3043,6 +3084,7 @@ def build_lcr_context(
             "returned_count": len(items),
             "candidate_count": candidate_count,
             "candidate_scan_complete": query_scan,
+            **({"dependency_review": dependency_review_metadata} if dependency_review_metadata is not None else {}),
             # A completed database scan may still return only a ranked page.
             "returned_history_complete": bool(query_scan and source_offset == 0 and not has_more),
             "has_more": has_more,
