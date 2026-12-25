@@ -1295,6 +1295,8 @@ def test_postgres_dependency_review_supersession_is_same_consumer_and_single_use
     database_url = os.getenv("DATABASE_URL")
     if not database_url or not database_url.startswith(("postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://")):
         pytest.skip("dependency supersession integrity requires PostgreSQL")
+    if urlparse(database_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
+        pytest.skip("dependency supersession integration writes only to disposable local PostgreSQL")
     if database_url.startswith("postgresql+psycopg://"):
         database_url = database_url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     engine = create_engine(database_url, pool_pre_ping=True)
