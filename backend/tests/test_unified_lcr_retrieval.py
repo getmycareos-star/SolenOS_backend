@@ -144,9 +144,9 @@ def test_unified_retrieval_marks_unrequested_lineage_as_not_truncated():
 
     _attach_lcr_source_lineage(object(), context, "person-1")
 
-    assert context["source_lineage"]["status"] == "not_requested"
-    assert context["source_lineage"]["scope_truncated"] is False
-    assert context["source_lineage"]["review_required"] is False
+    assert context["evidence_lineage"]["status"] == "not_requested"
+    assert context["evidence_lineage"]["scope_truncated"] is False
+    assert context["evidence_lineage"]["review_required"] is False
 
 
 def test_unified_retrieval_attaches_same_person_source_lineage(monkeypatch):
@@ -174,11 +174,11 @@ def test_unified_retrieval_attaches_same_person_source_lineage(monkeypatch):
 
     _attach_lcr_source_lineage(object(), context, "person-1")
 
-    assert context["source_lineage"]["status"] == "partial"
-    assert context["source_lineage"]["missing_seed_count"] == 1
+    assert context["evidence_lineage"]["status"] == "partial"
+    assert context["evidence_lineage"]["missing_seed_count"] == 1
     assert event["source_lineage"][0]["independence_status"] == "shared_origin"
     assert evidence["source_lineage"][0]["independence_status"] == "lineage_unavailable"
-    assert context["source_lineage"]["scope_truncated"] is True
+    assert context["evidence_lineage"]["scope_truncated"] is True
     prompt_context = format_lcr_context_for_prompt(context)
     assert '"status": "partial"' in prompt_context
     assert "missing links must not be interpreted as proof of independence" in prompt_context.lower()
@@ -209,9 +209,9 @@ def test_companion_lineage_prompt_marks_exact_content_matches_as_review_candidat
     _attach_lcr_source_lineage(object(), context, "person-1")
     prompt_context = format_lcr_context_for_prompt(context)
 
-    assert context["source_lineage"]["status"] == "assessed"
-    assert context["source_lineage"]["review_required"] is True
-    assert context["source_lineage"]["duplicate_candidates"][0]["review_required"] is True
+    assert context["evidence_lineage"]["status"] == "assessed"
+    assert context["evidence_lineage"]["review_required"] is True
+    assert context["evidence_lineage"]["duplicate_candidates"][0]["review_required"] is True
     assert "exact_content_duplicate_candidate" in prompt_context
     assert "independent_corroboration_established" in prompt_context
 
@@ -234,7 +234,7 @@ def test_unified_retrieval_does_not_label_missing_evidence_references_as_indepen
 
     _attach_lcr_source_lineage(object(), context, "person-1")
 
-    assert context["source_lineage"]["status"] == "unavailable"
+    assert context["evidence_lineage"]["status"] == "unavailable"
     assert event["source_lineage"][0]["independence_status"] == "lineage_unavailable"
 
 
