@@ -28,7 +28,10 @@ from app.models.plugins import PluginConnection
 from app.models.cuaf import CuafAuditEvent
 from app.models.time_location import Appointment
 from app.services.cuaf import CUAF_POLICY_VERSION, record_caregiver_authored_operation
-from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment
+from app.services.care_continuity_execution import (
+    has_unresolved_care_dependency_reassessment,
+    unresolved_care_dependency_ids,
+)
 from app.api.plugins import require_google_calendar_enabled
 from app.api.plugins import (
     GOOGLE_API, INTEGRATION, _connection, _dec, _enc, _identity, _require_calendar_grant, _rotate_ciphertext, _token,
@@ -575,15 +578,14 @@ def list_linkable_appointments(request: Request, db: Session = Depends(get_db)):
     rows = db.query(Appointment).filter(
         Appointment.person_id == person,
     ).order_by(Appointment.scheduled_at.desc().nullslast()).limit(100).all()
-    linkable_rows = []
-    withheld_count = 0
-    for row in rows:
-        if has_unresolved_care_dependency_reassessment(
-            db, person_id=person, dependent_type="appointment", dependent_id=str(row.id),
-        ):
-            withheld_count += 1
-            continue
-        linkable_rows.append(row)
+    withheld_ids = unresolved_care_dependency_ids(
+        db,
+        person_id=person,
+        dependent_type="appointment",
+        dependent_ids={str(row.id) for row in rows},
+    )
+    linkable_rows = [row for row in rows if str(row.id) not in withheld_ids]
+    withheld_count = len(withheld_ids)
     return {
         "appointments": [{
             "id": row.id,
