@@ -250,7 +250,7 @@ def _validate_assigned_caregiver(db: Session, person_id: str, caregiver_id: str 
     """Require an explicit assignment to an active full-record member."""
     if caregiver_id is None:
         return
-    grant = db.query(CaregiverAccessGrant.id).filter(
+    grant = db.query(CaregiverAccessGrant).filter(
         CaregiverAccessGrant.person_id == str(person_id),
         CaregiverAccessGrant.caregiver_id == str(caregiver_id),
         CaregiverAccessGrant.status == "active",
