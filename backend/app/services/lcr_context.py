@@ -43,8 +43,6 @@ _LCR_SOURCE_DEPENDENCY_TYPES = {
     "uncertainties": "care_uncertainty",
     "document_extractions": "document_extraction",
     "evidence_observations": "evidence_observation",
-    "evidence_reviews": "evidence_review_record",
-    "uncertainties": "care_uncertainty",
     "appointments": "appointment",
     "assertions": "care_assertion",
     "appointment_workspaces": "appointment_workspace_record",
