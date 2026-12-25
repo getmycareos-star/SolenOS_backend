@@ -100,6 +100,24 @@ def test_longitudinal_attribute_assessment_preserves_same_day_disagreement():
 
 
 
+
+def test_longitudinal_comparison_discloses_truncated_source_lineage_scope():
+    records = [
+        {"record_id": "a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01"},
+        {"record_id": "b", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "needs_help", "event_day": "2026-01-10"},
+    ]
+
+    result = _build_longitudinal_attribute_assessments(
+        records,
+        history_complete=True,
+        source_lineage_scope_truncated=True,
+    )
+
+    assert result[0]["source_independence_status"] == "lineage_scope_incomplete"
+    assert "lineage scan was incomplete" in result[0]["interpretation_limit"]
+
+
+
 def test_longitudinal_comparison_does_not_count_shared_source_copies_as_independent():
     records = [
         {"record_id": "copy-a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "needs_help", "event_day": "2026-01-01", "source_lineage": [{"evidence_id": "evidence-a", "independence_status": "shared_origin"}]},
