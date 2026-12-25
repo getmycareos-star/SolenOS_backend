@@ -373,6 +373,31 @@ def _dependency_consumer_kind(record_type: str) -> str:
     return "care_record"
 
 
+
+def _evidence_source_relationship_dependency_edges(source_relationship: Any) -> list[Any]:
+    """Declare that a reviewed lineage relationship depends on both evidence endpoints."""
+    relationship_id = str(getattr(source_relationship, "id", "") or "").strip()
+    if not relationship_id:
+        return []
+    edges = []
+    for endpoint_label, evidence_id in (
+        ("source", getattr(source_relationship, "source_evidence_id", None)),
+        ("related", getattr(source_relationship, "related_evidence_id", None)),
+    ):
+        evidence_id = str(evidence_id or "").strip()
+        if not evidence_id:
+            continue
+        edges.append(SimpleNamespace(
+            id=f"source-lineage-{endpoint_label}:{relationship_id}:{evidence_id}",
+            source_type="evidence_source_relationship",
+            source_id=relationship_id,
+            relationship_type="assesses",
+            target_type="evidence",
+            target_id=evidence_id,
+        ))
+    return edges
+
+
 def _load_correction_dependency_edges(
     db: Session,
     *,
@@ -863,18 +888,7 @@ def _load_correction_dependency_edges(
             ))
 
     for source_relationship in source_relationship_rows[:bounded_limit]:
-        relationship_id = str(source_relationship.id)
-        for endpoint_label, evidence_id in (
-            ("source", source_relationship.source_evidence_id),
-            ("related", source_relationship.related_evidence_id),
-        ):
-            if evidence_id:
-                edges.append(SimpleNamespace(
-                    id=f"source-lineage-{endpoint_label}:{relationship_id}:{evidence_id}",
-                    source_type="evidence_source_relationship", source_id=relationship_id,
-                    relationship_type="assesses",
-                    target_type="evidence", target_id=str(evidence_id),
-                ))
+        edges.extend(_evidence_source_relationship_dependency_edges(source_relationship))
 
     for review in evidence_review_rows[:bounded_limit]:
         if review.evidence_id:
