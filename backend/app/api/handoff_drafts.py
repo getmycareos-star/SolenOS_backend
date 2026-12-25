@@ -37,7 +37,12 @@ from app.models.care_continuity import EvidenceSourceRelationship, CareAssertion
 from app.services.qwen_gateway import get_ollama_config, qwen_chat, qwen_prompt_context_budget
 from app.services.caregiver_language_boundary import contains_internal_caregiver_language
 from app.services.response_length_policy import resolve_response_length_policy, count_response_words
-from app.services.care_continuity_execution import execute_care_continuity_reconciliation, record_care_dependency_reassessment_review, has_unresolved_care_dependency_reassessment
+from app.services.care_continuity_execution import (
+    execute_care_continuity_reconciliation,
+    record_care_dependency_reassessment_review,
+    has_unresolved_care_dependency_reassessment,
+    unresolved_care_dependency_ids,
+)
 from app.services.assertion_currentness import load_current_assertion_ids
 from app.services.lcr_context import build_lcr_context
 
@@ -1431,6 +1436,12 @@ def list_briefing_appointments(request: Request, db: Session = Depends(get_db)):
     rows = db.query(Appointment).filter(
         Appointment.person_id == person_id,
     ).order_by(Appointment.scheduled_at.asc().nullslast(), Appointment.id.asc()).limit(100).all()
+    review_required_ids = unresolved_care_dependency_ids(
+        db,
+        person_id=person_id,
+        dependent_type="appointment",
+        dependent_ids={str(row.id) for row in rows},
+    )
     return {
         "items": [{
             "id": str(row.id),
@@ -1440,12 +1451,12 @@ def list_briefing_appointments(request: Request, db: Session = Depends(get_db)):
             "healthcare_org": row.healthcare_org,
             "status": row.status,
             "dependency_review_status": (
-                "review_required" if has_unresolved_care_dependency_reassessment(
-                    db, person_id=person_id, dependent_type="appointment", dependent_id=str(row.id),
-                ) else "clear"
+                "review_required" if str(row.id) in review_required_ids else "clear"
             ),
         } for row in rows],
         "count": len(rows),
+        "dependency_review_required": bool(review_required_ids),
+        "withheld_appointment_count": len(review_required_ids),
     }
 
 
