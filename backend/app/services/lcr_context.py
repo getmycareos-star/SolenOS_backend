@@ -2147,6 +2147,7 @@ def build_lcr_context(
             "baselines": "baseline",
             "appointment_workspace_revisions": "appointment_workspace_revision",
             "change_analyses": "care_delta_run",
+            "document_extractions": "document_extraction",
             "contradictions": "contradiction",
             "uncertainty_assessments": "uncertainty_assessment",
             "information_gaps": "information_gap",
