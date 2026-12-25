@@ -493,3 +493,59 @@ def test_matching_extracted_text_or_non_document_upload_hash_does_not_merge_sour
     assert "document-b" not in lineage
     assert "caregiver-report" not in lineage
     assert independence == {}
+
+
+
+def test_lineage_scope_discovers_identical_uploaded_document_bytes_without_cross_person_leakage():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.core.database import Base
+    from app.models.care import Caregiver, Evidence, Person
+    from app.models.collaboration import EvidenceUpload
+    from app.services.evidence_lineage import load_evidence_lineage_scope, summarize_evidence_lineage
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    digest = "e" * 64
+    try:
+        with Session(engine) as db:
+            db.add_all([
+                Person(id="binary-person-a", name="Person A"),
+                Person(id="binary-person-b", name="Person B"),
+            ])
+            db.flush()
+            db.add_all([
+                Caregiver(id="binary-caregiver-a", name="Caregiver A", relationship="family", person_id="binary-person-a"),
+                Caregiver(id="binary-caregiver-b", name="Caregiver B", relationship="family", person_id="binary-person-b"),
+            ])
+            db.flush()
+            db.add_all([
+                Evidence(id="binary-seed", person_id="binary-person-a", type="document",
+                         source_text="Extraction version one", uploaded_by_caregiver_id="binary-caregiver-a"),
+                Evidence(id="binary-sibling", person_id="binary-person-a", type="document",
+                         source_text="Different extraction text", uploaded_by_caregiver_id="binary-caregiver-a"),
+                Evidence(id="binary-private", person_id="binary-person-b", type="document",
+                         source_text="Private document", uploaded_by_caregiver_id="binary-caregiver-b"),
+            ])
+            db.flush()
+            db.add_all([
+                EvidenceUpload(evidence_id="binary-seed", filename="discharge.pdf", mime_type="application/pdf",
+                               size_bytes=128, sha256=digest),
+                EvidenceUpload(evidence_id="binary-sibling", filename="copy.pdf", mime_type="application/pdf",
+                               size_bytes=128, sha256=digest),
+                EvidenceUpload(evidence_id="binary-private", filename="private.pdf", mime_type="application/pdf",
+                               size_bytes=128, sha256=digest),
+            ])
+            db.commit()
+
+            scope = load_evidence_lineage_scope(db, "binary-person-a", ["binary-seed"])
+            ids = {row.id for row in scope["evidence_rows"]}
+            assert {"binary-seed", "binary-sibling"} <= ids
+            assert "binary-private" not in ids
+            summary = summarize_evidence_lineage(
+                scope["evidence_rows"], scope["relationships"], ["binary-seed", "binary-sibling"],
+            )
+            assert len(summary["groups"]) == 1
+            assert summary["groups"][0]["source_independence_status"] == "shared_origin"
+    finally:
+        engine.dispose()
