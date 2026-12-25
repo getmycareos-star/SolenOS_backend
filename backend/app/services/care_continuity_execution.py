@@ -48,6 +48,8 @@ _DEPENDENCY_TARGET_TABLES = {
     "evidence_observation": "evidence_observations",
     "care_delta_run": "care_delta_runs",
     "document_extraction": "capture_analyses",
+    "evidence_freshness_assessment": "evidence_freshness_assessments",
+    "evidence_completeness_assessment": "evidence_completeness_assessments",
     "care_assertion": "care_assertions",
     "claim": "care_assertions",
     "appointment": "appointments",
