@@ -4457,6 +4457,20 @@ def build_lcr_context(
                 "to inspect document provenance."
             ),
         }
+    lineage_scope_status = str(
+        (result.get("evidence_lineage") or {}).get("status") or "unavailable"
+    )
+    for source in (result.get("sources") or {}).values():
+        if not isinstance(source, dict):
+            continue
+        source["lineage_scope_status"] = lineage_scope_status
+        source["lineage_scope_truncated"] = (
+            (result.get("evidence_lineage") or {}).get("scope_truncated") is True
+        )
+        for item in source.get("items") or []:
+            if isinstance(item, dict):
+                item["lineage_scope_status"] = lineage_scope_status
+
     from app.services.historical_understanding import build_historical_understanding
     result["historical_understanding"] = build_historical_understanding(result, query=query)
 
