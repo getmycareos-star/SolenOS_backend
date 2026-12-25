@@ -109,7 +109,7 @@ def _source_ids(item: dict[str, Any]) -> list[str]:
     return []
 
 
-def _source_family_ids(item: dict[str, Any]) -> list[str]:
+def _source_reference_keys(item: dict[str, Any]) -> list[str]:
     """Collapse reviewed shared-origin copies; never treat pending lineage as independent."""
     links = item.get("source_lineage")
     if not isinstance(links, list):
@@ -410,7 +410,7 @@ def evaluate_wellbeing_patterns(
     for (subject, domain), rows in by_subject_domain.items():
         distinct_records = {str(row[3]["id"]): row for row in rows}
         distinct_days = {row[2].date() for row in rows}
-        distinct_sources = {source for row in rows for source in _source_family_ids(row[3])}
+        distinct_sources = {source for row in rows for source in _source_reference_keys(row[3])}
         if len(distinct_records) >= 2 and len(distinct_days) >= 2 and len(distinct_sources) >= 2:
             ordered = sorted(distinct_records.values(), key=lambda row: row[2])
             refs = [_record_reference(row[3], domain) for row in ordered]
@@ -511,7 +511,7 @@ def evaluate_wellbeing_patterns(
         evidence_ids = {source for row in cluster_rows for source in row[4]}
         source_families = {
             family_id for row in cluster_rows
-            for family_id in _source_family_ids(row[3])
+            for family_id in _source_reference_keys(row[3])
         }
         distinct = {str(row[3]["id"]): row for row in cluster_rows}
         if len(domains) < 2 or len(distinct) < 3 or len(days) < 2 or len(source_families) < 2:
@@ -563,7 +563,7 @@ def evaluate_wellbeing_patterns(
             if len(day_rows) == 1
         ]
         source_families = {
-            family_id for item in ordered for family_id in _source_family_ids(item[1])
+            family_id for item in ordered for family_id in _source_reference_keys(item[1])
         }
         if len(ordered) < 2 or len(source_families) < 2:
             continue
