@@ -1572,6 +1572,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                 "interpretation_limit": str(row.get("interpretation_limit") or "")[:1000] or None,
                 "content": body,
                 "evidence_ids": row.get("evidence_ids") if isinstance(row.get("evidence_ids"), list) else ([str(row.get("evidence_id"))] if row.get("evidence_id") else []),
+            "source_lineage": row.get("source_lineage") if isinstance(row.get("source_lineage"), list) else [],
             }
             evidence.append(record)
             structured_value = (
@@ -1604,6 +1605,7 @@ def build_historical_understanding(context: dict[str, Any], query: str | None = 
                     "reporter_key": record.get("reported_by") or record.get("reported_by_label"),
                     "epistemic_status": record.get("epistemic_status"),
                     "information_status": record.get("information_status"),
+                    "source_lineage": record.get("source_lineage", []),
                 })
             if name in {"events", "evidence_observations", "caregiver_observations"}:
                 if name != "events" and "preference" in (
