@@ -73,6 +73,7 @@ def test_calendar_event_link_rejects_appointment_awaiting_correction_review(monk
         "has_unresolved_care_dependency_reassessment",
         lambda session, **kwargs: True,
     )
+    monkeypatch.setattr(calendar_intelligence, "_require_calendar_grant", lambda *args: None)
 
     with pytest.raises(HTTPException) as exc:
         calendar_intelligence.link_event_to_appointment(
