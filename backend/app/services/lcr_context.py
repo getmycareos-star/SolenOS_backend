@@ -4976,11 +4976,32 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                     {
                         "source_type": name,
                         "status": source.get("status"),
-                        "interpretation_limit": str(source.get("interpretation_limit") or "")[:180],
+                        "interpretation_limit": str(
+                            source.get("interpretation_limit")
+                            or (
+                                "Related information is withheld pending correction review; an empty result does not mean no information exists."
+                                if isinstance(source.get("dependency_review"), dict)
+                                and source["dependency_review"].get("status") in {"review_required", "unavailable"}
+                                else ""
+                            )
+                        )[:180],
+                        **({
+                            "dependency_review": {
+                                "status": source["dependency_review"].get("status"),
+                                "withheld_record_count": source["dependency_review"].get("withheld_record_count"),
+                                "person_wide_barrier": source["dependency_review"].get("person_wide_barrier") is True,
+                                "checked": source["dependency_review"].get("checked") is True,
+                            }
+                        } if isinstance(source.get("dependency_review"), dict) else {}),
                     }
                     for name, source in context.get("sources", {}).items()
-                    if source.get("status") in {"failed", "partial", "unsearchable"}
-                    and source.get("interpretation_limit")
+                    if (
+                        source.get("status") in {"failed", "partial", "unsearchable"}
+                        and source.get("interpretation_limit")
+                    ) or (
+                        isinstance(source.get("dependency_review"), dict)
+                        and source["dependency_review"].get("status") in {"review_required", "unavailable"}
+                    )
                 ],
                 # An unsearchable source is a hard limit on what the Companion
                 # can conclude. Put these caveats ahead of partial-source
