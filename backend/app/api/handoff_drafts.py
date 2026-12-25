@@ -1117,6 +1117,34 @@ def _draft_source_freshness(db: Session, draft: HandoffDraft) -> dict:
     stale = []
     unknown = []
     try:
+        # Source fingerprints alone do not capture a correction review that has
+        # already invalidated a generated handoff. Treat the durable dependency
+        # ledger as part of freshness, including the exact saved revision.
+        dependency_review_required = has_unresolved_care_dependency_reassessment(
+            db,
+            person_id=draft.person_id,
+            dependent_type="handoff_draft",
+            dependent_id=draft.id,
+        )
+        current_revision = db.query(HandoffDraftRevision).filter(
+            HandoffDraftRevision.person_id == draft.person_id,
+            HandoffDraftRevision.draft_id == draft.id,
+            HandoffDraftRevision.revision_number == draft.revision_number,
+        ).first()
+        if current_revision is not None:
+            dependency_review_required = dependency_review_required or has_unresolved_care_dependency_reassessment(
+                db,
+                person_id=draft.person_id,
+                dependent_type="handoff_draft_revision",
+                dependent_id=current_revision.id,
+            )
+        if dependency_review_required:
+            return {
+                "status": "stale",
+                "reason": "correction_dependent_review_required",
+                "stale_source_count": 1,
+                "unknown_source_count": 0,
+            }
         bind = db.get_bind()
         inspector = inspect(bind)
         metadata = MetaData()
