@@ -1335,14 +1335,21 @@ def _build_longitudinal_attribute_assessments(
 
         total_days = (last_day - first_day).days + 1
         window_count = max(1, (total_days + window_days - 1) // window_days)
+        window_items_by_index: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        for item in items:
+            index = (item["event_day"] - first_day).days // window_days
+            window_items_by_index[index].append(item)
+        selected_window_indexes = (
+            list(range(window_count))
+            if window_count <= 12
+            else list(range(6)) + list(range(window_count - 6, window_count))
+        )
         windows = []
-        for index in range(window_count):
+        for index in selected_window_indexes:
             start = first_day + timedelta(days=index * window_days)
             end = min(last_day, start + timedelta(days=window_days - 1))
-            window_items = [
-                item for item in items if start <= item["event_day"] <= end
-            ]
-            observed_days = sorted({item["event_day"] for item in window_items})
+            window_items = window_items_by_index.get(index, [])
+            observed_days = {item["event_day"] for item in window_items}
             windows.append({
                 "window_start": start.isoformat(),
                 "window_end": end.isoformat(),
@@ -1360,10 +1367,12 @@ def _build_longitudinal_attribute_assessments(
                 ),
             })
 
-        full_windows = [window for window in windows if window["window_days"] == window_days]
-        if len(full_windows) >= 2:
-            first_count = full_windows[0]["record_count"]
-            last_count = full_windows[-1]["record_count"]
+        last_full_window_index = (
+            window_count - 1 if total_days % window_days == 0 else window_count - 2
+        )
+        if last_full_window_index >= 1:
+            first_count = len(window_items_by_index.get(0, []))
+            last_count = len(window_items_by_index.get(last_full_window_index, []))
             if last_count > first_count:
                 recording_frequency = "increased"
             elif last_count < first_count:
