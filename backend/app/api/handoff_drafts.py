@@ -129,6 +129,29 @@ def _shared_only_source_query(query: Any, table: Table) -> Any:
     return query
 
 
+HANDOFF_DEPENDENCY_TYPES_BY_TABLE = {
+    "care_facts": "care_fact",
+    "care_events": "care_event",
+    "care_assertions": "care_assertion",
+    "appointments": "appointment",
+    "open_loop_records": "open_loop_record",
+    "open_loop_intelligence": "open_loop_intelligence",
+    "decision_outcomes": "decision_outcome",
+    "care_action_outcomes": "care_action_outcome",
+    "contradictions": "contradiction",
+    "uncertainty_assessments": "uncertainty_assessment",
+    "care_decisions": "care_decision",
+    "open_questions": "open_question",
+    "information_gaps": "information_gap",
+    "care_timeline_entries": "care_timeline_entry",
+    "caregiver_handoffs": "caregiver_handoff",
+    "evidence_freshness_assessments": "evidence_freshness_assessment",
+    "evidence_review_records": "evidence_review_record",
+    "evidence_claim_assessments": "evidence_claim_assessment",
+    "evidence_completeness_assessments": "evidence_completeness_assessment",
+}
+
+
 SOURCES = {
     "care_facts": {
         "label": "Living Care Record facts",
@@ -3359,6 +3382,13 @@ def prepare_handoff_draft(
         ).first()
         if selected_appointment is None:
             raise HTTPException(status_code=404, detail="The selected appointment was not found in this Care Record")
+        if has_unresolved_care_dependency_reassessment(
+            db, person_id=person_id, dependent_type="appointment", dependent_id=str(selected_appointment.id),
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="This appointment is temporarily unavailable while corrected care information is reviewed.",
+            )
     elif payload.appointment_id:
         raise HTTPException(status_code=422, detail="An appointment can only be selected for an appointment briefing")
     bind = db.get_bind()
