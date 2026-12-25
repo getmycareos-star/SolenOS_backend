@@ -1304,16 +1304,27 @@ def test_postgres_dependency_review_supersession_is_same_consumer_and_single_use
     suffix = uuid.uuid4().hex
     person_id = "dependency-scope-person-" + suffix
     caregiver_id = "dependency-scope-caregiver-" + suffix
+    other_person_id = "dependency-scope-other-person-" + suffix
+    other_caregiver_id = "dependency-scope-other-caregiver-" + suffix
     correction_id = "dependency-scope-correction-" + suffix
     pending_id = "dependency-scope-pending-" + suffix
     try:
         with Session() as db:
-            db.add(Person(id=person_id, name="Dependency scope test person"))
+            db.add_all([
+                Person(id=person_id, name="Dependency scope test person"),
+                Person(id=other_person_id, name="Other dependency scope person"),
+            ])
             db.flush()
-            db.add(Caregiver(
-                id=caregiver_id, name="Dependency scope reviewer",
-                relationship="family", person_id=person_id,
-            ))
+            db.add_all([
+                Caregiver(
+                    id=caregiver_id, name="Dependency scope reviewer",
+                    relationship="family", person_id=person_id,
+                ),
+                Caregiver(
+                    id=other_caregiver_id, name="Other dependency scope reviewer",
+                    relationship="family", person_id=other_person_id,
+                ),
+            ])
             db.flush()
             db.add(Correction(
                 id=correction_id, person_id=person_id,
@@ -1335,6 +1346,24 @@ def test_postgres_dependency_review_supersession_is_same_consumer_and_single_use
                 created_by_caregiver_id=caregiver_id,
             ))
             db.commit()
+
+            with pytest.raises(DBAPIError, match="correction must belong to the same person"):
+                with db.begin_nested():
+                    db.add(CareDependencyReassessment(
+                        id="cross-person-dependency-" + suffix,
+                        person_id=other_person_id,
+                        correction_id=correction_id,
+                        changed_record_type="care_event",
+                        changed_record_id="dependency-scope-event-" + suffix,
+                        dependent_type="appointment",
+                        dependent_id="appointment-cross-person-" + suffix,
+                        consumer_kind="appointment",
+                        dependency_path=[], prerequisite_revision_vector=[],
+                        outcome_status="review_required",
+                        reason_code="prerequisite_corrected",
+                        created_by_caregiver_id=other_caregiver_id,
+                    ))
+                    db.flush()
 
             with pytest.raises(DBAPIError, match="same person, correction, consumer"):
                 with db.begin_nested():
