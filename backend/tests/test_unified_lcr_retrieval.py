@@ -5508,6 +5508,8 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
     action_outcome_id = "action-outcome-pending-" + uuid.uuid4().hex
     decision_id = "decision-pending-" + uuid.uuid4().hex
     decision_outcome_id = "decision-outcome-pending-" + uuid.uuid4().hex
+    event_id = "event-pending-" + uuid.uuid4().hex
+    evidence_id = "evidence-pending-" + uuid.uuid4().hex
     try:
         connection.exec_driver_sql("""
             CREATE TABLE care_dependency_reassessments (
@@ -5592,7 +5594,9 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                     (:assertion_pending_id, :person_id, 'care_assertion', :assertion_id, 'review_required', NULL),
                     (:appointment_pending_id, :person_id, 'appointment', :appointment_id, 'review_required', NULL),
                     (:action_outcome_pending_id, :person_id, 'care_action_outcome', :action_outcome_id, 'review_required', NULL),
-                    (:decision_outcome_pending_id, :person_id, 'decision_outcome', :decision_outcome_id, 'review_required', NULL)
+                    (:decision_outcome_pending_id, :person_id, 'decision_outcome', :decision_outcome_id, 'review_required', NULL),
+                    (:event_pending_id, :person_id, 'care_event', :event_id, 'review_required', NULL),
+                    (:evidence_pending_id, :person_id, 'evidence', :evidence_id, 'review_required', NULL)
             """), {
                 "pending_id": "pending-" + uuid.uuid4().hex,
                 "review_required_id": "review-required-" + uuid.uuid4().hex,
@@ -5608,6 +5612,20 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
                 "action_outcome_id": action_outcome_id,
                 "decision_outcome_pending_id": "pending-" + uuid.uuid4().hex,
                 "decision_outcome_id": decision_outcome_id,
+                "event_pending_id": "pending-" + uuid.uuid4().hex,
+                "evidence_pending_id": "pending-" + uuid.uuid4().hex,
+                "event_id": event_id,
+                "evidence_id": evidence_id,
+            })
+            db.add(CareEvent(
+                id=event_id, person_id=person_id, event_type="fall_report",
+                status="recorded", occurred_at=now, title="Synthetic reported fall",
+                description="Synthetic event withheld during correction review.",
+                created_by_caregiver_id=caregiver_id,
+            ))
+            db.execute(ConversationSession.metadata.tables["evidence"].insert(), {
+                "id": evidence_id, "person_id": person_id,
+                "evidence_status": "active", "epistemic_status": "reported",
             })
             db.flush()
             context = build_lcr_context(db, person_id, limit_per_source=20)
@@ -5636,5 +5654,11 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
             }
             assert decision_outcome_id not in decision_outcome_ids
             assert context["sources"]["decision_outcomes"]["dependency_review"]["status"] == "review_required"
+            event_ids = {str(item["id"]) for item in context["sources"]["events"]["items"]}
+            evidence_ids = {str(item["id"]) for item in context["sources"]["evidence"]["items"]}
+            assert event_id not in event_ids
+            assert evidence_id not in evidence_ids
+            assert context["sources"]["events"]["dependency_review"]["status"] == "review_required"
+            assert context["sources"]["evidence"]["dependency_review"]["status"] == "review_required"
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
