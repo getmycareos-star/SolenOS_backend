@@ -307,8 +307,9 @@ def load_evidence_lineage_scope(
 
     Uses reflected columns so legacy/partial schemas remain explicitly usable.
     The visible LCR rows are not the lineage boundary: an older unselected
-    ancestor may establish that two visible records share an origin. Only
-    explicit parent/source references and persisted relationship edges count.
+    ancestor may establish that two visible records share an origin. Explicit
+    parent/source references, persisted relationships, and exact uploaded
+    document bytes can establish shared lineage; extracted-text similarity cannot.
     """
     from types import SimpleNamespace
     from sqlalchemy import MetaData, Table, func, or_, select
@@ -606,7 +607,7 @@ def summarize_evidence_lineage(
                 "shared_origin" if any(independence_by_id.get(eid) == "shared_origin" for eid in ids)
                 else "independence_not_assessed"
             ),
-            "basis": "explicit_persisted_provenance",
+            "basis": "persisted_provenance_or_identical_uploaded_document",
             "interpretation_limit": "A source-lineage relationship does not establish that a claim is true.",
         })
     # Report explicit independent-source reviews separately. They are not
