@@ -48,6 +48,50 @@ def test_longitudinal_attribute_assessment_withholds_persistence_when_history_is
 
 
 
+
+def test_historical_understanding_projects_structured_longitudinal_comparisons():
+    rows = []
+    for record_id, day, value in (
+        ("mobility-1", "2026-01-01", "independent"),
+        ("mobility-2", "2026-01-12", "needs_help"),
+        ("mobility-3", "2026-01-20", "needs_help"),
+    ):
+        rows.append({
+            "id": record_id,
+            "person_id": "person-1",
+            "subject_type": "person",
+            "subject_id": "person-1",
+            "attribute": "mobility_support",
+            "value_text": value,
+            "normalized_value": value,
+            "units": "level",
+            "observation_kind": "direct_observation",
+            "epistemic_status": "reported",
+            "occurred_at": day + "T09:00:00+00:00",
+            "occurred_at_precision": "exact",
+            "occurred_at_timezone": "UTC",
+            "recorded_at": day + "T10:00:00+00:00",
+            "observer_caregiver_id": "caregiver-1",
+            "source_passage": "Caregiver recorded mobility support.",
+        })
+    context = {
+        "retrieval_scan_complete": True,
+        "retrieval_projection_complete": True,
+        "history_coverage": "complete",
+        "retrieval_contract": {"person_scope": "person-1"},
+        "sources": {"evidence_observations": {"status": "available", "items": rows}},
+    }
+
+    result = build_historical_understanding(context)
+
+    assessment = result["longitudinal_attribute_assessments"][0]
+    assert assessment["attribute"] == "mobility_support"
+    assert assessment["observed_state"] == "repeated_reported_difference"
+    assert assessment["persistence_status"] == "new_value_repeated_across_distinct_days"
+    assert assessment["status"] == "assessed"
+
+
+
 def test_delayed_entry_preserves_event_and_recording_times():
     ctx = {"retrieval_scan_complete": True, "retrieval_projection_complete": True, "history_coverage": "complete", "sources": {"events": {"status": "available", "items": [{"id": "late", "status": "recorded", "title": "Refused breakfast", "occurred_at": "2026-12-01T08:00:00+00:00", "occurred_at_precision": "exact", "occurred_at_timezone": "Africa/Lagos", "time_provenance": "caregiver_reported_event_time", "recorded_at": "2026-12-04T10:00:00+00:00", "created_by_caregiver_id": "caregiver-a"}]}}}
     result = build_historical_understanding(ctx)
