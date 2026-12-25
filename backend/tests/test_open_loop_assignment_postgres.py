@@ -3,8 +3,10 @@
 This suite intentionally refuses SQLite: assignment eligibility is a persisted
 membership/authorization invariant and must be exercised on PostgreSQL.
 """
+import hashlib
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.database import get_db
 from app.main import app
+from app.models.anonymous_session import AnonymousSession
 from app.models.care import Caregiver
 from app.models.caregiver_access import CaregiverAccessGrant
 
@@ -73,8 +76,15 @@ def test_open_loop_assignment_is_explicit_and_membership_scoped_postgres():
                     role="family",
                     access_scope="full_record",
                     status="active",
-                    permissions=["view_lcr", "manage_responsibilities"],
+                    permissions=["view_lcr"],
                     granted_by_caregiver_id=creator_id,
+                ))
+                second_token = f"assignment-viewer-{uuid.uuid4().hex}"
+                db.add(AnonymousSession(
+                    person_id=person_id,
+                    caregiver_id=assignee_id,
+                    token_hash=hashlib.sha256(second_token.encode("utf-8")).hexdigest(),
+                    expires_at=datetime.now(timezone.utc) + timedelta(days=1),
                 ))
                 db.commit()
 
@@ -99,6 +109,25 @@ def test_open_loop_assignment_is_explicit_and_membership_scoped_postgres():
             )
             assert assigned.status_code == 201, assigned.text
             assert assigned.json()["assigned_caregiver_id"] == assignee_id
+
+            # Assignment does not hide the shared care record from another
+            # authorised caregiver. Read permission is distinct from mutation
+            # permission, so this member can inspect but cannot edit the loop.
+            viewer_headers = {"Authorization": f"Bearer {second_token}"}
+            shared_list = client.get("/api/v1/open-loops", headers=viewer_headers)
+            assert shared_list.status_code == 200, shared_list.text
+            visible_ids = {item["id"] for item in shared_list.json()["items"]}
+            assert {unassigned.json()["id"], assigned.json()["id"]}.issubset(visible_ids)
+            shared_detail = client.get(
+                f"/api/v1/open-loops/{assigned.json()['id']}", headers=viewer_headers
+            )
+            assert shared_detail.status_code == 200, shared_detail.text
+            denied_mutation = client.patch(
+                f"/api/v1/open-loops/{assigned.json()['id']}",
+                headers=viewer_headers,
+                json={"description": "A view-only member must not edit this."},
+            )
+            assert denied_mutation.status_code == 403, denied_mutation.text
 
             # The creator can explicitly remove an assignment; omission on a
             # later patch does not silently clear it.
