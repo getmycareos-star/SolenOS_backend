@@ -34,7 +34,7 @@ from app.services.care_attention_intelligence import build_care_attention_assess
 from app.services.care_continuity import create_assertion, get_freshness, _open_question_state, _record_open_question_revision
 from app.services.medication_continuity_intelligence import assess_medication_continuity, normalize_medication_assertion_value
 from app.services.medication_appointment_context import project_appointment_medication_context
-from app.models.care import Evidence, Caregiver, CareEvent
+from app.models.care import Evidence, Caregiver, CareEvent, Correction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.time_location import Appointment
 from app.models.collaboration import EvidenceUpload
@@ -54,7 +54,7 @@ from app.services.claim_dependency_snapshot import build_claim_dependency_snapsh
 from app.services.care_record_dependency_impact import build_typed_record_dependency_impact, DEPENDENCY_RELATIONSHIP_TYPES
 from app.services.individual_care_understanding import reviewed_baseline_observation_ids, classify_baseline_candidate
 from pydantic import ValidationError
-from app.models.care_continuity import CareRecordRelationship, EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceClaimDependency, CareAssertion, CareStateRevision, TRACKED_TABLES, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment, EvidenceObservation
+from app.models.care_continuity import CareRecordRelationship, EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceClaimDependency, CareAssertion, CareStateRevision, CareDependencyReassessment, TRACKED_TABLES, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment, EvidenceObservation
 from app.schemas.care_continuity import EvidenceClaimAssessmentCreate, EvidenceClaimAssessmentResponse
 
 logger = logging.getLogger(__name__)
@@ -7745,6 +7745,153 @@ def reconstruct_recorded_state_as_of(
             "assessed_at": row.assessed_at.isoformat() if row.assessed_at else None,
             })
         completeness_history_status = "available" if completeness_history else "empty"
+
+    correction_history = []
+    dependency_reassessment_history = []
+    correction_history_status = "unavailable_schema"
+    dependency_reassessment_history_status = "unavailable_schema"
+    try:
+        correction_columns = {
+            column["name"] for column in schema_inspector.get_columns(Correction.__tablename__)
+        } if schema_inspector.has_table(Correction.__tablename__) else set()
+    except Exception:
+        correction_columns = set()
+    correction_required = {
+        "id", "person_id", "target_type", "target_id", "original_text",
+        "corrected_text", "reason", "caregiver_id", "created_at",
+    }
+    if correction_required.issubset(correction_columns):
+        correction_rows = (
+            db.query(Correction)
+            .filter(
+                Correction.person_id == person_id,
+                Correction.created_at <= as_of,
+            )
+            .order_by(Correction.created_at.asc(), Correction.id.asc())
+            .limit(limit + 1)
+            .all()
+        )
+        append_only_history_truncated = append_only_history_truncated or len(correction_rows) > limit
+        correction_rows = correction_rows[:limit]
+        correction_actor_ids = {
+            str(row.caregiver_id) for row in correction_rows if row.caregiver_id
+        }
+        authorized_correction_actor_ids = set()
+        if correction_actor_ids:
+            authorized_correction_actor_ids = {
+                str(value) for (value,) in db.query(Caregiver.id).filter(
+                    Caregiver.person_id == person_id,
+                    Caregiver.id.in_(correction_actor_ids),
+                ).all()
+            }
+        correction_history_status = "available" if correction_rows else "empty"
+        correction_history = [{
+            "correction_id": str(row.id),
+            "target_type": row.target_type,
+            "target_id": row.target_id,
+            "original_text": row.original_text,
+            "corrected_text": row.corrected_text,
+            "reason": row.reason,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "recorded_by_caregiver_id": (
+                str(row.caregiver_id)
+                if row.caregiver_id and str(row.caregiver_id) in authorized_correction_actor_ids else None
+            ),
+            "recorder_scope_validation": (
+                "same_person_verified"
+                if row.caregiver_id and str(row.caregiver_id) in authorized_correction_actor_ids
+                else "recorder_not_verified"
+            ),
+            "interpretation_limit": (
+                "This is the immutable correction request as recorded. It does not by itself prove that downstream reassessment completed."
+            ),
+        } for row in correction_rows]
+
+    try:
+        dependency_columns = {
+            column["name"] for column in schema_inspector.get_columns(CareDependencyReassessment.__tablename__)
+        } if schema_inspector.has_table(CareDependencyReassessment.__tablename__) else set()
+    except Exception:
+        dependency_columns = set()
+    dependency_required = {
+        "id", "person_id", "correction_id", "changed_record_type", "changed_record_id",
+        "dependent_type", "dependent_id", "consumer_kind", "outcome_status",
+        "supersedes_id", "reason_code", "review_rationale", "created_by_caregiver_id", "created_at",
+    }
+    if dependency_required.issubset(dependency_columns) and correction_required.issubset(correction_columns):
+        dependency_rows = (
+            db.query(CareDependencyReassessment)
+            .join(Correction, Correction.id == CareDependencyReassessment.correction_id)
+            .filter(
+                CareDependencyReassessment.person_id == person_id,
+                Correction.person_id == person_id,
+                CareDependencyReassessment.created_at <= as_of,
+                Correction.created_at <= as_of,
+            )
+            .order_by(
+                CareDependencyReassessment.created_at.asc(),
+                CareDependencyReassessment.id.asc(),
+            )
+            .limit(limit + 1)
+            .all()
+        )
+        append_only_history_truncated = append_only_history_truncated or len(dependency_rows) > limit
+        dependency_rows = dependency_rows[:limit]
+        dependency_by_id = {str(row.id): row for row in dependency_rows}
+        dependency_actor_ids = {
+            str(row.created_by_caregiver_id)
+            for row in dependency_rows if row.created_by_caregiver_id
+        }
+        authorized_dependency_actor_ids = set()
+        if dependency_actor_ids:
+            authorized_dependency_actor_ids = {
+                str(value) for (value,) in db.query(Caregiver.id).filter(
+                    Caregiver.person_id == person_id,
+                    Caregiver.id.in_(dependency_actor_ids),
+                ).all()
+            }
+        dependency_reassessment_history_status = "available" if dependency_rows else "empty"
+        for row in dependency_rows:
+            prior = dependency_by_id.get(str(row.supersedes_id)) if row.supersedes_id else None
+            supersession_valid = bool(
+                prior is not None
+                and str(prior.person_id) == person_id
+                and str(prior.correction_id) == str(row.correction_id)
+                and str(prior.dependent_type) == str(row.dependent_type)
+                and str(prior.dependent_id) == str(row.dependent_id)
+                and str(prior.changed_record_type) == str(row.changed_record_type)
+                and str(prior.changed_record_id) == str(row.changed_record_id)
+                and str(prior.consumer_kind) == str(row.consumer_kind)
+                and str(prior.outcome_status) == "review_required"
+            )
+            dependency_reassessment_history.append({
+                "reassessment_id": str(row.id),
+                "correction_id": str(row.correction_id),
+                "changed_record_type": row.changed_record_type,
+                "changed_record_id": row.changed_record_id,
+                "dependent_type": row.dependent_type,
+                "dependent_id": row.dependent_id,
+                "consumer_kind": row.consumer_kind,
+                "outcome_status": row.outcome_status,
+                "supersedes_id": str(row.supersedes_id) if supersession_valid else None,
+                "supersession_scope_validation": (
+                    "same_consumer_verified" if supersession_valid
+                    else "not_applicable" if not row.supersedes_id
+                    else "supersession_scope_not_verified"
+                ),
+                "reason_code": row.reason_code,
+                "review_rationale": row.review_rationale,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "recorded_by_caregiver_id": (
+                    str(row.created_by_caregiver_id)
+                    if row.created_by_caregiver_id and str(row.created_by_caregiver_id) in authorized_dependency_actor_ids else None
+                ),
+                "recorder_scope_validation": (
+                    "same_person_verified"
+                    if row.created_by_caregiver_id and str(row.created_by_caregiver_id) in authorized_dependency_actor_ids
+                    else "recorder_not_verified"
+                ),
+            })
 
     return {
         "person_id": person_id,
