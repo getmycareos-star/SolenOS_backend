@@ -2916,7 +2916,7 @@ def test_handoff_source_allowlist_has_complete_typed_dependency_mappings():
         "caregiver_responsibilities", "caregiver_handoffs", "caregiver_contexts",
         "caregiver_activities", "caregiver_observations", "caregiver_perspectives",
         "care_network_relationships", "responsibility_gaps", "perspective_conflicts",
-        "duplicate_actions", "appointments", "actions",
+        "duplicate_actions", "appointments", "actions", "baselines",
         "evidence_freshness_assessments", "evidence_review_records",
         "evidence_claim_assessments", "evidence_completeness_policies",
         "evidence_completeness_assessments", "evidence_freshness_policies",
