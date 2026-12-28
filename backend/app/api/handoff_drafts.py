@@ -2735,6 +2735,34 @@ def _handoff_source_attribution(item: dict) -> dict | None:
     }
 
 
+def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
+    """Legacy compatibility adapter backed only by deterministic source assembly."""
+    now = datetime.now(timezone.utc)
+    normalized = []
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        item = dict(record)
+        if not item.get("source_attribution"):
+            item["source_attribution"] = _handoff_source_attribution(item)
+        normalized.append(item)
+    result = build_deterministic_handoff(
+        records=normalized,
+        audience="family",
+        purpose="family_transition",
+        window_days=30,
+        window_mode="rolling",
+        window_start=now - timedelta(days=30),
+        window_end=now,
+        source_statuses={},
+        retrieval_complete=False,
+        partial_sources=[reason] if reason else [],
+    )
+    result["status"] = "source_only_fallback"
+    result["fallback_reason"] = reason
+    return result
+
+
 @router.post("/prepare")
 def prepare_handoff_draft(
     payload: DraftRequest,
