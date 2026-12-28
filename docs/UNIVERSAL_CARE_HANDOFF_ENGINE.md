@@ -24,3 +24,12 @@ Server-side identity and person-scoped source queries precede generation. Prepar
 
 ## Verification still required
 Run exact-main unit and integration suites, PostgreSQL migration validation, handoff lifecycle PostgreSQL integration and messy-care benchmark on the final SHA. Validate fixed-window boundaries, rolling windows, late-arriving evidence, 365-day caps/pagination, source freshness, authorization, concurrent idempotency and restart readback. Code commit is not runtime proof.
+
+
+## Temporal grouping and prior-snapshot comparison
+
+The canonical generation payload now includes event-time timeline buckets. Windows up to 30 days group by event date, 31–90 days by ISO week, and windows above 90 days by calendar month. Records without a parseable event timestamp remain in an explicit unknown-event-time bucket; recorded_at is never substituted for event_at. Every bucket lists source references, source tables and record count, while the flat source-linked items remain intact.
+
+When a prior draft exists for the same person, caregiver, audience and purpose, the engine compares source references and source fingerprints. It reports added, changed, unchanged and not-returned-in-current-selection references. “Not returned” is not deletion, resolution or evidence that an event did not occur. The comparison is not a clinical trend, rate or outcome assessment. Prior snapshots are read only within the caller's authorized person/caregiver scope.
+
+The interface displays the time buckets and prior-snapshot counts for both audiences. It does not treat acknowledgement or comparison as resolution of any care matter.
