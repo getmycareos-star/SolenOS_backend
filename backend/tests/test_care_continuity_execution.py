@@ -1779,15 +1779,22 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 db, person_id=person_id, correction=correction, impact=impact,
                 caregiver_id=caregiver_id, request_id="baseline-impact-correction-test",
             )
-            db.flush()
+            db.commit()
             assert invalidation["status"] == "review_required"
             assert invalidation["created_count"] == 11
-            assert execution.has_unresolved_care_dependency_reassessment(
-                db, person_id=person_id, dependent_type="handoff_record", dependent_id=handoff_record_id,
-            ) is True
-            assert execution.has_unresolved_care_dependency_reassessment(
-                db, person_id=person_id, dependent_type="care_action_outcome", dependent_id=action_outcome_id,
-            ) is True
+            with Session() as verify_db:
+                persisted_reassessments = verify_db.query(CareDependencyReassessment).filter(
+                    CareDependencyReassessment.person_id == person_id,
+                    CareDependencyReassessment.correction_id == correction_id,
+                ).all()
+                assert len(persisted_reassessments) == 11
+                assert all(row.outcome_status == "review_required" for row in persisted_reassessments)
+                assert execution.has_unresolved_care_dependency_reassessment(
+                    verify_db, person_id=person_id, dependent_type="handoff_record", dependent_id=handoff_record_id,
+                ) is True
+                assert execution.has_unresolved_care_dependency_reassessment(
+                    verify_db, person_id=person_id, dependent_type="care_action_outcome", dependent_id=action_outcome_id,
+                ) is True
 
             evidence_impact = execution.build_typed_record_dependency_impact(
                 edges, "evidence", evidence_id,
