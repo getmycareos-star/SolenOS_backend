@@ -1448,6 +1448,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
         event.__class__.person_id == person_id,
     ).first()
     if persisted_event is None:
+        logger.error("Daily Care source event verification failed after flush.")
         raise HTTPException(status_code=503, detail="The Daily Care capture could not be verified.")
     governed_capture = record_caregiver_authored_operation(
         db, person_id=person_id, caregiver_id=caregiver_id,
@@ -1460,6 +1461,12 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
         context_status="not_required", execute_now=True,
     )
     if not governed_capture.get("execution") or governed_capture["execution"].status != "verified":
+        execution = governed_capture.get("execution")
+        logger.error(
+            "CUAF did not verify Daily Care capture: status=%s failure_code=%s",
+            getattr(execution, "status", None),
+            getattr(execution, "failure_code", None),
+        )
         raise HTTPException(status_code=503, detail="CUAF could not verify the Daily Care save.")
     # A submitted Daily Care form is the caregiver's explicit instruction to
     # preserve their original report. This audit does not promote AI extraction
