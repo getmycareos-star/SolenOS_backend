@@ -1155,6 +1155,7 @@ def reconstruct_revision_backed_history_as_of(
                     "target_id": target_id,
                     "state_at_as_of": None,
                     "existence_at_as_of": "did_not_exist",
+                    "evidence_ids": [],
                     "last_change_at_or_before_as_of": (
                         revision_metadata(prior_revision) if prior_revision is not None else None
                     ),
@@ -1177,6 +1178,7 @@ def reconstruct_revision_backed_history_as_of(
                 "target_id": target_id,
                 "state_at_as_of": raw_state,
                 "existence_at_as_of": "existed",
+                "evidence_ids": list(prior_revision.evidence_ids or []) if prior_revision is not None else [],
                 "last_change_at_or_before_as_of": (
                     revision_metadata(prior_revision) if prior_revision is not None else None
                 ),
@@ -1193,6 +1195,7 @@ def reconstruct_revision_backed_history_as_of(
                 "target_id": target_id,
                 "state_at_as_of": None,
                 "existence_at_as_of": "did_not_exist",
+                "evidence_ids": [],
                 "last_change_at_or_before_as_of": revision_metadata(prior_revision),
                 "first_change_after_as_of": None,
             })
@@ -1213,9 +1216,42 @@ def reconstruct_revision_backed_history_as_of(
             "target_id": target_id,
             "state_at_as_of": raw_state,
             "existence_at_as_of": "existed",
+            "evidence_ids": list(prior_revision.evidence_ids or []),
             "last_change_at_or_before_as_of": revision_metadata(prior_revision),
             "first_change_after_as_of": None,
         })
+
+    candidate_evidence_ids = sorted({
+        str(evidence_id)
+        for item in reconstructed
+        for evidence_id in (item.get("evidence_ids") or [])
+        if isinstance(evidence_id, str) and evidence_id.strip()
+    })
+    authorized_evidence_ids: set[str] = set()
+    if candidate_evidence_ids:
+        authorized_evidence_ids = {
+            str(row[0])
+            for row in db.query(Evidence.id).filter(
+                Evidence.person_id == person_id,
+                Evidence.id.in_(candidate_evidence_ids),
+            ).all()
+        }
+    for item in reconstructed:
+        candidate_ids = [
+            str(evidence_id)
+            for evidence_id in (item.get("evidence_ids") or [])
+            if isinstance(evidence_id, str) and evidence_id.strip()
+        ]
+        item["evidence_ids"] = [
+            evidence_id for evidence_id in candidate_ids
+            if evidence_id in authorized_evidence_ids
+        ]
+        item["evidence_link_validation"] = (
+            "same_care_record_evidence_reference_verified"
+            if candidate_ids and len(item["evidence_ids"]) == len(candidate_ids)
+            else "some_source_references_unavailable_or_wrong_person"
+            if candidate_ids else "no_evidence_reference_recorded"
+        )
 
     return {
         "policy_version": "revision-backed-history-as-of.v2",
