@@ -610,7 +610,9 @@ def test_shared_source_lineage_is_not_independent_even_when_text_differs():
             },
         ],
     )
-    assert result["independent_evidence_record_count"] == 1
+    assert result["distinct_evidence_record_count"] == 1
+    assert result["independent_evidence_record_count"] is None
+    assert result["independent_evidence_count_status"] == "requires_source_independence_review"
     assert result["duplicate_evidence_groups"][0]["reason"] == "shared_source_lineage"
     assert result["duplicate_evidence_groups"][0]["independent_corroboration"] is False
 
@@ -636,7 +638,9 @@ def test_explicitly_independent_sources_with_identical_text_are_not_collapsed():
             },
         ],
     )
-    assert result["independent_evidence_record_count"] == 2
+    assert result["distinct_evidence_record_count"] == 2
+    assert result["independent_evidence_record_count"] is None
+    assert result["independent_evidence_count_status"] == "requires_source_independence_review"
     assert result["duplicate_evidence_groups"] == []
 
 
