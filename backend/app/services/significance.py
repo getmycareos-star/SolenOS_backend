@@ -554,17 +554,45 @@ def _reviewed_independent_corroborated_events(
         })
         if len(source_ids) < 2:
             continue
+        # Load every event-scoped relationship for the candidate pair, not
+        # only positive independent reviews. Otherwise a contradictory
+        # shared-origin review is invisible and a stale positive row can
+        # incorrectly establish corroboration.
         relationships = db.query(EvidenceSourceRelationship).filter(
             EvidenceSourceRelationship.person_id == person_id,
             EvidenceSourceRelationship.scope_type == "event",
             EvidenceSourceRelationship.scope_id == str(event.id),
-            EvidenceSourceRelationship.source_independence_status.in_(independent_statuses),
-            EvidenceSourceRelationship.relationship_type.in_(corroboration_types),
-            EvidenceSourceRelationship.origin_group_key.is_(None),
             EvidenceSourceRelationship.source_evidence_id.in_(source_ids),
             EvidenceSourceRelationship.related_evidence_id.in_(source_ids),
         ).all()
         if not relationships:
+            continue
+        independent_pairs: set[tuple[str, str]] = set()
+        shared_pairs: set[tuple[str, str]] = set()
+        for relationship in relationships:
+            left = str(relationship.source_evidence_id)
+            right = str(relationship.related_evidence_id)
+            if left == right:
+                continue
+            pair = tuple(sorted((left, right)))
+            status = str(relationship.source_independence_status or "").strip().casefold()
+            relationship_type = str(relationship.relationship_type or "").strip().casefold().replace("-", "_").replace(" ", "_")
+            if (
+                status in independent_statuses
+                and relationship_type in corroboration_types
+                and relationship.origin_group_key is None
+            ):
+                independent_pairs.add(pair)
+            if (
+                status in {"shared_origin", "copied_or_same_origin", "dependent", "not_independent"}
+                or relationship_type in {"same_origin", "copied_from", "forwarded_from", "derived_from"}
+                or relationship.origin_group_key is not None
+            ):
+                shared_pairs.add(pair)
+        # Fail closed: any shared-origin declaration for the same pair
+        # invalidates the positive independent classification pending review.
+        accepted_pairs = independent_pairs - shared_pairs
+        if not accepted_pairs:
             continue
         evidence_rows = db.query(Evidence).filter(
             Evidence.person_id == person_id,
@@ -572,17 +600,26 @@ def _reviewed_independent_corroborated_events(
         ).all()
         reporter_by_id = _explicit_reporter_by_evidence_id(evidence_rows)
         valid_pairs = []
-        for relationship in relationships:
-            left = str(relationship.source_evidence_id)
-            right = str(relationship.related_evidence_id)
-            if left == right or left not in reporter_by_id or right not in reporter_by_id:
+        for left, right in sorted(accepted_pairs):
+            if left not in reporter_by_id or right not in reporter_by_id:
                 continue
             if reporter_by_id[left] == reporter_by_id[right]:
                 continue
+            supporting_reviews = [
+                relationship for relationship in relationships
+                if {
+                    str(relationship.source_evidence_id),
+                    str(relationship.related_evidence_id),
+                } == {left, right}
+                and str(relationship.source_independence_status or "").strip().casefold() in independent_statuses
+                and str(relationship.relationship_type or "").strip().casefold().replace("-", "_").replace(" ", "_") in corroboration_types
+                and relationship.origin_group_key is None
+            ]
             valid_pairs.append({
-                "source_evidence_ids": sorted([left, right]),
+                "source_evidence_ids": [left, right],
                 "reporter_ids": sorted([reporter_by_id[left], reporter_by_id[right]]),
-                "relationship_id": str(relationship.id),
+                "relationship_ids": sorted(str(item.id) for item in supporting_reviews),
+                "status": "independence_conflict_reviewed" if (left, right) in (independent_pairs & shared_pairs) else "independent_reviewed",
             })
         if valid_pairs:
             corroborated.append({
