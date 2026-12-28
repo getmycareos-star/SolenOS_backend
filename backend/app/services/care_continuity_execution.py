@@ -491,9 +491,9 @@ def _load_correction_dependency_edges(
     open_loop_intelligence_rows = db.query(OpenLoopIntelligence).filter(
         OpenLoopIntelligence.person_id == person_id,
     ).order_by(OpenLoopIntelligence.created_at.asc(), OpenLoopIntelligence.id.asc()).limit(bounded_limit + 1).all()
-    # Handoff drafts are immutable snapshots of the source records used to
-    # prepare a family-to-provider handoff. Their lineage must participate in
-    # correction invalidation even when no separate relationship row exists.
+    # Shared handoff summaries are immutable snapshots of the source records
+    # used to prepare a family-to-provider handoff. Their lineage must participate
+    # in correction invalidation even when no separate relationship row exists.
     handoff_record_rows = db.query(HandoffRecord).filter(
         HandoffRecord.person_id == person_id,
     ).order_by(HandoffRecord.created_at.asc(), HandoffRecord.id.asc()).limit(bounded_limit + 1).all()
