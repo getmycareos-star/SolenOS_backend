@@ -1721,6 +1721,7 @@ jobs:
                   "unified_companion_retrieval_and_temporal_scope": "passed",
                   "appointment_workspace_and_lcr_acceptance": "passed",
                   "correction_retry_and_idempotency": "passed",
+                  "correction_history_delete_immutability_and_privacy_erasure": "passed",
                   "caregiver_access_and_revocation": "passed",
                   "privacy_request_review": "passed",
                   "consent_persistence_restart_and_cross_caregiver_isolation": "passed",
