@@ -1,4 +1,5 @@
-from sqlalchemy import Column, String, DateTime, Text, Boolean, ForeignKey, Float
+from sqlalchemy import Column, String, DateTime, Text, Boolean, ForeignKey, Float, Integer, JSON, UniqueConstraint, Index, text, FetchedValue, Date
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 import uuid
 from app.core.database import Base
@@ -26,6 +27,8 @@ class Appointment(Base):
     person_id = Column(String, ForeignKey("persons.id"), nullable=False, index=True)
     title = Column(String, nullable=False)
     scheduled_at = Column(DateTime(timezone=True), nullable=True)
+    scheduled_date = Column(Date, nullable=True)
+    time_precision = Column(String(16), nullable=False, default="unknown", server_default="unknown")
     scheduled_at_timezone = Column(String, nullable=True)
     location = Column(String, nullable=True)
     location_type = Column(String, nullable=True)
@@ -44,6 +47,39 @@ class Appointment(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
     completed_at = Column(DateTime(timezone=True), nullable=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
+    # PostgreSQL trigger owns this monotonic concurrency token.
+    revision = Column(Integer, nullable=False, default=1, server_default=text("1"), server_onupdate=FetchedValue())
+
+
+_REVISION_JSON = JSON().with_variant(JSONB(), "postgresql")
+
+
+class AppointmentRevision(Base):
+    """Immutable, database-captured appointment history; no cascading FK by design."""
+
+    __tablename__ = "appointment_revisions"
+    __table_args__ = (
+        UniqueConstraint("appointment_id", "revision_number", name="uq_appointment_revision_number"),
+        Index("ix_appointment_revisions_person_recorded", "person_id", "recorded_at"),
+        Index("ix_appointment_revisions_appointment_recorded", "appointment_id", "recorded_at"),
+    )
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    appointment_id = Column(String(36), nullable=False)
+    person_id = Column(String(36), nullable=False)
+    revision_number = Column(Integer, nullable=False)
+    event_type = Column(String(40), nullable=False)
+    actor_type = Column(String(40), nullable=False, server_default="system_unattributed")
+    actor_id = Column(String(36), nullable=True)
+    source_type = Column(String(40), nullable=True)
+    source_id = Column(String(160), nullable=True)
+    session_id = Column(String(36), nullable=True)
+    transaction_id = Column(String(40), nullable=True)
+    reason = Column(Text, nullable=True)
+    changed_fields = Column(_REVISION_JSON, nullable=False, default=list, server_default=text("'[]'"))
+    before_snapshot = Column(_REVISION_JSON, nullable=True)
+    after_snapshot = Column(_REVISION_JSON, nullable=False)
+    recorded_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
 class CareTransition(Base):

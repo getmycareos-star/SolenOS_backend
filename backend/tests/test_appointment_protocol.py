@@ -262,3 +262,80 @@ def test_field_level_source_reference_must_be_in_authorized_source_list():
                 "provider_name": ["invented-source"],
             },
         ))
+
+
+def test_existing_appointment_create_rejects_exact_time_without_iana_timezone():
+    with pytest.raises(ValidationError):
+        AppointmentCreate(
+            person_id="person-1",
+            title="Specialist appointment",
+            scheduled_at="2027-01-12T15:00:00Z",
+            created_by_caregiver_id="caregiver-1",
+        )
+
+
+def test_lifecycle_schema_accepts_naive_local_wall_time_only_with_valid_iana_zone():
+    update = AppointmentLifecycleUpdate(
+        expected_revision=1,
+        status="rescheduled",
+        scheduled_at_local="2027-02-10T10:00:00",
+        scheduled_at_timezone="America/New_York",
+    )
+    assert update.scheduled_at_local is not None
+    assert update.scheduled_at_local.tzinfo is None
+
+    with pytest.raises(ValidationError):
+        AppointmentLifecycleUpdate(
+            expected_revision=1,
+            status="rescheduled",
+            scheduled_at_local="2027-02-10T10:00:00",
+            scheduled_at_timezone="EST",
+        )
+
+
+def test_appointment_create_preserves_date_only_without_midnight_timestamp():
+    appointment = AppointmentCreate(
+        person_id="person-1",
+        title="Specialist visit",
+        scheduled_date="2027-02-10",
+        created_by_caregiver_id="caregiver-1",
+    )
+    assert appointment.scheduled_at is None
+    assert appointment.scheduled_date.isoformat() == "2027-02-10"
+    assert appointment.time_precision == "date_only"
+
+
+def test_appointment_create_rejects_exact_and_date_only_values_together():
+    with pytest.raises(ValidationError):
+        AppointmentCreate(
+            person_id="person-1",
+            title="Specialist visit",
+            scheduled_at="2027-02-10T15:00:00Z",
+            scheduled_at_timezone="America/New_York",
+            scheduled_date="2027-02-10",
+            created_by_caregiver_id="caregiver-1",
+        )
+
+
+def test_model_proposal_date_only_requires_date_and_rejects_timestamp():
+    date_only = AppointmentModelProposal.model_validate(base_proposal(
+        time_precision="date_only",
+        scheduled_date="2027-02-10",
+        field_source_refs={"title": ["care-event-1"], "scheduled_date": ["care-event-1"]},
+    ))
+    assert date_only.scheduled_date.isoformat() == "2027-02-10"
+    assert date_only.scheduled_start is None
+
+    with pytest.raises(ValidationError):
+        AppointmentModelProposal.model_validate(base_proposal(
+            time_precision="date_only",
+            scheduled_date="2027-02-10",
+            scheduled_start="2027-02-10T15:00:00Z",
+            timezone="America/New_York",
+            field_source_refs={
+                "title": ["care-event-1"],
+                "scheduled_date": ["care-event-1"],
+                "scheduled_start": ["care-event-1"],
+                "timezone": ["care-event-1"],
+            },
+        ))

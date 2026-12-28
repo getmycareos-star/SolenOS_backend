@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field, field_validator, model_validator
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional, List, Any, Dict, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -32,6 +32,8 @@ class AppointmentBase(BaseModel):
     person_id: str
     title: str
     scheduled_at: Optional[datetime] = None
+    scheduled_date: Optional[date] = None
+    time_precision: Literal["exact", "date_only", "unknown"] = "unknown"
     scheduled_at_timezone: Optional[str] = None
     location: Optional[str] = None
     location_type: Optional[str] = None
@@ -53,11 +55,28 @@ class AppointmentCreate(AppointmentBase):
     def validate_appointment_time_contract(self):
         # An exact appointment instant must carry an explicit UTC offset.
         # A missing date remains valid and is represented by the API as date_unknown.
+        if self.scheduled_at is not None and self.scheduled_date is not None:
+            raise ValueError("an appointment cannot carry both an exact instant and a date-only value")
         if self.scheduled_at is not None:
             if self.scheduled_at.tzinfo is None or self.scheduled_at.utcoffset() is None:
                 raise ValueError("scheduled_at must include an explicit timezone offset")
+            if not self.scheduled_at_timezone:
+                raise ValueError("scheduled_at_timezone must be an explicit IANA region for an exact appointment time")
             if self.status == "date_unknown":
                 raise ValueError("date_unknown appointments cannot carry scheduled_at")
+            if self.time_precision not in {"unknown", "exact"}:
+                raise ValueError("an exact appointment instant requires time_precision=exact")
+            self.time_precision = "exact"
+        elif self.scheduled_date is not None:
+            if self.status == "date_unknown":
+                raise ValueError("date_unknown appointments cannot carry scheduled_date")
+            if self.time_precision not in {"unknown", "date_only"}:
+                raise ValueError("a date-only appointment requires time_precision=date_only")
+            self.time_precision = "date_only"
+        else:
+            if self.time_precision != "unknown":
+                raise ValueError("exact/date_only precision requires a corresponding date or datetime")
+            self.time_precision = "unknown"
         if self.scheduled_at_timezone:
             if "/" not in self.scheduled_at_timezone and self.scheduled_at_timezone not in {"UTC", "Etc/UTC", "Etc/GMT"}:
                 raise ValueError("scheduled_at_timezone must be an IANA region identifier, not an abbreviation")
@@ -69,17 +88,43 @@ class AppointmentCreate(AppointmentBase):
 
 
 class AppointmentLifecycleUpdate(BaseModel):
+    # Required by mutation handlers; prevents last-write-wins from stale clients.
+    expected_revision: Optional[int] = Field(default=None, ge=1)
+    change_reason: Optional[str] = Field(default=None, min_length=3, max_length=2000)
+    scheduled_at_timezone: Optional[str] = Field(default=None, max_length=80)
+    scheduled_at_local: Optional[datetime] = None
     status: Optional[Literal[
         "scheduled", "upcoming", "today", "completed", "cancelled",
         "rescheduled", "date_unknown", "resolved", "historical", "overdue",
     ]] = None
     scheduled_at: Optional[datetime] = None
+    scheduled_date: Optional[date] = None
 
     @field_validator("scheduled_at")
     @classmethod
     def require_explicit_schedule_offset(cls, value):
         if value is not None and (value.tzinfo is None or value.utcoffset() is None):
             raise ValueError("scheduled_at must include an explicit timezone offset")
+        return value
+
+    @field_validator("scheduled_at_local")
+    @classmethod
+    def require_naive_local_schedule(cls, value):
+        if value is not None and (value.tzinfo is not None and value.utcoffset() is not None):
+            raise ValueError("scheduled_at_local must be a local wall time without an offset; pair it with scheduled_at_timezone")
+        return value
+
+    @field_validator("scheduled_at_timezone")
+    @classmethod
+    def require_iana_schedule_timezone(cls, value):
+        if value is None:
+            return value
+        if "/" not in value and value not in {"UTC", "Etc/UTC", "Etc/GMT"}:
+            raise ValueError("scheduled_at_timezone must be an IANA region identifier")
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("scheduled_at_timezone must be a valid IANA timezone") from None
         return value
 
 
@@ -90,6 +135,7 @@ class Appointment(AppointmentBase):
     updated_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     resolved_at: Optional[datetime] = None
+    revision: int = 1
 
     class Config:
         from_attributes = True

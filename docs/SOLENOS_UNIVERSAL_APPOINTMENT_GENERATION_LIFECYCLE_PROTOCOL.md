@@ -53,7 +53,7 @@ The contract:
 - does not accept person, caregiver, professional, account, authorization or booking-confirmation identity fields;
 - requires an exact target appointment for update/reschedule/cancel;
 - represents time as exact, date-only or unknown;
-- requires an offset-aware instant and IANA timezone for exact time;
+- requires an offset-aware instant and IANA timezone for exact time; local wall times are resolved by the backend only with an explicit IANA zone, and daylight-saving gaps/overlaps are rejected for clarification;
 - cannot express provider availability as verified or confirmation as confirmed;
 - marks participation only as proposed or not asked;
 - requires field-level source attribution for material generated values and accepts source references only when the backend verifies that every ID belongs to the authorized context;
@@ -70,7 +70,7 @@ The shared `APPOINTMENT_MODEL_INSTRUCTIONS` are guidance, not a security boundar
 - Store instants consistently; retain the IANA timezone for local display and recurrence. Do not infer a timezone from a caregiver's device or the server.
 - Ambiguous daylight-saving times, nonexistent local times and conflicting offsets require clarification; do not silently shift them.
 
-The existing appointment create/update schemas now reject naive scheduled datetimes and invalid IANA timezone identifiers when supplied.
+The existing appointment create/update schemas reject naive instants, missing IANA zones for exact appointments and invalid timezone identifiers. The lifecycle API accepts a local wall time plus explicit IANA zone and converts it server-side; nonexistent or ambiguous daylight-saving times are rejected instead of silently shifted. It also accepts `scheduled_date` for date-only appointments and keeps that date separate from exact timestamps.
 
 ## 6. Appointment categories
 
@@ -101,12 +101,20 @@ Every update must:
 1. identify the target appointment in the authenticated person's scope;
 2. retrieve current state and dependency/reassessment status;
 3. verify the actor's server-derived identity and operation permission;
-4. compare an expected version or equivalent concurrency token;
-5. validate the requested transition and required reason;
-6. retain before/after values and actor/source/time in immutable history;
-7. commit the appointment mutation and audit event atomically;
+4. compare the client `expected_revision` against the current database revision while holding a row lock;
+5. validate the requested transition, IANA timezone and reason;
+6. retain before/after values and actor/session/source/time in immutable history;
+7. commit the appointment mutation and database-captured revision event atomically;
 8. verify the persisted result before reporting success;
 9. refresh dependent workspaces and mark stale context for review rather than silently rewriting it.
+
+A lifecycle mutation without `expected_revision` returns HTTP 428. A stale revision returns HTTP 409. The API returns the current revision on appointment create/list and lifecycle responses. Clients must send the returned revision on the next mutation. Dependency-review requests also require the expected revision.
+
+`appointments.revision` and `appointments.updated_at` are PostgreSQL-trigger-owned. A BEFORE trigger increments the revision and stamps `updated_at` only when appointment fields change. An AFTER trigger appends the corresponding snapshot in the same transaction. The unique `(appointment_id, revision_number)` constraint is the final ordering invariant; `SELECT FOR UPDATE` plus the revision precondition prevents stale caregiver writes. Database-level capture covers every ORM or direct SQL appointment insert/update, including connected-calendar creation and system-derived display-lifecycle transitions.
+
+`appointment_revisions` is append-only: ordinary runtime access is read-only, UPDATE is rejected, DELETE is permitted only for the same person while the explicit `solenos.privacy_erasure` transaction context is active, and TRUNCATE is always rejected. The table stores previous/current JSONB snapshots, changed fields, event kind, verified caregiver/session context, source type/source ID when supplied by the write path, transaction ID, reason and database timestamp. Read and erasure access are person-scoped by PostgreSQL RLS. The capture trigger is SECURITY DEFINER so the application role does not need write privileges on the history table.
+
+The migration creates one truthful `baseline_import` snapshot for each pre-existing appointment. It does not reconstruct edits that occurred before the migration. Append-only triggers are a database integrity control, not cryptographic proof against a database superuser or migration owner; production tamper-evidence and backup/retention controls remain separate requirements.
 
 A retry with the same idempotency key and identical request may return the original result. Reusing a key for different content must conflict. A stale version must conflict without partial writes.
 
@@ -163,25 +171,31 @@ The contract test suite covers:
 - end-before-start rejection;
 - attempted model-supplied identity/confirmation fields;
 - update/reschedule/cancel without a target;
+- missing and stale lifecycle revision tokens;
 - fabricated/out-of-scope source references;
 - participant attribution without a listed source.
 
-Before UAGLP is declared fully implemented, add and pass PostgreSQL-backed tests for create/update/cancel revisions, concurrency, idempotency, family coverage acceptance/decline, professional identity/authorization denial and allowed cases, cross-person isolation, immutable audit history, transactional rollback, stale dependency review, and LCR/Open Loop reconciliation. Exercise the actual HTTP path with fresh-session reads; mocked/unit tests alone are insufficient.
+The PostgreSQL migration-validation workflow now exercises database-captured create/update revisions, actor/session attribution, compare-and-set stale-write rejection, immutable UPDATE/DELETE/TRUNCATE guards and atomic rollback. The API suite also exercises missing/stale revision preconditions and scoped history retrieval. Remaining PostgreSQL gates include full HTTP lifecycle replay/idempotency under concurrent caregiver sessions, family coverage acceptance/decline, professional identity/authorization denial and allowed cases, cross-person history isolation, privacy-erasure behavior, stale dependency review and LCR/Open Loop reconciliation. Exercise the actual HTTP path with fresh-session reads; mocked/unit tests alone are insufficient.
 
 ## 13. Explicit implementation status
 
-Implemented in this change:
-- versioned provider-neutral Pydantic proposal schema;
-- shared model instructions;
+Implemented across the foundational and revision-ledger changes:
+- versioned provider-neutral Pydantic proposal schema and shared model instructions;
 - server-side structural and authorized-source-reference validator;
-- strict appointment create/update timezone validation;
-- deterministic contract tests.
+- strict appointment create/update timezone validation and server-side DST-safe local-time resolution;
+- first-class exact/date-only/unknown scheduling precision, including all-day calendar event mapping;
+- PostgreSQL-trigger-owned monotonic appointment revision token;
+- append-only before/after appointment revision ledger with person-scoped read policy;
+- database-captured actor/session/transaction/reason provenance where a verified request context exists;
+- row-locked lifecycle updates with mandatory expected revision and stale-write conflicts;
+- scoped appointment revision-history API;
+- PostgreSQL integration coverage for trigger sequencing, immutability and transactional rollback.
 
 Not yet implemented or verified:
-- wiring the shared contract into every live model adapter (no current model-generated appointment scheduling adapter was found in the inspected paths);
+- wiring the shared model contract into every live model adapter (no current model-generated appointment scheduling adapter was found in the inspected paths);
 - professional identity, credential/scope and authorization workflows;
-- separate persisted booking-confirmation state and immutable appointment revisions for every appointment mutation;
-- end-to-end PostgreSQL lifecycle tests for the new contract;
+- a separate persisted booking-confirmation state (the existing `scheduled` status is not external booking proof);
+- full concurrent multi-caregiver HTTP acceptance tests and complete privacy-erasure/retention verification;
 - external calendar/provider availability or booking integration.
 
 Do not describe UAGLP as production-complete until these gaps are closed and the required PostgreSQL and adversarial acceptance gates pass.

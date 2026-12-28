@@ -369,3 +369,34 @@ def test_location_intelligence_format_location_for_display():
     display = format_location_for_display(loc)
     assert "Test Clinic" in display
     assert "Los Angeles" in display
+
+
+def test_date_only_appointment_lifecycle_uses_recorded_timezone_without_inventing_time():
+    from datetime import date, datetime, timezone
+    from app.services.time_intelligence import update_appointment_lifecycle
+
+    reference = datetime(2027, 2, 10, 15, 0, tzinfo=timezone.utc)
+    assert update_appointment_lifecycle({
+        "status": "scheduled",
+        "scheduled_at": None,
+        "scheduled_date": date(2027, 2, 10),
+        "scheduled_at_timezone": "America/New_York",
+    }, reference) == "today"
+    assert update_appointment_lifecycle({
+        "status": "scheduled",
+        "scheduled_at": None,
+        "scheduled_date": date(2027, 2, 11),
+        "scheduled_at_timezone": "America/New_York",
+    }, reference) == "upcoming"
+    assert update_appointment_lifecycle({
+        "status": "scheduled",
+        "scheduled_at": None,
+        "scheduled_date": date(2027, 2, 9),
+        "scheduled_at_timezone": "America/New_York",
+    }, reference) == "overdue"
+    assert update_appointment_lifecycle({
+        "status": "scheduled",
+        "scheduled_at": None,
+        "scheduled_date": date(2027, 2, 9),
+        "scheduled_at_timezone": None,
+    }, reference) == "scheduled"
