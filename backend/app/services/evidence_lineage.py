@@ -662,8 +662,16 @@ def summarize_evidence_lineage(
             "same_origin", "copied_from", "forwarded_from", "derived_from",
         }:
             shared_pairs.add(pair)
-    # Contradictory reviews must not be exported as a positive independent pair.
+    # Contradictory reviews or persisted provenance lineage must not be
+    # exported as a positive independent pair.
     independent_pairs.difference_update(independent_pairs & shared_pairs)
+    independent_pairs = {
+        pair for pair in independent_pairs
+        if not (
+            lineage_by_id.get(pair[0])
+            and lineage_by_id.get(pair[0]) == lineage_by_id.get(pair[1])
+        )
+    }
     for left, right in sorted(independent_pairs):
         groups.append({
             "lineage_id": "reviewed-independent-pair:" + left + ":" + right,
