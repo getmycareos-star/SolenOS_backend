@@ -657,9 +657,12 @@ def test_postgres_real_care_event_correction_recovery_preserves_one_append_only_
             with pytest.raises(DBAPIError, match="correction history is immutable"):
                 with db.begin_nested():
                     db.execute(
-                        text("DELETE FROM corrections WHERE id = :id"),
-                        {"id": correction_id},
+                        text("TRUNCATE TABLE corrections"),
                     )
+            assert db.query(Correction).filter(
+                Correction.person_id == person_id,
+                Correction.id == correction_id,
+            ).count() == 1, "the rejected TRUNCATE must leave original correction history intact"
 
         # An identical replay must not repeat domain effects or create another
         # correction receipt / relationship.
