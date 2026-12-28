@@ -1300,6 +1300,19 @@ def _build_longitudinal_attribute_assessments(
             day_records[item["event_day"]].append(item)
 
         distinct_days = sorted(day_values)
+        candidate_recording_gaps = []
+        for previous_day, next_day in zip(distinct_days, distinct_days[1:]):
+            gap_days = (next_day - previous_day).days - 1
+            if gap_days >= window_days:
+                candidate_recording_gaps.append({
+                    "last_observed_event_day": previous_day.isoformat(),
+                    "next_observed_event_day": next_day.isoformat(),
+                    "unobserved_calendar_days": gap_days,
+                    "threshold_days": window_days,
+                })
+        observation_gaps = (
+            candidate_recording_gaps[:12] if history_complete else []
+        )
         conflicting_days = [day for day, values in day_values.items() if len(values) > 1]
         ordered_values = [
             (day, next(iter(day_values[day])))
@@ -1426,6 +1439,15 @@ def _build_longitudinal_attribute_assessments(
             "last_event_day": last_day.isoformat(),
             "distinct_event_days": len(distinct_days),
             "record_count": len(items),
+            "observation_gap_threshold_days": window_days,
+            "observation_gap_status": (
+                "unknown_due_to_incomplete_retrieval" if not history_complete else
+                "recording_gaps_present" if candidate_recording_gaps else
+                "no_internal_gap_exceeds_threshold"
+            ),
+            "observation_gap_candidate_count": len(candidate_recording_gaps),
+            "observation_gaps": observation_gaps,
+            "observation_gaps_truncated": history_complete and len(candidate_recording_gaps) > 12,
             "distinct_reporter_count": len({
                 item["reporter_key"] for item in items if item["reporter_key"]
             }),
@@ -1445,6 +1467,7 @@ def _build_longitudinal_attribute_assessments(
                 "This compares structured reports for the same subject, attribute and unit. "
                 "It describes recorded values and recording frequency only. A higher or lower record "
                 "count may reflect documentation frequency, not a change in the person's condition. "
+                "Long intervals without recorded observations describe gaps in the recorded history, not proof that no care events occurred. "
                 "It does not establish independent corroboration, clinical improvement, deterioration, cause, or what happened between observations."
                 + (
                     " Saved source reviews disagree about whether some records came from separate sources. They are not counted as independent until reviewed."
