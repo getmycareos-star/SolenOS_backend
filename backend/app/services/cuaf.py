@@ -69,6 +69,14 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _utc_datetime(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def payload_fingerprint(payload: dict[str, Any]) -> str:
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -656,11 +664,9 @@ def decide_action(
         raise HTTPException(status_code=403, detail="This operation requires an active scoped standing permission; explicit action approval cannot replace that grant.")
     if proposal.status != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This action is not awaiting explicit approval")
-    proposal_expires_at = proposal.expires_at
-    if proposal_expires_at is not None and proposal_expires_at.tzinfo is None:
-        # SQLite returns timezone-aware columns as naive datetimes; normalize
-        # to UTC before comparing with the system clock.
-        proposal_expires_at = proposal_expires_at.replace(tzinfo=timezone.utc)
+    # SQLite returns timezone-aware columns as naive datetimes; normalize
+    # persisted values before comparing them with the system clock.
+    proposal_expires_at = _utc_datetime(proposal.expires_at)
     if proposal_expires_at and proposal_expires_at <= utcnow():
         raise HTTPException(status_code=409, detail="This approval request has expired. Create a fresh proposal before approving it.")
     current_fingerprint = payload_fingerprint(proposal.payload or {})
@@ -1283,7 +1289,8 @@ def execute_approved_action(
         raise HTTPException(status_code=409, detail="This action is not in an executable state")
     if locked_authorization.decision != "approved":
         raise HTTPException(status_code=403, detail="Explicit approval is required")
-    if locked_authorization.expires_at and locked_authorization.expires_at <= utcnow():
+    authorization_expires_at = _utc_datetime(locked_authorization.expires_at)
+    if authorization_expires_at and authorization_expires_at <= utcnow():
         raise HTTPException(status_code=403, detail="The authorization has expired")
     if locked_authorization.authorization_source == "standing_permission":
         grant = db.query(CuafPermissionGrant).filter(
@@ -1291,7 +1298,8 @@ def execute_approved_action(
             CuafPermissionGrant.person_id == person_id,
             CuafPermissionGrant.caregiver_id == caregiver_id,
         ).with_for_update().first()
-        if grant is None or grant.revoked_at is not None or (grant.expires_at and grant.expires_at <= utcnow()):
+        grant_expires_at = _utc_datetime(grant.expires_at) if grant is not None else None
+        if grant is None or grant.revoked_at is not None or (grant_expires_at and grant_expires_at <= utcnow()):
             raise HTTPException(status_code=403, detail="The standing permission is no longer active")
 
     # Never execute stale ORM instances supplied by a caller.
