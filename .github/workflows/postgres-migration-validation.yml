@@ -646,6 +646,55 @@ jobs:
                         AND indexdef ILIKE '%UNIQUE%'
                   """).first()
                   assert supersession_index is not None, "single-use dependency review supersession index missing"
+                  correction_delete_trigger = connection.exec_driver_sql("""
+                      SELECT 1 FROM pg_trigger
+                      WHERE tgname = 'trg_corrections_delete_immutable'
+                        AND NOT tgisinternal
+                  """).first()
+                  assert correction_delete_trigger is not None, "correction history delete trigger missing"
+                  with engine.connect() as correction_probe:
+                      correction_transaction = correction_probe.begin()
+                      try:
+                          correction_probe.execute(text("""
+                              INSERT INTO persons (id, name)
+                              VALUES ('ci-correction-delete-person', 'Correction delete probe')
+                          """))
+                          correction_probe.execute(text("""
+                              INSERT INTO caregivers (id, name, relationship, person_id, timezone)
+                              VALUES ('ci-correction-delete-caregiver', 'Correction delete probe', 'family',
+                                      'ci-correction-delete-person', 'UTC')
+                          """))
+                          correction_probe.execute(text("""
+                              INSERT INTO corrections
+                                  (id, person_id, target_type, target_id, original_text, corrected_text,
+                                   reason, caregiver_id, processing_status, processing_attempts)
+                              VALUES
+                                  ('ci-correction-delete-probe', 'ci-correction-delete-person', 'care_event',
+                                   'ci-correction-delete-target', 'original', 'corrected', 'migration probe',
+                                   'ci-correction-delete-caregiver', 'completed', 1)
+                          """))
+                          rejected_delete = False
+                          nested = correction_probe.begin_nested()
+                          try:
+                              correction_probe.execute(text(
+                                  "DELETE FROM corrections WHERE id = 'ci-correction-delete-probe'"
+                              ))
+                          except Exception as mutation_error:
+                              rejected_delete = "correction history is immutable" in str(mutation_error).lower()
+                          finally:
+                              if nested.is_active:
+                                  nested.rollback()
+                          assert rejected_delete, "ordinary SQL DELETE was allowed for immutable correction history"
+                          correction_probe.execute(text("SET LOCAL solenos.privacy_erasure = 'on'"))
+                          correction_probe.execute(text(
+                              "DELETE FROM corrections WHERE id = 'ci-correction-delete-probe'"
+                          ))
+                          remaining = correction_probe.execute(text(
+                              "SELECT COUNT(*) FROM corrections WHERE id = 'ci-correction-delete-probe'"
+                          )).scalar_one()
+                          assert remaining == 0, "reviewed privacy erasure capability did not delete correction"
+                      finally:
+                          correction_transaction.rollback()
                   for mutation in ("UPDATE", "DELETE"):
                       with engine.connect() as probe_connection:
                           probe_transaction = probe_connection.begin()
