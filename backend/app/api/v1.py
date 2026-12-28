@@ -921,7 +921,38 @@ def _daily_capture_reporter_attribution(payload: dict, caregiver: CaregiverModel
     return None, label or defaults[kind]
 
 
+def _normalize_legacy_daily_capture_payload(payload: dict) -> dict:
+    """Normalize pre-notes Daily Care queue entries without trusting client source labels."""
+    normalized = dict(payload)
+    legacy_observation = normalized.get("observation")
+    if legacy_observation is not None:
+        if not isinstance(legacy_observation, str):
+            raise HTTPException(status_code=422, detail="The saved note must be text.")
+        current_notes = normalized.get("notes")
+        if current_notes not in (None, "") and not isinstance(current_notes, str):
+            raise HTTPException(status_code=422, detail="The saved note must be text.")
+        if isinstance(current_notes, str) and current_notes.strip():
+            if current_notes != legacy_observation:
+                raise HTTPException(
+                    status_code=422,
+                    detail="The saved note changed while syncing. Keep one version and try again.",
+                )
+        else:
+            normalized["notes"] = legacy_observation
+        normalized.pop("observation", None)
+    # Legacy clients supplied this label. Reporter and recorder identity are
+    # derived from the authenticated session and server-side caregiver record.
+    normalized.pop("source", None)
+    return normalized
+
+
 def _save_daily_capture_event(payload: dict, event_type: str, title: str, request: Request, db: Session):
+    raw_payload = dict(payload)
+    raw_detail = {
+        key: value for key, value in raw_payload.items()
+        if key not in {"person_id", "caregiver_id", "created_by_caregiver_id"}
+    }
+    payload = _normalize_legacy_daily_capture_payload(raw_payload)
     person_id = payload.get("person_id")
     caregiver_id = payload.get("caregiver_id") or payload.get("created_by_caregiver_id")
     if not isinstance(person_id, str) or not person_id.strip():
@@ -1004,8 +1035,10 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
     quick_check_in = detail.get("quick_check_in")
     capture_request_fingerprint = None
     if event_type in {"structured_daily_capture", "daily_care_entry"} and capture_idempotency_key:
+        # Fingerprint the exact queued request shape before legacy field
+        # normalization so retries from older installed clients remain idempotent.
         fingerprint_payload = {
-            key: value for key, value in detail.items()
+            key: value for key, value in raw_detail.items()
             if key not in {"capture_idempotency_key", "capture_request_fingerprint"}
         }
         capture_request_fingerprint = hashlib.sha256(
@@ -1040,6 +1073,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                 continue
             if existing_detail.get("capture_request_fingerprint") != capture_request_fingerprint:
                 raise HTTPException(status_code=409, detail="This Daily Care request key was already used for different content")
+            normalized_existing_detail = _normalize_legacy_daily_capture_payload(existing_detail)
             linked_evidence_ids = list(existing_event.evidence_ids or [])
             if not linked_evidence_ids:
                 ingestion_key = f"daily-capture:{caregiver_id}:{capture_idempotency_key}"[:128]
@@ -1050,7 +1084,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                 if evidence is None:
                     source_payload = {
                         "original_capture": {
-                            key: value for key, value in existing_detail.items()
+                            key: value for key, value in normalized_existing_detail.items()
                             if key not in {"capture_idempotency_key", "capture_request_fingerprint"}
                         }
                     }
@@ -1091,7 +1125,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                 if existing_source_evidence is not None:
                     try:
                         clean_detail = {
-                            key: value for key, value in existing_detail.items()
+                            key: value for key, value in normalized_existing_detail.items()
                             if key not in {"capture_idempotency_key", "capture_request_fingerprint"}
                         }
                         structured_detail_count = persist_structured_daily_capture_observations(
