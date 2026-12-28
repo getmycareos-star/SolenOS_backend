@@ -9634,16 +9634,40 @@ def list_evidence_source_relationships(evidence_id: str, request: Request, db: S
         (EvidenceSourceRelationship.source_evidence_id == evidence_id)
         | (EvidenceSourceRelationship.related_evidence_id == evidence_id),
     ).order_by(EvidenceSourceRelationship.created_at.asc(), EvidenceSourceRelationship.id.asc()).all()
-    return [{
-        "id": row.id, "person_id": row.person_id,
-        "source_evidence_id": row.source_evidence_id, "related_evidence_id": row.related_evidence_id,
-        "relationship_type": row.relationship_type,
+    independent_statuses = {"independent", "independent_source", "independently_observed"}
+    shared_statuses = {"shared_origin", "copied_or_same_origin", "dependent", "not_independent"}
+    shared_types = {"same_origin", "copied_from", "forwarded_from", "derived_from"}
+    pair_reviews: dict[tuple[str, str], dict[str, bool]] = {}
+    for row in rows:
+        pair = tuple(sorted((str(row.source_evidence_id), str(row.related_evidence_id))))
+        state = pair_reviews.setdefault(pair, {"independent": False, "shared": False})
+        status = str(row.source_independence_status or "").strip().casefold()
+        relationship_type = str(row.relationship_type or "").strip().casefold().replace("-", "_").replace(" ", "_")
+        state["independent"] = state["independent"] or status in independent_statuses
+        state["shared"] = state["shared"] or (
+            status in shared_statuses or relationship_type in shared_types or row.origin_group_key is not None
+        )
+    response = []
+    for row in rows:
+        pair = tuple(sorted((str(row.source_evidence_id), str(row.related_evidence_id))))
+        review_state = pair_reviews[pair]
+        effective_status = (
+            "independence_conflict"
+            if review_state["independent"] and review_state["shared"]
+            else row.source_independence_status
+        )
+        response.append({
+            "id": row.id, "person_id": row.person_id,
+            "source_evidence_id": row.source_evidence_id, "related_evidence_id": row.related_evidence_id,
+            "relationship_type": row.relationship_type,
             "scope_type": row.scope_type,
             "scope_id": row.scope_id,
-        "source_independence_status": row.source_independence_status,
-        "origin_group_key": row.origin_group_key, "rationale": row.rationale,
-        "reviewed_by_caregiver_id": row.reviewed_by_caregiver_id, "created_at": row.created_at,
-    } for row in rows]
+            "source_independence_status": effective_status,
+            "independence_conflict": bool(review_state["independent"] and review_state["shared"]),
+            "origin_group_key": row.origin_group_key, "rationale": row.rationale,
+            "reviewed_by_caregiver_id": row.reviewed_by_caregiver_id, "created_at": row.created_at,
+        })
+    return response
 
 
 OBSERVATION_KINDS = {
