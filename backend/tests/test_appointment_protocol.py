@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from app.schemas.appointment_protocol import AppointmentModelProposal
 from app.services.appointment_protocol import validate_appointment_model_proposal
+from app.schemas.time_location import AppointmentCreate, AppointmentLifecycleUpdate
 
 
 def base_proposal(**updates):
@@ -140,3 +141,65 @@ def test_model_json_string_is_supported_without_accepting_extra_keys():
         authorized_source_ids={"care-event-1"},
     )
     assert result["operation"] == "suggest"
+
+
+
+def test_existing_appointment_create_rejects_naive_scheduled_datetime():
+    with pytest.raises(ValidationError):
+        AppointmentCreate(
+            person_id="person-1",
+            title="Specialist appointment",
+            scheduled_at="2027-01-12T10:00:00",
+            created_by_caregiver_id="caregiver-1",
+        )
+
+
+def test_existing_appointment_create_rejects_timezone_abbreviation():
+    with pytest.raises(ValidationError):
+        AppointmentCreate(
+            person_id="person-1",
+            title="Specialist appointment",
+            scheduled_at="2027-01-12T10:00:00-05:00",
+            scheduled_at_timezone="EST",
+            created_by_caregiver_id="caregiver-1",
+        )
+
+
+def test_existing_appointment_create_accepts_explicit_instant_and_iana_timezone():
+    appointment = AppointmentCreate(
+        person_id="person-1",
+        title="Specialist appointment",
+        scheduled_at="2027-01-12T15:00:00Z",
+        scheduled_at_timezone="America/New_York",
+        created_by_caregiver_id="caregiver-1",
+    )
+    assert appointment.scheduled_at.utcoffset().total_seconds() == 0
+    assert appointment.scheduled_at_timezone == "America/New_York"
+
+
+def test_existing_appointment_create_preserves_unknown_date():
+    appointment = AppointmentCreate(
+        person_id="person-1",
+        title="Specialist appointment",
+        created_by_caregiver_id="caregiver-1",
+    )
+    assert appointment.scheduled_at is None
+
+
+def test_existing_appointment_create_rejects_date_unknown_with_timestamp():
+    with pytest.raises(ValidationError):
+        AppointmentCreate(
+            person_id="person-1",
+            title="Specialist appointment",
+            scheduled_at="2027-01-12T15:00:00Z",
+            status="date_unknown",
+            created_by_caregiver_id="caregiver-1",
+        )
+
+
+def test_existing_appointment_lifecycle_update_rejects_naive_datetime():
+    with pytest.raises(ValidationError):
+        AppointmentLifecycleUpdate(
+            status="rescheduled",
+            scheduled_at="2027-01-12T10:00:00",
+        )
