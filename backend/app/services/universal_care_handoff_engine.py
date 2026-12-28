@@ -14,6 +14,9 @@ FAMILY = {
     "next_actions": {"actions", "care_decisions", "open_questions", "information_gaps", "caregiver_responsibilities", "caregiver_handoffs", "responsibility_gaps", "open_loop_records", "open_loop_intelligence"},
     "safety_contingencies": {"care_events", "care_transitions", "care_facts", "open_questions"},
     "family_coordination": {"caregiver_profiles", "caregiver_roles", "caregiver_responsibilities", "caregiver_handoffs", "caregiver_contexts", "care_network_relationships", "responsibility_gaps", "perspective_conflicts", "duplicate_actions", "caregiver_activities"},
+    "person_voice": set(),
+    "uncertainty": {"contradictions", "perspective_conflicts"},
+    "documents": {"evidence_uploads", "document_records"},
 }
 PROFESSIONAL = {
     "transition_summary": {"care_facts", "care_timeline_entries", "care_events", "care_transitions", "caregiver_profiles", "caregiver_roles", "caregiver_responsibilities", "caregiver_handoffs", "responsibility_gaps"},
@@ -41,6 +44,9 @@ TITLES = {
     "action_register":"Action register and accountability","person_family_context":"Person-centred and family context",
     "transition_details":"Transition-specific information","contingency":"Documented contingency information",
     "integrity":"Record integrity and coverage",
+    "person_voice":"Person's perspective and wishes",
+    "uncertainty":"Conflicting or uncertain information",
+    "documents":"Information from documents",
 }
 PRESERVE = {"open_loop_records","open_loop_intelligence","open_questions","information_gaps","contradictions","perspective_conflicts","caregiver_handoffs","care_decisions","decision_outcomes","care_action_outcomes","care_events"}
 
@@ -56,8 +62,13 @@ def _iso(value: Any) -> str | None:
 def _category(table: str, audience: str, details: dict[str, Any] | None = None) -> str:
     details = details if isinstance(details, dict) else {}
     field_name = str(details.get("field") or "").casefold()
+    source_context = details.get("source_context") if isinstance(details.get("source_context"), dict) else {}
     if table == "care_assertions" and "medication" in field_name:
         return "health_medication" if audience == "family" else "medication_reconciliation"
+    if source_context.get("kind") == "persons_voice":
+        if source_context.get("source_kind") == "caregiver_interpretation":
+            return "uncertainty" if audience == "family" else "problems_uncertainty"
+        return "person_voice" if audience == "family" else "person_family_context"
     mapping = FAMILY if audience == "family" else PROFESSIONAL
     return next((key for key, tables in mapping.items() if table in tables),
                 "family_coordination" if audience == "family" else "provenance")
@@ -186,6 +197,13 @@ def build_deterministic_handoff(*, records: list[dict[str, Any]], audience: str,
             "due_at": _iso(r.get("due_at")), "source_attribution": r.get("source_attribution"),
             "evidence_ids": list(r.get("evidence_ids") or []), "stale_warning": bool(r.get("stale_warning")),
             "details": r.get("details") if isinstance(r.get("details"),dict) else {},
+            "event_time_precision": (r.get("details") or {}).get("occurred_at_precision") if isinstance(r.get("details"),dict) else None,
+            "event_timezone": (r.get("details") or {}).get("occurred_at_timezone") if isinstance(r.get("details"),dict) else None,
+            "conflict_context": ({
+                key: (r.get("details") or {}).get(key)
+                for key in ("resolution_status", "source_assertion_ids", "resolution_scope", "unresolved_remainder")
+                if isinstance(r.get("details"),dict) and (r.get("details") or {}).get(key) is not None
+            } if isinstance(r.get("details"),dict) else {}),
             "semantic_entailment_status": "source_text_only_no_paraphrase",
             "interpretation_limit": "Source text is not an independent clinical assessment. Review attribution, time and status before sharing.",
         }
