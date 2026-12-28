@@ -38,12 +38,12 @@ def upgrade() -> None:
     """)
     op.execute(f"""
         CREATE OR REPLACE FUNCTION {TRUNCATE_FUNCTION}()
-        RETURNS trigger AS $
+        RETURNS trigger AS $$
         BEGIN
             RAISE EXCEPTION
                 'correction history is immutable; TRUNCATE is not permitted';
         END;
-        $ LANGUAGE plpgsql
+        $$ LANGUAGE plpgsql
     """)
     op.execute(f"DROP TRIGGER IF EXISTS {TRUNCATE_TRIGGER} ON corrections")
     op.execute(f"""
