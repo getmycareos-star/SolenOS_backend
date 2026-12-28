@@ -331,6 +331,11 @@ def test_corroboration_state_distinguishes_failed_attempt_from_no_assessment():
     assert result["failed_corroboration_pairs"] == [["a", "b"]]
     assert result["independent_corroboration_established"] is False
 
+    provenance_only = assess_corroboration(rows, [], ["origin-parent", "origin-child"])
+    assert provenance_only["status"] == "shared_origin_only"
+    assert provenance_only["shared_origin_pairs"] == [["origin-child", "origin-parent"]]
+    assert provenance_only["independent_corroboration_established"] is False
+
 
 def test_corroboration_state_is_indeterminate_when_lineage_is_truncated():
     from app.services.evidence_lineage import assess_corroboration
