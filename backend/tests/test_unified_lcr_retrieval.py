@@ -95,6 +95,15 @@ def test_companion_prompt_receives_qualified_longitudinal_attribute_assessments(
                 "last_event_day": "2026-01-20",
                 "distinct_event_days": 3,
                 "record_count": 3,
+                "observation_gap_threshold_days": 30,
+                "observation_gap_status": "recording_gaps_present",
+                "observation_gap_candidate_count": 1,
+                "observation_gaps": [{
+                    "last_observed_event_day": "2026-01-01",
+                    "next_observed_event_day": "2026-03-01",
+                    "unobserved_calendar_days": 58,
+                    "threshold_days": 30,
+                }],
                 "supporting_record_ids": ["r1", "r2", "r3"],
                 "interpretation_limit": "Retrieval was incomplete; persistence is not established.",
                 "windows": [{
@@ -117,6 +126,8 @@ def test_companion_prompt_receives_qualified_longitudinal_attribute_assessments(
     assert "repeated_reported_difference" in prompt_context
     assert "not_established_due_to_incomplete_retrieval" in prompt_context
     assert "Retrieval was incomplete" in prompt_context
+    assert "recording_gaps_present" in prompt_context
+    assert "unobserved_calendar_days" in prompt_context
 
 
 
