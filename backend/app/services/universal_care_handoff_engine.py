@@ -15,7 +15,8 @@ FAMILY = {
     "safety_contingencies": {"care_events", "care_transitions", "care_facts", "open_questions"},
     "family_coordination": {"caregiver_profiles", "caregiver_roles", "caregiver_responsibilities", "caregiver_handoffs", "caregiver_contexts", "care_network_relationships", "responsibility_gaps", "perspective_conflicts", "duplicate_actions", "caregiver_activities"},
     "person_voice": set(),
-    "uncertainty": {"contradictions", "perspective_conflicts"},
+    "conflicts": {"contradictions"},
+    "uncertainty": {"perspective_conflicts"},
     "documents": {"evidence_uploads", "document_records"},
 }
 PROFESSIONAL = {
@@ -45,6 +46,7 @@ TITLES = {
     "transition_details":"Transition-specific information","contingency":"Documented contingency information",
     "integrity":"Record integrity and coverage",
     "person_voice":"Person's perspective and wishes",
+    "conflicts":"Conflicting care information",
     "uncertainty":"Conflicting or uncertain information",
     "documents":"Information from documents",
 }
