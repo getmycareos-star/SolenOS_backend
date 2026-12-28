@@ -1350,18 +1350,41 @@ def corroborate_outcome(loop_id: str, payload: EvidenceAction, request: Request,
         raise HTTPException(status_code=422, detail="Independent corroboration requires exactly two distinct persisted source evidence IDs")
     from app.models.care_continuity import EvidenceSourceRelationship
     a, b = sorted(evidence_ids)
-    relationship = db.query(EvidenceSourceRelationship).filter(
+    pair_relationships = db.query(EvidenceSourceRelationship).filter(
         EvidenceSourceRelationship.person_id == person_id,
-        EvidenceSourceRelationship.relationship_type == "corroborates",
-        EvidenceSourceRelationship.source_independence_status == "independent",
         EvidenceSourceRelationship.scope_type == "evidence_pair",
         EvidenceSourceRelationship.scope_id == "",
-        EvidenceSourceRelationship.origin_group_key.is_(None),
         or_(
             and_(EvidenceSourceRelationship.source_evidence_id == a, EvidenceSourceRelationship.related_evidence_id == b),
             and_(EvidenceSourceRelationship.source_evidence_id == b, EvidenceSourceRelationship.related_evidence_id == a),
         ),
-    ).first()
+    ).all()
+    shared_origin_statuses = {"shared_origin", "copied_or_same_origin", "dependent", "not_independent"}
+    shared_origin_types = {"same_origin", "copied_from", "forwarded_from", "derived_from"}
+    has_shared_origin_review = any(
+        str(item.source_independence_status or "").strip().casefold() in shared_origin_statuses
+        or str(item.relationship_type or "").strip().casefold().replace("-", "_").replace(" ", "_") in shared_origin_types
+        or item.origin_group_key is not None
+        for item in pair_relationships
+    )
+    independent_reviews = [
+        item for item in pair_relationships
+        if str(item.relationship_type or "").strip().casefold() in {"corroborates", "independently_corroborates"}
+        and str(item.source_independence_status or "").strip().casefold()
+            in {"independent", "independent_source", "independently_observed"}
+        and item.origin_group_key is None
+    ]
+    if has_shared_origin_review and independent_reviews:
+        raise HTTPException(
+            status_code=409,
+            detail="Source reviews disagree about whether these reports are independent. Review the source relationship before verifying this outcome.",
+        )
+    if has_shared_origin_review:
+        raise HTTPException(
+            status_code=409,
+            detail="These sources share an original source and cannot be counted as independent corroboration.",
+        )
+    relationship = independent_reviews[0] if independent_reviews else None
     if relationship is None:
         raise HTTPException(status_code=409, detail="No caregiver-reviewed independent corroboration relationship exists for these two sources")
     before = _snapshot(loop)
