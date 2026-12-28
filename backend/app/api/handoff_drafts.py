@@ -3447,8 +3447,11 @@ def prepare_handoff_draft(
             "reason": "assertion_evidence_unavailable",
             "withheld_claims": {
                 **(existing_assertion_status.get("withheld_claims") or {}),
+                "blocked": int((existing_assertion_status.get("withheld_claims") or {}).get("blocked") or 0) + withheld_assertions_for_evidence,
                 "deleted_or_unavailable_evidence": withheld_assertions_for_evidence,
             },
+            "count": max(0, int(existing_assertion_status.get("count") or 0) - withheld_assertions_for_evidence),
+            "withheld_record_count": int(existing_assertion_status.get("withheld_record_count") or 0) + withheld_assertions_for_evidence,
         }
 
     for item in records:
@@ -4023,7 +4026,7 @@ def prepare_handoff_draft(
         "snapshot_at": source_snapshot["snapshot_at"],
         "template_sections": _template_coverage(payload.audience, statuses),
         "prepared_at": now.isoformat(),
-        "window": {"days": payload.window_days, "from": cutoff.isoformat(), "to": now.isoformat()},
+        "window": {"days": payload.window_days, "mode": payload.window_mode, "from": cutoff.isoformat(), "to": window_to.isoformat(), "generation_at": now.isoformat()},
         "read_only": True,
         "requires_caregiver_review": True,
         "creates_handoff": False,
