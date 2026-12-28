@@ -3024,6 +3024,7 @@ def test_handoff_retrieves_open_responsibility_context_and_expected_outcomes(cli
         )
         db.add(plan)
         db.commit()
+        plan_id = plan.id
     finally:
         db.close()
 
@@ -3045,7 +3046,7 @@ def test_handoff_retrieves_open_responsibility_context_and_expected_outcomes(cli
         by_table.setdefault(record["source_table"], []).append(record)
     assert "open_loop_records" in by_table
     assert "open_loop_intelligence" in by_table
-    contract = next(item for item in by_table["open_loop_intelligence"] if item["source_id"] == plan.id)
+    contract = next(item for item in by_table["open_loop_intelligence"] if item["source_id"] == plan_id)
     assert contract["text"] == "Confirm whether the specialist follow-up was booked."
     assert contract["details"]["expectations"][0]["outcome"] == "The follow-up is booked and its details are recorded."
 

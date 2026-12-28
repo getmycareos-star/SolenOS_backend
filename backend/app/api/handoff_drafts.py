@@ -34,6 +34,7 @@ from app.models.capture_analysis import CaptureAnalysis
 from app.models.collaboration import EvidenceUpload
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile
 from app.models.care_continuity import EvidenceSourceRelationship, CareAssertion, EvidenceObservation, CareRecordRelationship
+from app.services.cuaf import record_caregiver_authored_operation
 from app.services.care_continuity_execution import (
     execute_care_continuity_reconciliation,
     record_care_dependency_reassessment_review,
@@ -2745,7 +2746,18 @@ def _source_only_handoff_fallback(records: list[dict], reason: str) -> dict:
             continue
         item = dict(record)
         if not item.get("source_attribution"):
-            item["source_attribution"] = _handoff_source_attribution(item)
+            attribution = _handoff_source_attribution(item)
+            person_voice_context = attribution.get("person_voice_context") if isinstance(attribution, dict) else None
+            if isinstance(person_voice_context, dict):
+                allowed_person_voice_fields = {
+                    "category", "source_kind", "attribution_status", "contributor_label",
+                    "communication_method", "support_used", "currentness", "wording_status",
+                }
+                attribution["person_voice_context"] = {
+                    key: value for key, value in person_voice_context.items()
+                    if key in allowed_person_voice_fields
+                }
+            item["source_attribution"] = attribution
         normalized.append(item)
     result = build_deterministic_handoff(
         records=normalized,
