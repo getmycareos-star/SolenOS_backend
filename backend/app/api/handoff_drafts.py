@@ -3433,10 +3433,27 @@ def prepare_handoff_draft(
                     continue
                 claim = claim_items.get(str(row.get("source_id") or ""))
                 currentness = str((claim or {}).get("dependency_currentness") or "unknown").casefold()
-                if currentness in {"blocked", "unknown"}:
-                    withheld_claims[currentness] += 1
+                pending_medication_report = (
+                    row.get("source_key") == "medications"
+                    and row.get("record_status") in {"awaiting_caregiver_review", "needs_caregiver_review"}
+                    and row.get("epistemic_status") in {"reported", "observed"}
+                )
+                if currentness == "blocked" or (currentness == "unknown" and not pending_medication_report):
+                    withheld_claims["blocked" if currentness == "blocked" else "unknown"] += 1
                     continue
                 row["claim_currentness"] = currentness
+                if currentness == "unknown" and pending_medication_report:
+                    # Preserve a caregiver's explicit medication report as
+                    # review-required evidence, never as a current prescription.
+                    row["stale_warning"] = True
+                    row["details"] = {
+                        **(row.get("details") if isinstance(row.get("details"), dict) else {}),
+                        "currentness_review_required": True,
+                        "currentness_interpretation_limit": (
+                            "This is an unverified caregiver report. Confirm it against an appropriate source; "
+                            "it is not an instruction to administer or change medication."
+                        ),
+                    }
                 filtered_records.append(row)
             records = filtered_records
             if (
