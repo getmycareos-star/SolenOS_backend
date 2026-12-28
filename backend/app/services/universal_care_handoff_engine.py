@@ -123,24 +123,33 @@ def compare_handoff_sources(previous_records: list[dict[str, Any]], current_reco
     previous, current = index(previous_records), index(current_records)
     added = sorted(set(current) - set(previous))
     not_returned = sorted(set(previous) - set(current))
+    common = set(previous) & set(current)
+    comparable = {
+        ref for ref in common
+        if isinstance(previous[ref].get("source_fingerprint"), str)
+        and isinstance(current[ref].get("source_fingerprint"), str)
+    }
     changed = sorted(
-        ref for ref in set(previous) & set(current)
+        ref for ref in comparable
         if previous[ref].get("source_fingerprint") != current[ref].get("source_fingerprint")
     )
     unchanged = sorted(
-        ref for ref in set(previous) & set(current)
+        ref for ref in comparable
         if previous[ref].get("source_fingerprint") == current[ref].get("source_fingerprint")
     )
+    unverified = sorted(common - comparable)
     return {
         "status": "compared",
         "comparison_basis": "source_reference_and_source_fingerprint",
         "added_source_refs": added,
         "changed_source_refs": changed,
         "unchanged_source_refs": unchanged,
+        "comparison_unverified_source_refs": unverified,
         "not_returned_in_current_selection_refs": not_returned,
         "counts": {
             "added": len(added), "changed": len(changed),
-            "unchanged": len(unchanged), "not_returned": len(not_returned),
+            "unchanged": len(unchanged), "unverified": len(unverified),
+            "not_returned": len(not_returned),
         },
         "interpretation_limit": (
             "A source not returned in the current selection is not evidence that it was deleted, resolved, "
