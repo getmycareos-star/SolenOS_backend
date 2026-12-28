@@ -1539,8 +1539,7 @@ def test_failed_daily_care_adapter_is_not_reported_as_empty(client, monkeypatch)
     assert status["count"] == 0
 
 
-@pytest.mark.parametrize("failure", ["timeout", "authentication", "malformed", "invalid_claim"])
-def test_new_persisted_source_after_preparation_marks_draft_stale(client, monkeypatch):
+def test_new_persisted_source_after_preparation_marks_draft_stale(client):
     import app.api.handoff_drafts as handoff_drafts
 
     test_client, session = client
