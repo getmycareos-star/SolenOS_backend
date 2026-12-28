@@ -1152,9 +1152,7 @@ def test_document_source_without_extraction_is_reported_as_partial_retrieval(cli
     )
 
 
-@pytest.mark.parametrize("generation_status", ["generated", "source_only_fallback"])
-def test_draft_persists_idempotently_and_supports_revision_and_approval(client, monkeypatch, generation_status):
-    import app.api.handoff_drafts as handoff_drafts
+def test_draft_persists_idempotently_and_supports_revision_and_approval(client, monkeypatch):
     from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
     from app.models.caregiver_access import CaregiverAccessGrant
 
@@ -1201,32 +1199,6 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
             },
         )
 
-    calls = {"count": 0}
-
-    def grounded_generation(records, purpose, audience, audit_context=None):
-        calls["count"] += 1
-        source = next(row for row in records if row["source_id"] == "persisted-handoff-fact")
-        return {
-            "status": generation_status,
-            "provider": "ollama",
-            "model": "qwen-test-fixture",
-            "sections": [{
-                "section": "Care preferences",
-                "source_ref": "care_facts:persisted-handoff-fact",
-                "summary": source["text"] if generation_status == "source_only_fallback" else "The caregiver reports a preference for tea.",
-                "supporting_quote": source["text"],
-                "text": source["text"],
-                "epistemic_status": source["epistemic_status"],
-                "record_status": source["record_status"],
-                "event_at": source["event_at"],
-                "recorded_at": source["recorded_at"],
-            }],
-            **({
-                "sources_omitted_from_context_count": 1,
-                "sources_omitted_from_context_refs": ["care_events:omitted-event-1"],
-            } if generation_status == "generated" else {}),
-        }
-
     headers = {
         "Authorization": f"Bearer {session['access_token']}",
         "x-request-id": "handoff-draft-idempotency-001",
@@ -1235,15 +1207,14 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
     prepared = test_client.post("/api/v1/handoff-drafts/prepare", headers=headers, json=payload)
     assert prepared.status_code == 200, prepared.text
     draft_id = prepared.json()["draft_id"]
-    assert prepared.json()["generation_status"] == generation_status
+    assert prepared.json()["generation_status"] == "generated"
     assert prepared.json()["validation_status"] == "exact_quote_reference_validation_passed"
     assert prepared.json()["source_of_truth"] == "living_care_record"
     assert prepared.json()["source_snapshot_id"]
     assert len(prepared.json()["source_snapshot_sha256"]) == 64
     assert prepared.json()["source_freshness"]["status"] == "current"
-    if generation_status == "generated":
-        assert prepared.json()["generation_evidence_scope"]["model_sources_omitted_count"] == 1
-        assert prepared.json()["generation_evidence_scope"]["model_sources_omitted_refs"] == ["care_events:omitted-event-1"]
+    assert prepared.json()["generation"]["authority"] == "deterministic_solenos_universal_care_handoff_engine"
+    assert prepared.json()["generation"]["model"] is None
     listed = test_client.get(
         "/api/v1/handoff-drafts?limit=10",
         headers={"Authorization": f"Bearer {session['access_token']}"},
@@ -1254,7 +1225,6 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
     retried = test_client.post("/api/v1/handoff-drafts/prepare", headers=headers, json=payload)
     assert retried.status_code == 200, retried.text
     assert retried.json()["draft_id"] == draft_id
-    assert calls["count"] == 1
 
     retrieved = test_client.get(
         f"/api/v1/handoff-drafts/{draft_id}",
@@ -1269,11 +1239,6 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
         "sections": edited_content["sections"],
         "generation": edited_content["generation"],
     }
-    if generation_status == "generated":
-        # Editable presentation metadata must not erase the immutable record
-        # of evidence the model did not inspect.
-        edited_content["generation"].pop("sources_omitted_from_context_count", None)
-        edited_content["generation"].pop("sources_omitted_from_context_refs", None)
     edited_content["generation"]["sections"][0]["section"] = "What the caregiver reported"
     saved = test_client.put(
         f"/api/v1/handoff-drafts/{draft_id}",
@@ -1308,21 +1273,6 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
         },
     )
     assert missing_limitations_ack.status_code == 422, missing_limitations_ack.text
-
-    if generation_status == "generated":
-        missing_model_context_ack = test_client.post(
-            f"/api/v1/handoff-drafts/{draft_id}/approve",
-            headers={"Authorization": f"Bearer {session['access_token']}"},
-            json={
-                "recipient_caregiver_ids": [recipient_id],
-                "scope": ["lcr_summary"],
-                "expires_at": expiry,
-                "reviewed_source_refs": [item["source_ref"] for item in prepared.json()["generation"]["sections"]],
-                "semantic_review_acknowledged": True,
-                "incomplete_sources_acknowledged": True,
-            },
-        )
-        assert missing_model_context_ack.status_code == 422, missing_model_context_ack.text
 
     approved = test_client.post(
         f"/api/v1/handoff-drafts/{draft_id}/approve",
@@ -1369,12 +1319,12 @@ def test_draft_persists_idempotently_and_supports_revision_and_approval(client, 
     finally:
         db.close()
 
-    # Cover the final approval-to-share hop for both Qwen output and the exact-source fallback.
+    # Cover the final approval-to-share hop for the deterministic handoff draft.
     import app.api.handoffs as handoffs
     monkeypatch.setattr(handoffs, "_has_required_consent", lambda db, scoped_person_id, scoped_caregiver_id: True)
     shared = test_client.post(
         "/api/v1/handoffs",
-        headers={"Authorization": "Bearer " + session["access_token"], "x-request-id": "handoff-draft-share-" + generation_status},
+        headers={"Authorization": "Bearer " + session["access_token"], "x-request-id": "handoff-draft-share-deterministic"},
         json={
             "person_id": person_id,
             "draft_id": draft_id,
