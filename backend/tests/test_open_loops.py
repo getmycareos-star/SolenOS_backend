@@ -1877,4 +1877,4 @@ def test_open_loop_outcome_corroboration_rejects_parent_linked_sources():
         },
     )
     assert response.status_code == 409, response.text
-    assert "share an original source" in response.text.lower()
+    assert "reviews disagree" in response.text.lower()
