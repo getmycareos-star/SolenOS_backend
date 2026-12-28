@@ -657,7 +657,7 @@ def test_postgres_real_care_event_correction_recovery_preserves_one_append_only_
             with pytest.raises(DBAPIError, match="correction history is immutable"):
                 with db.begin_nested():
                     db.execute(
-                        text("TRUNCATE TABLE corrections"),
+                        text("TRUNCATE TABLE corrections CASCADE"),
                     )
             assert db.query(Correction).filter(
                 Correction.person_id == person_id,
