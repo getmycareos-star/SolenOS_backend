@@ -93,3 +93,11 @@ def test_medication_assertions_are_routed_to_medication_protocol_sections():
     family_result = build([family], "family")
     assert family_result["sections"][0]["section_key"] == "health_medication"
     assert professional["sections"][0]["section_key"] == "medication_reconciliation"
+
+
+def test_long_source_excerpt_is_explicitly_marked_as_truncated():
+    long_text = "x" * 1201
+    item = build([record("care_events", "long-note", long_text)])["sections"][0]
+    assert len(item["summary"]) == 1200
+    assert item["source_text_truncated"] is True
+    assert item["source_text_length"] == 1201
