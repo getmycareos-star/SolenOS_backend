@@ -986,6 +986,13 @@ def analyze_and_persist_uncertainty(
         requested_evidence_ids,
         lineage_truncated=bool(lineage_scope["truncated"]),
     )
+    corroboration_assessment = analysis["corroboration_assessment"]
+    analysis["independent_evidence_record_count"] = corroboration_assessment.get(
+        "independent_evidence_record_count"
+    )
+    analysis["independent_evidence_count_status"] = corroboration_assessment.get(
+        "independent_evidence_count_status", "requires_source_independence_review"
+    )
     if exact_duplicate_candidates and not lineage_scope["truncated"]:
         # Matching hashes prove identical stored text, not a shared author or
         # common origin. Until a human reviews source independence, do not let
