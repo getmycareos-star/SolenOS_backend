@@ -1201,6 +1201,8 @@ def reconstruct_revision_backed_history_as_of(
         "policy_version": "revision-backed-history-as-of.v2",
         "person_id": person_id,
         "as_of": reference.isoformat(),
+        "as_of_basis": "recorded_change_time",
+        "event_occurrence_time_is_not_used_as_knowledge_time": True,
         "status": "partial",
         "complete_historical_lcr_snapshot": False,
         "reconstruction_method": "latest_pre_as_of_revision_or_first_post_as_of_before_state_per_target",
@@ -1224,6 +1226,7 @@ def reconstruct_revision_backed_history_as_of(
         "limitations": [
             "Targets with revision history at or before or after the requested time are represented; targets with no revision history are omitted.",
             "Targets without a post-as-of change use their latest prior after-state; targets changed later use the first later before-state.",
+            "The cutoff is recorded change time, not event occurrence time. An event that happened earlier but was first recorded later was not yet available to the system at the cutoff.",
             "This remains a revision-backed projection, not a complete historical LCR snapshot, until every source type and write path has proven revision coverage.",
             "A missing or unreadable state is reported as unavailable and is never inferred from the current live row.",
             "The revision log preserves application-recorded state, not proof of what happened in the real world.",
