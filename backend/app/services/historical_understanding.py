@@ -1382,16 +1382,19 @@ def _build_longitudinal_attribute_assessments(
                 }),
                 "reported_values": sorted({item["value"] for item in window_items})[:6],
                 "coverage_status": (
-                    "observations_recorded"
-                    if len(observed_days) >= 2
-                    else "sparse_or_single_day"
+                    "retrieval_incomplete" if not history_complete else
+                    "observations_recorded" if len(observed_days) >= 2 else
+                    "sparse_or_single_day"
                 ),
             })
 
         last_full_window_index = (
             window_count - 1 if total_days % window_days == 0 else window_count - 2
         )
-        if last_full_window_index >= 1:
+        if not history_complete:
+            recording_frequency = "not_comparable_due_to_incomplete_retrieval"
+            frequency_basis = "retrieval_incomplete"
+        elif last_full_window_index >= 1:
             first_count = len(window_items_by_index.get(0, []))
             last_count = len(window_items_by_index.get(last_full_window_index, []))
             if last_count > first_count:
