@@ -98,6 +98,48 @@ def _timeline_buckets(items: list[dict[str, Any]], days: int) -> list[dict[str, 
     return [buckets[key] for key in sorted(buckets)]
 
 
+def compare_handoff_sources(previous_records: list[dict[str, Any]], current_records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compare source snapshots without interpreting missing rows as deletion or resolution."""
+    def index(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        result = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            table, ident = row.get("source_table"), row.get("source_id")
+            if table and ident:
+                result[f"{table}:{ident}"] = row
+        return result
+
+    previous, current = index(previous_records), index(current_records)
+    added = sorted(set(current) - set(previous))
+    not_returned = sorted(set(previous) - set(current))
+    changed = sorted(
+        ref for ref in set(previous) & set(current)
+        if previous[ref].get("source_fingerprint") != current[ref].get("source_fingerprint")
+    )
+    unchanged = sorted(
+        ref for ref in set(previous) & set(current)
+        if previous[ref].get("source_fingerprint") == current[ref].get("source_fingerprint")
+    )
+    return {
+        "status": "compared",
+        "comparison_basis": "source_reference_and_source_fingerprint",
+        "added_source_refs": added,
+        "changed_source_refs": changed,
+        "unchanged_source_refs": unchanged,
+        "not_returned_in_current_selection_refs": not_returned,
+        "counts": {
+            "added": len(added), "changed": len(changed),
+            "unchanged": len(unchanged), "not_returned": len(not_returned),
+        },
+        "interpretation_limit": (
+            "A source not returned in the current selection is not evidence that it was deleted, resolved, "
+            "or did not happen. A changed fingerprint identifies a changed source snapshot, not clinical significance. "
+            "This comparison is not a rate, trend, or outcome comparison."
+        ),
+    }
+
+
 def build_deterministic_handoff(*, records: list[dict[str, Any]], audience: str, purpose: str,
     window_days: int, window_mode: str, window_start: datetime, window_end: datetime,
     source_statuses: dict[str, Any], retrieval_complete: bool, partial_sources: list[str]) -> dict[str, Any]:
