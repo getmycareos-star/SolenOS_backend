@@ -1672,7 +1672,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 id=completeness_assessment_id, person_id=person_id,
                 policy_id=completeness_policy_id, policy_version="baseline-impact.v1",
                 subject_type="care_event", subject_id=event_id,
-                assessment_status="partial", required_fields=["mobility"],
+                assessment_status="complete", required_fields=["mobility"],
                 satisfied_fields=["mobility"], missing_fields=[],
                 field_evidence_json='{"mobility": ["' + evidence_id + '"]}',
                 evidence_ids=[evidence_id], rationale="Test completeness assessment.",
