@@ -1803,3 +1803,46 @@ def test_system_reassessment_covers_open_loops_created_by_other_caregivers_on_sa
     )
     assert own_history.status_code == 200, own_history.text
     assert any(item["event_type"] == "reassessed" for item in own_history.json())
+
+
+def test_open_loop_outcome_corroboration_rejects_conflicting_source_reviews():
+    client = TestClient(app)
+    session_data, headers = session(client, "Conflicting source review recipient")
+    loop = create_loop(client, headers, "pending_action")
+    first_source_id = create_source_evidence(loop, "First source for conflict review")
+    second_source_id = create_source_evidence(loop, "Second source for conflict review")
+    create_independent_corroboration(client, headers, first_source_id, second_source_id)
+
+    from app.models.care_continuity import EvidenceSourceRelationship
+    db = TestSessionLocal()
+    try:
+        db.add(EvidenceSourceRelationship(
+            person_id=session_data["person"]["id"],
+            source_evidence_id=second_source_id,
+            related_evidence_id=first_source_id,
+            relationship_type="forwarded_from",
+            scope_type="evidence_pair",
+            scope_id="",
+            source_independence_status="shared_origin",
+            origin_group_key="same-forwarded-message",
+            rationale="A later review identifies a shared original source.",
+            reviewed_by_caregiver_id=session_data["caregiver"]["id"],
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.post(
+        f"/api/v1/open-loops/{loop['id']}/corroborate-outcome",
+        headers=headers,
+        json={
+            "text": "Attempt to verify using disputed source independence",
+            "evidence": [
+                {"evidence_id": first_source_id},
+                {"evidence_id": second_source_id},
+            ],
+            "verification_rule": "Two independent source records are required.",
+        },
+    )
+    assert response.status_code == 409, response.text
+    assert "reviews disagree" in response.text.lower()
