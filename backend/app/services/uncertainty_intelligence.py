@@ -237,7 +237,7 @@ def analyze_uncertainty(
                 seen_source_text[source_text] = index
             if lineage_key:
                 seen_lineage[lineage_key] = index
-    independent_items = [
+    distinct_items = [
         item for index, item in enumerate(raw_items)
         if not any(group["record_index"] == index for group in duplicate_groups)
     ]
@@ -419,7 +419,7 @@ def analyze_uncertainty(
     # Evidence completeness is descriptive, not a confidence estimate. Duplicate
     # copies do not increase independent support, and a missing baseline blocks
     # a change claim even if other records exist.
-    completeness = "insufficient" if not independent_items or missing else (
+    completeness = "insufficient" if not distinct_items or missing else (
         "partial" if conflicts or unverified or stale or quality_limited or missing_time
         or invalid_temporal_items or missing_source_metadata or explicit_uncertainty
         or evidence_uncertainty or duplicate_groups or normalized_access not in {"available", ""} else "provided"
@@ -429,7 +429,7 @@ def analyze_uncertainty(
     elif "possible_reference_ambiguity" in classifications or ambiguity_signals:
         epistemic_state = "ambiguous"
     elif (
-        not independent_items or missing or normalized_access not in {"available", ""}
+        not distinct_items or missing or normalized_access not in {"available", ""}
         or "unsupported_assessment_task" in classifications
         or (task in {"identify_change", "change_detection", "compare_state"} and "missing_baseline" in classifications)
     ):
@@ -627,7 +627,7 @@ def analyze_uncertainty(
         "clarification_questions": questions,
         "evidence_refs": evidence_refs,
         "evidence_record_count": len(raw_items),
-        "distinct_evidence_record_count": len(independent_items),
+        "distinct_evidence_record_count": len(distinct_items),
         # Duplicate collapse establishes only a distinct-record count. It does
         # not establish pairwise source independence; the API may replace this
         # null only after complete, explicit pairwise review.
