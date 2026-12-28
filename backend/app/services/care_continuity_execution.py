@@ -925,7 +925,7 @@ def _load_correction_dependency_edges(
                 target_type="care_event", target_id=event_id,
             ))
 
-# Link each freshness assessment to the evidence it evaluates.
+    # Link each freshness assessment to the evidence it evaluates.
     for assessment in freshness_assessment_rows[:bounded_limit]:
         if assessment.evidence_id:
             edges.append(SimpleNamespace(
