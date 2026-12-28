@@ -1555,6 +1555,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
     action_id = f"baseline-impact-action-{suffix}"
     action_outcome_id = f"baseline-impact-action-outcome-{suffix}"
     handoff_record_id = f"baseline-impact-handoff-record-{suffix}"
+    correction_id = f"baseline-impact-correction-{suffix}"
     evidence_review_id = f"baseline-impact-evidence-review-{suffix}"
     freshness_policy_id = f"baseline-impact-freshness-policy-{suffix}"
     freshness_assessment_id = f"baseline-impact-freshness-assessment-{suffix}"
@@ -1573,6 +1574,14 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 id=caregiver_id, name="Baseline dependency test caregiver",
                 relationship="family", person_id=person_id,
                 timezone="UTC", timezone_configured=False,
+            ))
+            db.add(Correction(
+                id=correction_id, person_id=person_id,
+                target_type="care_event", target_id=event_id,
+                original_text="The mobility observation was recorded on Monday.",
+                corrected_text="The mobility observation was recorded on Sunday.",
+                reason="Caregiver checked the original date.", caregiver_id=caregiver_id,
+                processing_status="processed",
             ))
             db.add(Evidence(
                 id=evidence_id, person_id=person_id, type="text",
@@ -1765,6 +1774,21 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             assert endpoint_validation["complete"] is True
             assert endpoint_validation["verified_impacted_count"] == 11
 
+            correction = db.query(Correction).filter(Correction.id == correction_id).one()
+            invalidation = execution._persist_correction_dependency_reassessments(
+                db, person_id=person_id, correction=correction, impact=impact,
+                caregiver_id=caregiver_id, request_id="baseline-impact-correction-test",
+            )
+            db.flush()
+            assert invalidation["status"] == "review_required"
+            assert invalidation["created_count"] == 11
+            assert execution.has_unresolved_care_dependency_reassessment(
+                db, person_id=person_id, dependent_type="handoff_record", dependent_id=handoff_record_id,
+            ) is True
+            assert execution.has_unresolved_care_dependency_reassessment(
+                db, person_id=person_id, dependent_type="care_action_outcome", dependent_id=action_outcome_id,
+            ) is True
+
             evidence_impact = execution.build_typed_record_dependency_impact(
                 edges, "evidence", evidence_id,
             )
@@ -1826,6 +1850,8 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             db.query(EvidenceCompletenessAssessment).filter(EvidenceCompletenessAssessment.id == completeness_assessment_id).delete(synchronize_session=False)
             db.query(EvidenceFreshnessPolicy).filter(EvidenceFreshnessPolicy.id == freshness_policy_id).delete(synchronize_session=False)
             db.query(EvidenceCompletenessPolicy).filter(EvidenceCompletenessPolicy.id == completeness_policy_id).delete(synchronize_session=False)
+            db.query(CareDependencyReassessment).filter(CareDependencyReassessment.correction_id == correction_id).delete(synchronize_session=False)
+            db.query(Correction).filter(Correction.id == correction_id).delete(synchronize_session=False)
             db.query(HandoffRecord).filter(HandoffRecord.id == handoff_record_id).delete(synchronize_session=False)
             db.query(CareActionOutcome).filter(CareActionOutcome.id == action_outcome_id).delete(synchronize_session=False)
             db.query(Action).filter(Action.id == action_id).delete(synchronize_session=False)
