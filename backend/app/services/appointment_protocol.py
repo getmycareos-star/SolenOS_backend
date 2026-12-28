@@ -23,7 +23,9 @@ NON-NEGOTIABLE:
 1. Never invent a date, time, duration, provider, location, participant, availability,
    booking reference, confirmation, attendance, or outcome.
 2. Use only facts in the authorized context. Every source_refs entry must be an exact
-   source identifier supplied in that context. Never fabricate IDs.
+   source identifier supplied in that context. Populate field_source_refs for the title
+   and every material value (date, time, timezone, provider, location, purpose and
+   named participants); each field reference must also appear in source_refs. Never fabricate IDs.
 3. Preserve uncertainty. Use time_precision=unknown when timing is absent or ambiguous;
    date_only for a known calendar date with no verified time; exact only for an explicit
    timezone-aware instant and a valid IANA timezone.

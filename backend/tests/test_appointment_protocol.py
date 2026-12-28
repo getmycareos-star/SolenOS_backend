@@ -40,6 +40,11 @@ def test_exact_appointment_requires_timezone_aware_instant_and_iana_zone():
         scheduled_start="2027-01-12T10:00:00-05:00",
         timezone="America/New_York",
         scheduled_date=None,
+        field_source_refs={
+            "title": ["care-event-1"],
+            "scheduled_start": ["care-event-1"],
+            "timezone": ["care-event-1"],
+        },
     ))
     assert result.scheduled_start.utcoffset().total_seconds() == -18000
 
@@ -50,6 +55,11 @@ def test_exact_appointment_rejects_naive_datetime():
             time_precision="exact",
             scheduled_start="2027-01-12T10:00:00",
             timezone="America/New_York",
+            field_source_refs={
+                "title": ["care-event-1"],
+                "scheduled_start": ["care-event-1"],
+                "timezone": ["care-event-1"],
+            },
         ))
 
 
@@ -66,6 +76,10 @@ def test_date_only_is_not_promoted_to_midnight_datetime():
     result = AppointmentModelProposal.model_validate(base_proposal(
         time_precision="date_only",
         scheduled_date="2027-01-12",
+        field_source_refs={
+            "title": ["care-event-1"],
+            "scheduled_date": ["care-event-1"],
+        },
     ))
     assert result.scheduled_date == date(2027, 1, 12)
     assert result.scheduled_start is None
@@ -78,6 +92,12 @@ def test_exact_end_must_follow_start():
             scheduled_start="2027-01-12T10:00:00Z",
             scheduled_end="2027-01-12T09:00:00Z",
             timezone="UTC",
+            field_source_refs={
+                "title": ["care-event-1"],
+                "scheduled_start": ["care-event-1"],
+                "scheduled_end": ["care-event-1"],
+                "timezone": ["care-event-1"],
+            },
         ))
 
 
@@ -138,7 +158,8 @@ def test_model_json_string_is_supported_without_accepting_extra_keys():
     result = validate_appointment_model_proposal(
         '{"contract_version":"solenos.appointment.v1","operation":"suggest",'
         '"category":"family_coordination","title":"Family care meeting",'
-        '"time_precision":"unknown","source_refs":["care-event-1"]}',
+        '"time_precision":"unknown","source_refs":["care-event-1"],'
+        '"field_source_refs":{"title":["care-event-1"]}}',
         authorized_source_ids={"care-event-1"},
     )
     assert result["operation"] == "suggest"
