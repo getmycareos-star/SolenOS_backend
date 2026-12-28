@@ -1836,7 +1836,17 @@ def test_postgres_information_integrity_history_includes_unchanged_and_later_cha
             source_type="caregiver_report",
             evidence_status="active",
         )
-        db.add(historical_evidence)
+        foreign_historical_evidence = Evidence(
+            id="as-of-history-foreign-evidence",
+            person_id=other["person"]["id"],
+            type="caregiver_report",
+            source_text="Private evidence belonging to another care record.",
+            uploaded_by_caregiver_id=other["caregiver"]["id"],
+            reported_by_caregiver_id=other["caregiver"]["id"],
+            source_type="caregiver_report",
+            evidence_status="active",
+        )
+        db.add_all([historical_evidence, foreign_historical_evidence])
         db.flush()
         db.add_all([
             CareStateRevision(
@@ -1850,7 +1860,7 @@ def test_postgres_information_integrity_history_includes_unchanged_and_later_cha
                 person_id=owner["person"]["id"], target_type="care_events",
                 target_id="unchanged-history-event", revision_number=2,
                 change_kind="updated", before_state='{"title":"initial mobility report"}',
-                after_state='{"title":"mobility report current at cutoff"}', evidence_ids=["as-of-history-evidence"],
+                after_state='{"title":"mobility report current at cutoff"}', evidence_ids=["as-of-history-evidence", "as-of-history-foreign-evidence"],
                 changed_at=datetime(2026, 10, 27, 10, 0, tzinfo=timezone.utc),
             ),
             CareStateRevision(
@@ -1899,7 +1909,8 @@ def test_postgres_information_integrity_history_includes_unchanged_and_later_cha
     assert targets[("care_events", "unchanged-history-event")]["state_at_as_of"]["title"] == "mobility report current at cutoff"
     assert targets[("care_events", "unchanged-history-event")]["first_change_after_as_of"] is None
     assert targets[("care_events", "unchanged-history-event")]["evidence_ids"] == ["as-of-history-evidence"]
-    assert targets[("care_events", "unchanged-history-event")]["evidence_link_validation"] == "same_care_record_evidence_reference_verified"
+    assert targets[("care_events", "unchanged-history-event")]["evidence_link_validation"] == "some_source_references_unavailable_or_wrong_person"
+    assert "as-of-history-foreign-evidence" not in response.text
     assert targets[("care_assertions", "later-corrected-claim")]["state_at_as_of"]["asserted_value"] == "reported independently"
     assert targets[("care_events", "created-after-cutoff")]["existence_at_as_of"] == "did_not_exist"
     assert body["coverage"]["unchanged_targets_included"] is True
