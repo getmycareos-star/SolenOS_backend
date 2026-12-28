@@ -1696,6 +1696,52 @@ def test_appointment_preparation_brief_includes_person_scoped_extracted_document
     assert private_response.json()["source_coverage"]["documents"] == "empty"
     assert "Discharge summary" not in private_response.text
 
+def test_appointment_sources_fail_closed_on_person_wide_or_unavailable_dependency_review():
+    from app.api.appointment_workspace import _current_lcr_source_ids
+
+    source = {
+        "status": "available",
+        "items": [{"id": "unaffected-event"}],
+        "dependency_review": {
+            "status": "clear",
+            "checked": True,
+            "person_wide_barrier": False,
+        },
+    }
+    assert _current_lcr_source_ids({"events": source}, "events", {"events"}) == {"unaffected-event"}
+
+    targeted_review = {
+        **source,
+        "dependency_review": {
+            "status": "review_required",
+            "checked": True,
+            "person_wide_barrier": False,
+        },
+    }
+    # The authoritative LCR projection has already removed affected IDs;
+    # unrelated current IDs may still be used when the barrier is targeted.
+    assert _current_lcr_source_ids({"events": targeted_review}, "events", {"events"}) == {"unaffected-event"}
+
+    person_wide = {
+        **source,
+        "dependency_review": {
+            "status": "review_required",
+            "checked": True,
+            "person_wide_barrier": True,
+        },
+    }
+    assert _current_lcr_source_ids({"events": person_wide}, "events", {"events"}) == set()
+
+    unavailable = {
+        **source,
+        "dependency_review": {"status": "unavailable", "checked": False},
+    }
+    assert _current_lcr_source_ids({"events": unavailable}, "events", {"events"}) == set()
+    assert _current_lcr_source_ids({"events": source}, "events", {"events"}) == {"unaffected-event"}
+
+
+
+
 def test_appointment_evidence_reference_parser_preserves_only_explicit_ids():
     from app.api.appointment_workspace import _evidence_ids_from_row
 
