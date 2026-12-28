@@ -684,7 +684,12 @@ def test_explicit_independence_review_cannot_override_shared_parent_provenance()
         origin_group_key=None,
     )
 
+    from app.services.evidence_lineage import summarize_evidence_lineage
+
     lineage, independence = build_evidence_lineage(
+        rows, [relationship], ["parent-source", "derived-source"],
+    )
+    summary = summarize_evidence_lineage(
         rows, [relationship], ["parent-source", "derived-source"],
     )
 
@@ -693,3 +698,7 @@ def test_explicit_independence_review_cannot_override_shared_parent_provenance()
         "parent-source": "independence_conflict",
         "derived-source": "independence_conflict",
     }
+    assert not any(
+        group["basis"] == "explicit_independence_review"
+        for group in summary["groups"]
+    )
