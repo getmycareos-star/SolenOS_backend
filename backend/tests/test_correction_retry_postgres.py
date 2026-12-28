@@ -266,6 +266,7 @@ def test_postgres_correction_receipt_is_durable_idempotent_retryable_and_scoped(
             ).count() == 1
     finally:
         with Session() as db:
+            db.execute(text("SET LOCAL solenos.privacy_erasure = 'on'"))
             db.query(Correction).filter(Correction.person_id == person_id).delete(synchronize_session=False)
             db.query(CareEvent).filter(CareEvent.id.in_([event_id, timeout_event_id])).delete(synchronize_session=False)
             db.query(AnonymousSession).filter(AnonymousSession.person_id.in_([person_id, foreign_person_id])).delete(synchronize_session=False)
@@ -500,6 +501,7 @@ def test_postgres_correction_recovery_loop_reclaims_pending_and_expired_processi
             assert stale.processed_at is not None
     finally:
         with Session() as db:
+            db.execute(text("SET LOCAL solenos.privacy_erasure = 'on'"))
             db.query(Correction).filter(Correction.id.in_([pending_id, stale_id])).delete(synchronize_session=False)
             db.query(Caregiver).filter_by(id=caregiver_id).delete(synchronize_session=False)
             # Person creation appends an immutable CareStateRevision row. Keep
