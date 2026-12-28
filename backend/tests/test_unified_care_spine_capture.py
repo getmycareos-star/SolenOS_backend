@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 from fastapi import HTTPException
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
@@ -1061,6 +1061,7 @@ def test_postgres_companion_history_retrieval_never_answers_from_corrected_or_pe
             db.query(CareRecordRelationship).filter(
                 CareRecordRelationship.person_id == person_id
             ).delete(synchronize_session=False)
+            db.execute(text("SET LOCAL solenos.privacy_erasure = 'on'"))
             db.query(Correction).filter(
                 Correction.person_id == person_id
             ).delete(synchronize_session=False)
@@ -1465,6 +1466,7 @@ def test_postgres_historical_context_excludes_corrected_event_as_current_but_kee
             db.query(CareRecordRelationship).filter(
                 CareRecordRelationship.person_id == person_id
             ).delete(synchronize_session=False)
+            db.execute(text("SET LOCAL solenos.privacy_erasure = 'on'"))
             db.query(Correction).filter(Correction.id == correction_id).delete(synchronize_session=False)
             db.query(CareEvent).filter(CareEvent.id == event_id).delete(synchronize_session=False)
             db.query(Caregiver).filter(Caregiver.id == caregiver_id).delete(synchronize_session=False)
