@@ -9,6 +9,8 @@ depends_on = None
 
 FUNCTION = "prevent_correction_history_delete"
 TRIGGER = "trg_corrections_delete_immutable"
+TRUNCATE_FUNCTION = "prevent_correction_history_truncate"
+TRUNCATE_TRIGGER = "trg_corrections_truncate_immutable"
 
 
 def upgrade() -> None:
@@ -33,6 +35,21 @@ def upgrade() -> None:
         CREATE TRIGGER {TRIGGER}
         BEFORE DELETE ON corrections
         FOR EACH ROW EXECUTE FUNCTION {FUNCTION}()
+    """)
+    op.execute(f"""
+        CREATE OR REPLACE FUNCTION {TRUNCATE_FUNCTION}()
+        RETURNS trigger AS $
+        BEGIN
+            RAISE EXCEPTION
+                'correction history is immutable; TRUNCATE is not permitted';
+        END;
+        $ LANGUAGE plpgsql
+    """)
+    op.execute(f"DROP TRIGGER IF EXISTS {TRUNCATE_TRIGGER} ON corrections")
+    op.execute(f"""
+        CREATE TRIGGER {TRUNCATE_TRIGGER}
+        BEFORE TRUNCATE ON corrections
+        FOR EACH STATEMENT EXECUTE FUNCTION {TRUNCATE_FUNCTION}()
     """)
 
 
