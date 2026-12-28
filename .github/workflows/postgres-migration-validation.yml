@@ -652,6 +652,12 @@ jobs:
                         AND NOT tgisinternal
                   """).first()
                   assert correction_delete_trigger is not None, "correction history delete trigger missing"
+                  correction_truncate_trigger = connection.exec_driver_sql("""
+                      SELECT 1 FROM pg_trigger
+                      WHERE tgname = 'trg_corrections_truncate_immutable'
+                        AND NOT tgisinternal
+                  """).first()
+                  assert correction_truncate_trigger is not None, "correction history TRUNCATE trigger missing"
                   with engine.connect() as correction_probe:
                       correction_transaction = correction_probe.begin()
                       try:
