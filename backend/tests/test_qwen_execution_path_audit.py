@@ -135,7 +135,6 @@ def test_qwen_chat_calls_and_references_are_gateway_imports_even_when_aliased():
 
     expected_call_sites = {
         "app/api/collaboration.py",
-        "app/api/handoff_drafts.py",
         "app/api/daily_care_intelligence.py",
         "app/services/delta_engine.py",
         "app/services/qwen_background_worker.py",
