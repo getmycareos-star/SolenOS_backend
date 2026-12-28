@@ -1329,6 +1329,46 @@ def test_corroboration_requires_reviewed_independent_sources_scoped_to_event():
         assert reviewed[0]["event_id"] == event.id
         assert reviewed[0]["status"] == "reviewed_independent_sources_scoped_to_event"
 
+        # A later/contradictory shared-origin declaration for the same pair
+        # must suppress the earlier positive independent review.
+        conflict_event = _add_event(
+            db, person, caregiver, "confusion", "Conflicting source lineage review",
+            days_ago=1, evidence_text="First conflicting source report.",
+        )
+        conflict_first_id = conflict_event.evidence_ids[0]
+        conflict_second = Evidence(
+            person_id=person.id,
+            type="note",
+            source_text="Second conflicting source report.",
+            uploaded_by_caregiver_id=second_caregiver.id,
+            reported_by_caregiver_id=second_caregiver.id,
+        )
+        db.add(conflict_second)
+        db.flush()
+        conflict_event.evidence_ids = [conflict_first_id, conflict_second.id]
+        db.add_all([
+            EvidenceSourceRelationship(
+                person_id=person.id, source_evidence_id=conflict_first_id,
+                related_evidence_id=conflict_second.id, relationship_type="corroborates",
+                scope_type="event", scope_id=conflict_event.id,
+                source_independence_status="independent", origin_group_key=None,
+                rationale="Initial separate-source review.",
+                reviewed_by_caregiver_id=caregiver.id,
+            ),
+            EvidenceSourceRelationship(
+                person_id=person.id, source_evidence_id=conflict_second.id,
+                related_evidence_id=conflict_first_id, relationship_type="forwarded_from",
+                scope_type="event", scope_id=conflict_event.id,
+                source_independence_status="shared_origin", origin_group_key="same-forwarded-message",
+                rationale="Contradictory review identifies a shared original.",
+                reviewed_by_caregiver_id=caregiver.id,
+            ),
+        ])
+        db.commit()
+        assert _reviewed_independent_corroborated_events(
+            db, person.id, [conflict_event]
+        ) == []
+
         shared_event = _add_event(
             db, person, caregiver, "confusion", "Forwarded report",
             days_ago=2, evidence_text="Forwarded source report.",
