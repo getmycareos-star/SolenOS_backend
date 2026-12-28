@@ -2017,13 +2017,14 @@ def _care_event_correction_fingerprint_snapshots(
     if not ids:
         return {}
     try:
-        inspector = inspect(db.get_bind())
+        connection = db.connection()
+        inspector = inspect(connection)
         if not inspector.has_table("corrections") or not inspector.has_table("care_record_relationships"):
             return {
                 event_id: {"status": "unavailable", "corrections": [], "relationships": []}
                 for event_id in ids
             }
-        correction_table = Table("corrections", MetaData(), autoload_with=db.get_bind())
+        correction_table = Table("corrections", MetaData(), autoload_with=connection)
         required_correction_columns = {"id", "person_id", "target_type", "target_id", "original_text", "corrected_text", "reason", "processing_status", "processing_attempts", "processed_at", "next_retry_at", "created_at"}
         if not required_correction_columns.issubset(set(correction_table.c.keys())):
             return {
@@ -2034,7 +2035,7 @@ def _care_event_correction_fingerprint_snapshots(
         # source, not a mutable ORM aggregate; direct projection also avoids
         # accidental model-level filtering from changing lineage completeness.
         corrections = [
-            dict(row) for row in db.execute(
+            dict(row) for row in connection.execute(
                 select(*correction_table.c).where(
                     correction_table.c.person_id == person_id,
                     correction_table.c.target_type == "care_event",
