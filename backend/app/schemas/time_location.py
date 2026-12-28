@@ -1,6 +1,7 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 from datetime import datetime
 from typing import Optional, List, Any, Dict, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 class CareWindowBase(BaseModel):
@@ -48,7 +49,21 @@ class AppointmentBase(BaseModel):
 
 
 class AppointmentCreate(AppointmentBase):
-    pass
+    @model_validator(mode="after")
+    def validate_appointment_time_contract(self):
+        # An exact appointment instant must carry an explicit UTC offset.
+        # A missing date remains valid and is represented by the API as date_unknown.
+        if self.scheduled_at is not None:
+            if self.scheduled_at.tzinfo is None or self.scheduled_at.utcoffset() is None:
+                raise ValueError("scheduled_at must include an explicit timezone offset")
+            if self.status == "date_unknown":
+                raise ValueError("date_unknown appointments cannot carry scheduled_at")
+        if self.scheduled_at_timezone:
+            try:
+                ZoneInfo(self.scheduled_at_timezone)
+            except (ZoneInfoNotFoundError, ValueError):
+                raise ValueError("scheduled_at_timezone must be a valid IANA timezone") from None
+        return self
 
 
 class AppointmentLifecycleUpdate(BaseModel):
@@ -57,6 +72,13 @@ class AppointmentLifecycleUpdate(BaseModel):
         "rescheduled", "date_unknown", "resolved", "historical", "overdue",
     ]] = None
     scheduled_at: Optional[datetime] = None
+
+    @field_validator("scheduled_at")
+    @classmethod
+    def require_explicit_schedule_offset(cls, value):
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("scheduled_at must include an explicit timezone offset")
+        return value
 
 
 class Appointment(AppointmentBase):
