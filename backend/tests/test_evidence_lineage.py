@@ -738,3 +738,31 @@ def test_corroboration_rejects_independent_review_contradicted_by_parent_lineage
         "origin-parent": "independence_conflict",
     }
     assert result["independent_corroboration_established"] is False
+
+
+def test_independent_status_with_origin_group_key_is_not_independent():
+    from types import SimpleNamespace
+    from app.services.evidence_lineage import assess_corroboration, build_evidence_lineage
+
+    rows = [
+        SimpleNamespace(id="origin-key-a", parent_evidence_id=None, original_source_reference=None),
+        SimpleNamespace(id="origin-key-b", parent_evidence_id=None, original_source_reference=None),
+    ]
+    relationship = SimpleNamespace(
+        source_evidence_id="origin-key-a",
+        related_evidence_id="origin-key-b",
+        source_independence_status="independent",
+        relationship_type="corroborates",
+        origin_group_key="same-origin-family",
+    )
+
+    lineage, independence = build_evidence_lineage(rows, [relationship], ["origin-key-a", "origin-key-b"])
+    result = assess_corroboration(rows, [relationship], ["origin-key-a", "origin-key-b"])
+
+    assert lineage["origin-key-a"] == lineage["origin-key-b"]
+    assert independence == {
+        "origin-key-a": "independence_conflict",
+        "origin-key-b": "independence_conflict",
+    }
+    assert result["status"] == "conflicting_source_relationships"
+    assert result["independent_corroboration_established"] is False
