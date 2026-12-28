@@ -2280,3 +2280,24 @@ def test_different_recorders_do_not_create_a_multi_reporter_conflict_without_rep
         item["source_type"] == "same_day_caregiver_report_disagreement"
         for item in result["conflicts"]
     )
+
+
+def test_longitudinal_comparison_withholds_independence_when_source_reviews_conflict():
+    records = [
+        {
+            "record_id": "conflicted-a", "subject_type": "person", "subject_id": "p1",
+            "attribute": "mobility", "value": "independent", "event_day": "2026-01-01",
+            "source_lineage": [{"evidence_id": "evidence-a", "independence_status": "independence_conflict"}],
+        },
+        {
+            "record_id": "conflicted-b", "subject_type": "person", "subject_id": "p1",
+            "attribute": "mobility", "value": "needs_help", "event_day": "2026-01-10",
+            "source_lineage": [{"evidence_id": "evidence-b", "independence_status": "independence_conflict"}],
+        },
+    ]
+
+    result = _build_longitudinal_attribute_assessments(records, history_complete=True)
+
+    assert result[0]["source_independence_status"] == "independence_conflict_requires_review"
+    assert "reviews disagree" in result[0]["interpretation_limit"].lower()
+    assert "not counted as independent" in result[0]["interpretation_limit"].lower()
