@@ -2212,6 +2212,10 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
         )
         summary = summarize_evidence_lineage(rows, relationships, selected)
         duplicate_candidates = find_exact_content_duplicate_candidates(rows, selected)
+        independence_conflict_ids = sorted(
+            evidence_id for evidence_id, status in independence_by_id.items()
+            if status == "independence_conflict"
+        )
         for item, linked_ids in item_links:
             item["source_lineage"] = [
                 {
@@ -2231,7 +2235,7 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
         context["evidence_lineage"] = {
             "status": (
                 "unavailable" if scope.get("unavailable")
-                else "review_required" if pending_lineage_relationship_ids
+                else "review_required" if pending_lineage_relationship_ids or independence_conflict_ids
                 else "partial" if scope_incomplete
                 else "assessed"
             ),
@@ -2239,7 +2243,11 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
             "seed_count_examined": len(selected),
             "evidence_ids_considered": selected,
             "independent_corroboration_established": False,
-            "review_required": bool(scope_incomplete or duplicate_candidates or pending_lineage_relationship_ids),
+            "review_required": bool(
+                scope_incomplete or duplicate_candidates
+                or pending_lineage_relationship_ids or independence_conflict_ids
+            ),
+            "independence_conflict_evidence_ids": independence_conflict_ids,
             "dependency_review_required_relationship_count": len(pending_lineage_relationship_ids),
             "evidence_nodes_examined": len(rows),
             "relationship_records_examined": len(relationships),
@@ -2254,6 +2262,8 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
                     "Some evidence references could not be resolved or the bounded lineage scan was incomplete; "
                     "missing links must not be interpreted as proof of independence."
                     if scope_incomplete else
+                    "Conflicting source-independence reviews were found. These records are not counted as independent until reviewed."
+                    if independence_conflict_ids else
                     "A source-lineage relationship is awaiting correction review; it is withheld from lineage grouping."
                     if pending_lineage_relationship_ids else
                     "No missing lineage links were detected within the retrieved same-person evidence scope."
