@@ -127,6 +127,34 @@ _ALLOWED_STATUS_TRANSITIONS = {
 }
 
 
+def _current_lcr_source_ids(
+    lcr_sources: dict[str, Any],
+    source_name: str,
+    dependency_gated_sources: set[str] | frozenset[str] = APPOINTMENT_DEPENDENCY_GATED_LCR_SOURCES,
+) -> set[str]:
+    source = lcr_sources.get(source_name)
+    if not isinstance(source, dict) or source.get("status") not in {"available", "empty"}:
+        return set()
+    dependency_review = source.get("dependency_review")
+    if source_name in dependency_gated_sources:
+        if not isinstance(dependency_review, dict) or dependency_review.get("checked") is not True:
+            return set()
+        if dependency_review.get("status") not in {"clear", "review_required"}:
+            return set()
+        if dependency_review.get("person_wide_barrier") is True:
+            return set()
+    elif isinstance(dependency_review, dict):
+        if dependency_review.get("checked") is not True:
+            return set()
+        if dependency_review.get("status") == "unavailable" or dependency_review.get("person_wide_barrier") is True:
+            return set()
+    return {
+        str(item.get("id"))
+        for item in (source.get("items") or [])
+        if isinstance(item, dict) and item.get("id")
+    }
+
+
 def _document_retrieval_complete(source_status: str, has_more: bool | None) -> bool:
     """Only a successfully queried, fully paged document source is complete.
 
@@ -852,20 +880,9 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
     dependency_gated_lcr_sources = APPOINTMENT_DEPENDENCY_GATED_LCR_SOURCES
 
     def current_lcr_source_ids(source_name: str) -> set[str]:
-        source = lcr_sources.get(source_name)
-        if not isinstance(source, dict) or source.get("status") not in {"available", "empty"}:
-            return set()
-        dependency_review = source.get("dependency_review")
-        if source_name in dependency_gated_lcr_sources:
-            if not isinstance(dependency_review, dict) or dependency_review.get("checked") is not True:
-                return set()
-        elif isinstance(dependency_review, dict) and dependency_review.get("checked") is not True:
-            return set()
-        return {
-            str(item.get("id"))
-            for item in (source.get("items") or [])
-            if isinstance(item, dict) and item.get("id")
-        }
+        return _current_lcr_source_ids(
+            lcr_sources, source_name, dependency_gated_lcr_sources,
+        )
 
     # The legacy appointment-preparation payload is a projection of the same
     # shared LCR. Never let its direct table reads reintroduce a derived record
