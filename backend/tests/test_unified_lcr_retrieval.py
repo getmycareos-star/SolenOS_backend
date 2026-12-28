@@ -6008,3 +6008,72 @@ def test_postgres_lcr_withholds_care_facts_with_pending_correction_reassessment(
             assert context["sources"]["evidence_reviews"]["dependency_review"]["status"] == "review_required"
     finally:
         _close_postgres_conversation_db(engine, connection, schema)
+
+
+def test_unified_lcr_retrieval_surfaces_conflicting_source_independence_reviews(monkeypatch):
+    class _NoDependencyReviewQuery:
+        def filter(self, *args):
+            return self
+
+        def order_by(self, *args):
+            return self
+
+        def limit(self, *args):
+            return self
+
+        def all(self):
+            return []
+
+    class _NoDependencyReviewDb:
+        def begin_nested(self):
+            return nullcontext()
+
+        def query(self, *args):
+            return _NoDependencyReviewQuery()
+
+    event = {"id": "event-conflicted-lineage", "evidence_ids": ["evidence-conflict-a", "evidence-conflict-b"]}
+    independent = SimpleNamespace(
+        id="relationship-independent",
+        source_evidence_id="evidence-conflict-a",
+        related_evidence_id="evidence-conflict-b",
+        relationship_type="corroborates",
+        source_independence_status="independent",
+        origin_group_key=None,
+    )
+    shared = SimpleNamespace(
+        id="relationship-shared",
+        source_evidence_id="evidence-conflict-b",
+        related_evidence_id="evidence-conflict-a",
+        relationship_type="forwarded_from",
+        source_independence_status="shared_origin",
+        origin_group_key="same-forwarded-source",
+    )
+    monkeypatch.setattr(
+        "app.services.lcr_context.load_evidence_lineage_scope",
+        lambda *args, **kwargs: {
+            "evidence_rows": [
+                SimpleNamespace(id="evidence-conflict-a", type="note", parent_evidence_id=None, original_source_reference=None),
+                SimpleNamespace(id="evidence-conflict-b", type="note", parent_evidence_id=None, original_source_reference=None),
+            ],
+            "relationships": [independent, shared],
+            "has_more": False,
+            "truncated": False,
+        },
+    )
+    context = {"sources": {"events": {"items": [event]}}}
+
+    _attach_lcr_source_lineage(_NoDependencyReviewDb(), context, "person-1")
+
+    lineage = context["evidence_lineage"]
+    assert lineage["status"] == "review_required"
+    assert lineage["review_required"] is True
+    assert lineage["independence_conflict_evidence_ids"] == [
+        "evidence-conflict-a", "evidence-conflict-b",
+    ]
+    assert {
+        item["independence_status"] for item in event["source_lineage"]
+    } == {"independence_conflict"}
+    assert not any(
+        group["source_independence_status"] == "independent"
+        for group in lineage["groups"]
+    )
