@@ -2089,7 +2089,9 @@ def test_analyze_endpoint_uses_persisted_shared_origin_for_independence_count():
         )
         assert response.status_code == 200, response.text
         analysis = response.json()["analysis"]
-        assert analysis["independent_evidence_record_count"] == 1
+        assert analysis["distinct_evidence_record_count"] == 1
+        assert analysis["independent_evidence_record_count"] is None
+        assert analysis["independent_evidence_count_status"] == "requires_source_independence_review"
         assert analysis["duplicate_evidence_groups"][0]["reason"] == "shared_source_lineage"
         assert analysis["duplicate_evidence_groups"][0]["independent_corroboration"] is False
     finally:
