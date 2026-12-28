@@ -2444,7 +2444,8 @@ def test_exact_duplicate_source_text_does_not_inflate_independent_corroboration(
         assert response.status_code == 200, response.text
         analysis = response.json()["analysis"]
         assert analysis["independent_evidence_record_count"] is None
-        assert analysis["independent_evidence_count_status"] == "requires_source_independence_review"
+        assert analysis["independent_evidence_count_status"] == "exact_duplicate_candidate_requires_review"
+        assert analysis["corroboration_assessment"]["independent_evidence_count_status"] == "exact_duplicate_candidate_requires_review"
         assert analysis["review_required"] is True
         candidates = analysis["exact_content_duplicate_candidates"]
         assert len(candidates) == 1
