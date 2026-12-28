@@ -1532,6 +1532,10 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
     if not database_url or not any(token in database_name for token in ("test", "benchmark")):
         pytest.skip("requires a disposable PostgreSQL test database")
 
+    database_host = urlparse(database_url).hostname
+    if database_host not in {"localhost", "127.0.0.1", "::1"}:
+        pytest.skip("correction dependency integration tests refuse non-local PostgreSQL hosts")
+
     engine = create_engine(database_url, pool_pre_ping=True)
     inspector = inspect(engine)
     if not inspector.has_table("persons") or not inspector.has_table("baselines") or not inspector.has_table("handoff_records"):
