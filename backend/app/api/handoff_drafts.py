@@ -4290,6 +4290,14 @@ def prepare_handoff_draft(
         "window_end": payload.window_end.isoformat() if payload.window_mode == "fixed" and payload.window_end else None,
         "appointment_id": payload.appointment_id,
     }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    legacy_request_fingerprint = None
+    if payload.window_mode == "rolling":
+        legacy_request_fingerprint = hashlib.sha256(json.dumps({
+            "purpose": payload.purpose,
+            "audience": payload.audience,
+            "window_days": payload.window_days,
+            "appointment_id": payload.appointment_id,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     if db.get_bind().dialect.name == "postgresql":
         lock_key = int.from_bytes(
             hashlib.sha256(f"handoff-draft:{person_id}:{caregiver_id}:{request_id}".encode("utf-8")).digest()[:8],
@@ -4302,7 +4310,7 @@ def prepare_handoff_draft(
         HandoffDraft.request_id == request_id,
     ).with_for_update().first()
     if existing is not None:
-        if existing.request_fingerprint != request_fingerprint:
+        if existing.request_fingerprint not in {request_fingerprint, legacy_request_fingerprint}:
             raise HTTPException(status_code=409, detail="Draft request ID was already used for different request parameters")
         return {
             **_draft_response(existing, db),
@@ -4594,7 +4602,7 @@ def prepare_handoff_draft(
             HandoffDraft.caregiver_id == caregiver_id,
             HandoffDraft.request_id == request_id,
         ).first()
-        if existing is not None and existing.request_fingerprint == request_fingerprint:
+        if existing is not None and existing.request_fingerprint in {request_fingerprint, legacy_request_fingerprint}:
             return {
                 **_draft_response(existing),
                 "source_freshness": _draft_source_freshness(db, existing),
