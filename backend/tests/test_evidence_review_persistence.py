@@ -736,10 +736,32 @@ def test_source_relationships_persist_lineage_and_reject_cross_record_or_cycle(r
     assert created.json()["reviewed_by_caregiver_id"] == "review-caregiver-a"
     assert created.json()["source_independence_status"] == "shared_origin"
 
+    # Simulate contradictory legacy/imported review state: the API must expose
+    # the pair as conflicted instead of returning a positive independent label.
+    from app.models.care_continuity import EvidenceSourceRelationship
+    db = SessionLocal()
+    try:
+        db.add(EvidenceSourceRelationship(
+            person_id="review-person-a",
+            source_evidence_id="review-evidence-a",
+            related_evidence_id="review-evidence-a-copy",
+            relationship_type="corroborates",
+            source_independence_status="independent",
+            scope_type="evidence_pair",
+            scope_id="",
+            origin_group_key=None,
+            rationale="Contradictory historical source review fixture.",
+            reviewed_by_caregiver_id="review-caregiver-a",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
     listed = client_a.get("/api/v1/care-continuity/evidence/review-evidence-a/relationships")
     assert listed.status_code == 200, listed.text
-    assert len(listed.json()) == 1
-    assert listed.json()[0]["source_evidence_id"] == "review-evidence-a-copy"
+    assert len(listed.json()) == 2
+    assert all(item["source_independence_status"] == "independence_conflict" for item in listed.json())
+    assert all(item["independence_conflict"] is True for item in listed.json())
 
     cross_record = client_a.post("/api/v1/care-continuity/evidence/review-evidence-a/relationships", json={
         "related_evidence_id": "review-evidence-b",
