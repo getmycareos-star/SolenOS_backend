@@ -1341,10 +1341,12 @@ def _build_longitudinal_attribute_assessments(
             if isinstance(link, dict)
         }
         has_shared_origin = "shared_origin" in lineage_statuses
+        has_independence_conflict = "independence_conflict" in lineage_statuses
         has_unavailable_lineage = "lineage_unavailable" in lineage_statuses
         has_lineage_review_required = "lineage_review_required" in lineage_statuses
         source_independence_status = (
-            "lineage_review_required" if has_lineage_review_required
+            "independence_conflict_requires_review" if has_independence_conflict
+            else "lineage_review_required" if has_lineage_review_required
             else "shared_origin_detected_and_scope_incomplete"
             if has_shared_origin and (has_unavailable_lineage or source_lineage_scope_truncated)
             else "shared_origin_detected" if has_shared_origin
@@ -1442,6 +1444,8 @@ def _build_longitudinal_attribute_assessments(
                 "count may reflect documentation frequency, not a change in the person's condition. "
                 "It does not establish independent corroboration, clinical improvement, deterioration, cause, or what happened between observations."
                 + (
+                    " Saved source reviews disagree about whether some records came from separate sources. They are not counted as independent until reviewed."
+                    if source_independence_status == "independence_conflict_requires_review" else
                     " A source relationship is awaiting correction review and is excluded from lineage grouping; independence is not established."
                     if source_independence_status == "lineage_review_required" else
                     " Some linked records share a source lineage and must not be counted as independent confirmations."
