@@ -5505,6 +5505,8 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                             "source_lineage_links_examined", "window_days",
                             "first_event_day", "last_event_day",
                             "distinct_event_days", "record_count", "distinct_reporter_count",
+                            "observation_gap_threshold_days", "observation_gap_status",
+                            "observation_gap_candidate_count", "observation_gaps_truncated",
                             "conflicting_event_days", "window_count", "windows_returned",
                             "windows_truncated", "supporting_records_truncated",
                             "interpretation_limit",
@@ -5512,6 +5514,18 @@ def format_lcr_context_for_prompt(context: dict[str, Any], *, max_chars: int = 1
                         if key in item
                     } | {
                         "supporting_record_ids": list(item.get("supporting_record_ids") or [])[:6],
+                        "observation_gaps": [
+                            {
+                                key: gap.get(key)
+                                for key in (
+                                    "last_observed_event_day", "next_observed_event_day",
+                                    "unobserved_calendar_days", "threshold_days",
+                                )
+                                if key in gap
+                            }
+                            for gap in (item.get("observation_gaps") or [])[:4]
+                            if isinstance(gap, dict)
+                        ],
                         "windows": [
                             {
                                 key: window.get(key)
