@@ -1903,7 +1903,9 @@ def test_source_lineage_rejects_false_independence_and_cross_record_links():
         })
         assert analysis_response.status_code == 200, analysis_response.text
         analysis = analysis_response.json()["analysis"]
-        assert analysis["independent_evidence_record_count"] == 1
+        assert analysis["distinct_evidence_record_count"] == 1
+        assert analysis["independent_evidence_record_count"] is None
+        assert analysis["independent_evidence_count_status"] == "requires_source_independence_review"
         assert any(
             group["reason"] == "shared_source_lineage"
             and group["independent_corroboration"] is False
