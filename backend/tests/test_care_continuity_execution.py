@@ -1587,7 +1587,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 id=action_id, person_id=person_id,
                 source_evidence_id=evidence_id,
                 source_passage="Caregiver recorded an observed mobility baseline.",
-                source_authority="caregiver_report", actor_type="caregiver",
+                source_authority="caregiver", actor_type="caregiver",
                 subject_type="patient", action_type="follow_up",
                 normalized_action="Review mobility support",
                 original_text="Review mobility support",
