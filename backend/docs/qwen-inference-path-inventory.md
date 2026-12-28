@@ -102,3 +102,8 @@ The AST contract test inventories direct `qwen_chat` imports/callback references
 - Regression tests cover unsupported paraphrases, absence of false passed audits, missing/mismatched spans, overclaimed confirmation, malformed care-understanding structures, causal-link mislabelling, complete worker provenance, and Unicode offsets.
 
 **Verification boundary:** these changes are implemented in source and tests, but the exact current backend/frontend Actions runs have not completed successfully in the observed session. Live Qwen acceptance is not yet established. No deployment was performed.
+
+
+## Handoff generation authority update — 2026-12-28
+
+The active POST /handoff-drafts/prepare path now calls the deterministic Universal Care Handoff Engine. It does not invoke Qwen to select sources or generate handoff summaries. The older Qwen-backed helper remains in the module as legacy, currently unreferenced code pending a separately tested removal. Do not list it as an active production inference path. The deterministic engine preserves exact source text, source references, attribution, epistemic status and event/recorded timestamps. Runtime verification remains pending on the final main SHA.
