@@ -4038,3 +4038,60 @@ def test_fixed_handoff_window_rejects_missing_or_naive_boundaries(client):
         },
     )
     assert naive.status_code == 422
+
+
+def test_rolling_request_retry_remains_idempotent(client):
+    test_client, session = client
+    headers = {
+        "Authorization": f"Bearer {session['access_token']}",
+        "X-Request-ID": "rolling-handoff-idempotency-test",
+    }
+    payload = {"purpose": "family_transition", "audience": "family", "window_days": 30}
+    first = test_client.post("/api/v1/handoff-drafts/prepare", headers=headers, json=payload)
+    second = test_client.post("/api/v1/handoff-drafts/prepare", headers=headers, json=payload)
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["draft_id"] == second.json()["draft_id"]
+
+
+def test_fixed_window_boundaries_are_part_of_idempotency_key(client):
+    test_client, session = client
+    headers = {
+        "Authorization": f"Bearer {session['access_token']}",
+        "X-Request-ID": "fixed-handoff-idempotency-test",
+    }
+    end = datetime.now(timezone.utc) - timedelta(minutes=2)
+    start = end - timedelta(days=30)
+    first = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers=headers,
+        json={"window_mode":"fixed","window_start":start.isoformat(),"window_end":end.isoformat()},
+    )
+    changed = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers=headers,
+        json={"window_mode":"fixed","window_start":(start-timedelta(days=1)).isoformat(),"window_end":end.isoformat()},
+    )
+    assert first.status_code == 200, first.text
+    assert changed.status_code == 409, changed.text
+
+
+def test_new_draft_reports_comparison_with_prior_same_scope_handoff(client):
+    test_client, session = client
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    first = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers={**headers, "X-Request-ID":"prior-handoff-first"},
+        json={"purpose":"family_transition","audience":"family","window_days":7},
+    )
+    second = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers={**headers, "X-Request-ID":"prior-handoff-second"},
+        json={"purpose":"family_transition","audience":"family","window_days":30},
+    )
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    comparison = second.json()["generation"]["previous_handoff_comparison"]
+    assert comparison["status"] == "compared"
+    assert comparison["previous_draft_id"] == first.json()["draft_id"]
+    assert "not a rate, trend" in comparison["interpretation_limit"]
