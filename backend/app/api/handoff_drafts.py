@@ -4381,6 +4381,12 @@ def prepare_handoff_draft(
         "model_sources_omitted_count": int(generated_document.get("sources_omitted_from_context_count") or 0),
         "model_sources_omitted_refs": list(generated_document.get("sources_omitted_from_context_refs") or []),
         "selection_policy": generated_document.get("source_selection_policy"),
+        "generation_authority": generated_document.get("authority"),
+        "generation_policy_version": generated_document.get("policy_version"),
+        "temporal_policy_version": generated_document.get("temporal_policy_version"),
+        "window_mode": payload.window_mode,
+        "window_start": cutoff.isoformat(),
+        "window_end": window_to.isoformat(),
         "final_generated_source_refs": list(dict.fromkeys(
             str(item.get("source_ref")).strip()
             for item in generated_sections_for_scope
@@ -4430,6 +4436,12 @@ def prepare_handoff_draft(
         generation_metadata={
             "provider": generated_document.get("provider"),
             "model": generated_document.get("model"),
+            "authority": generated_document.get("authority"),
+            "policy_version": generated_document.get("policy_version"),
+            "temporal_policy_version": generated_document.get("temporal_policy_version"),
+            "window_mode": payload.window_mode,
+            "window_start": cutoff.isoformat(),
+            "window_end": window_to.isoformat(),
             "status": generation_status,
             "validation_status": validation_status,
         },
