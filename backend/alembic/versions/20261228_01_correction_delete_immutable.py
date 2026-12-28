@@ -20,6 +20,9 @@ def upgrade() -> None:
         CREATE OR REPLACE FUNCTION {FUNCTION}()
         RETURNS trigger AS $$
         BEGIN
+            IF current_setting('solenos.privacy_erasure', true) = 'on' THEN
+                RETURN OLD;
+            END IF;
             RAISE EXCEPTION
                 'correction history is immutable; append a new correction instead of deleting an original record';
         END;
