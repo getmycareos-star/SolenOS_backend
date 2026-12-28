@@ -2735,7 +2735,7 @@ def _verified_medication_source(db: Session, request: Request) -> tuple[dict, li
                     f"{str(row_data.get('asserted_value') or '').strip()}."
                 )
             output.append({
-                "source_type": "medication_assertion",
+                "source_type": "historical_medication_assertion",
                 "source_key": "medications",
                 "source_table": "care_assertions",
                 "source_id": assertion_id,
