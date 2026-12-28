@@ -1019,3 +1019,35 @@ def test_non_independent_reviewed_relationship_unifies_lineage_and_overrides_ind
     lineage, independence = build_evidence_lineage(rows, [relationship], ["a", "b"])
     assert lineage["a"] == lineage["b"]
     assert independence == {"a": "shared_origin", "b": "shared_origin"}
+
+
+def test_uncertainty_withholds_independent_source_count_when_lineage_reviews_conflict():
+    result = analyze_uncertainty(
+        claim="Two reports independently confirm the same fall date.",
+        task="evidence_review",
+        evidence=[
+            {
+                "id": "fall-report-a",
+                "text": "The fall happened on Monday.",
+                "source_type": "caregiver_report",
+                "verified": False,
+                "source_lineage_id": "persisted-lineage:fall-report-a",
+                "source_independence_status": "independence_conflict",
+            },
+            {
+                "id": "fall-report-b",
+                "text": "The fall happened on Monday.",
+                "source_type": "caregiver_report",
+                "verified": False,
+                "source_lineage_id": "persisted-lineage:fall-report-a",
+                "source_independence_status": "independence_conflict",
+            },
+        ],
+    )
+
+    assert result["independent_evidence_record_count"] is None
+    assert result["independent_evidence_count_status"] == "requires_source_independence_review"
+    assert result["source_independence_conflict_evidence_ids"] == ["fall-report-a", "fall-report-b"]
+    assert "source_independence_conflict" in result["classifications"]
+    assert result["review_required"] is True
+    assert any("reviews disagree" in item.lower() for item in result["limitations"])
