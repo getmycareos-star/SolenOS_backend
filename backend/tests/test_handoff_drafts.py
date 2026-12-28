@@ -376,7 +376,7 @@ def test_draft_includes_person_scoped_events_appointments_and_only_actions_from_
     assert references["own-action"]["due_at"] is not None
     assert references["own-action"]["record_status"] == "pending_confirmation"
     assert body["source_statuses"]["appointments"]["status"] == "available"
-    assert body["source_statuses"]["care_events"]["status"] == "available"
+    assert body["source_statuses"]["care_events"]["status"] == "partial"
     assert body["source_statuses"]["actions"]["status"] == "available"
     lineage = body["evidence_lineage"]
     assert any(
@@ -1515,7 +1515,8 @@ def test_document_adapter_preserves_failed_ocr_without_claiming_extraction(clien
     original_ref = next(row for row in body["source_references"] if row["source_id"] == "handoff-failed-ocr-document")
     assert original_ref["details"]["extraction_status"] == "failed"
     assert not any(row["source_type"] == "document_extracted_text" for row in body["source_references"])
-    assert body["generation_status"] != "generated"
+    assert body["generation"]["model"] is None
+    assert body["generation"]["authority"] == "deterministic_solenos_universal_care_handoff_engine"
 
 
 def test_failed_daily_care_adapter_is_not_reported_as_empty(client, monkeypatch):
@@ -1639,6 +1640,8 @@ def test_handoff_claim_provenance_links_each_exact_quote_to_its_own_source():
                 "text": "Caregiver reported a quiet morning.",
                 "event_at": "2026-11-10T08:00:00+00:00",
                 "recorded_at": "2026-11-10T08:05:00+00:00",
+                "information_status": "current",
+                "correction_lineage_status": "checked",
                 "stale_warning": False,
                 "evidence_ids": ["note-1"],
                 "evidence_sources": [{"evidence_id": "note-1", "reported_by_label": "Daughter"}],
@@ -2270,7 +2273,7 @@ def test_tampered_lcr_snapshot_is_unknown_and_cannot_be_approved(client):
     try:
         draft = db.query(HandoffDraft).filter(HandoffDraft.id == draft_id).one()
         tampered_snapshot = dict(draft.source_snapshot)
-        assert tampered_snapshot.get("integrity_version") == 2
+        assert tampered_snapshot.get("integrity_version") == 3
         tampered_snapshot["caregiver_scope"] = "another-caregiver"
         tampered_snapshot["limitations"] = list(tampered_snapshot.get("limitations") or []) + [{
             "source": "care_facts",

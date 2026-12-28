@@ -948,6 +948,22 @@ def _snapshot_omitted_model_source_refs(snapshot: dict) -> list[str]:
         return ["omitted_source_references_not_fully_listed"]
     return normalized
 
+def _handoff_event_is_current_for_generation(item: dict) -> bool:
+    """Current-event gate shared by handoff rendering and legacy callers."""
+    if not isinstance(item, dict) or item.get("source_table") != "care_events":
+        return True
+    return (
+        item.get("information_status") == "current"
+        and item.get("correction_lineage_status") == "checked"
+        and item.get("stale_warning") is not True
+    )
+
+
+def _handoff_fallback_event_section(item: dict) -> str:
+    """Keep corrected or uncheckable events in a clearly historical section."""
+    return "Recent observations" if _handoff_event_is_current_for_generation(item) else "Relevant historical context"
+
+
 def _attach_event_correction_lineage(source_records: list[dict], lcr_context: dict) -> list[dict]:
     """Attach canonical event correction state to handoff source snapshots."""
     sources = lcr_context.get("sources") if isinstance(lcr_context, dict) else {}
@@ -2424,7 +2440,7 @@ def _verified_document_source(db: Session, person_id: str, caregiver_id: str) ->
             extraction_details = extraction.candidates if extraction and isinstance(extraction.candidates, dict) else {}
             is_pdf_extraction = _is_paginated_pdf(extraction_details)
             verified_pdf_page_count = (
-                _verified_pdf_page_count(extraction_details, upload)
+                _verified_pdf_page_count(extraction_details, upload, expected_person_id=person_id)
                 if is_pdf_extraction else None
             )
             if not extraction:
