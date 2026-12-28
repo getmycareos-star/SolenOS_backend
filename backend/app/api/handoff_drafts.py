@@ -35,7 +35,7 @@ from app.models.capture_analysis import CaptureAnalysis
 from app.models.collaboration import EvidenceUpload
 from app.models.caregiver_adaptation import CaregiverAdaptationProfile
 from app.models.care_continuity import EvidenceSourceRelationship, CareAssertion, EvidenceObservation, CareRecordRelationship
-from app.services.cuaf import record_caregiver_authored_operation
+from app.services.cuaf import CUAF_POLICY_VERSION, record_caregiver_authored_operation
 from app.services.care_continuity_execution import (
     execute_care_continuity_reconciliation,
     record_care_dependency_reassessment_review,
