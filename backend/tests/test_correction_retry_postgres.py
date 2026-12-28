@@ -639,6 +639,26 @@ def test_postgres_real_care_event_correction_recovery_preserves_one_append_only_
             assert persisted.corrected_text == payload["corrected_text"]
             assert persisted.processing_status == "completed"
 
+        # Ordinary ORM and direct SQL deletion must both fail. The reviewed
+        # privacy-erasure transaction has a separate, transaction-local gate.
+        with Session() as db:
+            persisted = db.query(Correction).filter(
+                Correction.id == correction_id,
+                Correction.person_id == person_id,
+            ).one()
+            db.delete(persisted)
+            with pytest.raises(ValueError, match="Correction history is immutable"):
+                db.flush()
+            db.rollback()
+
+        with Session() as db:
+            with pytest.raises(DBAPIError, match="correction history is immutable"):
+                with db.begin_nested():
+                    db.execute(
+                        text("DELETE FROM corrections WHERE id = :id"),
+                        {"id": correction_id},
+                    )
+
         # An identical replay must not repeat domain effects or create another
         # correction receipt / relationship.
         replay = client.post("/api/v1/corrections", headers=headers, json=payload)
