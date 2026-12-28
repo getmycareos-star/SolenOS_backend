@@ -84,3 +84,12 @@ def test_previous_handoff_comparison_distinguishes_changed_added_and_not_returne
     assert result["unchanged_source_refs"] == ["care_events:two"]
     assert result["not_returned_in_current_selection_refs"] == ["open_loop_records:three"]
     assert "not evidence that it was deleted" in result["interpretation_limit"]
+
+
+def test_medication_assertions_are_routed_to_medication_protocol_sections():
+    family = record("care_assertions", "med-1", "Caregiver reported a medication.")
+    family["details"] = {"field":"medication.current"}
+    professional = build([family], "professional")
+    family_result = build([family], "family")
+    assert family_result["sections"][0]["section_key"] == "health_medication"
+    assert professional["sections"][0]["section_key"] == "medication_reconciliation"
