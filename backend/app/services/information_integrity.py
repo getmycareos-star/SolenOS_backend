@@ -1089,14 +1089,29 @@ def reconstruct_revision_backed_history_as_of(
     prior_revisions = prior_revisions[:bounded_limit]
     post_revisions = post_revisions[:bounded_limit]
 
-    prior_by_target = {
-        (str(row.target_type), str(row.target_id)): row
-        for row in prior_revisions
-    }
-    first_post_by_target = {
-        (str(row.target_type), str(row.target_id)): row
-        for row in post_revisions
-    }
+    prior_by_target: dict[tuple[str, str], Any] = {}
+    for row in prior_revisions:
+        canonical_type = _REVISION_TARGET_ALIASES.get(str(row.target_type), str(row.target_type))
+        key = (canonical_type, str(row.target_id))
+        existing = prior_by_target.get(key)
+        if existing is None or (
+            row.changed_at, int(row.revision_number or 0), str(row.id)
+        ) > (
+            existing.changed_at, int(existing.revision_number or 0), str(existing.id)
+        ):
+            prior_by_target[key] = row
+
+    first_post_by_target: dict[tuple[str, str], Any] = {}
+    for row in post_revisions:
+        canonical_type = _REVISION_TARGET_ALIASES.get(str(row.target_type), str(row.target_type))
+        key = (canonical_type, str(row.target_id))
+        existing = first_post_by_target.get(key)
+        if existing is None or (
+            row.changed_at, int(row.revision_number or 0), str(row.id)
+        ) < (
+            existing.changed_at, int(existing.revision_number or 0), str(existing.id)
+        ):
+            first_post_by_target[key] = row
 
     def revision_metadata(revision: Any) -> dict[str, Any]:
         return {
@@ -1120,18 +1135,23 @@ def reconstruct_revision_backed_history_as_of(
     unsupported = []
     all_targets = sorted(set(prior_by_target) | set(first_post_by_target))
     for target_type, target_id in all_targets:
-        canonical_target_type = _REVISION_TARGET_ALIASES.get(target_type, target_type)
+        canonical_target_type = target_type
         if canonical_target_type not in TRACKED_TABLES:
-            unsupported.append({"target_type": target_type, "target_id": target_id})
+            unsupported.append({"target_type": canonical_target_type, "target_id": target_id})
             continue
 
-        prior_revision = prior_by_target.get((target_type, target_id))
-        first_post_revision = first_post_by_target.get((target_type, target_id))
+        prior_revision = prior_by_target.get((canonical_target_type, target_id))
+        first_post_revision = first_post_by_target.get((canonical_target_type, target_id))
+        recorded_target_type = str(
+            first_post_revision.target_type if first_post_revision is not None
+            else prior_revision.target_type if prior_revision is not None
+            else canonical_target_type
+        )
         if first_post_revision is not None:
             if str(first_post_revision.change_kind).casefold() == "created":
                 reconstructed.append({
                     "target_type": canonical_target_type,
-                    "recorded_target_type": target_type,
+                    "recorded_target_type": recorded_target_type,
                     "target_id": target_id,
                     "state_at_as_of": None,
                     "existence_at_as_of": "did_not_exist",
@@ -1145,7 +1165,7 @@ def reconstruct_revision_backed_history_as_of(
             if raw_state is None:
                 unavailable.append({
                     "target_type": canonical_target_type,
-                    "recorded_target_type": target_type,
+                    "recorded_target_type": recorded_target_type,
                     "target_id": target_id,
                     "reason": "before_state_missing_or_unreadable",
                     "revision_id": str(first_post_revision.id),
@@ -1153,7 +1173,7 @@ def reconstruct_revision_backed_history_as_of(
                 continue
             reconstructed.append({
                 "target_type": canonical_target_type,
-                "recorded_target_type": target_type,
+                "recorded_target_type": recorded_target_type,
                 "target_id": target_id,
                 "state_at_as_of": raw_state,
                 "existence_at_as_of": "existed",
@@ -1169,7 +1189,7 @@ def reconstruct_revision_backed_history_as_of(
         if str(prior_revision.change_kind).casefold() == "deleted":
             reconstructed.append({
                 "target_type": canonical_target_type,
-                "recorded_target_type": target_type,
+                "recorded_target_type": recorded_target_type,
                 "target_id": target_id,
                 "state_at_as_of": None,
                 "existence_at_as_of": "did_not_exist",
@@ -1181,7 +1201,7 @@ def reconstruct_revision_backed_history_as_of(
         if raw_state is None:
             unavailable.append({
                 "target_type": canonical_target_type,
-                "recorded_target_type": target_type,
+                "recorded_target_type": recorded_target_type,
                 "target_id": target_id,
                 "reason": "after_state_missing_or_unreadable",
                 "revision_id": str(prior_revision.id),
@@ -1189,7 +1209,7 @@ def reconstruct_revision_backed_history_as_of(
             continue
         reconstructed.append({
             "target_type": canonical_target_type,
-            "recorded_target_type": target_type,
+            "recorded_target_type": recorded_target_type,
             "target_id": target_id,
             "state_at_as_of": raw_state,
             "existence_at_as_of": "existed",
