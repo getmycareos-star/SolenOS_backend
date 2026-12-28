@@ -6,9 +6,14 @@ on:
     paths:
       - "backend/alembic/**"
       - "backend/app/api/v1.py"
+      - "backend/app/api/appointment_workspace.py"
+      - "backend/app/api/calendar_intelligence.py"
       - "backend/app/models/time_location.py"
       - "backend/app/schemas/time_location.py"
+      - "backend/app/services/cuaf.py"
+      - "backend/app/services/time_intelligence.py"
       - "backend/tests/test_appointment_revision_postgres.py"
+      - "backend/tests/test_appointment_workspace.py"
       - ".github/workflows/appointment-revision-postgres.yml"
   workflow_dispatch:
 
@@ -35,6 +40,7 @@ jobs:
           --health-retries 12
     env:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/solenos_appointment_test
+      TEST_POSTGRES_URL: postgresql+psycopg://postgres:postgres@localhost:5432/solenos_appointment_test
       APP_ENV: test
       SOLENOS_TEST_DISABLE_QWEN: "1"
     steps:
@@ -51,4 +57,4 @@ jobs:
         run: python -m alembic upgrade head
       - name: Verify appointment revision, RLS, timezone and date-only invariants
         working-directory: backend
-        run: python -m pytest tests/test_appointment_revision_postgres.py -q
+        run: python -m pytest tests/test_appointment_revision_postgres.py tests/test_appointment_workspace.py -q
