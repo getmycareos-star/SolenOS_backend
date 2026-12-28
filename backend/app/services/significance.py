@@ -591,8 +591,19 @@ def _reviewed_independent_corroborated_events(
                 shared_pairs.add(pair)
         # Fail closed: any shared-origin declaration for the same pair
         # invalidates the positive independent classification pending review.
+        conflicting_pairs = independent_pairs & shared_pairs
         accepted_pairs = independent_pairs - shared_pairs
         if not accepted_pairs:
+            if conflicting_pairs:
+                corroborated.append({
+                    "event_id": str(event.id),
+                    "pairs": [],
+                    "conflicting_pairs": [
+                        {"source_evidence_ids": list(pair), "status": "independence_conflict"}
+                        for pair in sorted(conflicting_pairs)
+                    ],
+                    "status": "independence_conflict_requires_review",
+                })
             continue
         evidence_rows = db.query(Evidence).filter(
             Evidence.person_id == person_id,
@@ -773,7 +784,10 @@ def assess_change(
     reviewed_corroboration = _reviewed_independent_corroborated_events(
         db, person_id, events, valid_evidence_ids
     )
-    corroboration_score = min(len(reviewed_corroboration), 1.0)
+    corroboration_score = min(sum(
+        1 for item in reviewed_corroboration
+        if item.get("status") == "reviewed_independent_sources_scoped_to_event"
+    ), 1.0)
 
     associations = _contextual_associations(db, person_id, events, now)
     contextual_score = 1.0 if associations else 0.0
