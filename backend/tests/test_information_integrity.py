@@ -335,6 +335,20 @@ def test_revision_backed_history_uses_first_post_as_of_before_state_and_stays_pa
                 changed_at=__import__("datetime").datetime(2026, 12, 3, tzinfo=timezone.utc),
             ),
             CareStateRevision(
+                id="history-unchanged-created", person_id=first.id,
+                target_type="care_events", target_id="unchanged-event",
+                revision_number=1, change_kind="created",
+                before_state=None, after_state='{"title":"initial event"}',
+                changed_at=__import__("datetime").datetime(2026, 11, 29, tzinfo=timezone.utc),
+            ),
+            CareStateRevision(
+                id="history-unchanged-updated", person_id=first.id,
+                target_type="care_events", target_id="unchanged-event",
+                revision_number=2, change_kind="updated",
+                before_state='{"title":"initial event"}', after_state='{"title":"latest before cutoff"}',
+                changed_at=__import__("datetime").datetime(2026, 11, 30, tzinfo=timezone.utc),
+            ),
+            CareStateRevision(
                 id="history-revision-created", person_id=first.id,
                 target_type="care_events", target_id="created-after-as-of",
                 revision_number=1, change_kind="created",
@@ -362,6 +376,10 @@ def test_revision_backed_history_uses_first_post_as_of_before_state_and_stays_pa
         assert targets[("care_assertions", "history-claim")]["state_at_as_of"]["asserted_value"] == "original report"
         assert targets[("care_assertions", "history-claim")]["recorded_target_type"] == "care_assertion"
         assert targets[("care_events", "created-after-as-of")]["existence_at_as_of"] == "did_not_exist"
+        assert targets[("care_events", "unchanged-event")]["state_at_as_of"]["title"] == "latest before cutoff"
+        assert targets[("care_events", "unchanged-event")]["first_change_after_as_of"] is None
+        assert result["coverage"]["unchanged_targets_included"] is True
+        assert result["coverage"]["targets_without_post_as_of_change"] == 1
         assert "foreign-claim" not in str(result)
     finally:
         db.close()
