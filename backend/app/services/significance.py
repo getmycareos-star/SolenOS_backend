@@ -593,17 +593,7 @@ def _reviewed_independent_corroborated_events(
         # invalidates the positive independent classification pending review.
         conflicting_pairs = independent_pairs & shared_pairs
         accepted_pairs = independent_pairs - shared_pairs
-        if not accepted_pairs:
-            if conflicting_pairs:
-                corroborated.append({
-                    "event_id": str(event.id),
-                    "pairs": [],
-                    "conflicting_pairs": [
-                        {"source_evidence_ids": list(pair), "status": "independence_conflict"}
-                        for pair in sorted(conflicting_pairs)
-                    ],
-                    "status": "independence_conflict_requires_review",
-                })
+        if not accepted_pairs and not conflicting_pairs:
             continue
         evidence_rows = db.query(Evidence).filter(
             Evidence.person_id == person_id,
@@ -632,11 +622,19 @@ def _reviewed_independent_corroborated_events(
                 "relationship_ids": sorted(str(item.id) for item in supporting_reviews),
                 "status": "independent_reviewed",
             })
-        if valid_pairs:
+        if valid_pairs or conflicting_pairs:
             corroborated.append({
                 "event_id": str(event.id),
                 "pairs": valid_pairs,
-                "status": "reviewed_independent_sources_scoped_to_event",
+                "conflicting_pairs": [
+                    {"source_evidence_ids": list(pair), "status": "independence_conflict"}
+                    for pair in sorted(conflicting_pairs)
+                ],
+                "status": (
+                    "independence_conflict_requires_review"
+                    if conflicting_pairs else
+                    "reviewed_independent_sources_scoped_to_event"
+                ),
             })
     return corroborated
 
