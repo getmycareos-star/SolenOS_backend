@@ -44,6 +44,32 @@ def test_longitudinal_attribute_assessment_separates_more_reporting_from_value_c
 
 
 
+def test_longitudinal_history_reports_internal_recording_gaps_without_claiming_absence():
+    records = [
+        {"record_id": "gap-1", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01"},
+        {"record_id": "gap-2", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-02"},
+        {"record_id": "gap-3", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "needs_help", "event_day": "2026-03-15"},
+        {"record_id": "gap-4", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "needs_help", "event_day": "2026-03-16"},
+    ]
+
+    complete = _build_longitudinal_attribute_assessments(
+        records, history_complete=True, window_days=30,
+    )[0]
+    assert complete["observation_gap_status"] == "recording_gaps_present"
+    assert complete["observation_gap_candidate_count"] == 1
+    assert complete["observation_gaps"][0]["unobserved_calendar_days"] == 71
+    assert "not proof that no care events occurred" in complete["interpretation_limit"]
+
+    partial = _build_longitudinal_attribute_assessments(
+        records, history_complete=False, window_days=30,
+    )[0]
+    assert partial["observation_gap_status"] == "unknown_due_to_incomplete_retrieval"
+    assert partial["observation_gaps"] == []
+    assert partial["observation_gap_candidate_count"] == 1
+
+
+
+
 def test_longitudinal_attribute_assessment_labels_return_to_prior_value_without_claiming_recovery():
     records = [
         {"record_id": "a", "subject_type": "person", "subject_id": "p1", "attribute": "mobility", "value": "independent", "event_day": "2026-01-01"},
