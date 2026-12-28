@@ -951,7 +951,18 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
             or path.startswith("/api/v1/caregiver/adaptation")
             or path.startswith("/api/v1/workspace-activity")
             or path == "/api/v1/learning/usage-events"
-            or path.startswith("/api/v1/safety/")
+            or path.startswith("/api/v1/safety/vulnerability-intelligence/")
+            or path in {
+                "/api/v1/safety/evaluate",
+                "/api/v1/safety/validate-response",
+            }
+            or path.startswith("/api/v1/safety/audit")
+            or path.startswith("/api/v1/safety/escalations")
+            or path.startswith("/api/v1/safety/events")
+            or path.startswith("/api/v1/safety/feedback")
+            or path.startswith("/api/v1/safety/metrics/")
+            or path.startswith("/api/v1/safety/incidents/")
+            or path.startswith("/api/v1/safety/caregivers/")
             # Appointment-child calendar intelligence resolves the appointment
             # owner in its handler and verifies it against this session.
             or path.startswith("/api/v1/calendar-intelligence/appointments/")
