@@ -702,3 +702,32 @@ def test_explicit_independence_review_cannot_override_shared_parent_provenance()
         group["basis"] == "explicit_independence_review"
         for group in summary["groups"]
     )
+
+
+def test_corroboration_rejects_independent_review_contradicted_by_parent_lineage():
+    from types import SimpleNamespace
+    from app.services.evidence_lineage import assess_corroboration
+
+    rows = [
+        SimpleNamespace(id="origin-parent", type="note", parent_evidence_id=None, original_source_reference=None),
+        SimpleNamespace(id="origin-child", type="note", parent_evidence_id="origin-parent", original_source_reference=None),
+    ]
+    relationship = SimpleNamespace(
+        source_evidence_id="origin-parent",
+        related_evidence_id="origin-child",
+        source_independence_status="independent",
+        relationship_type="corroborates",
+        origin_group_key=None,
+    )
+
+    result = assess_corroboration(rows, [relationship], ["origin-parent", "origin-child"])
+
+    assert result["status"] == "conflicting_source_relationships"
+    assert result["independent_source_pairs"] == []
+    assert result["shared_origin_pairs"] == []
+    assert result["conflicting_relationship_pairs"] == [["origin-child", "origin-parent"]]
+    assert result["source_independence_by_evidence_id"] == {
+        "origin-child": "independence_conflict",
+        "origin-parent": "independence_conflict",
+    }
+    assert result["independent_corroboration_established"] is False
