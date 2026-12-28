@@ -629,6 +629,8 @@ def test_lineage_summary_never_exports_conflicting_reviews_as_independent():
 
     summary = summarize_evidence_lineage(rows, relationships, ["summary-a", "summary-b"])
 
+    assert summary["status"] == "review_required"
+    assert summary["review_required"] is True
     assert summary["groups"]
     assert all(
         group["source_independence_status"] != "independent"
