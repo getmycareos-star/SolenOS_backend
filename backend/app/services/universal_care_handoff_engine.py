@@ -192,6 +192,7 @@ def build_deterministic_handoff(*, records: list[dict[str, Any]], audience: str,
         item = {
             "section": TITLES.get(category, "Care record"), "section_key": category,
             "summary": source_text[:1200], "supporting_quote": source_text[:1200], "text": source_text[:1200],
+            "source_text_length": len(source_text), "source_text_truncated": len(source_text) > 1200,
             "source_ref": source_ref, "source_table": table, "source_id": str(r["source_id"]),
             "epistemic_status": r.get("epistemic_status") or "not_recorded",
             "record_status": r.get("record_status") or "not_recorded",
