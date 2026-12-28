@@ -429,9 +429,6 @@ def _load_correction_dependency_edges(
     change_rows = db.query(Change).filter(
         Change.person_id == person_id,
     ).order_by(Change.created_at.asc(), Change.id.asc()).limit(bounded_limit + 1).all()
-    care_action_outcome_rows = db.query(CareActionOutcome).filter(
-        CareActionOutcome.person_id == person_id,
-    ).order_by(CareActionOutcome.created_at.asc(), CareActionOutcome.id.asc()).limit(bounded_limit + 1).all()
     delta_run_rows = db.query(CareDeltaRun).filter(
         CareDeltaRun.person_id == person_id,
     ).order_by(CareDeltaRun.created_at.asc(), CareDeltaRun.id.asc()).limit(bounded_limit + 1).all()
@@ -583,7 +580,7 @@ def _load_correction_dependency_edges(
         len(rows) > bounded_limit
         for rows in (
             relationship_rows, assertion_rows, claim_dependency_rows,
-            claim_assessment_rows, event_rows, observation_rows, baseline_rows, change_rows, delta_run_rows, care_action_outcome_rows, capture_analysis_rows, freshness_assessment_rows, completeness_assessment_rows, evidence_review_rows, source_relationship_rows, pattern_rows,
+            claim_assessment_rows, event_rows, observation_rows, baseline_rows, change_rows, delta_run_rows, capture_analysis_rows, freshness_assessment_rows, completeness_assessment_rows, evidence_review_rows, source_relationship_rows, pattern_rows,
             situation_rows, contradiction_rows, gap_rows, question_rows,
             uncertainty_rows, action_rows, transition_rows,
             daily_intelligence_rows, significance_rows, action_outcome_rows,
@@ -877,26 +874,7 @@ def _load_correction_dependency_edges(
                 target_type="care_event", target_id=event_id,
             ))
 
-    for action_outcome in care_action_outcome_rows[:bounded_limit]:
-        action_id = str(action_outcome.action_id or "").strip()
-        if action_id:
-            edges.append(SimpleNamespace(
-                id=f"care-action-outcome-action:{action_outcome.id}:{action_id}",
-                source_type="care_action_outcome", source_id=str(action_outcome.id),
-                relationship_type="records_outcome_of",
-                target_type="action", target_id=action_id,
-            ))
-        for evidence_id in (action_outcome.evidence_ids or []):
-            if isinstance(evidence_id, str) and evidence_id.strip():
-                normalized_evidence_id = evidence_id.strip()
-                edges.append(SimpleNamespace(
-                    id=f"care-action-outcome-evidence:{action_outcome.id}:{normalized_evidence_id}",
-                    source_type="care_action_outcome", source_id=str(action_outcome.id),
-                    relationship_type="uses_as_evidence",
-                    target_type="evidence", target_id=normalized_evidence_id,
-                ))
-
-    for assessment in freshness_assessment_rows[:bounded_limit]:
+remove duplicate outcome edges    for assessment in freshness_assessment_rows[:bounded_limit]:
         if assessment.evidence_id:
             edges.append(SimpleNamespace(
                 id=f"freshness-assessment-evidence:{assessment.id}:{assessment.evidence_id}",
