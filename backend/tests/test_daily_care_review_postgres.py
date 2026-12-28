@@ -271,9 +271,14 @@ def test_legacy_daily_capture_queue_payload_is_normalized_and_idempotent_postgre
             entry_event = db.query(CareEvent).filter_by(id=entry_body["id"]).one()
             entry_detail = json.loads(entry_event.description)
             assert entry_event.event_type == "daily_care_entry"
+            assert entry_event.created_by_caregiver_id == caregiver_id
             assert entry_detail["notes"] == entry_note
             assert "observation" not in entry_detail
             assert "source" not in entry_detail
+            entry_evidence = db.query(Evidence).filter_by(id=entry_body["evidence_ids"][0]).one()
+            entry_source_payload = json.loads(entry_evidence.source_text)
+            assert entry_source_payload["original_capture"]["notes"] == entry_note
+            assert entry_evidence.uploaded_by_caregiver_id == caregiver_id
     finally:
         engine.dispose()
 
