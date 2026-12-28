@@ -53,6 +53,16 @@ def _iso(value: Any) -> str | None:
     return str(value)
 
 
+def _category(table: str, audience: str, details: dict[str, Any] | None = None) -> str:
+    details = details if isinstance(details, dict) else {}
+    field_name = str(details.get("field") or "").casefold()
+    if table == "care_assertions" and "medication" in field_name:
+        return "health_medication" if audience == "family" else "medication_reconciliation"
+    mapping = FAMILY if audience == "family" else PROFESSIONAL
+    return next((key for key, tables in mapping.items() if table in tables),
+                "family_coordination" if audience == "family" else "provenance")
+
+
 def _density(days: int) -> tuple[str, str]:
     if days <= 7: return "event_level", "detailed_recent_continuity"
     if days <= 30: return "event_level_with_context", "recent_care_overview"
@@ -153,7 +163,7 @@ def build_deterministic_handoff(*, records: list[dict[str, Any]], audience: str,
     rendered = []
     for r in selected:
         table = str(r["source_table"])
-        category = next((key for key, tables in mapping.items() if table in tables), "family_coordination" if audience=="family" else "provenance")
+        category = _category(table, audience, r.get("details"))
         source_ref = f"{table}:{r['source_id']}"
         source_text = str(r.get("text") or "").strip()
         if not source_text: continue
@@ -167,7 +177,7 @@ def build_deterministic_handoff(*, records: list[dict[str, Any]], audience: str,
             "due_at": _iso(r.get("due_at")), "source_attribution": r.get("source_attribution"),
             "evidence_ids": list(r.get("evidence_ids") or []), "stale_warning": bool(r.get("stale_warning")),
             "details": r.get("details") if isinstance(r.get("details"),dict) else {},
-            "semantic_entailment_status": "exact_source_text_no_model_paraphrase",
+            "semantic_entailment_status": "source_text_only_no_paraphrase",
             "interpretation_limit": "Source text is not an independent clinical assessment. Review attribution, time and status before sharing.",
         }
         grouped.setdefault(category, []).append(item)
