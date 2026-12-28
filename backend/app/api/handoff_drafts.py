@@ -3433,9 +3433,10 @@ def prepare_handoff_draft(
                     continue
                 claim = claim_items.get(str(row.get("source_id") or ""))
                 currentness = str((claim or {}).get("dependency_currentness") or "unknown").casefold()
+                row_details = row.get("details") if isinstance(row.get("details"), dict) else {}
                 pending_medication_report = (
                     row.get("source_key") == "medications"
-                    and row.get("record_status") in {"awaiting_caregiver_review", "needs_caregiver_review"}
+                    and row_details.get("projection_status") in {"awaiting_caregiver_review", "needs_caregiver_review"}
                     and row.get("epistemic_status") in {"reported", "observed"}
                 )
                 if currentness == "blocked" or (currentness == "unknown" and not pending_medication_report):
