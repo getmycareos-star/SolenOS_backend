@@ -1846,3 +1846,35 @@ def test_open_loop_outcome_corroboration_rejects_conflicting_source_reviews():
     )
     assert response.status_code == 409, response.text
     assert "reviews disagree" in response.text.lower()
+
+
+def test_open_loop_outcome_corroboration_rejects_parent_linked_sources():
+    client = TestClient(app)
+    _, headers = session(client, "Parent-linked source recipient")
+    loop = create_loop(client, headers, "pending_action")
+    parent_source_id = create_source_evidence(loop, "Original caregiver source")
+    derived_source_id = create_source_evidence(loop, "Derived copy of original caregiver source")
+
+    db = TestSessionLocal()
+    try:
+        derived = db.query(Evidence).filter(Evidence.id == derived_source_id).one()
+        derived.parent_evidence_id = parent_source_id
+        db.commit()
+    finally:
+        db.close()
+
+    create_independent_corroboration(client, headers, parent_source_id, derived_source_id)
+    response = client.post(
+        f"/api/v1/open-loops/{loop['id']}/corroborate-outcome",
+        headers=headers,
+        json={
+            "text": "Attempt to count a derived copy as independent evidence",
+            "evidence": [
+                {"evidence_id": parent_source_id},
+                {"evidence_id": derived_source_id},
+            ],
+            "verification_rule": "Two independent source records are required.",
+        },
+    )
+    assert response.status_code == 409, response.text
+    assert "share an original source" in response.text.lower()
