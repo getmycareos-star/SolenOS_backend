@@ -666,3 +666,30 @@ def test_independence_conflict_is_scoped_to_the_same_evidence_pair():
     assert independence["pair-b"] == "independent"
     assert independence["pair-c"] == "shared_origin"
     assert "independence_conflict" not in independence.values()
+
+
+def test_explicit_independence_review_cannot_override_shared_parent_provenance():
+    from types import SimpleNamespace
+    from app.services.evidence_lineage import build_evidence_lineage
+
+    rows = [
+        SimpleNamespace(id="parent-source", parent_evidence_id=None, original_source_reference=None),
+        SimpleNamespace(id="derived-source", parent_evidence_id="parent-source", original_source_reference=None),
+    ]
+    relationship = SimpleNamespace(
+        source_evidence_id="parent-source",
+        related_evidence_id="derived-source",
+        source_independence_status="independent",
+        relationship_type="corroborates",
+        origin_group_key=None,
+    )
+
+    lineage, independence = build_evidence_lineage(
+        rows, [relationship], ["parent-source", "derived-source"],
+    )
+
+    assert lineage["parent-source"] == lineage["derived-source"]
+    assert independence == {
+        "parent-source": "independence_conflict",
+        "derived-source": "independence_conflict",
+    }
