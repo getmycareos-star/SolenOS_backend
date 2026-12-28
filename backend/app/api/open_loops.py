@@ -1387,9 +1387,13 @@ def corroborate_outcome(loop_id: str, payload: EvidenceAction, request: Request,
     same_persisted_origin = bool(
         lineage_by_id.get(a) and lineage_by_id.get(a) == lineage_by_id.get(b)
     )
+    pair_independence_conflict = (
+        lineage_independence.get(a) == "independence_conflict"
+        and lineage_independence.get(b) == "independence_conflict"
+    )
     shared_origin_statuses = {"shared_origin", "copied_or_same_origin", "dependent", "not_independent"}
     shared_origin_types = {"same_origin", "copied_from", "forwarded_from", "derived_from"}
-    has_shared_origin_review = same_persisted_origin or any(
+    has_shared_origin_review = same_persisted_origin or pair_independence_conflict or any(
         str(item.source_independence_status or "").strip().casefold() in shared_origin_statuses
         or str(item.relationship_type or "").strip().casefold().replace("-", "_").replace(" ", "_") in shared_origin_types
         or item.origin_group_key is not None
