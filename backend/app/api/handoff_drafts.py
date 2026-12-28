@@ -4347,11 +4347,9 @@ def prepare_handoff_draft(
             "interpretation_limit": "No earlier draft exists for this person, caregiver, audience and purpose.",
         }
 
-    # A professional appointment briefing must not omit recent caregiver
-    # observations merely because a small model selected only the appointment
-    # record. Add a small, bounded set of exact-source Daily Care excerpts when
-    # the model did not already include them. These are explicitly extractive,
-    # attributed records, not model-generated clinical interpretations.
+    # Defensive appointment coverage guard: the deterministic engine should
+    # already include every authorized retrieved source. Keep this exact-source
+    # safeguard for appointment briefings if a future protocol narrows categories.
     if payload.purpose == "professional_appointment":
         generated_sections = generated_document.get("sections")
         if not isinstance(generated_sections, list):
