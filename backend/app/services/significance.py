@@ -630,7 +630,7 @@ def _reviewed_independent_corroborated_events(
                 "source_evidence_ids": [left, right],
                 "reporter_ids": sorted([reporter_by_id[left], reporter_by_id[right]]),
                 "relationship_ids": sorted(str(item.id) for item in supporting_reviews),
-                "status": "independence_conflict_reviewed" if (left, right) in (independent_pairs & shared_pairs) else "independent_reviewed",
+                "status": "independent_reviewed",
             })
         if valid_pairs:
             corroborated.append({
