@@ -181,6 +181,102 @@ def test_daily_care_structured_measurement_and_medicine_validation_postgres():
         engine.dispose()
 
 
+def test_legacy_daily_capture_queue_payload_is_normalized_and_idempotent_postgres():
+    """Old offline queue fields preserve the original report without trusting client source labels."""
+    engine = create_engine(_postgres_url(), pool_pre_ping=True)
+    suffix = uuid.uuid4().hex
+    legacy_note = "Caregiver noticed a new bruise on the left forearm after lunch."
+    entry_note = "Caregiver reports the person slept poorly overnight."
+    first_body = None
+    entry_body = None
+    person_id = None
+    caregiver_id = None
+    try:
+        with TestClient(app) as client:
+            created = client.post(
+                "/api/v1/sessions/anonymous",
+                json={"caregiver_name": f"Legacy Daily Care replay {suffix}"},
+            )
+            assert created.status_code == 201, created.text
+            session = created.json()
+            headers = {"Authorization": f"Bearer {session['access_token']}"}
+            person_id = session["person"]["id"]
+            caregiver_id = session["caregiver"]["id"]
+
+            legacy_payload = {
+                "person_id": person_id,
+                "caregiver_id": caregiver_id,
+                "observation": legacy_note,
+                "source": "untrusted-browser-source-label",
+                "capture_idempotency_key": f"legacy-daily-log-{suffix}",
+            }
+            first = client.post("/api/v1/daily/log", headers=headers, json=legacy_payload)
+            assert first.status_code == 200, first.text
+            first_body = first.json()
+            assert first_body["success"] is True
+            assert len(first_body["evidence_ids"]) == 1
+
+            replay = client.post("/api/v1/daily/log", headers=headers, json=legacy_payload)
+            assert replay.status_code == 200, replay.text
+            assert replay.json()["id"] == first_body["id"]
+            assert replay.json()["evidence_ids"] == first_body["evidence_ids"]
+            assert replay.json()["idempotent_replay"] is True
+
+            conflicting = client.post(
+                "/api/v1/daily/log",
+                headers=headers,
+                json={
+                    **legacy_payload,
+                    "notes": "A different note must not silently replace the queued observation.",
+                    "capture_idempotency_key": f"legacy-conflict-{suffix}",
+                },
+            )
+            assert conflicting.status_code == 422, conflicting.text
+
+            legacy_entry = client.post(
+                "/api/v1/daily-care/entries",
+                headers=headers,
+                json={
+                    "person_id": person_id,
+                    "caregiver_id": caregiver_id,
+                    "observation": entry_note,
+                    "source": "untrusted-browser-source-label",
+                    "capture_idempotency_key": f"legacy-daily-entry-{suffix}",
+                },
+            )
+            assert legacy_entry.status_code == 200, legacy_entry.text
+            entry_body = legacy_entry.json()
+            assert entry_body["success"] is True
+            assert len(entry_body["evidence_ids"]) == 1
+
+        with Session(engine) as db:
+            event = db.query(CareEvent).filter_by(id=first_body["id"]).one()
+            detail = json.loads(event.description)
+            assert detail["notes"] == legacy_note
+            assert "observation" not in detail
+            assert "source" not in detail
+            assert event.created_by_caregiver_id == caregiver_id
+
+            evidence = db.query(Evidence).filter_by(id=first_body["evidence_ids"][0]).one()
+            source_payload = json.loads(evidence.source_text)
+            assert source_payload["original_capture"]["notes"] == legacy_note
+            assert "source" not in source_payload["original_capture"]
+            assert evidence.uploaded_by_caregiver_id == caregiver_id
+            assert evidence.reported_by_caregiver_id == caregiver_id
+            assert evidence.collected_by_caregiver_id == caregiver_id
+            assert evidence.source_type == "caregiver_report"
+            assert evidence.origin_channel == "structured_daily_capture"
+
+            entry_event = db.query(CareEvent).filter_by(id=entry_body["id"]).one()
+            entry_detail = json.loads(entry_event.description)
+            assert entry_event.event_type == "daily_care_entry"
+            assert entry_detail["notes"] == entry_note
+            assert "observation" not in entry_detail
+            assert "source" not in entry_detail
+    finally:
+        engine.dispose()
+
+
 def test_daily_care_correction_acceptance_rejection_and_isolation_postgres(monkeypatch, create_cuaf_authorized_assertion):
     engine = create_engine(_postgres_url(), pool_pre_ping=True)
     suffix = uuid.uuid4().hex
