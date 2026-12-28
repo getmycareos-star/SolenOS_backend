@@ -114,9 +114,12 @@ def build_evidence_lineage(
         # shared-origin review establish a shared source. Contradiction,
         # corroboration, generic relatedness, and duplicate-candidate links
         # must not be misread as proof of common origin.
-        establishes_shared_origin = status in {"shared_origin", "copied_or_same_origin", "dependent", "not_independent"} or relationship_type in {
-            "same_origin", "copied_from", "forwarded_from", "derived_from",
-        }
+        origin_group_key = str(getattr(relationship, "origin_group_key", "") or "").strip()
+        establishes_shared_origin = (
+            status in {"shared_origin", "copied_or_same_origin", "dependent", "not_independent"}
+            or relationship_type in {"same_origin", "copied_from", "forwarded_from", "derived_from"}
+            or bool(origin_group_key)
+        )
         if establishes_shared_origin:
             shared_relationship_pairs.add(pair)
             union(left, right)
@@ -229,7 +232,11 @@ def assess_corroboration(
             failed_pairs.add(pair)
             continue
         is_independent = source_status in INDEPENDENT_STATUSES
-        is_shared_origin = source_status in shared_origin_statuses or kind in shared_origin_types
+        is_shared_origin = (
+            source_status in shared_origin_statuses
+            or kind in shared_origin_types
+            or bool(getattr(link, "origin_group_key", None))
+        )
         if is_independent:
             independent_relationship_pairs.add(pair)
             if kind in corroboration_types:
@@ -670,9 +677,11 @@ def summarize_evidence_lineage(
         pair = tuple(sorted((left, right)))
         if status in INDEPENDENT_STATUSES:
             independent_pairs.add(pair)
-        if status in {"shared_origin", "copied_or_same_origin"} or relationship_type in {
-            "same_origin", "copied_from", "forwarded_from", "derived_from",
-        }:
+        if (
+            status in {"shared_origin", "copied_or_same_origin", "dependent", "not_independent"}
+            or relationship_type in {"same_origin", "copied_from", "forwarded_from", "derived_from"}
+            or bool(getattr(relationship, "origin_group_key", None))
+        ):
             shared_pairs.add(pair)
     # Contradictory reviews or persisted provenance lineage must not be
     # exported as a positive independent pair.
