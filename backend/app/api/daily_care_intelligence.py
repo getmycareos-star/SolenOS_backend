@@ -968,7 +968,9 @@ def _daily_care_has_dependency_review_barrier(context: dict[str, Any] | None) ->
 
 
 def _daily_care_no_records_response(bundle: dict[str, Any]) -> dict[str, Any]:
-    lcr_context = bundle.get("lcr_context", {})
+    lcr_context = bundle.get("lcr_context")
+    if not isinstance(lcr_context, dict):
+        lcr_context = {}
     dependency_review_blocked = _daily_care_has_dependency_review_barrier(lcr_context)
     return {
         "status": "review_required" if dependency_review_blocked else "no_matching_records",
