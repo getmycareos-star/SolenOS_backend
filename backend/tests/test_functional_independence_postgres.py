@@ -1296,6 +1296,7 @@ def test_lcr_retrieval_reports_and_withholds_baselines_pending_correction_review
                 CareDependencyReassessment.person_id == person_id,
             ).delete(synchronize_session=False)
             db.query(Baseline).filter(Baseline.id == baseline_id).delete(synchronize_session=False)
+            db.execute(text("SET LOCAL solenos.privacy_erasure = 'on'"))
             db.query(Correction).filter(Correction.id == correction_id).delete(synchronize_session=False)
             db.query(Caregiver).filter(Caregiver.id == caregiver_id).delete(synchronize_session=False)
             db.query(Person).filter(Person.id == person_id).delete(synchronize_session=False)
