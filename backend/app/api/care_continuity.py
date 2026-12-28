@@ -9459,10 +9459,18 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
                 db, person_id, caregiver_id,
                 unified_core_revision_targets[resource], dict(row),
             )
-        if resource == "assertions":
-            # Assertions are inputs to change detection and must be reconciled
-            # before this write transaction is committed.
-            reconcile_person_change_intelligence(db, person_id)
+        if resource == "assertions" and not db.info.get("defer_document_review_commit"):
+            # A batch workflow (currently caregiver medication capture) inserts
+            # several mutually related reported assertions in one transaction.
+            # Reconcile once at the batch boundary, not once per field: repeated
+            # nested CIDE savepoints can otherwise invalidate the caller's
+            # uncommitted source writes on SQLite and produce an apparent 201
+            # with no durable medication assertions.
+            reconcile_person_change_intelligence(
+                db,
+                person_id,
+                protected_assertion_ids=[str(row["id"])],
+            )
         if resource == "living-records" and inspect(db.connection()).has_table("care_record_status_history"):
             status_history = _table(db, "care_record_status_history")
             db.execute(insert(status_history).values(
