@@ -15,6 +15,7 @@ from app.api.daily_care_intelligence import (
     DAILY_CARE_MAX_OUTPUT_TOKENS,
     DAILY_CARE_PROMPT_CONTEXT_BUDGET_CHARS,
     _daily_care_lcr_context_summary,
+    _daily_care_has_dependency_review_barrier,
     _fit_daily_care_prompt_context,
 )
 
@@ -91,6 +92,49 @@ def test_daily_care_lcr_summary_keeps_coverage_not_full_source_rows():
     }
     assert "records" not in summary
     assert "private body" not in json.dumps(summary)
+
+
+
+def test_daily_care_prompt_prioritizes_correction_barriers_within_bounded_source_summary():
+    sources = {
+        f"optional_{index}": {
+            "status": "partial",
+            "count": 0,
+            "has_more": False,
+            "interpretation_limit": "Optional source history is incomplete.",
+        }
+        for index in range(12)
+    }
+    sources["baselines"] = {
+        "status": "empty",
+        "count": 0,
+        "has_more": False,
+        "dependency_review": {
+            "status": "review_required",
+            "withheld_record_count": 3,
+            "person_wide_barrier": True,
+            "checked": True,
+        },
+    }
+
+    summary = _daily_care_lcr_context_summary({"schema_status": "complete", "sources": sources})
+    assert "baselines" in summary["sources"]
+    assert summary["sources"]["baselines"]["dependency_review"]["status"] == "review_required"
+    assert _daily_care_has_dependency_review_barrier({"sources": sources}) is True
+    assert _daily_care_has_dependency_review_barrier({"sources": {"baselines": {"status": "empty"}}}) is False
+
+
+def test_daily_care_prompt_treats_unavailable_review_as_a_currentness_barrier():
+    context = {
+        "sources": {
+            "documents": {
+                "status": "unavailable_dependency_review",
+                "count": 0,
+                "has_more": False,
+            },
+        },
+    }
+    assert _daily_care_has_dependency_review_barrier(context) is True
 
 
 
