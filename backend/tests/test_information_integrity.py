@@ -336,7 +336,7 @@ def test_revision_backed_history_uses_first_post_as_of_before_state_and_stays_pa
             ),
             CareStateRevision(
                 id="history-unchanged-created", person_id=first.id,
-                target_type="care_events", target_id="unchanged-event",
+                target_type="care_event", target_id="unchanged-event",
                 revision_number=1, change_kind="created",
                 before_state=None, after_state='{"title":"initial event"}',
                 changed_at=__import__("datetime").datetime(2026, 11, 29, tzinfo=timezone.utc),
