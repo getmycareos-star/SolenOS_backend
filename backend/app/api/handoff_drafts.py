@@ -46,11 +46,12 @@ from app.services.care_continuity_execution import (
 )
 from app.services.assertion_currentness import load_current_assertion_ids
 from app.services.lcr_context import build_lcr_context
+from app.services.universal_care_handoff_engine import build_deterministic_handoff
 
 router = APIRouter(prefix="/handoff-drafts", tags=["care handoff drafts"])
 logger = logging.getLogger(__name__)
 POLICY_VERSION = "handoff-draft-v1"
-MAX_DAYS = 90
+MAX_DAYS = 365
 MAX_ROWS_PER_SOURCE = 500
 SOURCE_PAGE_SIZE = 100
 # Keep Qwen context bounded without starving it of relevant LCR evidence.
@@ -638,6 +639,9 @@ class DraftRequest(BaseModel):
     ] = "family_transition"
     audience: Literal["family", "professional"] = "family"
     window_days: int = Field(default=30, ge=1, le=MAX_DAYS)
+    window_mode: Literal["rolling", "fixed"] = "rolling"
+    window_start: datetime | None = None
+    window_end: datetime | None = None
     appointment_id: str | None = Field(default=None, min_length=1, max_length=255)
 
 
@@ -3432,7 +3436,22 @@ def prepare_handoff_draft(
     require_caregiver_permission(db, person_id, caregiver_id, "manage_handoffs")
     require_caregiver_permission(db, person_id, caregiver_id, "view_documents")
     now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(days=payload.window_days)
+    if payload.window_mode == "fixed":
+        if payload.window_start is None or payload.window_end is None:
+            raise HTTPException(status_code=422, detail="Fixed windows require window_start and window_end")
+        if payload.window_start.tzinfo is None or payload.window_end.tzinfo is None:
+            raise HTTPException(status_code=422, detail="Fixed window timestamps must include a timezone")
+        if payload.window_end <= payload.window_start or payload.window_end > now:
+            raise HTTPException(status_code=422, detail="Fixed window must be ordered and cannot end in the future")
+        if payload.window_end - payload.window_start > timedelta(days=MAX_DAYS):
+            raise HTTPException(status_code=422, detail="Handoff windows cannot exceed 365 days")
+        cutoff = payload.window_start.astimezone(timezone.utc)
+        window_to = payload.window_end.astimezone(timezone.utc)
+    else:
+        if payload.window_start is not None or payload.window_end is not None:
+            raise HTTPException(status_code=422, detail="Rolling windows cannot include fixed timestamps")
+        cutoff = now - timedelta(days=payload.window_days)
+        window_to = now
     selected_appointment = None
     if payload.purpose == "professional_appointment":
         if not payload.appointment_id:
@@ -3587,7 +3606,7 @@ def prepare_handoff_draft(
                 # its time fields are unknown. COALESCE would hide a recent update
                 # behind an older non-null creation timestamp.
                 in_window = or_(
-                    *[column >= cutoff for column in timestamp_columns],
+                    *[and_(column >= cutoff, column <= window_to) for column in timestamp_columns],
                     and_(*[column.is_(None) for column in timestamp_columns]),
                 )
                 if spec.get("include_active_outside_window") and "superseded_by_fact_id" in table.c:
@@ -4223,7 +4242,7 @@ def prepare_handoff_draft(
         "limitations": gaps,
         "retrieval_complete": retrieval_complete,
         "partial_sources": partial_sources,
-        "window": {"days": payload.window_days, "from": cutoff.isoformat(), "to": now.isoformat()},
+        "window": {"days": payload.window_days, "mode": payload.window_mode, "from": cutoff.isoformat(), "to": window_to.isoformat(), "generation_at": now.isoformat()},
         "appointment_id": payload.appointment_id,
         "selected_appointment": ({
             "id": str(selected_appointment.id),
@@ -4284,20 +4303,17 @@ def prepare_handoff_draft(
             "source_freshness": _draft_source_freshness(db, existing),
         }
 
-    generated_document = _generate_grounded_handoff(
-        records,
-        payload.purpose,
-        payload.audience,
-        audit_context={
-            "person_id": person_id,
-            "caregiver_id": caregiver_id,
-            "request_id": request_id,
-            "source_refs": [
-                f"{item['source_table']}:{item['source_id']}"
-                for item in records
-                if item.get("source_table") and item.get("source_id")
-            ][:100],
-        },
+    generated_document = build_deterministic_handoff(
+        records=records,
+        audience=payload.audience,
+        purpose=payload.purpose,
+        window_days=payload.window_days,
+        window_mode=payload.window_mode,
+        window_start=cutoff,
+        window_end=window_to,
+        source_statuses=statuses,
+        retrieval_complete=retrieval_complete,
+        partial_sources=partial_sources,
     )
     # A professional appointment briefing must not omit recent caregiver
     # observations merely because a small model selected only the appointment

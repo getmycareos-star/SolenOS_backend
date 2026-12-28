@@ -1,0 +1,26 @@
+# Universal Care Handoff Engine and Protocol
+
+Status: deterministic generation core integrated into the existing handoff-draft prepare path. Runtime PostgreSQL and CI verification remains pending.
+
+## Authority and architecture
+The Living Care Record remains authoritative. One Universal Care Handoff Engine owns temporal windowing, protocol categories, deterministic source assembly and coverage disclosure. Family and professional are distinct protocol families over one canonical source/evidence model. AI models do not select, omit, paraphrase, classify or validate care facts. The initial implementation uses exact source text and source-linked metadata; it does not use model inference.
+
+## Period contract
+Supported standard windows are 7, 30, 60, 90, 120, 240 and 365 days. Custom windows from 1 to 365 days use the same engine. Rolling windows end at generation time. Fixed windows require timezone-aware start and end, positive ordering, no future end and a maximum span of 365 days. Event-time and recorded-time dimensions remain separate. Current unresolved matters and source-adapter-defined active historical context can remain eligible outside the selected event window; the selected period is not a deletion boundary.
+
+Density profiles: 1–7 detailed event level; 8–30 event level with context; 31–90 chronology and recurrence; 91–120 longitudinal milestones; 121–240 major events and open threads; 241–365 annual milestones and open threads. Individual source records remain traceable; recurrence is not diagnosis.
+
+## Family protocol
+Organizes current situation, recent observations, daily routine/context, medication records as recorded, pending actions, documented safety contingencies and family coordination. It does not infer caregiver availability or task acceptance.
+
+## Professional protocol
+Organizes transition summary, relevant history, provenance, medication-record reconciliation status, documented observations, conflicts/uncertainty, decisions/actions, person/family context, transition details and record integrity. A caregiver report is never upgraded to a professional assessment.
+
+## Canonical item
+Every generated section item preserves source table/id/ref, exact source text, quote, attribution, epistemic status, record status, event time, recorded time, due time, evidence IDs, stale warning and interpretation limit. Missing provenance remains missing.
+
+## Safety and lifecycle invariants
+Server-side identity and person-scoped source queries precede generation. Preparation remains read-only. Approval, recipient authorization, delivery, receipt, acknowledgement and revocation remain separate operations. Drafts are versioned historical snapshots. Partial/unavailable adapters are disclosed; no records returned is never described as no event/no issue. Contradictions remain separate and attributed. No diagnosis, causality, medication advice or verified-professional assertion is generated.
+
+## Verification still required
+Run exact-main unit and integration suites, PostgreSQL migration validation, handoff lifecycle PostgreSQL integration and messy-care benchmark on the final SHA. Validate fixed-window boundaries, rolling windows, late-arriving evidence, 365-day caps/pagination, source freshness, authorization, concurrent idempotency and restart readback. Code commit is not runtime proof.
