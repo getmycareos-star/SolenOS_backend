@@ -270,6 +270,11 @@ def analyze_uncertainty(
     if duplicate_groups:
         classifications.append("duplicate_evidence")
         limitations.append("Repeated evidence records were detected and are not counted as independent corroboration.")
+    if raw_items:
+        limitations.append(
+            "Distinct records after duplicate collapse are not proof of independent sources. "
+            "A numeric independent-source count requires explicit review of every source pair."
+        )
     if independence_conflict_ids:
         classifications.append("source_independence_conflict")
         limitations.append(
@@ -622,12 +627,13 @@ def analyze_uncertainty(
         "clarification_questions": questions,
         "evidence_refs": evidence_refs,
         "evidence_record_count": len(raw_items),
-        "independent_evidence_record_count": (
-            None if independence_conflict_ids else len(independent_items)
-        ),
+        "distinct_evidence_record_count": len(independent_items),
+        # Duplicate collapse establishes only a distinct-record count. It does
+        # not establish pairwise source independence; the API may replace this
+        # null only after complete, explicit pairwise review.
+        "independent_evidence_record_count": 0 if not raw_items else None,
         "independent_evidence_count_status": (
-            "requires_source_independence_review"
-            if independence_conflict_ids else "distinct_records_after_duplicate_collapse"
+            "no_evidence" if not raw_items else "requires_source_independence_review"
         ),
         "source_independence_conflict_evidence_ids": independence_conflict_ids,
         "duplicate_evidence_groups": duplicate_groups,
