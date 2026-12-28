@@ -18,6 +18,7 @@ def base_proposal(**updates):
         "provider_availability": "unknown",
         "confirmation_state": "awaiting_professional",
         "source_refs": ["care-event-1"],
+        "field_source_refs": {"title": ["care-event-1"]},
         "unresolved_fields": ["appointment date", "appointment time"],
     }
     value.update(updates)
@@ -203,3 +204,37 @@ def test_existing_appointment_lifecycle_update_rejects_naive_datetime():
             status="rescheduled",
             scheduled_at="2027-01-12T10:00:00",
         )
+
+
+
+def test_named_participant_requires_source_attribution():
+    with pytest.raises(ValidationError):
+        AppointmentModelProposal.model_validate(base_proposal(
+            participants=[{
+                "role": "professional",
+                "display_name": "Dr Example",
+                "participation_state": "proposed",
+            }],
+            field_source_refs={
+                "title": ["care-event-1"],
+                "participants": ["care-event-1"],
+            },
+        ))
+
+
+def test_provider_name_requires_field_level_source_attribution():
+    with pytest.raises(ValidationError):
+        AppointmentModelProposal.model_validate(base_proposal(
+            provider_name="Dr Example",
+        ))
+
+
+def test_field_level_source_reference_must_be_in_authorized_source_list():
+    with pytest.raises(ValidationError):
+        AppointmentModelProposal.model_validate(base_proposal(
+            provider_name="Dr Example",
+            field_source_refs={
+                "title": ["care-event-1"],
+                "provider_name": ["invented-source"],
+            },
+        ))

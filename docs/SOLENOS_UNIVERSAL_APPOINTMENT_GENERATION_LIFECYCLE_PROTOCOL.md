@@ -56,7 +56,7 @@ The contract:
 - requires an offset-aware instant and IANA timezone for exact time;
 - cannot express provider availability as verified or confirmation as confirmed;
 - marks participation only as proposed or not asked;
-- accepts source references only when the backend verifies that every ID belongs to the authorized context;
+- requires field-level source attribution for material generated values and accepts source references only when the backend verifies that every ID belongs to the authorized context;
 - rejects unknown fields rather than silently ignoring model inventions.
 
 The shared `APPOINTMENT_MODEL_INSTRUCTIONS` are guidance, not a security boundary. The schema and backend checks are authoritative.

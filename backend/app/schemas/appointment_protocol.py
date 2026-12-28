@@ -62,6 +62,7 @@ class AppointmentModelProposal(BaseModel):
     ] = "not_requested"
     participants: list[AppointmentProposalParticipant] = Field(default_factory=list, max_length=20)
     source_refs: list[str] = Field(default_factory=list, max_length=50)
+    field_source_refs: dict[str, list[str]] = Field(default_factory=dict, max_length=20)
     unresolved_fields: list[str] = Field(default_factory=list, max_length=30)
 
     @field_validator("timezone")
@@ -110,7 +111,44 @@ class AppointmentModelProposal(BaseModel):
         refs = self.source_refs
         if len(refs) != len(set(refs)):
             raise ValueError("source_refs must not contain duplicates")
+        allowed_fields = {
+            "title", "purpose", "scheduled_date", "scheduled_start", "scheduled_end",
+            "timezone", "location", "provider_name", "participants",
+        }
+        unknown_fields = set(self.field_source_refs) - allowed_fields
+        if unknown_fields:
+            raise ValueError("field_source_refs contains unsupported field names")
+        for field_name, field_refs in self.field_source_refs.items():
+            if not field_refs or len(field_refs) != len(set(field_refs)):
+                raise ValueError("each field_source_refs entry must contain unique source IDs")
+            if not set(field_refs).issubset(set(refs)):
+                raise ValueError("field_source_refs may only use IDs listed in source_refs")
+        required_source_fields = {"title"}
+        if self.purpose is not None:
+            required_source_fields.add("purpose")
+        if self.scheduled_date is not None:
+            required_source_fields.add("scheduled_date")
+        if self.scheduled_start is not None:
+            required_source_fields.add("scheduled_start")
+        if self.scheduled_end is not None:
+            required_source_fields.add("scheduled_end")
+        if self.timezone is not None:
+            required_source_fields.add("timezone")
+        if self.location is not None:
+            required_source_fields.add("location")
+        if self.provider_name is not None:
+            required_source_fields.add("provider_name")
+        if self.participants:
+            required_source_fields.add("participants")
+        missing_field_sources = required_source_fields - set(self.field_source_refs)
+        if missing_field_sources:
+            raise ValueError(
+                "material appointment fields require field-level source references: "
+                + ", ".join(sorted(missing_field_sources))
+            )
         for participant in self.participants:
             if participant.source_ref and participant.source_ref not in refs:
                 raise ValueError("participant source_ref must also appear in source_refs")
+            if participant.display_name and not participant.source_ref:
+                raise ValueError("named participants require an explicit source_ref")
         return self
