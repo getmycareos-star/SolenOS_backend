@@ -538,7 +538,11 @@ def test_matching_extracted_text_or_non_document_upload_hash_does_not_merge_sour
     assert "document-a" not in lineage
     assert "document-b" not in lineage
     assert "caregiver-report" not in lineage
-    assert independence == {}
+    assert independence == {
+        "document-a": "independence_not_assessed",
+        "document-b": "independence_not_assessed",
+        "caregiver-report": "independence_not_assessed",
+    }
 
 
 
