@@ -1752,6 +1752,20 @@ def test_person_historical_projection_reconstructs_latest_revision_per_target(cl
     assert "not-visible" not in response.text
 
 
+def test_state_reconstruction_rejects_timezone_naive_cutoff(client):
+    test_client, owner, _other = client
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    response = test_client.get(
+        "/api/v1/care-continuity/state-reconstruction/as-of",
+        headers=headers,
+        params={"as_of": "2026-10-28T12:00:00"},
+    )
+    assert response.status_code == 422
+    assert "must include a timezone offset" in response.json()["detail"]
+
+
+
+
 def test_postgres_information_integrity_history_includes_unchanged_and_later_changed_targets(client):
     test_client, owner, other = client
     as_of = datetime(2026, 10, 28, 12, 0, tzinfo=timezone.utc)
