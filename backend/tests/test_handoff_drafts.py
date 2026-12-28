@@ -1768,11 +1768,6 @@ def test_observation_correction_marks_prepared_handoff_source_stale(client, monk
     finally:
         db.close()
 
-    monkeypatch.setattr(
-        handoff_drafts,
-        "_generate_grounded_handoff",
-        lambda *args, **kwargs: {"status": "not_generated_no_eligible_source_text", "provider": "ollama", "model": "test", "sections": []},
-    )
     headers = {"Authorization": f"Bearer {session['access_token']}"}
     prepared = test_client.post(
         "/api/v1/handoff-drafts/prepare",
@@ -2677,7 +2672,7 @@ def test_source_only_handoff_fallback_keeps_unresolved_conflict_and_linked_accou
     refs = {item["source_ref"] for item in result["sections"]}
 
     assert result["status"] == "source_only_fallback"
-    assert result["sources_considered"] == 20
+    assert result["sources_considered"] == 25
     assert {
         "contradictions:fallback-mobility-conflict",
         "care_assertions:fallback-daughter",
@@ -3084,9 +3079,11 @@ def test_handoff_retrieves_open_responsibility_context_and_expected_outcomes(cli
         db.close()
 
     captured = {}
-    def source_only(records, purpose, audience, audit_context=None):
-        captured["records"] = records
-        return handoff_drafts._source_only_handoff_fallback(records, "task_context_contract_test")
+    original_builder = handoff_drafts.build_deterministic_handoff
+    def capture_deterministic_builder(**kwargs):
+        captured["records"] = kwargs["records"]
+        return original_builder(**kwargs)
+    monkeypatch.setattr(handoff_drafts, "build_deterministic_handoff", capture_deterministic_builder)
 
     response = test_client.post(
         "/api/v1/handoff-drafts/prepare",
