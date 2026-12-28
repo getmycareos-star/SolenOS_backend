@@ -3979,12 +3979,18 @@ def prepare_handoff_draft(
     for source in source_snapshot.get("source_records", []):
         if not isinstance(source, dict):
             continue
-        source_ref = str(source.get("source_ref") or "")
+        table_name = str(source.get("source_table") or "")
+        source_id = str(source.get("source_id") or "")
+        # Retrieval snapshots store normalized source_table/source_id pairs;
+        # the deterministic engine uses the canonical "table:id" reference.
+        # Reconstruct that exact reference here rather than expecting a field
+        # that is not part of the persisted retrieval record schema.
+        source_ref = str(source.get("source_ref") or (
+            f"{table_name}:{source_id}" if table_name and source_id else ""
+        ))
         if source_ref not in generated_refs:
             continue
-        table_name = str(source.get("source_table") or "")
         target_type = source_table_types.get(table_name)
-        source_id = str(source.get("source_id") or "")
         if not target_type or not source_id or table_name not in set(inspect(db.get_bind()).get_table_names()):
             continue
         source_table = Table(table_name, MetaData(), autoload_with=db.get_bind())
