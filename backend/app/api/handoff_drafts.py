@@ -3421,6 +3421,36 @@ def prepare_handoff_draft(
             }
             for row in evidence_rows
         }
+    # An assertion with an explicit evidence dependency must not survive
+    # when every linked evidence item is deleted, cross-person, or unavailable.
+    # Otherwise a source-only deterministic handoff could re-surface withdrawn
+    # claims simply because it no longer relies on model-side source selection.
+    withheld_assertions_for_evidence = 0
+    evidence_scoped_records = []
+    for item in records:
+        if item.get("source_table") == "care_assertions" and item.get("evidence_ids"):
+            available_ids = [
+                evidence_id for evidence_id in item.get("evidence_ids", [])
+                if evidence_id in evidence_by_id
+            ]
+            if not available_ids:
+                withheld_assertions_for_evidence += 1
+                continue
+            item["evidence_ids"] = available_ids
+        evidence_scoped_records.append(item)
+    records = evidence_scoped_records
+    if withheld_assertions_for_evidence:
+        existing_assertion_status = statuses.get("care_assertions") or {}
+        statuses["care_assertions"] = {
+            **existing_assertion_status,
+            "status": "partial",
+            "reason": "assertion_evidence_unavailable",
+            "withheld_claims": {
+                **(existing_assertion_status.get("withheld_claims") or {}),
+                "deleted_or_unavailable_evidence": withheld_assertions_for_evidence,
+            },
+        }
+
     for item in records:
         item["evidence_sources"] = [
             evidence_by_id[evidence_id]
