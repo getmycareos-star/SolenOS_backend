@@ -241,6 +241,12 @@ def analyze_uncertainty(
         item for index, item in enumerate(raw_items)
         if not any(group["record_index"] == index for group in duplicate_groups)
     ]
+    independence_conflict_ids = sorted({
+        _text(item.get("id"))
+        for item in raw_items
+        if _text(item.get("id"))
+        and _text(item.get("source_independence_status")).casefold() == "independence_conflict"
+    })
     supplied_fields = {
         str(item.get("field")).strip().lower()
         for item in items if item.get("field") and item.get("value") not in (None, "")
@@ -264,6 +270,12 @@ def analyze_uncertainty(
     if duplicate_groups:
         classifications.append("duplicate_evidence")
         limitations.append("Repeated evidence records were detected and are not counted as independent corroboration.")
+    if independence_conflict_ids:
+        classifications.append("source_independence_conflict")
+        limitations.append(
+            "Saved reviews disagree about whether some records came from separate sources. "
+            "Their independence cannot be established until the source relationship is reviewed."
+        )
     unavailable_reasons = dict([
         ("unavailable", "A required source is not available; absence from this assessment is not a negative finding."),
         ("inaccessible", "A required source is inaccessible; absence from this assessment is not a negative finding."),
@@ -610,7 +622,14 @@ def analyze_uncertainty(
         "clarification_questions": questions,
         "evidence_refs": evidence_refs,
         "evidence_record_count": len(raw_items),
-        "independent_evidence_record_count": len(independent_items),
+        "independent_evidence_record_count": (
+            None if independence_conflict_ids else len(independent_items)
+        ),
+        "independent_evidence_count_status": (
+            "requires_source_independence_review"
+            if independence_conflict_ids else "distinct_records_after_duplicate_collapse"
+        ),
+        "source_independence_conflict_evidence_ids": independence_conflict_ids,
         "duplicate_evidence_groups": duplicate_groups,
         "source_access_status": normalized_access or "unspecified",
         "limitations": list(dict.fromkeys(limitations)),
