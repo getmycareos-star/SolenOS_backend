@@ -46,7 +46,7 @@ from app.services.care_continuity_execution import (
 )
 from app.services.assertion_currentness import load_current_assertion_ids
 from app.services.lcr_context import build_lcr_context
-from app.services.universal_care_handoff_engine import build_deterministic_handoff
+from app.services.universal_care_handoff_engine import build_deterministic_handoff, compare_handoff_sources
 
 router = APIRouter(prefix="/handoff-drafts", tags=["care handoff drafts"])
 logger = logging.getLogger(__name__)
@@ -4321,6 +4321,32 @@ def prepare_handoff_draft(
         retrieval_complete=retrieval_complete,
         partial_sources=partial_sources,
     )
+    # Compare only against this caregiver's prior draft for the same person,
+    # audience and purpose. This is a source-snapshot diff, not a clinical trend.
+    previous_draft = db.query(HandoffDraft).filter(
+        HandoffDraft.person_id == person_id,
+        HandoffDraft.caregiver_id == caregiver_id,
+        HandoffDraft.audience == payload.audience,
+        HandoffDraft.purpose == payload.purpose,
+    ).order_by(HandoffDraft.updated_at.desc(), HandoffDraft.created_at.desc()).first()
+    if previous_draft is not None:
+        previous_snapshot = previous_draft.source_snapshot if isinstance(previous_draft.source_snapshot, dict) else {}
+        generated_document["previous_handoff_comparison"] = {
+            **compare_handoff_sources(
+                previous_snapshot.get("source_records", []) if isinstance(previous_snapshot.get("source_records"), list) else [],
+                records,
+            ),
+            "previous_draft_id": str(previous_draft.id),
+            "previous_revision_number": int(previous_draft.revision_number or 1),
+            "previous_window": previous_snapshot.get("window"),
+            "current_window": source_snapshot.get("window"),
+        }
+    else:
+        generated_document["previous_handoff_comparison"] = {
+            "status": "no_previous_handoff",
+            "interpretation_limit": "No earlier draft exists for this person, caregiver, audience and purpose.",
+        }
+
     # A professional appointment briefing must not omit recent caregiver
     # observations merely because a small model selected only the appointment
     # record. Add a small, bounded set of exact-source Daily Care excerpts when
