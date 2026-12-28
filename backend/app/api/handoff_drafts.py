@@ -29,6 +29,7 @@ from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.document_binary_storage import read_document_binary
 from app.models.privacy_delivery import AuditLogEvent, HandoffDraft, HandoffDraftRevision
 from app.models.care import Evidence, CareEvent, Caregiver, Correction
+from app.models.cuaf import CuafAuditEvent
 from app.models.time_location import Appointment
 from app.models.capture_analysis import CaptureAnalysis
 from app.models.collaboration import EvidenceUpload
@@ -777,6 +778,41 @@ def _normalize_reflected_fingerprint_row(row: dict) -> dict:
         except (TypeError, ValueError, json.JSONDecodeError):
             pass
     return normalized
+
+
+def _safe_handoff_expectations(value):
+    """Preserve bounded, allowlisted open-loop outcome contracts without free-form nested data."""
+    if not isinstance(value, list):
+        return None
+    allowed_statuses = {"pending", "in_progress", "completed", "blocked", "cancelled", "unknown"}
+    result = []
+    for item in value[:20]:
+        if not isinstance(item, dict):
+            continue
+        outcome = item.get("outcome")
+        if not isinstance(outcome, str) or not outcome.strip():
+            continue
+        criteria = item.get("acceptance_criteria")
+        safe_criteria = [
+            text.strip()[:300]
+            for text in (criteria if isinstance(criteria, list) else [])
+            if isinstance(text, str) and text.strip()
+        ][:10]
+        evidence_ids = [
+            str(value)[:80]
+            for value in (item.get("evidence_ids") if isinstance(item.get("evidence_ids"), list) else [])
+            if isinstance(value, (str, int))
+        ][:20]
+        status = item.get("status")
+        result.append({
+            "id": str(item.get("id") or "")[:80],
+            "outcome": outcome.strip()[:500],
+            "acceptance_criteria": safe_criteria,
+            "status": status if status in allowed_statuses else "unknown",
+            "evidence_ids": evidence_ids,
+            "rationale": item.get("rationale")[:300] if isinstance(item.get("rationale"), str) else None,
+        })
+    return result or None
 
 
 def _detail_value(value):
@@ -3180,7 +3216,16 @@ def prepare_handoff_draft(
                 recorded_time = next((row.get(k) for k in spec.get("recorded_time_fields", spec["time_fields"]) if row.get(k) is not None), None)
                 due_time = next((row.get(k) for k in spec.get("due_time_fields", ()) if row.get(k) is not None), None)
                 text = _display_text(row, spec["text_fields"])
-                details = {key: value for key in spec.get("detail_fields", ()) if (value := _detail_value(row.get(key))) is not None}
+                details = {}
+                for key in spec.get("detail_fields", ()):
+                    raw_detail = row.get(key)
+                    safe_detail = (
+                        _safe_handoff_expectations(raw_detail)
+                        if table_name == "open_loop_intelligence" and key == "expectations"
+                        else _detail_value(raw_detail)
+                    )
+                    if safe_detail is not None:
+                        details[key] = safe_detail
                 if table_name == "care_assertions" and isinstance(row.get("source_context"), dict):
                     raw_context = row["source_context"]
                     safe_context = {
