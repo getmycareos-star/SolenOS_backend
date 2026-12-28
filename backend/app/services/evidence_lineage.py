@@ -240,15 +240,16 @@ def assess_corroboration(
             unassessed_pairs.add(pair)
 
     # Explicit provenance lineage (parent/source references, transfer
-    # metadata, or identical uploaded bytes) also contradicts an independent
-    # review for that exact pair, even when no separate shared-origin review row
-    # exists.
-    for pair in independent_relationship_pairs:
-        if (
-            lineage_by_id.get(pair[0])
-            and lineage_by_id.get(pair[0]) == lineage_by_id.get(pair[1])
-        ):
-            shared_relationship_pairs.add(pair)
+    # metadata, or identical uploaded bytes) is a shared-origin signal even
+    # without a separate relationship row. It also contradicts an independent
+    # review for that exact pair.
+    for index, left in enumerate(selected):
+        left_lineage = lineage_by_id.get(left)
+        if not left_lineage:
+            continue
+        for right in selected[index + 1:]:
+            if lineage_by_id.get(right) == left_lineage:
+                shared_relationship_pairs.add(tuple(sorted((left, right))))
 
     # Conflicting reviewed declarations about the same pair cannot be resolved
     # by row order. Remove the pair from both positive classifications.
