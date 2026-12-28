@@ -860,7 +860,7 @@ def _load_correction_dependency_edges(
                 edges.append(SimpleNamespace(
                     id=f"observation-event:{observation.id}:{event_id}",
                     source_type="evidence_observation", source_id=str(observation.id),
-                    relationship_type="derived_from",
+                    relationship_type="shares_source_evidence_with_event",
                     target_type="care_event", target_id=event_id,
                 ))
         if observation.supersedes_observation_id:
