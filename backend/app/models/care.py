@@ -206,6 +206,11 @@ def _protect_correction_source_payload(session, flush_context, instances):
         "corrected_text", "reason", "caregiver_id", "idempotency_key",
         "request_sha256", "created_at",
     )
+    for correction in session.deleted:
+        if isinstance(correction, Correction):
+            raise ValueError(
+                "Correction history is immutable; append a new correction instead of deleting an original record."
+            )
     for correction in session.dirty:
         if not isinstance(correction, Correction):
             continue
