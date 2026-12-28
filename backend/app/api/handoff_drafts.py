@@ -2023,17 +2023,31 @@ def _care_event_correction_fingerprint_snapshots(
                 event_id: {"status": "unavailable", "corrections": [], "relationships": []}
                 for event_id in ids
             }
-        corrections = db.query(Correction).filter(
-            Correction.person_id == person_id,
-            Correction.target_type == "care_event",
-            Correction.target_id.in_(ids),
-        ).order_by(Correction.created_at.asc(), Correction.id.asc()).all()
+        correction_table = Table("corrections", MetaData(), autoload_with=db.get_bind())
+        required_correction_columns = {"id", "person_id", "target_type", "target_id", "original_text", "corrected_text", "reason", "processing_status", "processing_attempts", "processed_at", "next_retry_at", "created_at"}
+        if not required_correction_columns.issubset(set(correction_table.c.keys())):
+            return {
+                event_id: {"status": "unavailable", "corrections": [], "relationships": []}
+                for event_id in ids
+            }
+        # Reflect and read the correction ledger directly. This is an audit
+        # source, not a mutable ORM aggregate; direct projection also avoids
+        # accidental model-level filtering from changing lineage completeness.
+        corrections = [
+            dict(row) for row in db.execute(
+                select(*correction_table.c).where(
+                    correction_table.c.person_id == person_id,
+                    correction_table.c.target_type == "care_event",
+                    correction_table.c.target_id.in_(ids),
+                ).order_by(correction_table.c.created_at.asc(), correction_table.c.id.asc())
+            ).mappings().all()
+        ]
         corrections_by_event: dict[str, list] = {}
         correction_ids = []
         for item in corrections:
-            event_id = str(item.target_id)
+            event_id = str(item.get("target_id"))
             corrections_by_event.setdefault(event_id, []).append(item)
-            correction_ids.append(str(item.id))
+            correction_ids.append(str(item.get("id")))
         relationships = db.query(CareRecordRelationship).filter(
             CareRecordRelationship.person_id == person_id,
             CareRecordRelationship.source_type == "correction",
@@ -2052,15 +2066,15 @@ def _care_event_correction_fingerprint_snapshots(
             result[event_id] = {
                 "status": "checked",
                 "corrections": [{
-                    "id": str(item.id),
-                    "original_text": item.original_text,
-                    "corrected_text": item.corrected_text,
-                    "reason": item.reason,
-                    "processing_status": item.processing_status,
-                    "processing_attempts": item.processing_attempts,
-                    "processed_at": _iso(item.processed_at),
-                    "next_retry_at": _iso(item.next_retry_at),
-                    "created_at": _iso(item.created_at),
+                    "id": str(item.get("id")),
+                    "original_text": item.get("original_text"),
+                    "corrected_text": item.get("corrected_text"),
+                    "reason": item.get("reason"),
+                    "processing_status": item.get("processing_status"),
+                    "processing_attempts": item.get("processing_attempts"),
+                    "processed_at": _iso(item.get("processed_at")),
+                    "next_retry_at": _iso(item.get("next_retry_at")),
+                    "created_at": _iso(item.get("created_at")),
                 } for item in event_corrections],
                 "relationships": [{
                     "id": str(item.id),
