@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from app.services.evidence_lineage import build_evidence_lineage, find_exact_content_duplicate_candidates
+from app.services.evidence_lineage import assess_corroboration, build_evidence_lineage, find_exact_content_duplicate_candidates
 
 
 
@@ -766,3 +766,77 @@ def test_independent_status_with_origin_group_key_is_not_independent():
     }
     assert result["status"] == "conflicting_source_relationships"
     assert result["independent_corroboration_established"] is False
+
+
+def test_independent_source_count_requires_complete_pairwise_review():
+    rows = [
+        SimpleNamespace(id="source-a", parent_evidence_id=None, original_source_reference=None),
+        SimpleNamespace(id="source-b", parent_evidence_id=None, original_source_reference=None),
+    ]
+    independent = SimpleNamespace(
+        source_evidence_id="source-a",
+        related_evidence_id="source-b",
+        relationship_type="independent_of",
+        source_independence_status="independent",
+        origin_group_key=None,
+    )
+    reviewed = assess_corroboration(rows, [independent], ["source-a", "source-b"])
+    assert reviewed["pairwise_independence_complete"] is True
+    assert reviewed["independent_evidence_record_count"] == 2
+    assert reviewed["independent_evidence_count_status"] == "pairwise_source_independence_reviewed"
+
+    unreviewed = assess_corroboration(rows, [], ["source-a", "source-b"])
+    assert unreviewed["pairwise_independence_complete"] is False
+    assert unreviewed["independent_evidence_record_count"] is None
+    assert unreviewed["unassessed_relationship_pairs"] == [["source-a", "source-b"]]
+
+
+def test_three_records_require_review_of_every_pair_before_independent_count():
+    rows = [
+        SimpleNamespace(id="source-a", parent_evidence_id=None, original_source_reference=None),
+        SimpleNamespace(id="source-b", parent_evidence_id=None, original_source_reference=None),
+        SimpleNamespace(id="source-c", parent_evidence_id=None, original_source_reference=None),
+    ]
+    relationships = [
+        SimpleNamespace(
+            source_evidence_id="source-a", related_evidence_id="source-b",
+            relationship_type="independent_of", source_independence_status="independent",
+            origin_group_key=None,
+        ),
+        SimpleNamespace(
+            source_evidence_id="source-b", related_evidence_id="source-c",
+            relationship_type="independent_of", source_independence_status="independent",
+            origin_group_key=None,
+        ),
+    ]
+    result = assess_corroboration(rows, relationships, ["source-a", "source-b", "source-c"])
+    assert result["independent_source_pairs"] == [["source-a", "source-b"], ["source-b", "source-c"]]
+    assert result["unassessed_relationship_pairs"] == [["source-a", "source-c"]]
+    assert result["independent_evidence_record_count"] is None
+    assert result["pairwise_independence_complete"] is False
+
+
+def test_conflicting_source_lineage_reviews_never_produce_independent_count():
+    rows = [
+        SimpleNamespace(id="source-a", parent_evidence_id=None, original_source_reference=None),
+        SimpleNamespace(id="source-b", parent_evidence_id=None, original_source_reference=None),
+    ]
+    relationships = [
+        SimpleNamespace(
+            source_evidence_id="source-a", related_evidence_id="source-b",
+            relationship_type="corroborates", source_independence_status="independent",
+            origin_group_key=None,
+        ),
+        SimpleNamespace(
+            source_evidence_id="source-b", related_evidence_id="source-a",
+            relationship_type="forwarded_from", source_independence_status="shared_origin",
+            origin_group_key="same-origin",
+        ),
+    ]
+    result = assess_corroboration(rows, relationships, ["source-a", "source-b"])
+    assert result["status"] == "conflicting_source_relationships"
+    assert result["independent_evidence_record_count"] is None
+    assert result["pairwise_independence_complete"] is False
+    assert result["conflicting_relationship_pairs"] == [["source-a", "source-b"]]
+
+
