@@ -2711,6 +2711,54 @@ def _verified_medication_source(db: Session, request: Request) -> tuple[dict, li
                     "text": source_text,
                     "stale_warning": False,
                 })
+        # Preserve explicitly historical medication assertions outside the
+        # selected reporting window. They are historical context, never current
+        # medication instructions, and remain separately source-attributed.
+        historical_rows = db.execute(
+            select(*selected).where(
+                table.c.person_id == person_id,
+                func.lower(table.c.subject_type).in_(("medication", "medications")),
+                table.c.assertion_status.in_(("historical", "superseded", "withdrawn", "retracted")),
+            ).order_by(table.c.recorded_at.desc().nullslast(), table.c.id.asc()).limit(100)
+        ).mappings().all()
+        for historical_row in historical_rows:
+            row_data = dict(historical_row)
+            assertion_id = str(row_data.get("id") or "")
+            if not assertion_id or assertion_id in seen_assertions:
+                continue
+            seen_assertions.add(assertion_id)
+            source_text = str(row_data.get("source_text") or "").strip()
+            if not source_text:
+                field_name = str(row_data.get("field") or "medication detail").replace("_", " ")
+                source_text = (
+                    f"Historical caregiver-reported medication {field_name}: "
+                    f"{str(row_data.get('asserted_value') or '').strip()}."
+                )
+            output.append({
+                "source_type": "medication_assertion",
+                "source_key": "medications",
+                "source_table": "care_assertions",
+                "source_id": assertion_id,
+                "source_fingerprint": _fingerprint(_normalize_reflected_fingerprint_row(row_data)),
+                "source_revision": _iso(row_data.get("recorded_at")),
+                "source_revision_status": "timestamp_available" if row_data.get("recorded_at") is not None else "revision_unavailable",
+                "event_at": _iso(row_data.get("observed_at")),
+                "recorded_at": _iso(row_data.get("recorded_at")),
+                "due_at": None,
+                "details": {
+                    "medication_id": str(row_data.get("subject_id") or ""),
+                    "medication_field": str(row_data.get("field") or ""),
+                    "asserted_value": row_data.get("asserted_value"),
+                    "projection_status": "historical_source_record",
+                    "interpretation_limit": "Historical medication report only; it is not a current medication instruction.",
+                },
+                "epistemic_status": str(row_data.get("epistemic_state") or "not_recorded"),
+                "record_status": "historical",
+                "evidence_ids": _explicit_evidence_ids(row_data),
+                "text": source_text[:1200],
+                "stale_warning": True,
+            })
+
         return {
             "status": "available" if output else "unavailable",
             "reason": None if output else "medication_assertion_sources_unavailable",
@@ -3439,11 +3487,16 @@ def prepare_handoff_draft(
                     and row_details.get("projection_status") in {"awaiting_caregiver_review", "needs_caregiver_review"}
                     and row.get("epistemic_status") in {"reported", "observed"}
                 )
-                if currentness == "blocked" or (currentness == "unknown" and not pending_medication_report):
+                historical_medication_report = (
+                    row.get("source_key") == "medications"
+                    and row.get("record_status") == "historical"
+                    and row.get("epistemic_status") in {"reported", "observed"}
+                )
+                if currentness == "blocked" or (currentness == "unknown" and not (pending_medication_report or historical_medication_report)):
                     withheld_claims["blocked" if currentness == "blocked" else "unknown"] += 1
                     continue
                 row["claim_currentness"] = currentness
-                if currentness == "unknown" and pending_medication_report:
+                if currentness == "unknown" and (pending_medication_report or historical_medication_report):
                     # Preserve a caregiver's explicit medication report as
                     # review-required evidence, never as a current prescription.
                     row["stale_warning"] = True
