@@ -207,6 +207,7 @@ def test_legacy_daily_capture_queue_payload_is_normalized_and_idempotent_postgre
                 "person_id": person_id,
                 "caregiver_id": caregiver_id,
                 "observation": legacy_note,
+                "reporter_kind": "self",
                 "source": "untrusted-browser-source-label",
                 "capture_idempotency_key": f"legacy-daily-log-{suffix}",
             }
