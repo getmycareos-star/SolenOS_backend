@@ -139,7 +139,9 @@ def test_benchmark_duplicate_records_do_not_inflate_independent_support():
     )
     assert "duplicate_evidence" in result["classifications"]
     assert result["evidence_record_count"] == 2
-    assert result["independent_evidence_record_count"] == 1
+    assert result["distinct_evidence_record_count"] == 1
+    assert result["independent_evidence_record_count"] is None
+    assert result["independent_evidence_count_status"] == "requires_source_independence_review"
     assert result["conclusion_confidence"] is None
     assert result["review_required"] is True
 
