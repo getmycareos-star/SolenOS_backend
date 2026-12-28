@@ -1034,75 +1034,157 @@ def reconstruct_revision_backed_history_as_of(
     *,
     limit: int = 1000,
 ) -> dict[str, Any]:
-    """Return revision-backed pre-change states for targets changed after a time.
+    """Reconstruct revision-backed target states on both sides of an as-of time.
 
-    This is intentionally not advertised as a complete LCR snapshot. For each
-    target, the first revision after the requested time supplies its before-state.
-    Targets with no later revision are absent from this result.
+    A target changed after the cutoff uses the first post-cutoff revision's
+    before-state. A target with no later revision uses its latest pre-cutoff
+    revision's after-state. Targets without revision history remain outside the
+    result, so this is a broader historical projection, not a certified complete
+    LCR snapshot.
     """
     if as_of.tzinfo is None or as_of.utcoffset() is None:
         raise ValueError("as_of must include a timezone offset")
     reference = as_of.astimezone(timezone.utc)
     bounded_limit = max(1, min(int(limit), MAX_ROWS))
-    revisions = (
-        db.query(CareStateRevision)
-        .filter(
+
+    def latest_revision_per_target(*, before_cutoff: bool) -> list[Any]:
+        timestamp_filter = (
+            CareStateRevision.changed_at <= reference
+            if before_cutoff else CareStateRevision.changed_at > reference
+        )
+        ordering = (
+            (
+                CareStateRevision.changed_at.desc(),
+                CareStateRevision.revision_number.desc(),
+                CareStateRevision.id.desc(),
+            )
+            if before_cutoff else (
+                CareStateRevision.changed_at.asc(),
+                CareStateRevision.revision_number.asc(),
+                CareStateRevision.id.asc(),
+            )
+        )
+        ranked = db.query(
+            CareStateRevision.id.label("revision_id"),
+            func.row_number().over(
+                partition_by=(CareStateRevision.target_type, CareStateRevision.target_id),
+                order_by=ordering,
+            ).label("target_revision_rank"),
+        ).filter(
             CareStateRevision.person_id == person_id,
-            CareStateRevision.changed_at > reference,
+            timestamp_filter,
+        ).subquery()
+        return (
+            db.query(CareStateRevision)
+            .join(ranked, CareStateRevision.id == ranked.c.revision_id)
+            .filter(ranked.c.target_revision_rank == 1)
+            .order_by(CareStateRevision.target_type.asc(), CareStateRevision.target_id.asc())
+            .limit(bounded_limit + 1)
+            .all()
         )
-        .order_by(
-            CareStateRevision.changed_at.asc(),
-            CareStateRevision.target_type.asc(),
-            CareStateRevision.target_id.asc(),
-            CareStateRevision.revision_number.asc(),
-        )
-        .limit(bounded_limit + 1)
-        .all()
-    )
-    truncated = len(revisions) > bounded_limit
-    revisions = revisions[:bounded_limit]
-    first_revision_by_target: dict[tuple[str, str], Any] = {}
-    for revision in revisions:
-        key = (str(revision.target_type), str(revision.target_id))
-        first_revision_by_target.setdefault(key, revision)
+
+    prior_revisions = latest_revision_per_target(before_cutoff=True)
+    post_revisions = latest_revision_per_target(before_cutoff=False)
+    truncated = len(prior_revisions) > bounded_limit or len(post_revisions) > bounded_limit
+    prior_revisions = prior_revisions[:bounded_limit]
+    post_revisions = post_revisions[:bounded_limit]
+
+    prior_by_target = {
+        (str(row.target_type), str(row.target_id)): row
+        for row in prior_revisions
+    }
+    first_post_by_target = {
+        (str(row.target_type), str(row.target_id)): row
+        for row in post_revisions
+    }
+
+    def revision_metadata(revision: Any) -> dict[str, Any]:
+        return {
+            "revision_id": str(revision.id),
+            "revision_number": revision.revision_number,
+            "change_kind": revision.change_kind,
+            "changed_at": revision.changed_at.isoformat() if revision.changed_at else None,
+            "changed_by_caregiver_id": revision.changed_by_caregiver_id,
+        }
+
+    def decode_state(raw_state: Any) -> dict[str, Any] | None:
+        if isinstance(raw_state, str):
+            try:
+                raw_state = json.loads(raw_state)
+            except (TypeError, ValueError):
+                return None
+        return raw_state if isinstance(raw_state, dict) else None
 
     reconstructed = []
     unavailable = []
     unsupported = []
-    for (target_type, target_id), revision in sorted(first_revision_by_target.items()):
+    all_targets = sorted(set(prior_by_target) | set(first_post_by_target))
+    for target_type, target_id in all_targets:
         canonical_target_type = _REVISION_TARGET_ALIASES.get(target_type, target_type)
         if canonical_target_type not in TRACKED_TABLES:
             unsupported.append({"target_type": target_type, "target_id": target_id})
             continue
-        if str(revision.change_kind).casefold() == "created":
+
+        prior_revision = prior_by_target.get((target_type, target_id))
+        first_post_revision = first_post_by_target.get((target_type, target_id))
+        if first_post_revision is not None:
+            if str(first_post_revision.change_kind).casefold() == "created":
+                reconstructed.append({
+                    "target_type": canonical_target_type,
+                    "recorded_target_type": target_type,
+                    "target_id": target_id,
+                    "state_at_as_of": None,
+                    "existence_at_as_of": "did_not_exist",
+                    "last_change_at_or_before_as_of": (
+                        revision_metadata(prior_revision) if prior_revision is not None else None
+                    ),
+                    "first_change_after_as_of": revision_metadata(first_post_revision),
+                })
+                continue
+            raw_state = decode_state(first_post_revision.before_state)
+            if raw_state is None:
+                unavailable.append({
+                    "target_type": canonical_target_type,
+                    "recorded_target_type": target_type,
+                    "target_id": target_id,
+                    "reason": "before_state_missing_or_unreadable",
+                    "revision_id": str(first_post_revision.id),
+                })
+                continue
+            reconstructed.append({
+                "target_type": canonical_target_type,
+                "recorded_target_type": target_type,
+                "target_id": target_id,
+                "state_at_as_of": raw_state,
+                "existence_at_as_of": "existed",
+                "last_change_at_or_before_as_of": (
+                    revision_metadata(prior_revision) if prior_revision is not None else None
+                ),
+                "first_change_after_as_of": revision_metadata(first_post_revision),
+            })
+            continue
+
+        if prior_revision is None:
+            continue
+        if str(prior_revision.change_kind).casefold() == "deleted":
             reconstructed.append({
                 "target_type": canonical_target_type,
                 "recorded_target_type": target_type,
                 "target_id": target_id,
                 "state_at_as_of": None,
                 "existence_at_as_of": "did_not_exist",
-                "first_change_after_as_of": {
-                    "revision_id": str(revision.id),
-                    "revision_number": revision.revision_number,
-                    "change_kind": revision.change_kind,
-                    "changed_at": revision.changed_at.isoformat() if revision.changed_at else None,
-                    "changed_by_caregiver_id": revision.changed_by_caregiver_id,
-                },
+                "last_change_at_or_before_as_of": revision_metadata(prior_revision),
+                "first_change_after_as_of": None,
             })
             continue
-        raw_state = revision.before_state
-        if isinstance(raw_state, str):
-            try:
-                raw_state = json.loads(raw_state)
-            except (TypeError, ValueError):
-                raw_state = None
-        if not isinstance(raw_state, dict):
+        raw_state = decode_state(prior_revision.after_state)
+        if raw_state is None:
             unavailable.append({
                 "target_type": canonical_target_type,
                 "recorded_target_type": target_type,
                 "target_id": target_id,
-                "reason": "before_state_missing_or_unreadable",
-                "revision_id": str(revision.id),
+                "reason": "after_state_missing_or_unreadable",
+                "revision_id": str(prior_revision.id),
             })
             continue
         reconstructed.append({
@@ -1111,41 +1193,40 @@ def reconstruct_revision_backed_history_as_of(
             "target_id": target_id,
             "state_at_as_of": raw_state,
             "existence_at_as_of": "existed",
-            "first_change_after_as_of": {
-                "revision_id": str(revision.id),
-                "revision_number": revision.revision_number,
-                "change_kind": revision.change_kind,
-                "changed_at": revision.changed_at.isoformat() if revision.changed_at else None,
-                "changed_by_caregiver_id": revision.changed_by_caregiver_id,
-            },
+            "last_change_at_or_before_as_of": revision_metadata(prior_revision),
+            "first_change_after_as_of": None,
         })
 
     return {
-        "policy_version": "revision-backed-history-as-of.v1",
+        "policy_version": "revision-backed-history-as-of.v2",
         "person_id": person_id,
         "as_of": reference.isoformat(),
         "status": "partial",
         "complete_historical_lcr_snapshot": False,
-        "reconstruction_method": "first_post_as_of_revision_before_state_per_target",
+        "reconstruction_method": "latest_pre_as_of_revision_or_first_post_as_of_before_state_per_target",
         "coverage": {
-            "revision_rows_examined": len(revisions),
+            "prior_revision_targets_examined": len(prior_revisions),
+            "post_as_of_revision_targets_examined": len(post_revisions),
+            "revision_targets_examined": len(all_targets),
             "targets_reconstructed": len(reconstructed),
             "targets_unavailable": len(unavailable),
             "unsupported_target_types": len(unsupported),
+            "targets_without_post_as_of_change": sum(
+                1 for key in prior_by_target if key not in first_post_by_target
+            ),
             "truncated": truncated,
             "tracked_table_types": len(TRACKED_TABLES),
-            "unchanged_targets_included": False,
+            "unchanged_targets_included": True,
         },
         "reconstructed_targets": reconstructed,
         "unavailable_targets": unavailable,
         "unsupported_target_types": unsupported,
         "limitations": [
-            "Only targets with at least one revision after the requested time are represented.",
-            "The result does not include unchanged targets and is not a complete historical LCR snapshot.",
-            "Historical coverage is limited to the configured CareStateRevision tracked-table set.",
-            "A missing or unreadable before-state is reported as unavailable, never inferred from the current row.",
+            "Targets with revision history at or before or after the requested time are represented; targets with no revision history are omitted.",
+            "Targets without a post-as-of change use their latest prior after-state; targets changed later use the first later before-state.",
+            "This remains a revision-backed projection, not a complete historical LCR snapshot, until every source type and write path has proven revision coverage.",
+            "A missing or unreadable state is reported as unavailable and is never inferred from the current live row.",
             "The revision log preserves application-recorded state, not proof of what happened in the real world.",
         ],
     }
-
 
