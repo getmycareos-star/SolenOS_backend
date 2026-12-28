@@ -1,8 +1,8 @@
 # SolenOS Universal Appointment Generation & Lifecycle Protocol (UAGLP)
 
-**Protocol:** `solenos.appointment.v1`  
-**Owner:** SolenOS appointment domain (backend)  
-**Status:** Foundational contract implemented; adapter and professional-workflow integration remain gated  
+**Protocol:** `solenos.appointment.v1`
+**Owner:** SolenOS appointment domain (backend)
+**Status:** Foundational contract implemented; adapter and professional-workflow integration remain gated
 **Authority:** SolenOS Master Values V03–V08, V12–V18, V29, V31–V39
 
 ## 1. Purpose and authority
