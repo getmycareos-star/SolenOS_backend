@@ -198,11 +198,17 @@ def assess_corroboration(
     if lineage_truncated:
         return {"status": "indeterminate_due_to_truncated_lineage", "evidence_ids_considered": selected,
                 "independent_source_pairs": [], "shared_origin_pairs": [], "failed_corroboration_pairs": [],
+                "independent_evidence_record_count": None,
+                "independent_evidence_count_status": "unavailable_due_to_truncated_lineage",
+                "pairwise_independence_complete": False,
                 "independent_corroboration_established": False, "review_required": True,
                 "interpretation_limit": "The bounded provenance closure was truncated; absence of a relationship cannot be treated as proof of independence or no corroboration."}
     if not selected:
         return {"status": "no_evidence", "evidence_ids_considered": [], "independent_source_pairs": [],
                 "shared_origin_pairs": [], "failed_corroboration_pairs": [],
+                "independent_evidence_record_count": 0,
+                "independent_evidence_count_status": "no_evidence",
+                "pairwise_independence_complete": False,
                 "independent_corroboration_established": False, "review_required": False,
                 "interpretation_limit": "No evidence was supplied for this assessment."}
 
@@ -263,6 +269,26 @@ def assess_corroboration(
     conflicting_pairs = independent_relationship_pairs & shared_relationship_pairs
     independent_pairs = independent_relationship_pairs - conflicting_pairs
     shared_pairs = shared_relationship_pairs - conflicting_pairs
+    # Missing pairwise review is unknown, not independent. A collection of
+    # three records needs an explicit decision for all three pairs before a
+    # numeric independent-source count can be reported.
+    all_possible_pairs = {
+        tuple(sorted((left, right)))
+        for index, left in enumerate(selected)
+        for right in selected[index + 1:]
+    }
+    unassessed_pairs.update(
+        pair for pair in all_possible_pairs
+        if pair not in independent_pairs
+        and pair not in shared_pairs
+        and pair not in conflicting_pairs
+    )
+    pairwise_independence_complete = bool(all_possible_pairs) and (
+        independent_pairs == all_possible_pairs
+        and not shared_pairs
+        and not conflicting_pairs
+        and not unassessed_pairs
+    )
     for left, right in conflicting_pairs:
         independence[left] = "independence_conflict"
         independence[right] = "independence_conflict"
@@ -290,9 +316,17 @@ def assess_corroboration(
             "conflicting_relationship_pairs": [list(pair) for pair in sorted(conflicting_pairs)],
             "failed_corroboration_pairs": [list(pair) for pair in sorted(failed_pairs)],
             "relationship_labelled_corroborates_pairs": [list(pair) for pair in sorted(corroborating_pairs - conflicting_pairs)],
+            "independent_evidence_record_count": len(selected) if pairwise_independence_complete else None,
+            "independent_evidence_count_status": (
+                "pairwise_source_independence_reviewed"
+                if pairwise_independence_complete else
+                "requires_source_independence_review"
+                if len(selected) > 1 else "not_established_for_single_source"
+            ),
+            "pairwise_independence_complete": pairwise_independence_complete,
             "independent_corroboration_established": established, "review_required": review_required,
             "source_independence_by_evidence_id": {key: independence[key] for key in sorted(independence)},
-            "interpretation_limit": "A reviewed source relationship supports only its recorded scope. Source independence does not prove claim truth; corroboration must be explicitly linked to the particular claim or detail."}
+            "interpretation_limit": "A numeric independent-source count is returned only when every pair has an explicit independent review. Source independence does not prove claim truth; corroboration must be explicitly linked to the particular claim or detail."}
 
 
 def find_exact_content_duplicate_candidates(
