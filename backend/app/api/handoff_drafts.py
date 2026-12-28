@@ -4286,8 +4286,8 @@ def prepare_handoff_draft(
         "audience": payload.audience,
         "window_days": payload.window_days,
         "window_mode": payload.window_mode,
-        "window_start": cutoff.isoformat(),
-        "window_end": window_to.isoformat(),
+        "window_start": payload.window_start.isoformat() if payload.window_mode == "fixed" and payload.window_start else None,
+        "window_end": payload.window_end.isoformat() if payload.window_mode == "fixed" and payload.window_end else None,
         "appointment_id": payload.appointment_id,
     }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     if db.get_bind().dialect.name == "postgresql":
