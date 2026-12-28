@@ -30,7 +30,7 @@ from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome, EvidenceObservation, CareDeltaRun, EvidenceFreshnessAssessment, EvidenceCompletenessAssessment, EvidenceReviewRecord, EvidenceSourceRelationship)
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
-from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
+from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision, HandoffRecord
 from app.services.care_record_dependency_impact import build_typed_record_dependency_impact
 from app.services.semantic_relationship_evaluation import evaluate_semantic_relationship_candidates
 logger = logging.getLogger(__name__)
@@ -75,6 +75,7 @@ _DEPENDENCY_TARGET_TABLES = {
     "appointment_workspace_revision": "appointment_workspace_revisions",
     "handoff_draft": "handoff_drafts",
     "handoff_draft_revision": "handoff_draft_revisions",
+    "handoff_record": "handoff_records",
     "care_decision": "care_decisions",
     "decision_outcome": "decision_outcomes",
     "care_action": "actions",
@@ -493,6 +494,9 @@ def _load_correction_dependency_edges(
     # Handoff drafts are immutable snapshots of the source records used to
     # prepare a family-to-provider handoff. Their lineage must participate in
     # correction invalidation even when no separate relationship row exists.
+    handoff_record_rows = db.query(HandoffRecord).filter(
+        HandoffRecord.person_id == person_id,
+    ).order_by(HandoffRecord.created_at.asc(), HandoffRecord.id.asc()).limit(bounded_limit + 1).all()
     handoff_draft_rows = db.query(HandoffDraft).filter(
         HandoffDraft.person_id == person_id,
     ).order_by(HandoffDraft.created_at.asc(), HandoffDraft.id.asc()).limit(bounded_limit + 1).all()
@@ -585,7 +589,7 @@ def _load_correction_dependency_edges(
             uncertainty_rows, action_rows, transition_rows,
             daily_intelligence_rows, significance_rows, action_outcome_rows,
             open_loop_rows, open_loop_dependency_rows, open_loop_intelligence_rows,
-            handoff_draft_rows, handoff_revision_rows,
+            handoff_record_rows, handoff_draft_rows, handoff_revision_rows,
             appointment_workspace_record_rows, appointment_workspace_revision_rows,
         )
     )
@@ -739,6 +743,41 @@ def _load_correction_dependency_edges(
         revision_edges, revision_incomplete = _appointment_workspace_revision_dependency_edges(revision)
         edges.extend(revision_edges)
         truncated = truncated or revision_incomplete
+    for handoff in handoff_record_rows[:bounded_limit]:
+        snapshot = handoff.summary_snapshot
+        if snapshot is None:
+            continue
+        if not isinstance(snapshot, dict):
+            truncated = True
+            continue
+        source_ids = snapshot.get("source_record_ids")
+        source_tables = snapshot.get("source_record_tables")
+        source_fingerprints = snapshot.get("source_record_fingerprints")
+        if not isinstance(source_ids, list) or not isinstance(source_tables, dict) or not isinstance(source_fingerprints, dict):
+            truncated = True
+            continue
+        normalized_ids = [str(value).strip() for value in source_ids if isinstance(value, str) and value.strip()]
+        if len(normalized_ids) != len(source_ids) or len(normalized_ids) != len(set(normalized_ids)):
+            truncated = True
+        if set(normalized_ids) != set(source_tables) or set(normalized_ids) != set(source_fingerprints):
+            truncated = True
+        for source_id in normalized_ids:
+            table_names = source_tables.get(source_id)
+            if not isinstance(table_names, list) or len(table_names) != 1:
+                truncated = True
+                continue
+            table_name = str(table_names[0] or "").strip()
+            source_type = _HANDOFF_SOURCE_TABLE_TYPES.get(table_name)
+            if not source_type:
+                truncated = True
+                continue
+            edges.append(SimpleNamespace(
+                id=f"shared-handoff-source:{handoff.id}:{table_name}:{source_id}",
+                source_type="handoff_record", source_id=str(handoff.id),
+                relationship_type="prepared_from",
+                target_type=source_type, target_id=source_id,
+            ))
+
     for draft in handoff_draft_rows[:bounded_limit]:
         draft_edges, draft_incomplete = _handoff_snapshot_dependency_edges(
             draft.source_snapshot,
