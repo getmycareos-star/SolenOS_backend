@@ -812,6 +812,18 @@ def _load_correction_dependency_edges(
         evidence_id = str(observation.evidence_id or "").strip()
         if evidence_id:
             observations_by_evidence.setdefault(evidence_id, []).append(observation)
+            # An observation and a care event may be two projections of the
+            # same source evidence. A correction to the event must therefore
+            # re-review the observation rather than leave a derived assertion
+            # appearing current. This edge is declared only for an exact shared
+            # evidence ID; text similarity is never used to create it.
+            for event_id in sorted(event_ids_by_evidence.get(evidence_id, set())):
+                edges.append(SimpleNamespace(
+                    id=f"observation-event:{observation.id}:{event_id}",
+                    source_type="evidence_observation", source_id=str(observation.id),
+                    relationship_type="derived_from",
+                    target_type="care_event", target_id=event_id,
+                ))
         if observation.supersedes_observation_id:
             edges.append(SimpleNamespace(
                 id=f"observation-supersedes:{observation.id}:{observation.supersedes_observation_id}",
