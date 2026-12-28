@@ -656,7 +656,12 @@ def decide_action(
         raise HTTPException(status_code=403, detail="This operation requires an active scoped standing permission; explicit action approval cannot replace that grant.")
     if proposal.status != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This action is not awaiting explicit approval")
-    if proposal.expires_at and proposal.expires_at <= utcnow():
+    proposal_expires_at = proposal.expires_at
+    if proposal_expires_at is not None and proposal_expires_at.tzinfo is None:
+        # SQLite returns timezone-aware columns as naive datetimes; normalize
+        # to UTC before comparing with the system clock.
+        proposal_expires_at = proposal_expires_at.replace(tzinfo=timezone.utc)
+    if proposal_expires_at and proposal_expires_at <= utcnow():
         raise HTTPException(status_code=409, detail="This approval request has expired. Create a fresh proposal before approving it.")
     current_fingerprint = payload_fingerprint(proposal.payload or {})
     if current_fingerprint != proposal.payload_sha256 or approved_payload_sha256 != current_fingerprint:

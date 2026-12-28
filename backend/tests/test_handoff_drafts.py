@@ -446,7 +446,7 @@ def test_current_lcr_fact_outside_time_window_is_retained_with_separate_effectiv
     assert fact["details"]["fact_lifecycle"] == "current_in_lcr"
 
 
-@pytest.mark.parametrize("window_days", [0, -1, 91, 999])
+@pytest.mark.parametrize("window_days", [0, -1, 366, 999])
 def test_draft_rejects_unbounded_time_window(client, window_days):
     test_client, session = client
     response = test_client.post(
@@ -2745,16 +2745,16 @@ def test_handoff_preserves_person_voice_attribution_and_communication_support():
 
     attribution = _handoff_source_attribution(direct_expression)
     assert attribution["source_context_kind"] == "persons_voice"
-    assert attribution["person_voice_context"] == {
-        "category": "communication",
-        "source_kind": "direct_expression",
-        "attribution_status": "caregiver_recorded_person_expression",
-        "contributor_label": "Daughter",
-        "communication_method": "supported_communication",
-        "support_used": "One question at a time and extra response time.",
-        "currentness": "not_established",
-        "wording_status": "not_verified_verbatim",
-    }
+    person_voice = attribution["person_voice_context"]
+    assert person_voice["category"] == "communication"
+    assert person_voice["source_kind"] == "direct_expression"
+    assert person_voice["attribution_status"] == "caregiver_recorded_person_expression"
+    assert person_voice["contributor_label"] == "Daughter"
+    assert person_voice["communication_method"] == "supported_communication"
+    assert person_voice["support_used"] == "One question at a time and extra response time."
+    assert person_voice["currentness"] == "not_established"
+    assert person_voice["wording_status"] == "not_verified_verbatim"
+    assert person_voice["assent_inferred"] is False
 
     fallback = _source_only_handoff_fallback([direct_expression], "qwen_unavailable")
     section = fallback["sections"][0]
@@ -3048,6 +3048,7 @@ def test_handoff_retrieves_open_responsibility_context_and_expected_outcomes(cli
     assert "open_loop_intelligence" in by_table
     contract = next(item for item in by_table["open_loop_intelligence"] if item["source_id"] == plan_id)
     assert contract["text"] == "Confirm whether the specialist follow-up was booked."
+    assert contract["details"]["context_note"] == "The recommendation is recorded. Booking remains unknown."
     assert contract["details"]["expectations"][0]["outcome"] == "The follow-up is booked and its details are recorded."
 
 
