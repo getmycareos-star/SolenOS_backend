@@ -137,7 +137,10 @@ def test_cancel_does_not_replace_appointment_time():
 def test_model_cannot_fabricate_or_cross_scope_source_references():
     with pytest.raises(ValueError, match="outside the authorized context"):
         validate_appointment_model_proposal(
-            base_proposal(source_refs=["made-up-source"]),
+            base_proposal(
+                source_refs=["made-up-source"],
+                field_source_refs={"title": ["made-up-source"]},
+            ),
             authorized_source_ids={"care-event-1"},
         )
 
