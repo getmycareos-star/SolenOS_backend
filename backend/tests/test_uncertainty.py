@@ -2099,6 +2099,73 @@ def test_analyze_endpoint_uses_persisted_shared_origin_for_independence_count():
 
 
 
+def test_analyze_endpoint_counts_sources_only_after_complete_pairwise_independence_review():
+    setup_db()
+    try:
+        from app.core.database import get_db
+        from app.models.care_continuity import EvidenceSourceRelationship
+
+        app.dependency_overrides[get_db] = override_get_db
+        db = TestingSessionLocal()
+        person = Person(id="person-pairwise-independence", name="Pairwise Person")
+        caregiver_a = Caregiver(
+            id="caregiver-pairwise-a", name="Caregiver A",
+            email="pairwise-a@example.com", relationship="Family", person_id=person.id,
+        )
+        caregiver_b = Caregiver(
+            id="caregiver-pairwise-b", name="Caregiver B",
+            email="pairwise-b@example.com", relationship="Family", person_id=person.id,
+        )
+        evidence_a = Evidence(
+            id="pairwise-source-a", person_id=person.id, type="caregiver_report",
+            source_text="Caregiver A observed reduced breakfast intake.",
+            uploaded_by_caregiver_id=caregiver_a.id,
+            reported_by_caregiver_id=caregiver_a.id, source_type="caregiver_report",
+        )
+        evidence_b = Evidence(
+            id="pairwise-source-b", person_id=person.id, type="caregiver_report",
+            source_text="Caregiver B separately observed a smaller breakfast.",
+            uploaded_by_caregiver_id=caregiver_b.id,
+            reported_by_caregiver_id=caregiver_b.id, source_type="caregiver_report",
+        )
+        db.add_all([person, caregiver_a, caregiver_b, evidence_a, evidence_b])
+        db.flush()
+        db.add(EvidenceSourceRelationship(
+            person_id=person.id,
+            source_evidence_id=evidence_a.id,
+            related_evidence_id=evidence_b.id,
+            relationship_type="independent_of",
+            source_independence_status="independent",
+            origin_group_key=None,
+            rationale="Caregivers reviewed the two source origins and recorded them as separate.",
+            reviewed_by_caregiver_id=caregiver_a.id,
+        ))
+        db.commit()
+        db.close()
+
+        client = authorized_client(person.id)
+        response = client.post("/api/v1/uncertainty/analyze", json={
+            "person_id": person.id,
+            "subject_type": "daily_care",
+            "subject_id": "breakfast",
+            "field": "intake",
+            "claim": "Two independent reports describe breakfast intake.",
+            "task": "summarize",
+            "evidence_ids": [evidence_a.id, evidence_b.id],
+        })
+        assert response.status_code == 200, response.text
+        analysis = response.json()["analysis"]
+        assert analysis["distinct_evidence_record_count"] == 2
+        assert analysis["independent_evidence_record_count"] == 2
+        assert analysis["independent_evidence_count_status"] == "pairwise_source_independence_reviewed"
+        assert analysis["corroboration_assessment"]["pairwise_independence_complete"] is True
+        assert analysis["corroboration_assessment"]["independent_corroboration_established"] is False
+    finally:
+        teardown_db()
+
+
+
+
 def test_claim_dependency_graph_is_persisted_person_scoped_cycle_safe_and_append_only():
     setup_db()
     try:
