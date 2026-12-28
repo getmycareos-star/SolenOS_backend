@@ -1789,7 +1789,7 @@ def test_postgres_information_integrity_history_includes_unchanged_and_later_cha
                 person_id=owner["person"]["id"], target_type="care_events",
                 target_id="created-after-cutoff", revision_number=1,
                 change_kind="created", before_state=None,
-                after_state='{"title":"new event"}', evidence_ids=[],
+                after_state='{"title":"new event","occurred_at":"2026-10-20T09:00:00+00:00"}', evidence_ids=[],
                 changed_at=datetime(2026, 10, 29, 11, 0, tzinfo=timezone.utc),
             ),
             CareStateRevision(
@@ -1819,6 +1819,8 @@ def test_postgres_information_integrity_history_includes_unchanged_and_later_cha
     assert targets[("care_assertions", "later-corrected-claim")]["state_at_as_of"]["asserted_value"] == "reported independently"
     assert targets[("care_events", "created-after-cutoff")]["existence_at_as_of"] == "did_not_exist"
     assert body["coverage"]["unchanged_targets_included"] is True
+    assert body["as_of_basis"] == "recorded_change_time"
+    assert body["event_occurrence_time_is_not_used_as_knowledge_time"] is True
     assert body["complete_historical_lcr_snapshot"] is False
     assert "foreign-private-event" not in response.text
 
