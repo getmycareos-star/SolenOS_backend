@@ -211,7 +211,9 @@ def test_10000_adversarial_messy_care_scenarios(case):
         assert result["epistemic_state"] == "conflicting"
         assert result["unresolved_conflicts"] == case["extra"]["unresolved_conflicts"]
     if case["family"] == "duplicate_lineage":
-        assert result["independent_evidence_record_count"] == 1
+        assert result["distinct_evidence_record_count"] == 1
+        assert result["independent_evidence_record_count"] is None
+        assert result["independent_evidence_count_status"] == "requires_source_independence_review"
         assert result["duplicate_evidence_groups"]
     if case["family"] == "invalid_evidence_reference":
         assert result["assumptions"][0]["status"] == "unresolved"
