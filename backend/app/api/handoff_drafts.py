@@ -3447,6 +3447,9 @@ def prepare_handoff_draft(
             raise HTTPException(status_code=422, detail="Handoff windows cannot exceed 365 days")
         cutoff = payload.window_start.astimezone(timezone.utc)
         window_to = payload.window_end.astimezone(timezone.utc)
+        # Fixed windows derive their duration from the supplied boundaries; the
+        # rolling-window preset must not leak into fixed-range metadata.
+        payload.window_days = min(365, max(1, int(((window_to - cutoff).total_seconds() + 86399) // 86400)))
     else:
         if payload.window_start is not None or payload.window_end is not None:
             raise HTTPException(status_code=422, detail="Rolling windows cannot include fixed timestamps")
