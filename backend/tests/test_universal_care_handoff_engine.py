@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import pytest
-from app.services.universal_care_handoff_engine import SUPPORTED_STANDARD_WINDOWS, build_deterministic_handoff
+from app.services.universal_care_handoff_engine import SUPPORTED_STANDARD_WINDOWS, build_deterministic_handoff, compare_handoff_sources
 
 def record(table, ident, text):
     return {"source_table":table,"source_id":ident,"text":text,"event_at":"2026-12-01T10:00:00+00:00",
@@ -44,3 +44,43 @@ def test_model_cannot_change_text_or_provenance():
 
 def test_invalid_window_is_rejected():
     with pytest.raises(ValueError): build([],days=366)
+
+
+def test_longitudinal_timeline_buckets_use_event_time_and_keep_unknown_time_explicitly():
+    rows = [
+        record("care_events", "jan", "January event."),
+        record("care_events", "feb", "February event."),
+    ]
+    rows[0]["event_at"] = "2026-01-03T09:00:00+00:00"
+    rows[1]["event_at"] = "2026-02-11T09:00:00+00:00"
+    rows[1]["recorded_at"] = "2026-12-01T09:00:00+00:00"
+    result = build(rows, days=365)
+    assert [item["period_key"] for item in result["timeline_buckets"]] == ["2026-01", "2026-02"]
+    assert all(item["time_basis"] == "event_time" for item in result["timeline_buckets"])
+
+
+def test_timeline_does_not_substitute_recorded_time_for_missing_event_time():
+    row = record("care_events", "unknown-time", "Event with no event timestamp.")
+    row["event_at"] = None
+    result = build([row], days=365)
+    assert result["timeline_buckets"][0]["period_key"] == "event_time_not_recorded"
+    assert result["timeline_buckets"][0]["time_basis"] == "unknown"
+
+
+def test_previous_handoff_comparison_distinguishes_changed_added_and_not_returned():
+    previous = [
+        {"source_table":"care_events","source_id":"one","source_fingerprint":"old"},
+        {"source_table":"care_events","source_id":"two","source_fingerprint":"same"},
+        {"source_table":"open_loop_records","source_id":"three","source_fingerprint":"open"},
+    ]
+    current = [
+        {"source_table":"care_events","source_id":"one","source_fingerprint":"new"},
+        {"source_table":"care_events","source_id":"two","source_fingerprint":"same"},
+        {"source_table":"appointments","source_id":"four","source_fingerprint":"new"},
+    ]
+    result = compare_handoff_sources(previous, current)
+    assert result["changed_source_refs"] == ["care_events:one"]
+    assert result["added_source_refs"] == ["appointments:four"]
+    assert result["unchanged_source_refs"] == ["care_events:two"]
+    assert result["not_returned_in_current_selection_refs"] == ["open_loop_records:three"]
+    assert "not evidence that it was deleted" in result["interpretation_limit"]
