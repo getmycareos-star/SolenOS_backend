@@ -65,9 +65,286 @@ CARE_WINDOW_DEFINITIONS = {
         {"window_type": "24_hour_observation", "hours": 24},
     ],
     "injury": [
-        {"window_type": "24_hour
-…[1 chars truncated — re-run with head/grep/tail for full output]…
-() - 6) % 7
+        {"window_type": "24_hour_observation", "hours": 24},
+    ],
+    "hospital_admission": [
+        {"window_type": "acute_care_period", "days": 30},
+    ],
+    "observation": [],
+}
+
+APPOINTMENT_LIFECYCLE = [
+    "scheduled",
+    "upcoming",
+    "today",
+    "completed",
+    "awaiting_results",
+    "resolved",
+    "historical",
+]
+
+EVENT_LIFECYCLE = [
+    "recorded",
+    "pending_review",
+    "confirmed",
+    "resolved",
+    "historical",
+]
+
+
+def get_timezone(tz_input: Optional[str]) -> Optional[timezone]:
+    if not tz_input:
+        return None
+    tz_input = tz_input.strip()
+    if tz_input.upper() in TIMEZONE_ABBREVIATIONS:
+        tz_input = TIMEZONE_ABBREVIATIONS[tz_input.upper()]
+    tz = gettz(tz_input)
+    if tz is None:
+        return None
+    return tz
+
+
+def now_in_timezone(tz_input: Optional[str]) -> datetime:
+    tz = get_timezone(tz_input) or timezone.utc
+    return datetime.now(tz)
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def to_utc(dt: datetime, source_tz: Optional[str] = None) -> datetime:
+    if dt.tzinfo is None:
+        tz = get_timezone(source_tz) or timezone.utc
+        dt = dt.replace(tzinfo=tz)
+    return dt.astimezone(timezone.utc)
+
+
+def from_utc(dt: datetime, target_tz: Optional[str]) -> datetime:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    tz = get_timezone(target_tz)
+    if tz is None:
+        return dt
+    return dt.astimezone(tz)
+
+
+def format_local(dt: datetime, target_tz: Optional[str]) -> str:
+    local_dt = from_utc(dt, target_tz)
+    return local_dt.strftime("%B %d, %Y at %I:%M %p %Z")
+
+
+def format_date_local(dt: datetime, target_tz: Optional[str]) -> str:
+    local_dt = from_utc(dt, target_tz)
+    return local_dt.strftime("%B %d, %Y")
+
+
+def format_time_local(dt: datetime, target_tz: Optional[str]) -> str:
+    local_dt = from_utc(dt, target_tz)
+    return local_dt.strftime("%I:%M %p %Z")
+
+
+def validate_iana_timezone(tz: Optional[str]) -> Optional[str]:
+    if not tz:
+        return None
+    if tz in US_TIMEZONES:
+        return tz
+    return None
+
+
+def parse_natural_language_time(
+    text: str,
+    reference_time: Optional[datetime] = None,
+    source_tz: Optional[str] = None,
+) -> dict:
+    if reference_time is None:
+        reference_time = utc_now()
+
+    text_lower = text.lower().strip()
+    confidence = None  # Parser confidence is not calibrated.
+    interpretation = ""
+    parsed_dt = None
+    is_ambiguous = False
+    tz = get_timezone(source_tz)
+
+    today = reference_time.date()
+    current_year = reference_time.year
+    weekday_names = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+    if text_lower in ["today", "this day"]:
+        parsed_dt = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
+        interpretation = f"Today ({today.isoformat()})"
+    elif text_lower == "yesterday":
+        yesterday = today - timedelta(days=1)
+        parsed_dt = datetime(yesterday.year, yesterday.month, yesterday.day, tzinfo=timezone.utc)
+        interpretation = f"Yesterday ({yesterday.isoformat()})"
+    elif text_lower == "tomorrow":
+        tomorrow = today + timedelta(days=1)
+        parsed_dt = datetime(tomorrow.year, tomorrow.month, tomorrow.day, tzinfo=timezone.utc)
+        interpretation = f"Tomorrow ({tomorrow.isoformat()})"
+    elif text_lower in ["tonight", "this evening"]:
+        parsed_dt = datetime(today.year, today.month, today.day, 20, 0, tzinfo=timezone.utc)
+        interpretation = f"Tonight at 8:00 PM ({today.isoformat()})"
+    elif text_lower == "this morning":
+        parsed_dt = datetime(today.year, today.month, today.day, 9, 0, tzinfo=timezone.utc)
+        interpretation = f"This morning at 9:00 AM ({today.isoformat()})"
+    elif text_lower == "this afternoon":
+        parsed_dt = datetime(today.year, today.month, today.day, 14, 0, tzinfo=timezone.utc)
+        interpretation = f"This afternoon at 2:00 PM ({today.isoformat()})"
+    elif "earlier today" in text_lower:
+        parsed_dt = datetime(today.year, today.month, today.day, 10, 0, tzinfo=timezone.utc)
+        interpretation = f"Earlier today (around 10:00 AM, {today.isoformat()})"
+    elif "later this week" in text_lower:
+        days_ahead = 4 - today.weekday()
+        if days_ahead <= 0:
+            days_ahead += 7
+        target = today + timedelta(days=days_ahead)
+        parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+        interpretation = f"Later this week ({target.isoformat()})"
+    else:
+        next_monday = re.search(r"next\s+monday", text_lower)
+        next_tuesday = re.search(r"next\s+tuesday", text_lower)
+        next_wednesday = re.search(r"next\s+wednesday", text_lower)
+        next_thursday = re.search(r"next\s+thursday", text_lower)
+        next_friday = re.search(r"next\s+friday", text_lower)
+        next_saturday = re.search(r"next\s+saturday", text_lower)
+        next_sunday = re.search(r"next\s+sunday", text_lower)
+        last_monday = re.search(r"last\s+monday", text_lower)
+        last_tuesday = re.search(r"last\s+tuesday", text_lower)
+        last_wednesday = re.search(r"last\s+wednesday", text_lower)
+        last_thursday = re.search(r"last\s+thursday", text_lower)
+        last_friday = re.search(r"last\s+friday", text_lower)
+        last_saturday = re.search(r"last\s+saturday", text_lower)
+        last_sunday = re.search(r"last\s+sunday", text_lower)
+        next_week = re.search(r"next\s+week", text_lower)
+        in_two_weeks = re.search(r"in\s+two\s+weeks", text_lower)
+        three_months_ago = re.search(r"three\s+months\s+ago", text_lower)
+        two_days_ago = re.search(r"two\s+days\s+ago", text_lower)
+        three_days_ago = re.search(r"three\s+days\s+ago", text_lower)
+        one_week_ago = re.search(r"one\s+week\s+ago", text_lower)
+        next_month = re.search(r"next\s+month", text_lower)
+
+        next_day_match = None
+        for i, name in enumerate(weekday_names):
+            pattern = re.compile(rf"next\s+{name}")
+            if pattern.search(text_lower):
+                next_day_match = i
+                break
+
+        last_day_match = None
+        for i, name in enumerate(weekday_names):
+            pattern = re.compile(rf"last\s+{name}")
+            if pattern.search(text_lower):
+                last_day_match = i
+                break
+
+        if next_day_match is not None:
+            days_ahead = next_day_match - today.weekday()
+            if days_ahead <= 0:
+                days_ahead += 7
+            target = today + timedelta(days=days_ahead)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Next {weekday_names[next_day_match].capitalize()} ({target.isoformat()})"
+        elif last_day_match is not None:
+            days_back = (today.weekday() - last_day_match) % 7
+            if days_back == 0:
+                days_back = 7
+            target = today - timedelta(days=days_back)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Last {weekday_names[last_day_match].capitalize()} ({target.isoformat()})"
+        elif next_monday:
+            days_ahead = 0 - today.weekday()
+            if days_ahead <= 0:
+                days_ahead += 7
+            target = today + timedelta(days=days_ahead)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Next Monday ({target.isoformat()})"
+        elif next_tuesday:
+            days_ahead = 1 - today.weekday()
+            if days_ahead <= 0:
+                days_ahead += 7
+            target = today + timedelta(days=days_ahead)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Next Tuesday ({target.isoformat()})"
+        elif next_wednesday:
+            days_ahead = 2 - today.weekday()
+            if days_ahead <= 0:
+                days_ahead += 7
+            target = today + timedelta(days=days_ahead)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Next Wednesday ({target.isoformat()})"
+        elif next_thursday:
+            days_ahead = 3 - today.weekday()
+            if days_ahead <= 0:
+                days_ahead += 7
+            target = today + timedelta(days=days_ahead)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Next Thursday ({target.isoformat()})"
+        elif next_friday:
+            days_ahead = 4 - today.weekday()
+            if days_ahead <= 0:
+                days_ahead += 7
+            target = today + timedelta(days=days_ahead)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Next Friday ({target.isoformat()})"
+        elif next_saturday:
+            days_ahead = 5 - today.weekday()
+            if days_ahead <= 0:
+                days_ahead += 7
+            target = today + timedelta(days=days_ahead)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Next Saturday ({target.isoformat()})"
+        elif next_sunday:
+            days_ahead = 6 - today.weekday()
+            if days_ahead <= 0:
+                days_ahead += 7
+            target = today + timedelta(days=days_ahead)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Next Sunday ({target.isoformat()})"
+        elif last_monday:
+            days_back = (today.weekday() - 0) % 7
+            if days_back == 0:
+                days_back = 7
+            target = today - timedelta(days=days_back)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Last Monday ({target.isoformat()})"
+        elif last_tuesday:
+            days_back = (today.weekday() - 1) % 7
+            if days_back == 0:
+                days_back = 7
+            target = today - timedelta(days=days_back)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Last Tuesday ({target.isoformat()})"
+        elif last_wednesday:
+            days_back = (today.weekday() - 2) % 7
+            if days_back == 0:
+                days_back = 7
+            target = today - timedelta(days=days_back)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Last Wednesday ({target.isoformat()})"
+        elif last_thursday:
+            days_back = (today.weekday() - 3) % 7
+            if days_back == 0:
+                days_back = 7
+            target = today - timedelta(days=days_back)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Last Thursday ({target.isoformat()})"
+        elif last_friday:
+            days_back = (today.weekday() - 4) % 7
+            if days_back == 0:
+                days_back = 7
+            target = today - timedelta(days=days_back)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Last Friday ({target.isoformat()})"
+        elif last_saturday:
+            days_back = (today.weekday() - 5) % 7
+            if days_back == 0:
+                days_back = 7
+            target = today - timedelta(days=days_back)
+            parsed_dt = datetime(target.year, target.month, target.day, tzinfo=timezone.utc)
+            interpretation = f"Last Saturday ({target.isoformat()})"
+        elif last_sunday:
+            days_back = (today.weekday() - 6) % 7
             if days_back == 0:
                 days_back = 7
             target = today - timedelta(days=days_back)
