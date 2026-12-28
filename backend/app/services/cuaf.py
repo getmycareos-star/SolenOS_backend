@@ -5,6 +5,7 @@ import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
+import logging
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -14,6 +15,8 @@ from app.models.cuaf import (
     CuafContextVerification, CuafExecutionRecord, CuafInteraction, CuafInterpretation, CuafPermissionGrant,
     permit_cuaf_governed_insert, permit_cuaf_governed_update,
 )
+
+logger = logging.getLogger(__name__)
 
 CUAF_POLICY_VERSION = "cuaf.v1"
 
@@ -1304,8 +1307,13 @@ def execute_approved_action(
             result=result, executed_at=utcnow(),
             verified_at=utcnow() if verified else None,
         )
-    except Exception:
+    except Exception as exc:
         savepoint.rollback()
+        logger.error(
+            "CUAF handler failed for operation=%s (exception_type=%s)",
+            proposal.operation,
+            type(exc).__name__,
+        )
         record = CuafExecutionRecord(
             proposal_id=proposal.id, authorization_id=authorization.id,
             person_id=person_id, caregiver_id=caregiver_id,
