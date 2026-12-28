@@ -168,6 +168,9 @@ def test_longitudinal_attribute_assessment_withholds_persistence_when_history_is
 
     assert result[0]["status"] == "partial_history"
     assert result[0]["persistence_status"] == "not_established_due_to_incomplete_retrieval"
+    assert result[0]["recording_frequency"] == "not_comparable_due_to_incomplete_retrieval"
+    assert result[0]["recording_frequency_basis"] == "retrieval_incomplete"
+    assert all(window["coverage_status"] == "retrieval_incomplete" for window in result[0]["windows"])
     assert "Retrieval was incomplete" in result[0]["interpretation_limit"]
 
 
