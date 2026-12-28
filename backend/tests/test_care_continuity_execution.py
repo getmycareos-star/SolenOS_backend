@@ -24,7 +24,7 @@ from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, EvidenceObservation, EvidenceReviewRecord, CareDeltaRun, CareActionOutcome, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment
 from app.models.uncertainty import Contradiction
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
-from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision
+from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision, HandoffRecord
 from app.models.open_loop import OpenLoopRecord
 from app.services import care_continuity_execution as execution
 from app.services.care_continuity_execution import _handoff_snapshot_dependency_edges
@@ -1534,7 +1534,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
 
     engine = create_engine(database_url, pool_pre_ping=True)
     inspector = inspect(engine)
-    if not inspector.has_table("persons") or not inspector.has_table("baselines"):
+    if not inspector.has_table("persons") or not inspector.has_table("baselines") or not inspector.has_table("handoff_records"):
         engine.dispose()
         pytest.skip("requires the migrated PostgreSQL care and baseline schema")
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -1550,6 +1550,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
     capture_analysis_id = f"baseline-impact-capture-analysis-{suffix}"
     action_id = f"baseline-impact-action-{suffix}"
     action_outcome_id = f"baseline-impact-action-outcome-{suffix}"
+    handoff_record_id = f"baseline-impact-handoff-record-{suffix}"
     evidence_review_id = f"baseline-impact-evidence-review-{suffix}"
     freshness_policy_id = f"baseline-impact-freshness-policy-{suffix}"
     freshness_assessment_id = f"baseline-impact-freshness-assessment-{suffix}"
@@ -1574,6 +1575,16 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 source_text="Caregiver recorded an observed mobility baseline.",
                 uploaded_by_caregiver_id=caregiver_id,
                 evidence_status="active", source_type="caregiver_report",
+            ))
+            db.add(HandoffRecord(
+                id=handoff_record_id, person_id=person_id,
+                created_by=caregiver_id, handoff_status="pending",
+                scope_snapshot=["lcr_summary"],
+                summary_snapshot={
+                    "source_record_ids": [event_id],
+                    "source_record_tables": {event_id: ["care_events"]},
+                    "source_record_fingerprints": {event_id: "test-fingerprint"},
+                },
             ))
             db.add(CareEvent(
                 id=event_id, person_id=person_id,
@@ -1738,6 +1749,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             assert ("evidence_completeness_assessment", completeness_assessment_id) in impacted
             assert ("action", action_id) in impacted
             assert ("care_action_outcome", action_outcome_id) in impacted
+            assert ("handoff_record", handoff_record_id) in impacted
             assert ("baseline", baseline_id) in impacted
             assert ("change", change_id) in impacted
             assert ("pattern", pattern_id) in impacted
@@ -1747,7 +1759,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
                 db, person_id=person_id, impact=impact,
             )
             assert endpoint_validation["complete"] is True
-            assert endpoint_validation["verified_impacted_count"] == 10
+            assert endpoint_validation["verified_impacted_count"] == 11
 
             evidence_impact = execution.build_typed_record_dependency_impact(
                 edges, "evidence", evidence_id,
@@ -1766,6 +1778,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             assert ("evidence_completeness_assessment", completeness_assessment_id) in evidence_impacted
             assert ("action", action_id) in evidence_impacted
             assert ("care_action_outcome", action_outcome_id) in evidence_impacted
+            assert ("handoff_record", handoff_record_id) in evidence_impacted
             assert ("baseline", baseline_id) in evidence_impacted
             assert ("change", change_id) in evidence_impacted
             assert ("pattern", pattern_id) in evidence_impacted
@@ -1809,6 +1822,7 @@ def test_postgres_correction_dependency_graph_includes_baseline_and_its_event_so
             db.query(EvidenceCompletenessAssessment).filter(EvidenceCompletenessAssessment.id == completeness_assessment_id).delete(synchronize_session=False)
             db.query(EvidenceFreshnessPolicy).filter(EvidenceFreshnessPolicy.id == freshness_policy_id).delete(synchronize_session=False)
             db.query(EvidenceCompletenessPolicy).filter(EvidenceCompletenessPolicy.id == completeness_policy_id).delete(synchronize_session=False)
+            db.query(HandoffRecord).filter(HandoffRecord.id == handoff_record_id).delete(synchronize_session=False)
             db.query(CareActionOutcome).filter(CareActionOutcome.id == action_outcome_id).delete(synchronize_session=False)
             db.query(Action).filter(Action.id == action_id).delete(synchronize_session=False)
             db.query(CareEvent).filter(CareEvent.id == event_id).delete(synchronize_session=False)
