@@ -84,6 +84,7 @@ ALLOWED_HANDOFF_SECTION_LABELS = {
     "Open questions",
     "Appointments",
     "Conflict history",
+    "Conflicting care information",
     "What matters most right now",
     "How the person is doing",
     "How to care for them",
