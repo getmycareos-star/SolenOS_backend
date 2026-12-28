@@ -1012,7 +1012,11 @@ def analyze_and_persist_uncertainty(
         # common origin. Until a human reviews source independence, do not let
         # these copies inflate a numeric corroboration count.
         analysis["independent_evidence_record_count"] = None
-        analysis["independent_evidence_count_status"] = "requires_source_independence_review"
+        analysis["independent_evidence_count_status"] = "exact_duplicate_candidate_requires_review"
+        nested_corroboration = analysis.get("corroboration_assessment")
+        if isinstance(nested_corroboration, dict):
+            nested_corroboration["independent_evidence_record_count"] = None
+            nested_corroboration["independent_evidence_count_status"] = "exact_duplicate_candidate_requires_review"
         analysis["review_required"] = True
         analysis["classifications"] = sorted(
             set(analysis.get("classifications", [])) | {"exact_content_duplicate_candidate_review"}
