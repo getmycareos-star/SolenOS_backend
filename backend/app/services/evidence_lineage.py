@@ -694,8 +694,15 @@ def summarize_evidence_lineage(
             "interpretation_limit": "The recorded independence review does not prove either claim is factually true.",
         })
     groups.sort(key=lambda group: (group["source_independence_status"], group["lineage_id"]))
+    has_independence_conflict = any(
+        status == "independence_conflict" for status in independence_by_id.values()
+    )
     return {
-        "status": "assessed" if selected else "not_assessed",
+        "status": (
+            "review_required" if has_independence_conflict
+            else "assessed" if selected else "not_assessed"
+        ),
+        "review_required": has_independence_conflict,
         "evidence_ids_considered": selected,
         "groups": groups,
         "interpretation_limit": (
