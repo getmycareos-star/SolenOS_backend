@@ -1219,7 +1219,7 @@ def record_caregiver_authored_operation(
             db, proposal=proposal, authorization=authorization,
             person_id=person_id, caregiver_id=caregiver_id,
             idempotency_key="cuaf-execution:" + idempotency_key,
-            handler=lambda approved_payload: _verify_caregiver_authored_result(db, operation=operation, person_id=person_id, payload=approved_payload, result=result or {}),
+            handler=lambda approved_payload: _verify_caregiver_authored_result(db, operation=operation, person_id=person_id, caregiver_id=caregiver_id, payload=approved_payload, result=result or {}),
         )
         _discard_unused_assertion_permit(db, proposal.id)
     audit(
