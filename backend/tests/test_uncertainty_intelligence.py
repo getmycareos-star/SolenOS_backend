@@ -654,7 +654,9 @@ def test_duplicate_source_text_is_not_independent_corroboration():
         ],
     )
     assert result["evidence_record_count"] == 2
-    assert result["independent_evidence_record_count"] == 1
+    assert result["distinct_evidence_record_count"] == 1
+    assert result["independent_evidence_record_count"] is None
+    assert result["independent_evidence_count_status"] == "requires_source_independence_review"
     assert len(result["duplicate_evidence_groups"]) == 1
     assert result["duplicate_evidence_groups"][0]["independent_corroboration"] is False
     assert "duplicate_evidence" in result["classifications"]
