@@ -7298,7 +7298,12 @@ def reconstruct_recorded_state_as_of(
     a CareStateRevision cannot be reconstructed from this endpoint.
     """
     person_id, _caregiver_id = _scoped_identity(request, db)
-    as_of = as_of.replace(tzinfo=timezone.utc) if as_of.tzinfo is None else as_of.astimezone(timezone.utc)
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise HTTPException(
+            status_code=422,
+            detail="as_of must include a timezone offset; no local timezone is inferred.",
+        )
+    as_of = as_of.astimezone(timezone.utc)
     ranked = (
         db.query(
             CareStateRevision.id.label("revision_id"),
