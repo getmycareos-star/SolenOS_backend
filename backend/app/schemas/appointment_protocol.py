@@ -69,6 +69,11 @@ class AppointmentModelProposal(BaseModel):
     def validate_iana_timezone(cls, value):
         if value is None:
             return value
+        # Reject abbreviations such as EST/PST: they are ambiguous across
+        # regions and often omit daylight-saving transitions. Accept region
+        # identifiers plus explicit UTC aliases only.
+        if "/" not in value and value not in {"UTC", "Etc/UTC", "Etc/GMT"}:
+            raise ValueError("timezone must be an IANA region identifier, not an abbreviation")
         try:
             ZoneInfo(value)
         except (ZoneInfoNotFoundError, ValueError):

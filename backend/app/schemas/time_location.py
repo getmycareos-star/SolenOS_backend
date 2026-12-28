@@ -59,6 +59,8 @@ class AppointmentCreate(AppointmentBase):
             if self.status == "date_unknown":
                 raise ValueError("date_unknown appointments cannot carry scheduled_at")
         if self.scheduled_at_timezone:
+            if "/" not in self.scheduled_at_timezone and self.scheduled_at_timezone not in {"UTC", "Etc/UTC", "Etc/GMT"}:
+                raise ValueError("scheduled_at_timezone must be an IANA region identifier, not an abbreviation")
             try:
                 ZoneInfo(self.scheduled_at_timezone)
             except (ZoneInfoNotFoundError, ValueError):
