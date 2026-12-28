@@ -4285,6 +4285,9 @@ def prepare_handoff_draft(
         "purpose": payload.purpose,
         "audience": payload.audience,
         "window_days": payload.window_days,
+        "window_mode": payload.window_mode,
+        "window_start": cutoff.isoformat(),
+        "window_end": window_to.isoformat(),
         "appointment_id": payload.appointment_id,
     }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     if db.get_bind().dialect.name == "postgresql":
