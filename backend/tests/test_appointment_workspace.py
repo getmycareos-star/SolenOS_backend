@@ -1737,6 +1737,16 @@ def test_appointment_sources_fail_closed_on_person_wide_or_unavailable_dependenc
         "dependency_review": {"status": "unavailable", "checked": False},
     }
     assert _current_lcr_source_ids({"events": unavailable}, "events", {"events"}) == set()
+    assert _current_lcr_source_ids(
+        {"evidence_freshness_assessments": source},
+        "evidence_freshness_assessments",
+        {"evidence_freshness_assessments"},
+    ) == {"unaffected-event"}
+    assert _current_lcr_source_ids(
+        {"evidence_completeness_assessments": {"status": "available", "items": [{"id": "assessment-1"}]}},
+        "evidence_completeness_assessments",
+        {"evidence_completeness_assessments"},
+    ) == set()
     assert _current_lcr_source_ids({"events": source}, "events", {"events"}) == {"unaffected-event"}
 
 
