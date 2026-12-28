@@ -925,7 +925,8 @@ def _load_correction_dependency_edges(
                 target_type="care_event", target_id=event_id,
             ))
 
-remove duplicate outcome edges    for assessment in freshness_assessment_rows[:bounded_limit]:
+# Link each freshness assessment to the evidence it evaluates.
+    for assessment in freshness_assessment_rows[:bounded_limit]:
         if assessment.evidence_id:
             edges.append(SimpleNamespace(
                 id=f"freshness-assessment-evidence:{assessment.id}:{assessment.evidence_id}",
