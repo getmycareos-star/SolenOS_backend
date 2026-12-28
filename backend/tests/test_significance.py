@@ -1365,9 +1365,13 @@ def test_corroboration_requires_reviewed_independent_sources_scoped_to_event():
             ),
         ])
         db.commit()
-        assert _reviewed_independent_corroborated_events(
+        conflicted = _reviewed_independent_corroborated_events(
             db, person.id, [conflict_event]
-        ) == []
+        )
+        assert len(conflicted) == 1
+        assert conflicted[0]["status"] == "independence_conflict_requires_review"
+        assert conflicted[0]["pairs"] == []
+        assert conflicted[0]["conflicting_pairs"][0]["status"] == "independence_conflict"
 
         shared_event = _add_event(
             db, person, caregiver, "confusion", "Forwarded report",
