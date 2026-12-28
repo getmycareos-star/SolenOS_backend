@@ -96,8 +96,6 @@ def test_repeated_entries_by_one_caregiver_do_not_increase_corroboration():
 
 
 def test_mixed_independent_and_conflicting_source_reviews_keep_conflict_visible():
-    from app.models.care_continuity import EvidenceSourceRelationship
-
     event = _event(
         "event-mixed-lineage", "caregiver-a",
         ["source-a", "source-b", "source-c"],
