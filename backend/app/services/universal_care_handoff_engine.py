@@ -62,6 +62,42 @@ def _density(days: int) -> tuple[str, str]:
     return "annual_milestones_and_open_threads", "annual_care_continuity"
 
 
+def _timeline_buckets(items: list[dict[str, Any]], days: int) -> list[dict[str, Any]]:
+    """Group source references by event time without substituting recorded time."""
+    buckets: dict[str, dict[str, Any]] = {}
+    for item in items:
+        raw = item.get("event_at")
+        if not raw:
+            key, label, basis = "event_time_not_recorded", "Event time not recorded", "unknown"
+        else:
+            try:
+                parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                if days <= 30:
+                    key = parsed.astimezone(timezone.utc).date().isoformat()
+                    label, basis = key, "event_time"
+                elif days <= 90:
+                    iso = parsed.astimezone(timezone.utc).isocalendar()
+                    key = f"{iso.year}-W{iso.week:02d}"
+                    label, basis = key, "event_time"
+                else:
+                    key = parsed.astimezone(timezone.utc).strftime("%Y-%m")
+                    label, basis = key, "event_time"
+            except (TypeError, ValueError):
+                key, label, basis = "event_time_unparseable", "Event time unavailable", "unknown"
+        bucket = buckets.setdefault(key, {
+            "period_key": key, "label": label, "time_basis": basis,
+            "record_count": 0, "source_refs": [], "source_tables": [],
+        })
+        bucket["record_count"] += 1
+        bucket["source_refs"].append(item["source_ref"])
+        table = item.get("source_table")
+        if table and table not in bucket["source_tables"]:
+            bucket["source_tables"].append(table)
+    return [buckets[key] for key in sorted(buckets)]
+
+
 def build_deterministic_handoff(*, records: list[dict[str, Any]], audience: str, purpose: str,
     window_days: int, window_mode: str, window_start: datetime, window_end: datetime,
     source_statuses: dict[str, Any], retrieval_complete: bool, partial_sources: list[str]) -> dict[str, Any]:
@@ -111,7 +147,9 @@ def build_deterministic_handoff(*, records: list[dict[str, Any]], audience: str,
         "purpose":purpose,"window":{"mode":window_mode,"days":window_days,"from":_iso(window_start),"to":_iso(window_end),
             "standard_period":window_days in SUPPORTED_STANDARD_WINDOWS,"supported_standard_periods":list(SUPPORTED_STANDARD_WINDOWS),
             "density":density,"presentation":presentation},
-        "sections":rendered,"section_groups":groups,"sources_available":len(records),"sources_considered":len(rendered),
+        "sections":rendered,"section_groups":groups,
+        "timeline_buckets":_timeline_buckets(rendered, window_days),
+        "sources_available":len(records),"sources_considered":len(rendered),
         "sources_represented":len({x["source_ref"] for x in rendered}),"sources_omitted":max(0,len(records)-len(rendered)),
         "sources_omitted_from_context_count":0,"sources_omitted_from_context_refs":[],
         "sources_considered_but_not_used_count":0,
