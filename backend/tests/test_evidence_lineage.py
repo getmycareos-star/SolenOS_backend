@@ -816,6 +816,28 @@ def test_three_records_require_review_of_every_pair_before_independent_count():
     assert result["pairwise_independence_complete"] is False
 
 
+def test_three_family_forwards_from_one_document_are_one_shared_source_family():
+    rows = [
+        SimpleNamespace(id="hospital-original", parent_evidence_id=None, original_source_reference=None),
+        SimpleNamespace(id="family-copy-a", parent_evidence_id="hospital-original", original_source_reference=None),
+        SimpleNamespace(id="family-copy-b", parent_evidence_id="hospital-original", original_source_reference=None),
+        SimpleNamespace(id="family-copy-c", parent_evidence_id="hospital-original", original_source_reference=None),
+    ]
+    result = assess_corroboration(
+        rows, [], ["family-copy-a", "family-copy-b", "family-copy-c"],
+    )
+    assert result["status"] == "shared_origin_only"
+    assert result["shared_origin_pairs"] == [
+        ["family-copy-a", "family-copy-b"],
+        ["family-copy-a", "family-copy-c"],
+        ["family-copy-b", "family-copy-c"],
+    ]
+    assert result["independent_evidence_record_count"] is None
+    assert result["pairwise_independence_complete"] is False
+
+
+
+
 def test_conflicting_source_lineage_reviews_never_produce_independent_count():
     rows = [
         SimpleNamespace(id="source-a", parent_evidence_id=None, original_source_reference=None),
