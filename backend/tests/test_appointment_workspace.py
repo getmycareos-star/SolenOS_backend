@@ -1752,6 +1752,79 @@ def test_person_historical_projection_reconstructs_latest_revision_per_target(cl
     assert "not-visible" not in response.text
 
 
+def test_postgres_information_integrity_history_includes_unchanged_and_later_changed_targets(client):
+    test_client, owner, other = client
+    as_of = datetime(2026, 10, 28, 12, 0, tzinfo=timezone.utc)
+    with TestSessionLocal() as db:
+        db.add_all([
+            CareStateRevision(
+                person_id=owner["person"]["id"], target_type="care_events",
+                target_id="unchanged-history-event", revision_number=1,
+                change_kind="created", before_state=None,
+                after_state='{"title":"initial mobility report"}', evidence_ids=[],
+                changed_at=datetime(2026, 10, 26, 10, 0, tzinfo=timezone.utc),
+            ),
+            CareStateRevision(
+                person_id=owner["person"]["id"], target_type="care_events",
+                target_id="unchanged-history-event", revision_number=2,
+                change_kind="updated", before_state='{"title":"initial mobility report"}',
+                after_state='{"title":"mobility report current at cutoff"}', evidence_ids=[],
+                changed_at=datetime(2026, 10, 27, 10, 0, tzinfo=timezone.utc),
+            ),
+            CareStateRevision(
+                person_id=owner["person"]["id"], target_type="care_assertions",
+                target_id="later-corrected-claim", revision_number=1,
+                change_kind="created", before_state=None,
+                after_state='{"asserted_value":"reported independently"}', evidence_ids=[],
+                changed_at=datetime(2026, 10, 27, 11, 0, tzinfo=timezone.utc),
+            ),
+            CareStateRevision(
+                person_id=owner["person"]["id"], target_type="care_assertions",
+                target_id="later-corrected-claim", revision_number=2,
+                change_kind="updated", before_state='{"asserted_value":"reported independently"}',
+                after_state='{"asserted_value":"later corrected"}', evidence_ids=[],
+                changed_at=datetime(2026, 10, 29, 10, 0, tzinfo=timezone.utc),
+            ),
+            CareStateRevision(
+                person_id=owner["person"]["id"], target_type="care_events",
+                target_id="created-after-cutoff", revision_number=1,
+                change_kind="created", before_state=None,
+                after_state='{"title":"new event"}', evidence_ids=[],
+                changed_at=datetime(2026, 10, 29, 11, 0, tzinfo=timezone.utc),
+            ),
+            CareStateRevision(
+                person_id=other["person"]["id"], target_type="care_events",
+                target_id="foreign-private-event", revision_number=1,
+                change_kind="created", before_state=None,
+                after_state='{"title":"foreign private event"}', evidence_ids=[],
+                changed_at=datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc),
+            ),
+        ])
+        db.commit()
+
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    response = test_client.get(
+        "/api/v1/care-continuity/information-integrity/history",
+        headers=headers,
+        params={"as_of": as_of.isoformat()},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    targets = {
+        (item["target_type"], item["target_id"]): item
+        for item in body["reconstructed_targets"]
+    }
+    assert targets[("care_events", "unchanged-history-event")]["state_at_as_of"]["title"] == "mobility report current at cutoff"
+    assert targets[("care_events", "unchanged-history-event")]["first_change_after_as_of"] is None
+    assert targets[("care_assertions", "later-corrected-claim")]["state_at_as_of"]["asserted_value"] == "reported independently"
+    assert targets[("care_events", "created-after-cutoff")]["existence_at_as_of"] == "did_not_exist"
+    assert body["coverage"]["unchanged_targets_included"] is True
+    assert body["complete_historical_lcr_snapshot"] is False
+    assert "foreign-private-event" not in response.text
+
+
+
+
 def test_appointment_outcome_draft_is_read_only_and_person_scoped(client):
     test_client, owner, other = client
     owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
