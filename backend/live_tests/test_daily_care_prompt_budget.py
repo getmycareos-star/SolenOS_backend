@@ -15,6 +15,7 @@ from app.api.daily_care_intelligence import (
     DAILY_CARE_MAX_OUTPUT_TOKENS,
     DAILY_CARE_PROMPT_CONTEXT_BUDGET_CHARS,
     _daily_care_lcr_context_summary,
+    _daily_care_no_records_response,
     _daily_care_has_dependency_review_barrier,
     _fit_daily_care_prompt_context,
 )
@@ -92,6 +93,35 @@ def test_daily_care_lcr_summary_keeps_coverage_not_full_source_rows():
     }
     assert "records" not in summary
     assert "private body" not in json.dumps(summary)
+
+
+
+def test_daily_care_empty_result_does_not_claim_no_matching_information_when_review_is_blocked():
+    response = _daily_care_no_records_response({
+        "records": [],
+        "counts": {"events": 0},
+        "lcr_context": {
+            "schema_status": "complete",
+            "sources": {
+                "baselines": {
+                    "status": "empty",
+                    "count": 0,
+                    "dependency_review": {
+                        "status": "review_required",
+                        "withheld_record_count": 2,
+                        "person_wide_barrier": True,
+                        "checked": True,
+                    },
+                },
+            },
+        },
+    })
+    assert response["status"] == "review_required"
+    assert response["review_required"] is True
+    assert "does not mean the information is absent" in response["answer"]
+    assert "No matching records were found" not in response["answer"]
+    assert response["history_scope"]["events"] == 0
+
 
 
 
