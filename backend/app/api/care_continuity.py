@@ -9460,12 +9460,11 @@ def create_resource(resource: str, payload: dict, request: Request, db: Session 
                 unified_core_revision_targets[resource], dict(row),
             )
         if resource == "assertions" and not db.info.get("defer_document_review_commit"):
-            # A batch workflow (currently caregiver medication capture) inserts
-            # several mutually related reported assertions in one transaction.
-            # Reconcile once at the batch boundary, not once per field: repeated
-            # nested CIDE savepoints can otherwise invalidate the caller's
-            # uncommitted source writes on SQLite and produce an apparent 201
-            # with no durable medication assertions.
+            # Medication capture, review and change workflows own a multi-assertion
+            # transaction and invoke care-continuity reconciliation once after the
+            # full batch. Reconcile once at that boundary, not once per field:
+            # per-assertion reconciliation was observed to discard earlier
+            # uncommitted source rows in the SQLite integration harness.
             reconcile_person_change_intelligence(
                 db,
                 person_id,
