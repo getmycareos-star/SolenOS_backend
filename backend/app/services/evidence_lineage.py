@@ -129,6 +129,15 @@ def build_evidence_lineage(
                 union(left, node)
                 union(right, node)
 
+    # Persisted parent/source/binary lineage is also evidence about pair
+    # identity. If an explicit independent review claims that two records are
+    # separate while the provenance graph connects them to the same origin,
+    # treat that exact pair as conflicted rather than letting metadata be
+    # silently overridden by the review row.
+    for pair in independent_relationship_pairs:
+        if find(pair[0]) == find(pair[1]):
+            shared_relationship_pairs.add(pair)
+
     # Independence is a pair-level decision. An evidence item may legitimately
     # be independent of one source and share an origin with another. Mark a
     # conflict only when contradictory reviews address the same unordered pair.
