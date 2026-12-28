@@ -72,7 +72,8 @@ logger = logging.getLogger(__name__)
 
 APPOINTMENT_DEPENDENCY_GATED_LCR_SOURCES = {
     "events", "evidence", "document_extractions", "evidence_observations",
-    "evidence_reviews", "appointments", "assertions", "appointment_workspaces",
+    "evidence_reviews", "evidence_freshness_assessments", "evidence_completeness_assessments",
+    "appointments", "assertions", "appointment_workspaces",
     "decisions", "decision_outcomes", "action_outcomes", "claim_assessments",
     "significance_assessments", "open_loop_records", "open_loop_intelligence",
     "handoffs", "timeline", "daily_intelligence", "baselines",
