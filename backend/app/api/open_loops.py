@@ -1359,9 +1359,37 @@ def corroborate_outcome(loop_id: str, payload: EvidenceAction, request: Request,
             and_(EvidenceSourceRelationship.source_evidence_id == b, EvidenceSourceRelationship.related_evidence_id == a),
         ),
     ).all()
+    # The explicit review row is not the whole provenance boundary. Check the
+    # bounded same-person parent/source/transfer/document lineage as well.
+    from app.services.evidence_lineage import build_evidence_lineage, load_evidence_lineage_scope
+    lineage_scope = load_evidence_lineage_scope(
+        db, person_id, [a, b], max_depth=12, max_nodes=250, max_relationships=450,
+    )
+    loaded_lineage_ids = {
+        str(getattr(item, "id", "") or "")
+        for item in lineage_scope.get("evidence_rows", [])
+    }
+    if (
+        lineage_scope.get("unavailable")
+        or lineage_scope.get("truncated")
+        or lineage_scope.get("has_more")
+        or not {a, b}.issubset(loaded_lineage_ids)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="The source history could not be checked completely. Independent corroboration remains unverified.",
+        )
+    lineage_by_id, lineage_independence = build_evidence_lineage(
+        lineage_scope["evidence_rows"],
+        lineage_scope["relationships"],
+        [a, b],
+    )
+    same_persisted_origin = bool(
+        lineage_by_id.get(a) and lineage_by_id.get(a) == lineage_by_id.get(b)
+    )
     shared_origin_statuses = {"shared_origin", "copied_or_same_origin", "dependent", "not_independent"}
     shared_origin_types = {"same_origin", "copied_from", "forwarded_from", "derived_from"}
-    has_shared_origin_review = any(
+    has_shared_origin_review = same_persisted_origin or any(
         str(item.source_independence_status or "").strip().casefold() in shared_origin_statuses
         or str(item.relationship_type or "").strip().casefold().replace("-", "_").replace(" ", "_") in shared_origin_types
         or item.origin_group_key is not None
