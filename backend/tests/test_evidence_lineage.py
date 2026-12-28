@@ -632,3 +632,33 @@ def test_lineage_summary_never_exports_conflicting_reviews_as_independent():
     assert len(lineage_groups) == 1
     assert lineage_groups[0]["source_independence_status"] == "independence_conflict"
     assert not any(group["basis"] == "explicit_independence_review" for group in summary["groups"])
+
+
+def test_independence_conflict_is_scoped_to_the_same_evidence_pair():
+    from types import SimpleNamespace
+    from app.services.evidence_lineage import build_evidence_lineage
+
+    rows = [
+        SimpleNamespace(id="pair-a", parent_evidence_id=None, original_source_reference=None),
+        SimpleNamespace(id="pair-b", parent_evidence_id=None, original_source_reference=None),
+        SimpleNamespace(id="pair-c", parent_evidence_id=None, original_source_reference=None),
+    ]
+    relationships = [
+        SimpleNamespace(
+            source_evidence_id="pair-a", related_evidence_id="pair-b",
+            source_independence_status="independent", relationship_type="corroborates",
+            origin_group_key=None,
+        ),
+        SimpleNamespace(
+            source_evidence_id="pair-a", related_evidence_id="pair-c",
+            source_independence_status="shared_origin", relationship_type="forwarded_from",
+            origin_group_key="source-family-c",
+        ),
+    ]
+
+    _, independence = build_evidence_lineage(rows, relationships, ["pair-a", "pair-b", "pair-c"])
+
+    assert independence["pair-a"] == "shared_origin"
+    assert independence["pair-b"] == "independent"
+    assert independence["pair-c"] == "shared_origin"
+    assert "independence_conflict" not in independence.values()
