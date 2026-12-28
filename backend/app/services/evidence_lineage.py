@@ -204,7 +204,7 @@ def assess_corroboration(
                 "interpretation_limit": "No evidence was supplied for this assessment."}
 
     selected_set = set(selected)
-    _, independence = build_evidence_lineage(rows, links, selected)
+    lineage_by_id, independence = build_evidence_lineage(rows, links, selected)
     independent_pairs: set[tuple[str, str]] = set()
     shared_pairs: set[tuple[str, str]] = set()
     unassessed_pairs: set[tuple[str, str]] = set()
@@ -238,6 +238,17 @@ def assess_corroboration(
             shared_relationship_pairs.add(pair)
         if not is_independent and not is_shared_origin:
             unassessed_pairs.add(pair)
+
+    # Explicit provenance lineage (parent/source references, transfer
+    # metadata, or identical uploaded bytes) also contradicts an independent
+    # review for that exact pair, even when no separate shared-origin review row
+    # exists.
+    for pair in independent_relationship_pairs:
+        if (
+            lineage_by_id.get(pair[0])
+            and lineage_by_id.get(pair[0]) == lineage_by_id.get(pair[1])
+        ):
+            shared_relationship_pairs.add(pair)
 
     # Conflicting reviewed declarations about the same pair cannot be resolved
     # by row order. Remove the pair from both positive classifications.
