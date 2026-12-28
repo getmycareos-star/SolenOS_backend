@@ -122,6 +122,21 @@ def test_daily_care_empty_result_does_not_claim_no_matching_information_when_rev
     assert "No matching records were found" not in response["answer"]
     assert response["history_scope"]["events"] == 0
 
+    unavailable_response = _daily_care_no_records_response({
+        "counts": {},
+        "lcr_context": {
+            "schema_status": "complete",
+            "sources": {
+                "documents": {
+                    "status": "unavailable_dependency_review",
+                    "interpretation_limit": "Currentness could not be checked.",
+                },
+            },
+        },
+    })
+    assert unavailable_response["status"] == "review_required"
+    assert "currentness could not be checked" in unavailable_response["answer"].lower()
+
 
 
 
