@@ -3977,3 +3977,64 @@ def test_handoff_retrieves_open_responsibility_context_and_expected_outcomes(cli
     contract = next(item for item in by_table["open_loop_intelligence"] if item["source_id"] == plan.id)
     assert contract["text"] == "Confirm whether the specialist follow-up was booked."
     assert contract["details"]["expectations"][0]["outcome"] == "The follow-up is booked and its details are recorded."
+
+
+def test_deterministic_handoff_supports_365_day_rolling_period(client):
+    test_client, session = client
+    response = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers={"Authorization": f"Bearer {session['access_token']}"},
+        json={"purpose": "family_transition", "audience": "family", "window_days": 365},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["window"]["days"] == 365
+    assert body["generation"]["provider"] == "solenos"
+    assert body["generation"]["model"] is None
+    assert body["generation"]["window"]["standard_period"] is True
+    assert body["generation"]["authority"] == "deterministic_solenos_universal_care_handoff_engine"
+
+
+def test_deterministic_handoff_fixed_window_uses_its_actual_boundaries(client):
+    test_client, session = client
+    end = datetime.now(timezone.utc) - timedelta(minutes=1)
+    start = end - timedelta(days=119)
+    response = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers={"Authorization": f"Bearer {session['access_token']}"},
+        json={
+            "purpose": "period_summary",
+            "audience": "professional",
+            "window_mode": "fixed",
+            "window_start": start.isoformat(),
+            "window_end": end.isoformat(),
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["window"]["mode"] == "fixed"
+    assert body["window"]["days"] == 119
+    assert body["generation"]["window"]["from"] == start.isoformat()
+    assert body["generation"]["window"]["to"] == end.isoformat()
+    assert body["generation"]["audience_protocol"] == "professional_care_handoff_v1"
+
+
+def test_fixed_handoff_window_rejects_missing_or_naive_boundaries(client):
+    test_client, session = client
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    missing = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers=headers,
+        json={"window_mode": "fixed"},
+    )
+    assert missing.status_code == 422
+    naive = test_client.post(
+        "/api/v1/handoff-drafts/prepare",
+        headers=headers,
+        json={
+            "window_mode": "fixed",
+            "window_start": "2026-01-01T00:00:00",
+            "window_end": "2026-02-01T00:00:00",
+        },
+    )
+    assert naive.status_code == 422
