@@ -892,7 +892,7 @@ def _draft_content_hash(content: dict) -> str:
 def _snapshot_omitted_model_source_refs(snapshot: dict) -> list[str]:
     """Read immutable evidence-selection metadata bound to the source snapshot.
 
-    The editable draft body is not authoritative for what Qwen actually saw:
+    The editable draft body is not authoritative for the deterministic engine's source-selection boundary:
     a caregiver may revise its presentation. The acknowledgement requirement
     must therefore be derived from integrity-protected snapshot metadata.
     """
@@ -3319,7 +3319,7 @@ def prepare_handoff_draft(
     # Claim source currentness is a prerequisite for including caregiver assertions
     # in a generated handoff. The direct source scan above preserves source history;
     # this read-time gate prevents invalid or uncheckable claims from entering the
-    # current handoff snapshot or Qwen generation input.
+    # current handoff snapshot or deterministic engine source selection.
     assertion_records = [
         row for row in records
         if isinstance(row, dict) and row.get("source_table") == "care_assertions"
@@ -3764,10 +3764,15 @@ def prepare_handoff_draft(
         if isinstance(generated_document.get("sections"), list) else []
     )
     source_snapshot["generation_evidence_scope"] = {
-        "model_sources_available": int(generated_document.get("sources_available") or 0),
-        "model_sources_considered": int(generated_document.get("sources_considered") or 0),
-        "model_sources_omitted_count": int(generated_document.get("sources_omitted_from_context_count") or 0),
-        "model_sources_omitted_refs": list(generated_document.get("sources_omitted_from_context_refs") or []),
+        "engine_sources_available": int(generated_document.get("sources_available") or 0),
+        "engine_sources_selected": int(generated_document.get("sources_considered") or 0),
+        "engine_sources_omitted_count": int(generated_document.get("sources_omitted_from_context_count") or 0),
+        "engine_sources_omitted_refs": list(generated_document.get("sources_omitted_from_context_refs") or []),
+        # Retain zero-valued legacy keys so older persisted-draft readers remain compatible.
+        "model_sources_available": 0,
+        "model_sources_considered": 0,
+        "model_sources_omitted_count": 0,
+        "model_sources_omitted_refs": [],
         "selection_policy": generated_document.get("source_selection_policy"),
         "generation_authority": generated_document.get("authority"),
         "generation_policy_version": generated_document.get("policy_version"),
