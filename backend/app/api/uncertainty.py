@@ -993,6 +993,20 @@ def analyze_and_persist_uncertainty(
     analysis["independent_evidence_count_status"] = corroboration_assessment.get(
         "independent_evidence_count_status", "requires_source_independence_review"
     )
+    if corroboration_assessment.get("review_required"):
+        analysis["review_required"] = True
+    if len(requested_evidence_ids) > 1 and not corroboration_assessment.get("pairwise_independence_complete"):
+        analysis["classifications"] = sorted(
+            set(analysis.get("classifications", [])) | {"source_independence_not_established"}
+        )
+        analysis.setdefault("limitations", []).append(
+            "The selected records do not have a complete pairwise source-independence review. "
+            "Distinct records and distinct reporters do not establish independent source origins."
+        )
+    if corroboration_assessment.get("status") == "conflicting_source_relationships":
+        analysis["classifications"] = sorted(
+            set(analysis.get("classifications", [])) | {"source_independence_conflict"}
+        )
     if exact_duplicate_candidates and not lineage_scope["truncated"]:
         # Matching hashes prove identical stored text, not a shared author or
         # common origin. Until a human reviews source independence, do not let
