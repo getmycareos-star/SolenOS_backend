@@ -944,6 +944,17 @@ async def enforce_scoped_anonymous_session(request: Request, call_next):
             or path.startswith("/api/v1/learning-events/")
             or path.startswith("/api/v1/uncertainty")
             or path.startswith("/api/v1/transparency")
+            # These newer caregiver-scoped workspaces derive identity from the
+            # authenticated session and enforce their own permission/resource
+            # checks in the route handlers. They do not accept a caller-selected
+            # person_id, so middleware must bind them to the validated session.
+            or path.startswith("/api/v1/caregiver/adaptation")
+            or path.startswith("/api/v1/workspace-activity")
+            or path == "/api/v1/learning/usage-events"
+            or path.startswith("/api/v1/safety/")
+            # Appointment-child calendar intelligence resolves the appointment
+            # owner in its handler and verifies it against this session.
+            or path.startswith("/api/v1/calendar-intelligence/appointments/")
         ):
             # These operations use the bearer session as their record scope.
             # Assistant requests intentionally omit client-selected person IDs;
