@@ -97,51 +97,54 @@ def build_evidence_lineage(
                 shared_ids.add(evidence_id)
 
     independence: dict[str, str] = {}
-    independently_reviewed: set[str] = set()
-    shared_origin_reviewed: set[str] = set()
+    independent_relationship_pairs: set[tuple[str, str]] = set()
+    shared_relationship_pairs: set[tuple[str, str]] = set()
     for relationship in relationships:
         left = str(getattr(relationship, "source_evidence_id", "") or "").strip()
         right = str(getattr(relationship, "related_evidence_id", "") or "").strip()
-        if not left or not right:
+        if not left or not right or left == right:
             continue
+        pair = tuple(sorted((left, right)))
         status = str(getattr(relationship, "source_independence_status", "") or "").strip().lower()
         relationship_type = str(getattr(relationship, "relationship_type", "") or "").strip().casefold().replace("-", "_").replace(" ", "_")
         if status in INDEPENDENT_STATUSES:
-            for evidence_id in (left, right):
-                if evidence_id in selected:
-                    independently_reviewed.add(evidence_id)
-            continue
+            independent_relationship_pairs.add(pair)
 
         # Only explicit provenance/dependency relationships or an explicit
         # shared-origin review establish a shared source. Contradiction,
         # corroboration, generic relatedness, and duplicate-candidate links
         # must not be misread as proof of common origin.
-        establishes_shared_origin = status in {"shared_origin", "copied_or_same_origin"} or relationship_type in {
+        establishes_shared_origin = status in {"shared_origin", "copied_or_same_origin", "dependent", "not_independent"} or relationship_type in {
             "same_origin", "copied_from", "forwarded_from", "derived_from",
         }
         if establishes_shared_origin:
+            shared_relationship_pairs.add(pair)
             union(left, right)
             for evidence_id in (left, right):
                 if evidence_id in selected:
-                    shared_origin_reviewed.add(evidence_id)
                     shared_ids.add(evidence_id)
             origin_group = str(getattr(relationship, "origin_group_key", "") or "").strip()
             if origin_group:
                 node = "origin-group:" + origin_group
                 union(left, node)
                 union(right, node)
-        else:
-            for evidence_id in (left, right):
-                if evidence_id in selected:
-                    independence.setdefault(evidence_id, "independence_not_assessed")
 
-    for evidence_id in independently_reviewed | shared_origin_reviewed:
-        if evidence_id in independently_reviewed and evidence_id in shared_origin_reviewed:
+    # Independence is a pair-level decision. An evidence item may legitimately
+    # be independent of one source and share an origin with another. Mark a
+    # conflict only when contradictory reviews address the same unordered pair.
+    conflicting_relationship_pairs = independent_relationship_pairs & shared_relationship_pairs
+    for evidence_id in selected:
+        participates_in_independent = any(evidence_id in pair for pair in independent_relationship_pairs)
+        participates_in_shared = any(evidence_id in pair for pair in shared_relationship_pairs)
+        participates_in_conflict = any(evidence_id in pair for pair in conflicting_relationship_pairs)
+        if participates_in_conflict:
             independence[evidence_id] = "independence_conflict"
-        elif evidence_id in shared_origin_reviewed:
+        elif participates_in_shared:
             independence[evidence_id] = "shared_origin"
-        else:
+        elif participates_in_independent:
             independence[evidence_id] = "independent"
+        else:
+            independence[evidence_id] = "independence_not_assessed"
 
     groups: dict[str, list[str]] = {}
     for evidence_id in selected:
