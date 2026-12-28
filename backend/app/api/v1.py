@@ -1154,7 +1154,7 @@ def _save_daily_capture_event(payload: dict, event_type: str, title: str, reques
                     person_id=person_id,
                     caregiver_id=caregiver_id,
                     event=existing_event,
-                    detail=existing_detail,
+                    detail=normalized_existing_detail,
                 )
                 if treatment_questions:
                     db.commit()
