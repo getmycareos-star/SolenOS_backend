@@ -95,6 +95,62 @@ def test_repeated_entries_by_one_caregiver_do_not_increase_corroboration():
     assert _independent_reporter_count(events) == 1
 
 
+def test_mixed_independent_and_conflicting_source_reviews_keep_conflict_visible():
+    from app.models.care_continuity import EvidenceSourceRelationship
+
+    event = _event(
+        "event-mixed-lineage", "caregiver-a",
+        ["source-a", "source-b", "source-c"],
+    )
+    relationships = [
+        SimpleNamespace(
+            id="review-a-b-independent",
+            source_evidence_id="source-a", related_evidence_id="source-b",
+            relationship_type="corroborates",
+            source_independence_status="independent", origin_group_key=None,
+        ),
+        SimpleNamespace(
+            id="review-a-b-shared",
+            source_evidence_id="source-b", related_evidence_id="source-a",
+            relationship_type="forwarded_from",
+            source_independence_status="shared_origin", origin_group_key="same-forwarded-source",
+        ),
+        SimpleNamespace(
+            id="review-b-c-independent",
+            source_evidence_id="source-b", related_evidence_id="source-c",
+            relationship_type="corroborates",
+            source_independence_status="independent", origin_group_key=None,
+        ),
+    ]
+    evidence = [
+        SimpleNamespace(id="source-a", reported_by_caregiver_id="caregiver-a"),
+        SimpleNamespace(id="source-b", reported_by_caregiver_id="caregiver-b"),
+        SimpleNamespace(id="source-c", reported_by_caregiver_id="caregiver-c"),
+    ]
+    relationship_query = Mock()
+    relationship_query.filter.return_value = relationship_query
+    relationship_query.all.return_value = relationships
+    evidence_query = Mock()
+    evidence_query.filter.return_value = evidence_query
+    evidence_query.all.return_value = evidence
+    db = Mock()
+    db.query.side_effect = [relationship_query, evidence_query]
+
+    result = _reviewed_independent_corroborated_events(
+        db, "person-a", [event], {"source-a", "source-b", "source-c"},
+    )
+
+    assert len(result) == 1
+    assert result[0]["status"] == "independence_conflict_requires_review"
+    assert result[0]["pairs"][0]["source_evidence_ids"] == ["source-b", "source-c"]
+    assert result[0]["conflicting_pairs"] == [{
+        "source_evidence_ids": ["source-a", "source-b"],
+        "status": "independence_conflict",
+    }]
+
+
+
+
 def test_functional_domain_requires_a_structured_event_type():
     structured = _event("event-1", "caregiver-a", event_type="mobility_assistance_required")
     narrative_only = _event("event-2", "caregiver-a", event_type="caregiver_worried_about_walking")
