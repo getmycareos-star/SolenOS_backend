@@ -309,7 +309,7 @@ def test_generation_rejects_provider_name_that_does_not_match_cited_record(monke
 
     def fake_execute(**kwargs):
         context_message = kwargs["messages"][1]["content"]
-        context = json.loads(context_message.split("JSON:\\n", 1)[1].split("\\nReturn exactly", 1)[0])
+        context = json.loads(context_message.split("JSON:\n", 1)[1].split("\nReturn exactly", 1)[0])
         request_ref = context["caregiver_request"]["source_id"]
         provider = context["known_provider_candidates"][0]
         return SimpleNamespace(content=json.dumps({
