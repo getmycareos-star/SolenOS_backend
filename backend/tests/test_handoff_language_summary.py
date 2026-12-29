@@ -46,6 +46,7 @@ def test_plain_language_summary_is_source_linked_and_requires_caregiver_review(m
 
     def fake_qwen(messages, **kwargs):
         captured.update(kwargs)
+        captured["messages"] = messages
         return json.dumps({
             "overview": "Recent notes mention poor sleep, and a call with the clinic still needs to be made.",
             "overview_source_refs": ["care_events:event-1", "actions:action-1"],
@@ -70,6 +71,7 @@ def test_plain_language_summary_is_source_linked_and_requires_caregiver_review(m
     assert captured["audit_context"]["person_id"] == "person-1"
     assert captured["audit_context"]["caregiver_id"] == "caregiver-1"
     assert captured["response_format"] == "json"
+    assert "For a family caregiver" in captured["messages"][0]["content"]
 
 
 def test_plain_language_summary_rejects_unknown_sources_and_technical_language(monkeypatch):
@@ -208,3 +210,26 @@ def test_plain_language_summary_rejects_a_statement_with_mixed_valid_and_unknown
         generation=_generation(), **_context()
     )
     assert result["status"] == "not_available"
+
+
+
+def test_professional_overview_uses_neutral_chronological_guidance(monkeypatch):
+    monkeypatch.setenv("SOLENOS_TEST_DISABLE_QWEN", "0")
+    captured = {}
+
+    def fake_qwen(messages, **kwargs):
+        captured["system"] = messages[0]["content"]
+        return json.dumps({
+            "overview": "The caregiver reported a change in sleep on Monday.",
+            "overview_source_refs": ["care_events:event-1"],
+            "key_points": [],
+        })
+
+    monkeypatch.setattr(summary_service, "qwen_chat", fake_qwen)
+    result = summary_service.build_plain_language_handoff_summary(
+        generation=_generation(),
+        **{**_context(), "audience": "professional"},
+    )
+    assert result["status"] == "ready_for_caregiver_review"
+    assert "neutral and chronological" in captured["system"]
+    assert "Never present a caregiver report as a clinician's finding" in captured["system"]
