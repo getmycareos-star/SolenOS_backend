@@ -63,6 +63,8 @@ def _known_provider_candidates(db: Session, person_id: str) -> list[dict]:
     appointments = (
         db.query(Appointment)
         .filter(Appointment.person_id == str(person_id))
+        .order_by(Appointment.created_at.desc())
+        .limit(25)
         .all()
     )
     for appointment in appointments:
@@ -86,6 +88,8 @@ def _known_provider_candidates(db: Session, person_id: str) -> list[dict]:
     locations = (
         db.query(Location)
         .filter(Location.person_id == str(person_id))
+        .order_by(Location.created_at.desc())
+        .limit(20)
         .all()
     )
     for location in locations:
