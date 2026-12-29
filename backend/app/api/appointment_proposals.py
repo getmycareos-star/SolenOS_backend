@@ -79,6 +79,7 @@ def _known_provider_candidates(db: Session, person_id: str) -> list[dict]:
             "provider_name": provider_name or None,
             "facility_name": facility_name or None,
             "location": getattr(appointment, "location", None),
+            "prior_appointment_title": getattr(appointment, "title", None),
             "source_kind": "previous_appointment",
         })
 
@@ -230,6 +231,22 @@ def generate_appointment_proposal(
     if target is not None and proposal["operation"] in {"update", "reschedule", "cancel"}:
         proposal["target_appointment_id"] = str(target.id)
 
+    provider_field_refs = set(proposal.get("field_source_refs", {}).get("provider_name", []))
+    selected_provider_candidate = next((
+        candidate for candidate in known_provider_candidates
+        if candidate["source_id"] in provider_field_refs
+        and proposal.get("provider_name")
+        and candidate.get("provider_name") == proposal.get("provider_name")
+    ), None)
+    if proposal.get("provider_name") and provider_field_refs.intersection(
+        candidate["source_id"] for candidate in known_provider_candidates
+    ) and selected_provider_candidate is None:
+        raise HTTPException(
+            status_code=502,
+            detail="The proposed provider does not match the care-record provider cited as its source.",
+        )
+    provider_named_in_request = request_source_id in provider_field_refs
+
     # No ORM object is created and no transaction is committed here. The
     # proposal remains untrusted until a separate, explicit review action.
     return {
@@ -248,7 +265,9 @@ def generate_appointment_proposal(
         "provider_resolution": {
             "mode": "existing_care_record_only",
             "candidates": known_provider_candidates,
-            "caregiver_selection_required": len(known_provider_candidates) == 0,
+            "selected_candidate_source_id": selected_provider_candidate["source_id"] if selected_provider_candidate else None,
+            "caregiver_selection_required": not bool(proposal.get("provider_name")) and not provider_named_in_request,
+            "provider_name_source": "existing_care_record" if selected_provider_candidate else ("caregiver_request" if provider_named_in_request else "not_resolved"),
             "booking_channel": "not_resolved",
             "availability": "not_checked",
         },
