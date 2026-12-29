@@ -252,7 +252,7 @@ def test_generation_uses_only_person_scoped_existing_provider_context(monkeypatc
 
     def fake_execute(**kwargs):
         context_message = kwargs["messages"][1]["content"]
-        context = json.loads(context_message.split("JSON:\\n", 1)[1].split("\\nReturn exactly", 1)[0])
+        context = json.loads(context_message.split("JSON:\n", 1)[1].split("\nReturn exactly", 1)[0])
         observed["context"] = context
         request_ref = context["caregiver_request"]["source_id"]
         provider = context["known_provider_candidates"][0]
