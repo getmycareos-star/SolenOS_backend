@@ -81,6 +81,7 @@ def _known_provider_candidates(db: Session, person_id: str) -> list[dict]:
             "provider_name": provider_name or None,
             "facility_name": facility_name or None,
             "location": getattr(appointment, "location", None),
+            "timezone": getattr(appointment, "scheduled_at_timezone", None),
             "prior_appointment_title": getattr(appointment, "title", None),
             "source_kind": "previous_appointment",
         })
@@ -116,6 +117,7 @@ def _known_provider_candidates(db: Session, person_id: str) -> list[dict]:
             "provider_name": provider_name or None,
             "facility_name": facility_name or None,
             "location": getattr(location, "address", None) or locality or None,
+            "timezone": getattr(location, "timezone", None),
             "specialties": getattr(location, "specialists", None) or [],
             "source_kind": "care_recipient_location",
         })
