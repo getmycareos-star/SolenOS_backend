@@ -1,0 +1,186 @@
+"""Plain-language presentation summary for an already-selected care handoff.
+
+The deterministic handoff engine remains the authority for source selection and
+the persisted source snapshot. Qwen may only write a short, source-linked
+explanation for caregiver review; it cannot add, remove, or change care facts.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from typing import Any
+
+from app.services.qwen_gateway import qwen_chat
+
+logger = logging.getLogger(__name__)
+
+MAX_SUMMARY_SOURCES = 24
+MAX_SUMMARY_SOURCE_CHARS = 9_000
+MAX_OVERVIEW_CHARS = 700
+MAX_POINT_CHARS = 280
+TECHNICAL_LANGUAGE = re.compile(
+    r"\\b(?:epistemic|provenance|retrieval|longitudinal|vector database|"
+    r"confidence score|semantic entailment|source_ref|person_id|caregiver_id|"
+    r"diagnos(?:e|is|tic)|causality|inference pipeline|LCR)\\b",
+    re.IGNORECASE,
+)
+
+
+def _clean_text(value: Any, limit: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split())[:limit].strip()
+
+
+def _valid_references(value: Any, allowed: set[str]) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    refs = list(dict.fromkeys(
+        item.strip() for item in value
+        if isinstance(item, str) and item.strip() in allowed
+    ))
+    return refs
+
+
+def _plain_language(value: str) -> bool:
+    return bool(value) and not TECHNICAL_LANGUAGE.search(value)
+
+
+def build_plain_language_handoff_summary(
+    *,
+    generation: dict[str, Any],
+    audience: str,
+    purpose: str,
+    person_id: str,
+    caregiver_id: str,
+    request_id: str,
+) -> dict[str, Any]:
+    """Create a short, review-required overview without changing source content."""
+    sections = generation.get("sections") if isinstance(generation, dict) else None
+    sections = sections if isinstance(sections, list) else []
+    source_items = []
+    total_chars = 0
+    for item in sections:
+        if not isinstance(item, dict):
+            continue
+        source_ref = item.get("source_ref")
+        source_text = _clean_text(item.get("supporting_quote") or item.get("text") or item.get("summary"), 1_200)
+        if not isinstance(source_ref, str) or not source_ref.strip() or not source_text:
+            continue
+        source_items.append({
+            "source_ref": source_ref,
+            "section": _clean_text(item.get("section"), 100),
+            "text": source_text,
+            "reported_status": _clean_text(item.get("epistemic_status"), 50),
+            "record_status": _clean_text(item.get("record_status"), 50),
+            "event_date": _clean_text(item.get("event_at"), 40),
+            "saved_date": _clean_text(item.get("recorded_at"), 40),
+            "older_information": bool(item.get("stale_warning")),
+            "source_label": _clean_text(
+                (item.get("source_attribution") or {}).get("source_label")
+                if isinstance(item.get("source_attribution"), dict) else "",
+                100,
+            ),
+        })
+        total_chars += len(source_text)
+    if not source_items:
+        return {"status": "not_available", "reason": "no_source_entries"}
+    if len(source_items) > MAX_SUMMARY_SOURCES or total_chars > MAX_SUMMARY_SOURCE_CHARS:
+        return {
+            "status": "not_generated_for_large_record_set",
+            "reason": "The full set of care details is shown below; a short overview was not generated because it could not safely include all of them.",
+            "source_count": len(source_items),
+        }
+
+    allowed_refs = {item["source_ref"] for item in source_items}
+    workflow_prompt = (
+        "SOLENOS_WORKFLOW_ID: handoff\n"
+        "You are writing a short plain-English overview for a care handoff. "
+        "The system has already selected every source entry you are allowed to use. "
+        "Do not select, omit, invent, correct, or change source facts. Do not make a diagnosis, "
+        "suggest treatment, infer a cause, decide which conflicting report is true, or turn a "
+        "family report into a healthcare professional's finding. Keep reports attributed. "
+        "If accounts differ, say that the accounts differ and cite both. If a date is missing, "
+        "do not invent one. Missing information is not proof that nothing happened. "
+        "Use everyday English. Do not use technical terms, medical jargon, internal system words, "
+        "or generic filler. Do not write a care plan or tell anyone what medicine to change. "
+        "Write only a concise overview and up to five useful points. Every overview and point "
+        "must cite one or more exact source_ref values from the supplied entries. "
+        "Return JSON only with this exact shape: "
+        "{\"overview\": string, \"overview_source_refs\": string[], "
+        "\"key_points\": [{\"text\": string, \"source_refs\": string[]}]}. "
+        "The overview must be no more than four short sentences. Each point must be one or two "
+        "short sentences. The result is a draft for caregiver review, not a verified finding."
+    )
+    user_payload = {
+        "recipient": "family caregiver" if audience == "family" else "healthcare professional",
+        "purpose": purpose,
+        "source_entries": source_items,
+    }
+    try:
+        raw = qwen_chat(
+            [
+                {"role": "system", "content": workflow_prompt},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False, separators=(",", ":"))},
+            ],
+            timeout=22,
+            queue_timeout=2,
+            response_format="json",
+            options={"temperature": 0.1, "num_predict": 512},
+            audit_context={
+                "workflow_id": "handoff",
+                "person_id": str(person_id),
+                "caregiver_id": str(caregiver_id),
+                "request_id": str(request_id),
+                "source_refs": sorted(allowed_refs),
+                "audience": audience,
+                "purpose": purpose,
+            },
+        )
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            raise ValueError("summary_output_not_object")
+        overview = _clean_text(parsed.get("overview"), MAX_OVERVIEW_CHARS)
+        overview_refs = _valid_references(parsed.get("overview_source_refs"), allowed_refs)
+        if not overview or not overview_refs or not _plain_language(overview):
+            raise ValueError("summary_overview_invalid")
+        points = []
+        raw_points = parsed.get("key_points")
+        if not isinstance(raw_points, list):
+            raise ValueError("summary_points_invalid")
+        for point in raw_points[:5]:
+            if not isinstance(point, dict):
+                continue
+            text = _clean_text(point.get("text"), MAX_POINT_CHARS)
+            refs = _valid_references(point.get("source_refs"), allowed_refs)
+            if text and refs and _plain_language(text):
+                points.append({"text": text, "source_refs": refs})
+        return {
+            "status": "ready_for_caregiver_review",
+            "overview": overview,
+            "overview_source_refs": overview_refs,
+            "key_points": points,
+            "source_count": len(source_items),
+            "review_required": True,
+            "language": "plain_english",
+            "authority": "source_linked_language_only",
+        }
+    except Exception as exc:
+        # The exact source-backed handoff remains usable. Never fail draft
+        # preparation or substitute an ungrounded summary when Qwen is offline.
+        logger.info(
+            "Handoff plain-language overview unavailable; retaining source entries",
+            extra={
+                "reason": type(exc).__name__,
+                "person_scope_present": bool(person_id),
+                "caregiver_scope_present": bool(caregiver_id),
+                "request_id_present": bool(request_id),
+                "source_count": len(source_items),
+            },
+        )
+        return {
+            "status": "not_available",
+            "reason": "A plain-language overview could not be prepared. The original care entries are still available below.",
+            "source_count": len(source_items),
+        }
