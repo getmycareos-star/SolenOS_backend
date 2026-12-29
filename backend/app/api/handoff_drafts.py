@@ -28,7 +28,7 @@ from app.core.database import get_db
 from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.document_binary_storage import read_document_binary
 from app.models.privacy_delivery import AuditLogEvent, HandoffDraft, HandoffDraftRevision
-from app.models.care import Evidence, CareEvent, Caregiver, Correction
+from app.models.care import Evidence, CareEvent, Caregiver, Correction, Person
 from app.models.cuaf import CuafAuditEvent
 from app.models.time_location import Appointment
 from app.models.capture_analysis import CaptureAnalysis
@@ -855,6 +855,10 @@ DAILY_CARE_EVENT_TYPES = {
 
 
 def _draft_response(draft: HandoffDraft, db: Session | None = None) -> dict:
+    person_name = None
+    if db is not None:
+        person = db.query(Person).filter(Person.id == draft.person_id).first()
+        person_name = person.name if person is not None else None
     content = draft.structured_content if isinstance(draft.structured_content, dict) else {}
     snapshot = draft.source_snapshot if isinstance(draft.source_snapshot, dict) else {}
     records = snapshot.get("source_records", [])
@@ -869,6 +873,7 @@ def _draft_response(draft: HandoffDraft, db: Session | None = None) -> dict:
     )
     return {
         "draft_id": draft.id,
+        "person_name": person_name,
         "purpose": draft.purpose,
         "audience": draft.audience,
         "appointment_id": snapshot.get("appointment_id"),
