@@ -32,6 +32,7 @@ class AppointmentBase(BaseModel):
     person_id: str
     title: str
     scheduled_at: Optional[datetime] = None
+    scheduled_at_local: Optional[datetime] = None
     scheduled_date: Optional[date] = None
     time_precision: Literal["exact", "date_only", "unknown"] = "unknown"
     scheduled_at_timezone: Optional[str] = None
@@ -55,9 +56,26 @@ class AppointmentCreate(AppointmentBase):
     def validate_appointment_time_contract(self):
         # An exact appointment instant must carry an explicit UTC offset.
         # A missing date remains valid and is represented by the API as date_unknown.
+        if self.scheduled_at_local is not None and (
+            self.scheduled_at_local.tzinfo is not None
+            and self.scheduled_at_local.utcoffset() is not None
+        ):
+            raise ValueError("scheduled_at_local must be a local wall time without a UTC offset")
+        if self.scheduled_at_local is not None and (
+            self.scheduled_at is not None or self.scheduled_date is not None
+        ):
+            raise ValueError("provide either scheduled_at_local, scheduled_at, or scheduled_date")
         if self.scheduled_at is not None and self.scheduled_date is not None:
             raise ValueError("an appointment cannot carry both an exact instant and a date-only value")
-        if self.scheduled_at is not None:
+        if self.scheduled_at_local is not None:
+            if not self.scheduled_at_timezone:
+                raise ValueError("scheduled_at_timezone is required with scheduled_at_local")
+            if self.status == "date_unknown":
+                raise ValueError("date_unknown appointments cannot carry scheduled_at_local")
+            if self.time_precision not in {"unknown", "exact"}:
+                raise ValueError("a local appointment wall time requires time_precision=exact")
+            self.time_precision = "exact"
+        elif self.scheduled_at is not None:
             if self.scheduled_at.tzinfo is None or self.scheduled_at.utcoffset() is None:
                 raise ValueError("scheduled_at must include an explicit timezone offset")
             if not self.scheduled_at_timezone:
