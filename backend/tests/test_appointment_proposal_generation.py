@@ -98,6 +98,20 @@ def proposal_response(messages, operation="suggest", target_id=None):
 
 def test_generation_returns_reviewable_proposal_without_persisting(monkeypatch):
     install_request_auth(monkeypatch)
+    home_location = SimpleNamespace(
+        id="home-location",
+        person_id="person-1",
+        provider=None,
+        healthcare_org=None,
+        name="Home",
+        location_type="home",
+        address="99 Private Road",
+        city="Austin",
+        state="TX",
+        country="US",
+        specialists=[],
+        timezone="America/Chicago",
+    )
     observed = {}
 
     def fake_execute(**kwargs):
@@ -284,9 +298,10 @@ def test_generation_uses_only_person_scoped_existing_provider_context(monkeypatc
             request_text="Please arrange a neurology appointment."
         ),
         request=SimpleNamespace(),
-        db=FakeDB(locations=[location]),
+        db=FakeDB(locations=[home_location, location]),
     )
 
+    assert len(observed["context"]["known_provider_candidates"]) == 1
     assert observed["context"]["known_provider_candidates"][0]["provider_name"] == "Dr. Rivera"
     assert result["proposal"]["provider_name"] == "Dr. Rivera"
     assert result["provider_resolution"]["caregiver_selection_required"] is False
