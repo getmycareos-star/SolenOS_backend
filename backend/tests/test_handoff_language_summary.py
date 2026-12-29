@@ -42,6 +42,7 @@ def _context():
 
 def test_plain_language_summary_is_source_linked_and_requires_caregiver_review(monkeypatch):
     monkeypatch.setenv("SOLENOS_TEST_DISABLE_QWEN", "0")
+    monkeypatch.setenv("SOLENOS_TEST_ALLOW_QWEN_SUMMARY", "1")
     captured = {}
 
     def fake_qwen(messages, **kwargs):
