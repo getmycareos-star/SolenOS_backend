@@ -597,11 +597,6 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
                     source_key = source_table
             if source_key:
                 shared_source_keys.add(str(source_key))
-            epistemic_status = str(item.get("epistemic_status") or source.get("epistemic_status") or "not_recorded")
-            record_status = str(item.get("record_status") or source.get("record_status") or "not_recorded")
-            event_at = item.get("event_at") or source.get("event_at") or "not_recorded"
-            recorded_at = item.get("recorded_at") or source.get("recorded_at") or "not_recorded"
-            historical_status = "historical_or_stale" if item.get("stale_warning") or source.get("stale_warning") else "not_flagged_stale"
             # The recipient-facing document stays in ordinary language.
             # Detailed dates, source links and review states remain in the
             # separate source_references list below, not inside the prose.
