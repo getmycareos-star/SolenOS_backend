@@ -97,8 +97,6 @@ def build_plain_language_handoff_summary(
             "source_ref": source_ref,
             "section": _clean_text(item.get("section"), 100),
             "text": source_text,
-            "reported_status": _clean_text(item.get("epistemic_status"), 50),
-            "record_status": _clean_text(item.get("record_status"), 50),
             "event_date": _clean_text(item.get("event_at"), 40),
             "saved_date": _clean_text(item.get("recorded_at"), 40),
             "older_information": bool(item.get("stale_warning")),
@@ -138,7 +136,7 @@ def build_plain_language_handoff_summary(
         "Use everyday English. Do not use technical terms, medical jargon, internal system words, "
         "or generic filler. Do not write a care plan or tell anyone what medicine to change. "
         "Write only a concise overview and up to five useful points. Every overview and point "
-        "must cite one or more exact source_ref values from the supplied entries. "
+        "must cite one or more exact source_ref values from the supplied entries. Never put a source_ref or internal identifier in the prose; use those values only in the JSON reference arrays. "
         "Return JSON only with this exact shape: "
         "{\"overview\": string, \"overview_source_refs\": string[], "
         "\"key_points\": [{\"text\": string, \"source_refs\": string[]}]}. "
