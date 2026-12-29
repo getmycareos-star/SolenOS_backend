@@ -199,3 +199,51 @@ Not yet implemented or verified:
 - external calendar/provider availability or booking integration.
 
 Do not describe UAGLP as production-complete until these gaps are closed and the required PostgreSQL and adversarial acceptance gates pass.
+
+
+## Provider-neutral proposal generation API
+
+The backend exposes `POST /api/v1/appointment-proposals/generate` as a
+provider-neutral proposal-generation boundary.
+
+### Request
+
+- `request_text`: the caregiver's explicit scheduling request (2–4,000 characters).
+- `target_appointment_id`: optional. If supplied, the server resolves it inside
+  the authenticated care-recipient scope before it is shown to the model.
+
+The endpoint resolves the bearer session, rejects document-only access, and
+requires the same `correct_records` permission used by the canonical appointment
+mutation path. Person, caregiver, and session identity are never accepted from
+the request body.
+
+### Generation and validation
+
+- SolenOS selects the configured provider through the existing provider registry.
+- Providers advertising structured JSON output receive JSON mode; providers
+  without that capability receive the same strict JSON contract in the system
+  instructions without a false capability claim.
+- The model receives one server-created source identifier for the current
+  caregiver request and, when applicable, one source identifier for the
+  server-verified existing appointment.
+- The proposal is parsed through `AppointmentModelProposal` and validated
+  against the exact source identifiers supplied for this request.
+- An update, reschedule, or cancellation cannot proceed without a server-verified
+  target appointment. A model-supplied target must match that exact target.
+- Provider availability, professional acceptance, family consent, and booking
+  confirmation remain outside model authority.
+
+### Non-authoritative result
+
+This endpoint is deliberately generation-only. It does not insert or update an
+appointment, create a revision, write an LCR assertion, create a handoff, or
+commit a database transaction. The response explicitly reports
+`review_required=true`, `persisted=false`, `appointment_changed=false`, and
+`lcr_written=false`.
+
+This is an integration boundary, not completion of the entire lifecycle. A
+durable proposal/review record, caregiver review UI, atomic acceptance path,
+professional identity/authorization, availability lookup, and provider-confirmed
+booking protocol remain separate implementation requirements. Until those paths
+exist, generated proposals must not be represented as bookings or confirmed
+appointments.
