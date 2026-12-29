@@ -21,6 +21,12 @@ class FakeQuery:
     def first(self):
         return self.value
 
+    def order_by(self, *columns):
+        return self
+
+    def limit(self, count):
+        return self
+
     def all(self):
         if self.value is None:
             return []
