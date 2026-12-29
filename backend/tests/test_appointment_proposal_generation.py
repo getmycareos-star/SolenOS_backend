@@ -46,6 +46,7 @@ def install_request_auth(monkeypatch):
     )
     monkeypatch.setattr(appointment_proposals, "_require_session_scope", lambda *args: session)
     monkeypatch.setattr(appointment_proposals, "_require_full_record_access", lambda request: None)
+    monkeypatch.setattr(appointment_proposals, "get_conversation_provider", lambda: SimpleNamespace(capabilities=SimpleNamespace(structured_output=True)))
     monkeypatch.setattr(
         appointment_proposals,
         "require_request_caregiver_permission",
@@ -103,7 +104,7 @@ def test_generation_returns_reviewable_proposal_without_persisting(monkeypatch):
     assert result["proposal"]["operation"] == "suggest"
     assert result["proposal"]["time_precision"] == "unknown"
     assert observed["requested_model"] is None
-    assert "response_format" not in observed
+    assert observed["response_format"] == "json"
     assert db.add_calls == 0
     assert db.commit_calls == 0
 
