@@ -233,3 +233,25 @@ def test_professional_overview_uses_neutral_chronological_guidance(monkeypatch):
     assert result["status"] == "ready_for_caregiver_review"
     assert "neutral and chronological" in captured["system"]
     assert "Never present a caregiver report as a clinician's finding" in captured["system"]
+
+
+
+def test_long_source_entry_is_not_silently_truncated_for_summary(monkeypatch):
+    generation = {
+        "sections": [{
+            "section": "Recent observations",
+            "source_ref": "care_events:long-1",
+            "summary": "A" * 1_201,
+            "supporting_quote": "A" * 1_201,
+        }]
+    }
+    monkeypatch.setattr(
+        summary_service,
+        "qwen_chat",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not summarize truncated text")),
+    )
+    result = summary_service.build_plain_language_handoff_summary(
+        generation=generation, **_context()
+    )
+    assert result["status"] == "not_generated_for_large_record_set"
+    assert "too long" in result["reason"]
