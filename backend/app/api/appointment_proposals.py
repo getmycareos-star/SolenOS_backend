@@ -95,12 +95,20 @@ def _known_provider_candidates(db: Session, person_id: str) -> list[dict]:
     )
     for location in locations:
         provider_name = (getattr(location, "provider", None) or "").strip()
-        facility_name = (
-            (getattr(location, "healthcare_org", None) or "").strip()
-            or (getattr(location, "name", None) or "").strip()
+        healthcare_org = (getattr(location, "healthcare_org", None) or "").strip()
+        specialties = getattr(location, "specialists", None) or []
+        location_type = (getattr(location, "location_type", None) or "").casefold()
+        is_healthcare_location = any(
+            marker in location_type
+            for marker in ("health", "clinic", "hospital", "medical", "provider", "specialist", "pharmacy", "laboratory")
         )
-        if not provider_name and not facility_name:
+        if not provider_name and not healthcare_org and not specialties and not is_healthcare_location:
+            # A generic home or personal location is not a provider destination.
             continue
+        facility_name = healthcare_org or (
+            (getattr(location, "name", None) or "").strip()
+            if specialties or is_healthcare_location else ""
+        )
         key = (provider_name.casefold(), facility_name.casefold())
         if key in seen:
             continue
@@ -112,13 +120,16 @@ def _known_provider_candidates(db: Session, person_id: str) -> list[dict]:
                 getattr(location, "country", None),
             ) if part
         )
+        location_value = (
+            getattr(location, "address", None) or locality or None
+        ) if healthcare_org or specialties or is_healthcare_location else None
         candidates.append({
             "source_id": "care_location_provider:" + str(location.id),
             "provider_name": provider_name or None,
             "facility_name": facility_name or None,
-            "location": getattr(location, "address", None) or locality or None,
+            "location": location_value,
             "timezone": getattr(location, "timezone", None),
-            "specialties": getattr(location, "specialists", None) or [],
+            "specialties": specialties,
             "source_kind": "care_recipient_location",
         })
     return candidates
