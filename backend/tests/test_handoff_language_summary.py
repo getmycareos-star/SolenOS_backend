@@ -78,7 +78,7 @@ def test_plain_language_summary_rejects_unknown_sources_and_technical_language(m
         summary_service,
         "qwen_chat",
         lambda *args, **kwargs: json.dumps({
-            "overview": "The epistemic status is uncertain.",
+            "overview": "The clinical baseline is uncertain.",
             "overview_source_refs": ["care_events:invented"],
             "key_points": [],
         }),
