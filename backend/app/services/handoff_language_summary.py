@@ -21,9 +21,9 @@ MAX_SUMMARY_SOURCE_CHARS = 9_000
 MAX_OVERVIEW_CHARS = 700
 MAX_POINT_CHARS = 280
 TECHNICAL_LANGUAGE = re.compile(
-    r"\\b(?:epistemic|provenance|retrieval|longitudinal|vector database|"
+    r"\b(?:epistemic|provenance|retrieval|longitudinal|vector database|"
     r"confidence score|semantic entailment|source_ref|person_id|caregiver_id|"
-    r"diagnos(?:e|is|tic)|causality|inference pipeline|LCR)\\b",
+    r"diagnos(?:e|is|tic)|causality|inference pipeline|LCR)\b",
     re.IGNORECASE,
 )
 
