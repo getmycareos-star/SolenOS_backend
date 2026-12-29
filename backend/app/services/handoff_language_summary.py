@@ -95,7 +95,7 @@ def build_plain_language_handoff_summary(
         }
 
     allowed_refs = {item["source_ref"] for item in source_items}
-    if os.getenv("APP_ENV", "").casefold() == "test" or os.getenv("SOLENOS_TEST_DISABLE_QWEN", "").casefold() == "1":
+    if os.getenv("SOLENOS_TEST_DISABLE_QWEN", "").casefold() == "1":
         return {
             "status": "not_available",
             "reason": "A short plain-language overview could not be prepared here. The original care entries are still available below.",
