@@ -98,6 +98,7 @@ def test_draft_returns_audience_specific_template_and_explicit_unassessed_sectio
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["audience"] == audience
+    assert body["person_name"] == session["person"]["name"]
     sections = {section["key"]: section for section in body["template_sections"]}
     assert expected_sections.issubset(sections)
     assert all(section["required_fields"] for section in body["template_sections"])
