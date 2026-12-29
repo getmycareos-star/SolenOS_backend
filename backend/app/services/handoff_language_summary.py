@@ -65,11 +65,19 @@ def build_plain_language_handoff_summary(
     total_chars = 0
     for item in sections:
         if not isinstance(item, dict):
-            continue
+            return {
+                "status": "not_generated_for_large_record_set",
+                "reason": "A care entry could not be read clearly enough for a safe overview. The original entries are still shown below.",
+                "source_count": len(sections),
+            }
         source_ref = item.get("source_ref")
         raw_source_text = item.get("supporting_quote") or item.get("text") or item.get("summary")
         if not isinstance(raw_source_text, str) or not raw_source_text.strip():
-            continue
+            return {
+                "status": "not_generated_for_large_record_set",
+                "reason": "A care entry has no readable wording for a safe overview. The original entries are still shown below.",
+                "source_count": len(sections),
+            }
         if not isinstance(source_ref, str) or not source_ref.strip():
             return {
                 "status": "not_generated_for_large_record_set",
