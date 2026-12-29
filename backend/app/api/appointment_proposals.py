@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -17,7 +16,6 @@ from sqlalchemy.orm import Session
 from app.api.v1 import _require_full_record_access, _require_session_scope
 from app.core.database import get_db
 from app.models.time_location import Appointment
-from app.schemas.appointment_protocol import AppointmentModelProposal
 from app.services.appointment_protocol import (
     APPOINTMENT_MODEL_INSTRUCTIONS,
     validate_appointment_model_proposal,
