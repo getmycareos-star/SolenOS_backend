@@ -1,0 +1,126 @@
+import json
+
+from app.services import handoff_language_summary as summary_service
+
+
+def _generation():
+    return {
+        "sections": [
+            {
+                "section": "Recent observations",
+                "source_ref": "care_events:event-1",
+                "summary": "The caregiver reported that Maya slept poorly on Monday.",
+                "supporting_quote": "The caregiver reported that Maya slept poorly on Monday.",
+                "epistemic_status": "caregiver_reported",
+                "record_status": "recorded",
+                "event_at": "2026-12-28T08:00:00Z",
+                "recorded_at": "2026-12-28T08:30:00Z",
+            },
+            {
+                "section": "What needs to happen next",
+                "source_ref": "actions:action-1",
+                "summary": "A call with the clinic is still waiting to be made.",
+                "supporting_quote": "A call with the clinic is still waiting to be made.",
+                "epistemic_status": "reported",
+                "record_status": "open",
+                "event_at": None,
+                "recorded_at": "2026-12-28T09:00:00Z",
+            },
+        ]
+    }
+
+
+def _context():
+    return {
+        "audience": "family",
+        "purpose": "family_transition",
+        "person_id": "person-1",
+        "caregiver_id": "caregiver-1",
+        "request_id": "request-1",
+    }
+
+
+def test_plain_language_summary_is_source_linked_and_requires_caregiver_review(monkeypatch):
+    captured = {}
+
+    def fake_qwen(messages, **kwargs):
+        captured.update(kwargs)
+        return json.dumps({
+            "overview": "Recent notes mention poor sleep, and a call with the clinic still needs to be made.",
+            "overview_source_refs": ["care_events:event-1", "actions:action-1"],
+            "key_points": [
+                {
+                    "text": "The caregiver reported poor sleep on Monday.",
+                    "source_refs": ["care_events:event-1"],
+                }
+            ],
+        })
+
+    monkeypatch.setattr(summary_service, "qwen_chat", fake_qwen)
+    result = summary_service.build_plain_language_handoff_summary(
+        generation=_generation(), **_context()
+    )
+
+    assert result["status"] == "ready_for_caregiver_review"
+    assert result["review_required"] is True
+    assert result["authority"] == "source_linked_language_only"
+    assert result["overview_source_refs"] == ["care_events:event-1", "actions:action-1"]
+    assert result["key_points"][0]["source_refs"] == ["care_events:event-1"]
+    assert captured["audit_context"]["person_id"] == "person-1"
+    assert captured["audit_context"]["caregiver_id"] == "caregiver-1"
+    assert captured["response_format"] == "json"
+
+
+def test_plain_language_summary_rejects_unknown_sources_and_technical_language(monkeypatch):
+    monkeypatch.setattr(
+        summary_service,
+        "qwen_chat",
+        lambda *args, **kwargs: json.dumps({
+            "overview": "The epistemic status is uncertain.",
+            "overview_source_refs": ["care_events:invented"],
+            "key_points": [],
+        }),
+    )
+    result = summary_service.build_plain_language_handoff_summary(
+        generation=_generation(), **_context()
+    )
+    assert result["status"] == "not_available"
+    assert "original care entries" in result["reason"]
+
+
+def test_large_handoff_keeps_all_sources_without_requesting_a_partial_summary(monkeypatch):
+    generation = {
+        "sections": [
+            {
+                "section": "Recent observations",
+                "source_ref": f"care_events:event-{index}",
+                "summary": "A saved care detail.",
+                "supporting_quote": "A saved care detail.",
+            }
+            for index in range(summary_service.MAX_SUMMARY_SOURCES + 1)
+        ]
+    }
+    monkeypatch.setattr(
+        summary_service,
+        "qwen_chat",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not summarize a partial source set")),
+    )
+    result = summary_service.build_plain_language_handoff_summary(
+        generation=generation, **_context()
+    )
+    assert result["status"] == "not_generated_for_large_record_set"
+    assert result["source_count"] == summary_service.MAX_SUMMARY_SOURCES + 1
+
+
+def test_summary_falls_back_when_private_qwen_is_disabled(monkeypatch):
+    monkeypatch.setenv("SOLENOS_TEST_DISABLE_QWEN", "1")
+    monkeypatch.setattr(
+        summary_service,
+        "qwen_chat",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("Qwen must not run in test mode")),
+    )
+    result = summary_service.build_plain_language_handoff_summary(
+        generation=_generation(), **_context()
+    )
+    assert result["status"] == "not_available"
+    assert result["source_count"] == 2
