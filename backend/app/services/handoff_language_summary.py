@@ -121,6 +121,17 @@ def build_plain_language_handoff_summary(
         "The overview must be no more than four short sentences. Each point must be one or two "
         "short sentences. The result is a draft for caregiver review, not a verified finding."
     )
+    recipient_guidance = (
+        "For a family caregiver: explain what has changed, what helps with day-to-day care, "
+        "and what still needs follow-up. Use familiar everyday words and short sentences. "
+        "Do not sound like a medical report."
+        if audience == "family" else
+        "For a healthcare professional: keep the overview neutral and chronological. Make clear "
+        "who reported each change, what was recorded, what remains uncertain, and which questions "
+        "need clarification. Use clear professional English without unnecessary medical jargon. "
+        "Never present a caregiver report as a clinician's finding."
+    )
+    workflow_prompt += "\\n\\n" + recipient_guidance
     user_payload = {
         "recipient": "family caregiver" if audience == "family" else "healthcare professional",
         "purpose": purpose,
