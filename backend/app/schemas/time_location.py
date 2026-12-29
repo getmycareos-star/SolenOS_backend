@@ -32,7 +32,6 @@ class AppointmentBase(BaseModel):
     person_id: str
     title: str
     scheduled_at: Optional[datetime] = None
-    scheduled_at_local: Optional[datetime] = None
     scheduled_date: Optional[date] = None
     time_precision: Literal["exact", "date_only", "unknown"] = "unknown"
     scheduled_at_timezone: Optional[str] = None
@@ -52,6 +51,8 @@ class AppointmentBase(BaseModel):
 
 
 class AppointmentCreate(AppointmentBase):
+    scheduled_at_local: Optional[datetime] = None
+
     @model_validator(mode="after")
     def validate_appointment_time_contract(self):
         # An exact appointment instant must carry an explicit UTC offset.
