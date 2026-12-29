@@ -284,6 +284,55 @@ def test_generation_uses_only_person_scoped_existing_provider_context(monkeypatc
     assert observed["context"]["known_provider_candidates"][0]["provider_name"] == "Dr. Rivera"
     assert result["proposal"]["provider_name"] == "Dr. Rivera"
     assert result["provider_resolution"]["caregiver_selection_required"] is False
+    assert result["provider_resolution"]["selected_candidate_source_id"] == "care_location_provider:location-1"
+    assert result["provider_resolution"]["provider_name_source"] == "existing_care_record"
     assert result["provider_resolution"]["candidates"][0]["facility_name"] == "Northside Neurology"
     assert result["provider_resolution"]["booking_channel"] == "not_resolved"
     assert result["persisted"] is False
+
+
+
+def test_generation_rejects_provider_name_that_does_not_match_cited_record(monkeypatch):
+    install_request_auth(monkeypatch)
+    location = SimpleNamespace(
+        id="location-2",
+        person_id="person-1",
+        provider="Dr. Rivera",
+        healthcare_org="Northside Neurology",
+        name="Northside Clinic",
+        address="12 Main Street",
+        city="Austin",
+        state="TX",
+        country="US",
+        specialists=["neurology"],
+    )
+
+    def fake_execute(**kwargs):
+        context_message = kwargs["messages"][1]["content"]
+        context = json.loads(context_message.split("JSON:\\n", 1)[1].split("\\nReturn exactly", 1)[0])
+        request_ref = context["caregiver_request"]["source_id"]
+        provider = context["known_provider_candidates"][0]
+        return SimpleNamespace(content=json.dumps({
+            "contract_version": "solenos.appointment.v1",
+            "operation": "suggest",
+            "category": "medical",
+            "title": "Neurology consultation",
+            "provider_name": "Dr. Invented",
+            "time_precision": "unknown",
+            "source_refs": [request_ref, provider["source_id"]],
+            "field_source_refs": {
+                "title": [request_ref],
+                "provider_name": [provider["source_id"]],
+            },
+        }))
+
+    monkeypatch.setattr(appointment_proposals, "execute_conversation_turn", fake_execute)
+    with pytest.raises(HTTPException) as error:
+        appointment_proposals.generate_appointment_proposal(
+            appointment_proposals.AppointmentProposalGenerationRequest(
+                request_text="Please arrange a neurology appointment."
+            ),
+            request=SimpleNamespace(),
+            db=FakeDB(locations=[location]),
+        )
+    assert error.value.status_code == 502
