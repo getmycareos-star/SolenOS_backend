@@ -32,6 +32,54 @@ ALLOWED_SCOPE = {"lcr_summary", "open_loops", "appointments", "documents"}
 POLICY_VERSION = "handoff-v1"
 
 
+def _plain_language_summary_for_shared_scope(
+    summary: dict | None,
+    included_source_refs: set[str],
+) -> tuple[dict | None, str | None]:
+    """Keep a generated overview only when every statement source is shared."""
+    if not isinstance(summary, dict):
+        return None, None
+    if summary.get("status") != "ready_for_caregiver_review":
+        return None, str(
+            summary.get("reason")
+            or "A short overview was not prepared. The saved care entries are included below."
+        )[:400]
+    overview_refs = summary.get("overview_source_refs")
+    overview_refs = overview_refs if isinstance(overview_refs, list) else []
+    if (
+        not overview_refs
+        or any(not isinstance(ref, str) or ref not in included_source_refs for ref in overview_refs)
+    ):
+        return None, (
+            "The short overview was not included because it refers to care details "
+            "that were not selected for sharing."
+        )
+    shared_points = []
+    for point in summary.get("key_points", []):
+        if not isinstance(point, dict):
+            continue
+        point_refs = point.get("source_refs")
+        if (
+            isinstance(point_refs, list) and point_refs
+            and all(isinstance(ref, str) and ref in included_source_refs for ref in point_refs)
+            and isinstance(point.get("text"), str) and point["text"].strip()
+        ):
+            shared_points.append({
+                "text": point["text"].strip()[:280],
+                "source_refs": list(dict.fromkeys(point_refs)),
+            })
+    overview = str(summary.get("overview") or "").strip()[:700]
+    if not overview:
+        return None, "The short overview was not available. The saved care entries are included below."
+    return {
+        "overview": overview,
+        "overview_source_refs": list(dict.fromkeys(overview_refs)),
+        "key_points": shared_points[:5],
+        "review_required": True,
+        "language": "plain_english",
+    }, None
+
+
 def _scope(request: Request, db: Session) -> tuple[str, str]:
     person_id = getattr(request.state, "scoped_person_id", None)
     caregiver_id = getattr(request.state, "scoped_caregiver_id", None)
@@ -608,52 +656,12 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
             for evidence_id in source.get("evidence_ids", []):
                 if evidence_id:
                     source_ids.add(str(evidence_id))
-        plain_language_summary = generation.get("plain_language_summary") if isinstance(generation, dict) else None
-        shared_plain_language_summary = None
-        plain_language_summary_note = None
-        if isinstance(plain_language_summary, dict) and plain_language_summary.get("status") == "ready_for_caregiver_review":
-            overview_refs = plain_language_summary.get("overview_source_refs")
-            overview_refs = overview_refs if isinstance(overview_refs, list) else []
-            if (
-                not overview_refs
-                or any(not isinstance(ref, str) or ref not in included_source_refs for ref in overview_refs)
-            ):
-                # Never send an overview that refers to information excluded by
-                # the caregiver's selected sharing scope.
-                plain_language_summary_note = (
-                    "The short overview was not included because it refers to care details "
-                    "that were not selected for sharing."
-                )
-            else:
-                shared_points = []
-                for point in plain_language_summary.get("key_points", []):
-                    if not isinstance(point, dict):
-                        continue
-                    point_refs = point.get("source_refs")
-                    if (
-                        isinstance(point_refs, list) and point_refs
-                        and all(isinstance(ref, str) and ref in included_source_refs for ref in point_refs)
-                        and isinstance(point.get("text"), str) and point["text"].strip()
-                    ):
-                        shared_points.append({
-                            "text": point["text"].strip()[:280],
-                            "source_refs": list(dict.fromkeys(point_refs)),
-                        })
-                shared_plain_language_summary = {
-                    "overview": str(plain_language_summary.get("overview") or "").strip()[:700],
-                    "overview_source_refs": list(dict.fromkeys(overview_refs)),
-                    "key_points": shared_points[:5],
-                    "review_required": True,
-                    "language": "plain_english",
-                }
-                if not shared_plain_language_summary["overview"]:
-                    shared_plain_language_summary = None
-        elif isinstance(plain_language_summary, dict):
-            plain_language_summary_note = str(
-                plain_language_summary.get("reason")
-                or "A short overview was not prepared. The saved care entries are included below."
-            )[:400]
-
+        shared_plain_language_summary, plain_language_summary_note = (
+            _plain_language_summary_for_shared_scope(
+                generation.get("plain_language_summary") if isinstance(generation, dict) else None,
+                included_source_refs,
+            )
+        )
         caregiver_notes = content.get("caregiver_notes", []) if isinstance(content, dict) else []
         for note in caregiver_notes:
             if isinstance(note, dict) and note.get("attribution") == "caregiver_authored_unverified" and isinstance(note.get("text"), str):
