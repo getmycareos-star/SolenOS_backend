@@ -6,6 +6,8 @@ on:
     paths:
       - "backend/alembic/**"
       - "backend/app/api/v1.py"
+      - "backend/app/api/appointment_proposals.py"
+      - "backend/app/main.py"
       - "backend/app/api/appointment_workspace.py"
       - "backend/app/api/calendar_intelligence.py"
       - "backend/app/models/time_location.py"
@@ -13,6 +15,9 @@ on:
       - "backend/app/services/cuaf.py"
       - "backend/app/services/time_intelligence.py"
       - "backend/tests/test_appointment_revision_postgres.py"
+      - "backend/tests/test_appointment_proposal_generation.py"
+      - "backend/tests/test_appointment_protocol.py"
+      - "backend/tests/test_conversation_inference.py"
       - "backend/tests/test_appointment_workspace.py"
       - ".github/workflows/appointment-revision-postgres.yml"
   workflow_dispatch:
@@ -57,4 +62,4 @@ jobs:
         run: python -m alembic upgrade head
       - name: Verify appointment revision, RLS, timezone and date-only invariants
         working-directory: backend
-        run: python -m pytest tests/test_appointment_revision_postgres.py tests/test_appointment_workspace.py -q
+        run: python -m pytest tests/test_appointment_revision_postgres.py tests/test_appointment_workspace.py tests/test_appointment_proposal_generation.py tests/test_appointment_protocol.py tests/test_conversation_inference.py -q
