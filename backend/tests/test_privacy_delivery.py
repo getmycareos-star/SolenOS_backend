@@ -867,7 +867,7 @@ def test_approved_persisted_draft_is_attached_atomically_by_existing_handoff_cre
 
     client = TestClient(app)
     owner = create_session(client, "Draft sharing owner")
-    recipient_id, _ = add_caregiver_session(owner["person"]["id"])
+    recipient_id, recipient_token = add_caregiver_session(owner["person"]["id"])
     accept_required_consent(owner["person"]["id"], owner["caregiver"]["id"])
     accept_required_consent(owner["person"]["id"], recipient_id)
 
@@ -1017,6 +1017,14 @@ def test_approved_persisted_draft_is_attached_atomically_by_existing_handoff_cre
     )
     assert created.status_code == 201, created.text
     handoff_id = created.json()["id"]
+    recipient_summary = client.get(
+        f"/api/v1/handoffs/{handoff_id}/summary",
+        headers={"Authorization": f"Bearer {recipient_token}"},
+    )
+    assert recipient_summary.status_code == 200, recipient_summary.text
+    assert recipient_summary.json()["summary"]["plain_language_summary"]["overview"] == (
+        "The caregiver reported that the evening routine was completed."
+    )
     db = TestSessionLocal()
     try:
         handoff = db.query(HandoffRecord).filter_by(id=handoff_id).one()
