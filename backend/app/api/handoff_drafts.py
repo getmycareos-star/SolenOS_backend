@@ -46,6 +46,7 @@ from app.services.care_continuity_execution import (
 from app.services.assertion_currentness import load_current_assertion_ids
 from app.services.lcr_context import build_lcr_context
 from app.services.universal_care_handoff_engine import build_deterministic_handoff, compare_handoff_sources
+from app.services.handoff_language_summary import build_plain_language_handoff_summary
 
 router = APIRouter(prefix="/handoff-drafts", tags=["care handoff drafts"])
 logger = logging.getLogger(__name__)
@@ -3881,6 +3882,17 @@ def prepare_handoff_draft(
         source_statuses=statuses,
         retrieval_complete=retrieval_complete,
         partial_sources=partial_sources,
+    )
+    # Add a plain-English explanation only after the deterministic engine has
+    # selected and assembled the complete authorized source set. Qwen receives
+    # those exact entries and may not change the selected records or LCR.
+    generated_document["plain_language_summary"] = build_plain_language_handoff_summary(
+        generation=generated_document,
+        audience=payload.audience,
+        purpose=payload.purpose,
+        person_id=str(person_id),
+        caregiver_id=str(caregiver_id),
+        request_id=str(request_id),
     )
     # Compare only against this caregiver's prior draft for the same person,
     # audience and purpose. This is a source-snapshot diff, not a clinical trend.
