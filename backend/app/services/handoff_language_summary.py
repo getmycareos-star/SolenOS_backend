@@ -35,13 +35,14 @@ def _clean_text(value: Any, limit: int) -> str:
 
 
 def _valid_references(value: Any, allowed: set[str]) -> list[str]:
-    if not isinstance(value, list):
+    if not isinstance(value, list) or not value:
         return []
-    refs = list(dict.fromkeys(
-        item.strip() for item in value
-        if isinstance(item, str) and item.strip() in allowed
-    ))
-    return refs
+    # Reject the whole statement if even one claimed source is unknown. Do
+    # not silently drop a bad reference and leave a potentially unsupported
+    # sentence attached to only the references that happened to validate.
+    if any(not isinstance(item, str) or not item.strip() or item.strip() not in allowed for item in value):
+        return []
+    return list(dict.fromkeys(item.strip() for item in value))
 
 
 def _plain_language(value: str) -> bool:
