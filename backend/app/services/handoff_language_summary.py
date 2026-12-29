@@ -120,7 +120,9 @@ def build_plain_language_handoff_summary(
         }
 
     allowed_refs = {item["source_ref"] for item in source_items}
-    if os.getenv("SOLENOS_TEST_DISABLE_QWEN", "").casefold() == "1":
+    test_mode = os.getenv("APP_ENV", "").casefold() == "test"
+    test_inference_allowed = os.getenv("SOLENOS_TEST_ALLOW_QWEN_SUMMARY", "").casefold() == "1"
+    if os.getenv("SOLENOS_TEST_DISABLE_QWEN", "").casefold() == "1" or (test_mode and not test_inference_allowed):
         return {
             "status": "not_available",
             "reason": "A short plain-language overview could not be prepared here. The original care entries are still available below.",
