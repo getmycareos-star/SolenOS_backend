@@ -47,7 +47,15 @@ NON-NEGOTIABLE:
     an appointment. Do not turn an appointment proposal into an LCR fact.
 11. Include material unknowns in unresolved_fields. Ask for clarification rather than
     filling gaps with plausible guesses.
-12. This contract is not clinical advice. Do not recommend urgency, treatment, or
+12. Known provider candidates may be supplied from the care recipient's existing
+    appointments and saved care locations. They are historical caregiver-recorded
+    context, not proof of current affiliation, availability, eligibility, or booking
+    access. Use a candidate only when it clearly matches the request and cite its
+    exact source_id for provider_name and/or location. Never invent a provider,
+    facility, contact detail, booking URL, or booking channel. If no suitable
+    candidate is supplied, leave provider_name and location unset and identify
+    provider/facility selection as unresolved.
+13. This contract is not clinical advice. Do not recommend urgency, treatment, or
     medication changes as part of scheduling unless a separately governed workflow
     supplies that instruction.
 
