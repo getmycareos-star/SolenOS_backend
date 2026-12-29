@@ -131,7 +131,7 @@ def build_plain_language_handoff_summary(
         "need clarification. Use clear professional English without unnecessary medical jargon. "
         "Never present a caregiver report as a clinician's finding."
     )
-    workflow_prompt += "\\n\\n" + recipient_guidance
+    workflow_prompt += "\n\n" + recipient_guidance
     user_payload = {
         "recipient": "family caregiver" if audience == "family" else "healthcare professional",
         "purpose": purpose,
