@@ -299,8 +299,8 @@ def test_companion_repair_inferences_preserve_the_original_trusted_audit_context
 
     assert len(primary_dispatches) == 1, "The primary Companion inference must use the provider-neutral audited wrapper"
     primary = primary_dispatches[0]
-    assert len(primary.args) >= 6 and isinstance(primary.args[5], ast.Name)
-    assert primary.args[5].id == "companion_audit_context"
+    assert len(primary.args) >= 8 and isinstance(primary.args[7], ast.Name)
+    assert primary.args[7].id == "companion_audit_context"
     assert any(
         keyword.arg == "model_call"
         and isinstance(keyword.value, ast.Name)
