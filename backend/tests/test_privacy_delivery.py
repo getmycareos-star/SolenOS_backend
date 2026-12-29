@@ -341,6 +341,7 @@ def test_handoff_create_accept_acknowledge_revoke_persists_and_audits():
         headers=recipient_headers,
     )
     assert recipient_summary.status_code == 200, recipient_summary.text
+    assert recipient_summary.json()["summary"]["person_name"] == owner["person"]["name"]
     assert recipient_summary.json()["summary"]["sections"]["lcr_summary"] == "Caregiver-reported changes."
     assert recipient_summary.json()["summary"]["review_attestation"] == "client_declared_not_server_verified"
     assert recipient_summary.json()["summary"]["source_id_validation"] == "server_verified_person_scope_and_record_existence"
@@ -1030,6 +1031,7 @@ def test_approved_persisted_draft_is_attached_atomically_by_existing_handoff_cre
         handoff = db.query(HandoffRecord).filter_by(id=handoff_id).one()
         draft = db.query(HandoffDraft).filter_by(id="approved-draft-for-share").one()
         assert handoff.summary_snapshot["draft_id"] == draft.id
+        assert handoff.summary_snapshot["person_name"] == owner["person"]["name"]
         assert handoff.summary_snapshot["draft_revision"] == 1
         assert handoff.summary_snapshot["review_attestation"] == "server_verified_persisted_draft_approval"
         assert handoff.summary_snapshot["incomplete_sources_acknowledged"] is False
