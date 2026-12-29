@@ -187,3 +187,23 @@ def test_target_appointment_outside_person_scope_is_not_found(monkeypatch):
             db=FakeDB(None),
         )
     assert error.value.status_code == 404
+
+
+def test_model_cannot_invent_an_existing_appointment_target(monkeypatch):
+    install_request_auth(monkeypatch)
+
+    def fake_execute(**kwargs):
+        return proposal_response(
+            kwargs["messages"], operation="reschedule", target_id="invented-appointment"
+        )
+
+    monkeypatch.setattr(appointment_proposals, "execute_conversation_turn", fake_execute)
+    with pytest.raises(HTTPException) as error:
+        appointment_proposals.generate_appointment_proposal(
+            appointment_proposals.AppointmentProposalGenerationRequest(
+                request_text="Please reschedule the appointment."
+            ),
+            request=SimpleNamespace(),
+            db=FakeDB(),
+        )
+    assert error.value.status_code == 422
