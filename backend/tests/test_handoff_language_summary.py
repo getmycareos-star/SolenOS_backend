@@ -72,6 +72,9 @@ def test_plain_language_summary_is_source_linked_and_requires_caregiver_review(m
     assert captured["audit_context"]["caregiver_id"] == "caregiver-1"
     assert captured["response_format"] == "json"
     assert "For a family caregiver" in captured["messages"][0]["content"]
+    supplied = json.loads(captured["messages"][1]["content"])
+    assert "reported_status" not in supplied["source_entries"][0]
+    assert "record_status" not in supplied["source_entries"][0]
 
 
 def test_plain_language_summary_rejects_unknown_sources_and_technical_language(monkeypatch):
