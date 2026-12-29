@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from typing import Any
 
@@ -94,6 +95,12 @@ def build_plain_language_handoff_summary(
         }
 
     allowed_refs = {item["source_ref"] for item in source_items}
+    if os.getenv("APP_ENV", "").casefold() == "test" or os.getenv("SOLENOS_TEST_DISABLE_QWEN", "").casefold() == "1":
+        return {
+            "status": "not_available",
+            "reason": "A short plain-language overview could not be prepared here. The original care entries are still available below.",
+            "source_count": len(source_items),
+        }
     workflow_prompt = (
         "SOLENOS_WORKFLOW_ID: handoff\n"
         "You are writing a short plain-English overview for a care handoff. "
