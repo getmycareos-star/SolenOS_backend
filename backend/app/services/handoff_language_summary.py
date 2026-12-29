@@ -84,13 +84,13 @@ def build_plain_language_handoff_summary(
                 "reason": "A care entry could not be linked clearly enough for a safe overview. The original entries are still shown below.",
                 "source_count": len(source_items),
             }
-        if len(raw_source_text) > 1_200:
+        if len(raw_source_text) > 2_000:
             return {
                 "status": "not_generated_for_large_record_set",
                 "reason": "Some care entries are too long for a safe short overview. The full entries are still shown below.",
                 "source_count": len(sections),
             }
-        source_text = _clean_text(raw_source_text, 1_200)
+        source_text = _clean_text(raw_source_text, 2_000)
         if not source_text:
             continue
         source_items.append({
