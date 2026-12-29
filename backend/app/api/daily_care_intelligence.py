@@ -1159,6 +1159,33 @@ async def ask_daily_care_qwen(
     )
     effective_daily_token_budget = daily_token_budget
     allow_output_budget_fallback = not is_critical_safety_message(payload.question)
+    lcr_audit_context = bundle.get("lcr_context") if isinstance(bundle.get("lcr_context"), dict) else {}
+    lcr_audit_sources = lcr_audit_context.get("sources") if isinstance(lcr_audit_context.get("sources"), dict) else {}
+    database_history_truncated = bool((bundle.get("counts") or {}).get("database_history_truncated"))
+    incomplete_lcr_sources = sorted(
+        name for name, source in lcr_audit_sources.items()
+        if isinstance(source, dict) and (
+            source.get("has_more") is True
+            or source.get("returned_history_complete") is False
+            or source.get("status") in {"failed", "partial", "unsearchable", "unavailable_dependency_review"}
+        )
+    )
+    failed_lcr_sources = sorted(
+        name for name, source in lcr_audit_sources.items()
+        if isinstance(source, dict)
+        and source.get("status") in {"failed", "unsearchable", "unavailable_dependency_review"}
+    )
+    retrieval_scan_complete = (
+        lcr_audit_context.get("retrieval_scan_complete") is True
+        and not database_history_truncated
+        and not incomplete_lcr_sources
+    )
+    retrieval_projection_complete = lcr_audit_context.get("retrieval_projection_complete") is True
+    retrieval_is_partial = bool(
+        selection_truncated or database_history_truncated
+        or not retrieval_scan_complete or not retrieval_projection_complete
+        or failed_lcr_sources
+    )
     daily_audit_context = {
         "request_id": getattr(getattr(request, "state", None), "request_id", None),
         "person_id": person_id,
@@ -1169,12 +1196,17 @@ async def ask_daily_care_qwen(
             if isinstance(row, dict) and (row.get("record_id") or row.get("id"))
         ][:100],
         "retrieval_coverage": {
-            "status": "partial" if selection_truncated else "complete",
+            "status": "partial" if retrieval_is_partial else "complete",
             "answer_restriction": "authorized_daily_care_evidence_only",
-            "retrieval_scan_complete": True,
-            "retrieval_projection_complete": True,
+            "retrieval_scan_complete": retrieval_scan_complete,
+            "retrieval_projection_complete": retrieval_projection_complete,
+            "page_limit_reached": bool(database_history_truncated or incomplete_lcr_sources),
             "context_truncated": bool(selection_truncated),
             "prompt_context_complete": not bool(selection_truncated),
+            "missing_required_sources": list(lcr_audit_context.get("missing_required_sources") or [])[:30],
+            "missing_optional_sources": list(lcr_audit_context.get("missing_optional_sources") or [])[:30],
+            "failed_sources": failed_lcr_sources[:30],
+            "more_available_sources": incomplete_lcr_sources[:30],
             "selection_truncated_sources": ["daily_care_records"] if selection_truncated else [],
         },
     }
