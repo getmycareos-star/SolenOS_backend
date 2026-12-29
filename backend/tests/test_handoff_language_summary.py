@@ -124,3 +124,67 @@ def test_summary_falls_back_when_private_qwen_is_disabled(monkeypatch):
     )
     assert result["status"] == "not_available"
     assert result["source_count"] == 2
+
+
+
+def test_saved_plain_language_summary_cannot_reference_sources_outside_the_draft():
+    from app.api.handoff_drafts import _draft_quote_validation_error
+
+    source = {
+        "source_table": "care_events",
+        "source_id": "event-1",
+        "text": "The caregiver reported poor sleep.",
+    }
+    content = {
+        "generation": {
+            "status": "generated",
+            "sections": [{
+                "section": "Recent observations",
+                "source_ref": "care_events:event-1",
+                "summary": "The caregiver reported poor sleep.",
+                "supporting_quote": "The caregiver reported poor sleep.",
+            }],
+            "plain_language_summary": {
+                "status": "ready_for_caregiver_review",
+                "overview": "A caregiver reported poor sleep.",
+                "overview_source_refs": ["care_events:other-person-event"],
+                "key_points": [],
+                "review_required": True,
+            },
+        },
+    }
+    assert _draft_quote_validation_error(content, {"source_records": [source]}) == (
+        "plain_language_summary_invalid"
+    )
+
+
+def test_saved_plain_language_summary_accepts_only_included_source_references():
+    from app.api.handoff_drafts import _draft_quote_validation_error
+
+    source = {
+        "source_table": "care_events",
+        "source_id": "event-1",
+        "text": "The caregiver reported poor sleep.",
+    }
+    content = {
+        "generation": {
+            "status": "generated",
+            "sections": [{
+                "section": "Recent observations",
+                "source_ref": "care_events:event-1",
+                "summary": "The caregiver reported poor sleep.",
+                "supporting_quote": "The caregiver reported poor sleep.",
+            }],
+            "plain_language_summary": {
+                "status": "ready_for_caregiver_review",
+                "overview": "A caregiver reported poor sleep.",
+                "overview_source_refs": ["care_events:event-1"],
+                "key_points": [{
+                    "text": "The caregiver reported poor sleep.",
+                    "source_refs": ["care_events:event-1"],
+                }],
+                "review_required": True,
+            },
+        },
+    }
+    assert _draft_quote_validation_error(content, {"source_records": [source]}) is None
