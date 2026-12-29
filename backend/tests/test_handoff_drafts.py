@@ -99,6 +99,16 @@ def test_draft_returns_audience_specific_template_and_explicit_unassessed_sectio
     body = response.json()
     assert body["audience"] == audience
     assert body["person_name"] == session["person"]["name"]
+    plain_summary = body["generation"]["plain_language_summary"]
+    assert plain_summary["status"] in {
+        "ready_for_caregiver_review",
+        "not_available",
+        "not_generated_for_large_record_set",
+    }
+    if plain_summary["status"] == "ready_for_caregiver_review":
+        generated_refs = {item["source_ref"] for item in body["generation"]["sections"]}
+        assert plain_summary["overview_source_refs"]
+        assert set(plain_summary["overview_source_refs"]).issubset(generated_refs)
     sections = {section["key"]: section for section in body["template_sections"]}
     assert expected_sections.issubset(sections)
     assert all(section["required_fields"] for section in body["template_sections"])
