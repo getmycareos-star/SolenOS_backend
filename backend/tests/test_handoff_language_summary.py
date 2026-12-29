@@ -259,3 +259,22 @@ def test_long_source_entry_is_not_silently_truncated_for_summary(monkeypatch):
     )
     assert result["status"] == "not_generated_for_large_record_set"
     assert "too long" in result["reason"]
+
+
+
+def test_plain_language_summary_never_exposes_internal_source_identifiers(monkeypatch):
+    monkeypatch.setenv("SOLENOS_TEST_DISABLE_QWEN", "0")
+    monkeypatch.setenv("SOLENOS_TEST_ALLOW_QWEN_SUMMARY", "1")
+    monkeypatch.setattr(
+        summary_service,
+        "qwen_chat",
+        lambda *args, **kwargs: json.dumps({
+            "overview": "The care_events:event-1 entry reports poor sleep.",
+            "overview_source_refs": ["care_events:event-1"],
+            "key_points": [],
+        }),
+    )
+    result = summary_service.build_plain_language_handoff_summary(
+        generation=_generation(), **_context()
+    )
+    assert result["status"] == "not_available"
