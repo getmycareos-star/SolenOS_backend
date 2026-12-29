@@ -55,7 +55,9 @@ def _plain_language_summary_for_shared_scope(
             "that were not selected for sharing."
         )
     shared_points = []
-    for point in summary.get("key_points", []):
+    key_points = summary.get("key_points")
+    key_points = key_points if isinstance(key_points, list) else []
+    for point in key_points:
         if not isinstance(point, dict):
             continue
         point_refs = point.get("source_refs")
