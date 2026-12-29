@@ -272,3 +272,10 @@ confirmed appointment.
 The current provider-resolution response deliberately reports
 `booking_channel=not_resolved` and `availability=not_checked`. It does not
 claim that SolenOS has contacted a provider or booked a slot.
+
+
+When the caregiver records a provider-confirmed exact appointment time, the MVP
+accepts a local wall time plus the clinic's explicit IANA time zone and resolves
+it on the server. Nonexistent daylight-saving times and ambiguous repeated wall
+times are rejected for caregiver correction. Date-only appointments remain dates
+and are not converted to midnight timestamps.
