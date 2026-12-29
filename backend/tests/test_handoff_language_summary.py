@@ -188,3 +188,20 @@ def test_saved_plain_language_summary_accepts_only_included_source_references():
         },
     }
     assert _draft_quote_validation_error(content, {"source_records": [source]}) is None
+
+
+
+def test_plain_language_summary_rejects_a_statement_with_mixed_valid_and_unknown_sources(monkeypatch):
+    monkeypatch.setattr(
+        summary_service,
+        "qwen_chat",
+        lambda *args, **kwargs: json.dumps({
+            "overview": "The caregiver reported poor sleep and a clinic visit.",
+            "overview_source_refs": ["care_events:event-1", "appointments:unknown"],
+            "key_points": [],
+        }),
+    )
+    result = summary_service.build_plain_language_handoff_summary(
+        generation=_generation(), **_context()
+    )
+    assert result["status"] == "not_available"
