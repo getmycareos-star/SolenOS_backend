@@ -43,7 +43,8 @@ def override_get_db():
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setenv("SOLENOS_TEST_DISABLE_QWEN", "1")
     Base.metadata.create_all(bind=engine)
     with engine.begin() as connection:
         connection.execute(text("""
