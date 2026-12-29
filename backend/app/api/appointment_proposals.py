@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1 import _require_full_record_access, _require_session_scope
 from app.core.database import get_db
-from app.models.time_location import Appointment
+from app.models.time_location import Appointment, Location
 from app.services.appointment_protocol import (
     APPOINTMENT_MODEL_INSTRUCTIONS,
     validate_appointment_model_proposal,
@@ -45,9 +45,76 @@ def _appointment_context(appointment: Appointment) -> dict:
         "time_precision": getattr(appointment, "time_precision", None) or "unknown",
         "timezone": getattr(appointment, "scheduled_at_timezone", None),
         "location": getattr(appointment, "location", None),
-        "provider_name": getattr(appointment, "provider_name", None),
+        "provider_name": getattr(appointment, "provider", None),
+        "facility_name": getattr(appointment, "healthcare_org", None),
         "status": appointment.status,
     }
+
+
+def _known_provider_candidates(db: Session, person_id: str) -> list[dict]:
+    """Resolve only providers already recorded for this care recipient.
+
+    This is not provider discovery. It deliberately does not infer contact
+    details, availability, insurance acceptance, or a booking channel.
+    """
+    candidates: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+
+    appointments = (
+        db.query(Appointment)
+        .filter(Appointment.person_id == str(person_id))
+        .all()
+    )
+    for appointment in appointments:
+        provider_name = (getattr(appointment, "provider", None) or "").strip()
+        facility_name = (getattr(appointment, "healthcare_org", None) or "").strip()
+        if not provider_name and not facility_name:
+            continue
+        key = (provider_name.casefold(), facility_name.casefold())
+        if key in seen:
+            continue
+        seen.add(key)
+        candidates.append({
+            "source_id": "appointment_provider:" + str(appointment.id),
+            "provider_name": provider_name or None,
+            "facility_name": facility_name or None,
+            "location": getattr(appointment, "location", None),
+            "source_kind": "previous_appointment",
+        })
+
+    locations = (
+        db.query(Location)
+        .filter(Location.person_id == str(person_id))
+        .all()
+    )
+    for location in locations:
+        provider_name = (getattr(location, "provider", None) or "").strip()
+        facility_name = (
+            (getattr(location, "healthcare_org", None) or "").strip()
+            or (getattr(location, "name", None) or "").strip()
+        )
+        if not provider_name and not facility_name:
+            continue
+        key = (provider_name.casefold(), facility_name.casefold())
+        if key in seen:
+            continue
+        seen.add(key)
+        locality = ", ".join(
+            part for part in (
+                getattr(location, "city", None),
+                getattr(location, "state", None),
+                getattr(location, "country", None),
+            ) if part
+        )
+        candidates.append({
+            "source_id": "care_location_provider:" + str(location.id),
+            "provider_name": provider_name or None,
+            "facility_name": facility_name or None,
+            "location": getattr(location, "address", None) or locality or None,
+            "specialties": getattr(location, "specialists", None) or [],
+            "source_kind": "care_recipient_location",
+        })
+    return candidates
 
 
 @router.post("/generate")
@@ -72,7 +139,10 @@ def generate_appointment_proposal(
             raise HTTPException(status_code=404, detail="Appointment not found")
 
     request_source_id = "caregiver_request:" + str(uuid.uuid4())
+    known_provider_candidates = _known_provider_candidates(db, str(session.person_id))
     authorized_source_ids = {request_source_id}
+    for candidate in known_provider_candidates:
+        authorized_source_ids.add(candidate["source_id"])
     context = {
         "caregiver_request": {
             "source_id": request_source_id,
@@ -82,6 +152,7 @@ def generate_appointment_proposal(
         },
         "existing_appointment": None,
         "existing_appointment_source_id": None,
+        "known_provider_candidates": known_provider_candidates,
     }
     if target is not None:
         appointment_source_id = "appointment_record:" + str(target.id)
@@ -100,10 +171,16 @@ def generate_appointment_proposal(
                 "Use only the source_id values shown above. The caregiver request "
                 "is evidence of what the caregiver asked, not proof that a provider "
                 "accepted, a slot exists, or a booking was made. Existing appointment "
-                "data is read-only context. If the request does not clearly specify "
-                "a change to the supplied target appointment, use suggest/create only "
-                "when it clearly requests a new appointment; otherwise preserve "
-                "uncertainty in unresolved_fields."
+                "data is read-only context. Known provider candidates are caregiver-"
+                "recorded context, not proof of current affiliation, availability, "
+                "eligibility, or booking access. If one clearly matches the request, "
+                "you may propose it and cite its exact source_id in source_refs and "
+                "field_source_refs. Never invent a provider or booking destination. "
+                "If no suitable provider is present, leave provider_name unset and "
+                "include provider/facility selection in unresolved_fields. If the "
+                "request does not clearly specify a change to the supplied target "
+                "appointment, use suggest/create only when it clearly requests a new "
+                "appointment; otherwise preserve uncertainty in unresolved_fields."
             ),
         },
         {"role": "user", "content": payload.request_text},
@@ -166,5 +243,13 @@ def generate_appointment_proposal(
         "source_context": {
             "caregiver_request_source_id": request_source_id,
             "existing_appointment_included": target is not None,
+            "known_provider_candidate_count": len(known_provider_candidates),
+        },
+        "provider_resolution": {
+            "mode": "existing_care_record_only",
+            "candidates": known_provider_candidates,
+            "caregiver_selection_required": len(known_provider_candidates) == 0,
+            "booking_channel": "not_resolved",
+            "availability": "not_checked",
         },
     }
