@@ -3007,6 +3007,12 @@ def create_appointment(appointment: AppointmentCreate, request: Request, db: Ses
         db, appointment.person_id, appointment.created_by_caregiver_id
     )
     appointment_values = appointment.model_dump()
+    local_wall_time = appointment_values.pop("scheduled_at_local", None)
+    if local_wall_time is not None:
+        appointment_values["scheduled_at"] = _resolve_local_appointment_datetime(
+            local_wall_time,
+            appointment_values.get("scheduled_at_timezone") or "",
+        )
     if appointment_values.get("scheduled_at") is None and appointment_values.get("scheduled_date") is None:
         # An appointment may be known to exist before its date is confirmed.
         # Preserve terminal caregiver-recorded states; otherwise keep the date
