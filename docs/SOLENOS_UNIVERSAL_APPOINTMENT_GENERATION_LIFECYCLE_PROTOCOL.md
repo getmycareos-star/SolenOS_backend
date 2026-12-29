@@ -247,3 +247,28 @@ professional identity/authorization, availability lookup, and provider-confirmed
 booking protocol remain separate implementation requirements. Until those paths
 exist, generated proposals must not be represented as bookings or confirmed
 appointments.
+
+
+## MVP provider resolution boundary
+
+The MVP does not implement provider discovery, a provider directory, insurance
+verification, provider availability search, direct hospital integrations, or
+automated booking across external systems.
+
+When generating an appointment proposal, the server may supply provider context
+already recorded for the same care recipient in their existing appointments and
+saved care locations. Candidate records are person-scoped and retain server-issued
+source identifiers. The model may use a clearly matching candidate only with the
+corresponding source reference; it may not invent a provider, facility, address,
+contact detail, booking URL, availability, or confirmation.
+
+If no suitable provider is already recorded, the response indicates that caregiver
+provider selection is required. The caregiver supplies or confirms the provider
+and booking destination. The existing appointment record workflow remains the
+persistence path after caregiver confirmation. A proposal is not an appointment
+record, a contact attempt is not a booking, and a submitted request is not a
+confirmed appointment.
+
+The current provider-resolution response deliberately reports
+`booking_channel=not_resolved` and `availability=not_checked`. It does not
+claim that SolenOS has contacted a provider or booked a slot.
