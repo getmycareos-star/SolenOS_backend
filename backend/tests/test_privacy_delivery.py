@@ -905,6 +905,16 @@ def test_approved_persisted_draft_is_attached_atomically_by_existing_handoff_cre
                     "epistemic_status": "not_recorded",
                     "record_status": "recorded",
                 }],
+                "plain_language_summary": {
+                    "status": "ready_for_caregiver_review",
+                    "overview": "The caregiver reported that the evening routine was completed.",
+                    "overview_source_refs": [f"care_events:{source_id}"],
+                    "key_points": [{
+                        "text": "The caregiver reported that the evening routine was completed.",
+                        "source_refs": [f"care_events:{source_id}"],
+                    }],
+                    "review_required": True,
+                },
             },
         }
         content_sha = hashlib.sha256(
@@ -1017,6 +1027,7 @@ def test_approved_persisted_draft_is_attached_atomically_by_existing_handoff_cre
         assert handoff.summary_snapshot["incomplete_sources_acknowledged"] is False
         assert handoff.summary_snapshot["semantic_grounding_status"] == "exact_quote_and_source_reference_verified_not_semantic_entailment"
         assert handoff.summary_snapshot["sections"]["lcr_summary"].find(quote) >= 0
+        assert handoff.summary_snapshot["plain_language_summary"]["overview"] == "The caregiver reported that the evening routine was completed."
         assert draft.review_status == "shared"
     finally:
         db.close()
