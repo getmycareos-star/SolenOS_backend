@@ -41,6 +41,7 @@ def _context():
 
 
 def test_plain_language_summary_is_source_linked_and_requires_caregiver_review(monkeypatch):
+    monkeypatch.setenv("SOLENOS_TEST_DISABLE_QWEN", "0")
     captured = {}
 
     def fake_qwen(messages, **kwargs):
@@ -72,6 +73,7 @@ def test_plain_language_summary_is_source_linked_and_requires_caregiver_review(m
 
 
 def test_plain_language_summary_rejects_unknown_sources_and_technical_language(monkeypatch):
+    monkeypatch.setenv("SOLENOS_TEST_DISABLE_QWEN", "0")
     monkeypatch.setattr(
         summary_service,
         "qwen_chat",
@@ -192,6 +194,7 @@ def test_saved_plain_language_summary_accepts_only_included_source_references():
 
 
 def test_plain_language_summary_rejects_a_statement_with_mixed_valid_and_unknown_sources(monkeypatch):
+    monkeypatch.setenv("SOLENOS_TEST_DISABLE_QWEN", "0")
     monkeypatch.setattr(
         summary_service,
         "qwen_chat",
