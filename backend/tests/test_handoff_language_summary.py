@@ -244,7 +244,7 @@ def test_long_source_entry_is_not_silently_truncated_for_summary(monkeypatch):
         "sections": [{
             "section": "Recent observations",
             "source_ref": "care_events:long-1",
-            "summary": "A" * 1_201,
+            "summary": "A" * 2_001,
             "supporting_quote": "A" * 1_201,
         }]
     }
