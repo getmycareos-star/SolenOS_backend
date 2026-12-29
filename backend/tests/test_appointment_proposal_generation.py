@@ -193,9 +193,19 @@ def test_model_cannot_invent_an_existing_appointment_target(monkeypatch):
     install_request_auth(monkeypatch)
 
     def fake_execute(**kwargs):
-        return proposal_response(
-            kwargs["messages"], operation="reschedule", target_id="invented-appointment"
-        )
+        context_message = kwargs["messages"][1]["content"]
+        context = json.loads(context_message.split("JSON:\\n", 1)[1].split("\\nReturn exactly", 1)[0])
+        request_ref = context["caregiver_request"]["source_id"]
+        return SimpleNamespace(content=json.dumps({
+            "contract_version": "solenos.appointment.v1",
+            "operation": "reschedule",
+            "target_appointment_id": "invented-appointment",
+            "category": "medical",
+            "title": "Neurology consultation",
+            "time_precision": "unknown",
+            "source_refs": [request_ref],
+            "field_source_refs": {"title": [request_ref]},
+        }))
 
     monkeypatch.setattr(appointment_proposals, "execute_conversation_turn", fake_execute)
     with pytest.raises(HTTPException) as error:
