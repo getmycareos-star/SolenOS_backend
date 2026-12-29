@@ -17,6 +17,9 @@ from app.services.qwen_gateway import qwen_chat
 logger = logging.getLogger(__name__)
 
 MAX_SUMMARY_SOURCES = 24
+# The overview uses every selected source entry or none; oversized entries are
+# never silently truncated to make a model call fit.
+MAX_SOURCE_ENTRY_CHARS = 2_000
 MAX_SUMMARY_SOURCE_CHARS = 9_000
 MAX_OVERVIEW_CHARS = 700
 MAX_POINT_CHARS = 280
@@ -84,13 +87,13 @@ def build_plain_language_handoff_summary(
                 "reason": "A care entry could not be linked clearly enough for a safe overview. The original entries are still shown below.",
                 "source_count": len(source_items),
             }
-        if len(raw_source_text) > 2_000:
+        if len(raw_source_text) > MAX_SOURCE_ENTRY_CHARS:
             return {
                 "status": "not_generated_for_large_record_set",
                 "reason": "Some care entries are too long for a safe short overview. The full entries are still shown below.",
                 "source_count": len(sections),
             }
-        source_text = _clean_text(raw_source_text, 2_000)
+        source_text = _clean_text(raw_source_text, MAX_SOURCE_ENTRY_CHARS)
         if not source_text:
             continue
         source_items.append({
