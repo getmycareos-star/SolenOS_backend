@@ -250,6 +250,19 @@ def generate_appointment_proposal(
             detail="The proposed provider does not match the care-record provider cited as its source.",
         )
     provider_named_in_request = request_source_id in provider_field_refs
+    location_field_refs = set(proposal.get("field_source_refs", {}).get("location", []))
+    location_candidates = [
+        candidate for candidate in known_provider_candidates
+        if candidate["source_id"] in location_field_refs
+    ]
+    if proposal.get("location") and location_candidates and not any(
+        candidate.get("location") == proposal.get("location")
+        for candidate in location_candidates
+    ):
+        raise HTTPException(
+            status_code=502,
+            detail="The proposed provider location does not match the care-record location cited as its source.",
+        )
 
     # No ORM object is created and no transaction is committed here. The
     # proposal remains untrusted until a separate, explicit review action.
