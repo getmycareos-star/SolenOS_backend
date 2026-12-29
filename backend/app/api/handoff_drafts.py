@@ -1176,6 +1176,39 @@ def _draft_quote_validation_error(content: dict, source_snapshot: dict) -> str |
             and summary.strip() != quote.strip()
         ):
             return "source_only_summary_not_verbatim"
+
+    # The short plain-English overview is a presentation aid, not a source of
+    # care facts. Every statement must still point only to records included in
+    # this exact generated draft; edits cannot introduce unrelated source IDs.
+    plain_summary = generation.get("plain_language_summary")
+    if isinstance(plain_summary, dict) and plain_summary.get("status") == "ready_for_caregiver_review":
+        generated_refs = {
+            item.get("source_ref") for item in sections
+            if isinstance(item, dict) and isinstance(item.get("source_ref"), str)
+        }
+        overview = plain_summary.get("overview")
+        overview_refs = plain_summary.get("overview_source_refs")
+        points = plain_summary.get("key_points")
+        if (
+            not isinstance(overview, str) or not overview.strip() or len(overview) > 700
+            or plain_summary.get("review_required") is not True
+            or not isinstance(overview_refs, list) or not overview_refs
+            or len(overview_refs) > 24
+            or any(not isinstance(ref, str) or ref not in generated_refs for ref in overview_refs)
+            or not isinstance(points, list) or len(points) > 5
+        ):
+            return "plain_language_summary_invalid"
+        for point in points:
+            if (
+                not isinstance(point, dict)
+                or not isinstance(point.get("text"), str)
+                or not point["text"].strip()
+                or len(point["text"]) > 280
+                or not isinstance(point.get("source_refs"), list)
+                or not point["source_refs"]
+                or any(not isinstance(ref, str) or ref not in generated_refs for ref in point["source_refs"])
+            ):
+                return "plain_language_summary_source_reference_invalid"
     return None
 
 
