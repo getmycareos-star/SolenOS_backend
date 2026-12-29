@@ -22,6 +22,7 @@ from app.services.appointment_protocol import (
 )
 from app.services.caregiver_permissions import require_request_caregiver_permission
 from app.services.conversation_orchestrator import execute_conversation_turn
+from app.services.conversation_provider import get_conversation_provider
 
 router = APIRouter(prefix="/appointment-proposals", tags=["appointment-proposals"])
 
@@ -108,6 +109,8 @@ def generate_appointment_proposal(
         {"role": "user", "content": payload.request_text},
     ]
     try:
+        provider = get_conversation_provider()
+        response_format = "json" if provider.capabilities.structured_output else None
         result = execute_conversation_turn(
             messages=messages,
             requested_model=None,
@@ -120,6 +123,7 @@ def generate_appointment_proposal(
             },
             timeout_seconds=12.0,
             queue_timeout_seconds=2.0,
+            response_format=response_format,
         )
         proposal = validate_appointment_model_proposal(
             result.content,
