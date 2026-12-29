@@ -21,15 +21,26 @@ class FakeQuery:
     def first(self):
         return self.value
 
+    def all(self):
+        if self.value is None:
+            return []
+        return self.value if isinstance(self.value, list) else [self.value]
+
 
 class FakeDB:
-    def __init__(self, appointment=None):
+    def __init__(self, appointment=None, locations=None, appointments=None):
         self.appointment = appointment
+        self.appointments = appointments if appointments is not None else ([appointment] if appointment else [])
+        self.locations = locations or []
         self.add_calls = 0
         self.commit_calls = 0
 
     def query(self, model):
-        return FakeQuery(self.appointment)
+        if model is appointment_proposals.Location:
+            return FakeQuery(self.locations)
+        if model is appointment_proposals.Appointment and self.appointment is not None:
+            return FakeQuery(self.appointment)
+        return FakeQuery(self.appointments)
 
     def add(self, value):
         self.add_calls += 1
@@ -103,6 +114,9 @@ def test_generation_returns_reviewable_proposal_without_persisting(monkeypatch):
     assert result["lcr_written"] is False
     assert result["proposal"]["operation"] == "suggest"
     assert result["proposal"]["time_precision"] == "unknown"
+    assert result["provider_resolution"]["candidates"] == []
+    assert result["provider_resolution"]["caregiver_selection_required"] is True
+    assert result["provider_resolution"]["booking_channel"] == "not_resolved"
     assert observed["requested_model"] is None
     assert observed["response_format"] == "json"
     assert db.add_calls == 0
@@ -217,3 +231,59 @@ def test_model_cannot_invent_an_existing_appointment_target(monkeypatch):
             db=FakeDB(),
         )
     assert error.value.status_code == 422
+
+
+
+def test_generation_uses_only_person_scoped_existing_provider_context(monkeypatch):
+    install_request_auth(monkeypatch)
+    location = SimpleNamespace(
+        id="location-1",
+        person_id="person-1",
+        provider="Dr. Rivera",
+        healthcare_org="Northside Neurology",
+        name="Northside Clinic",
+        address="12 Main Street",
+        city="Austin",
+        state="TX",
+        country="US",
+        specialists=["neurology"],
+    )
+    observed = {}
+
+    def fake_execute(**kwargs):
+        context_message = kwargs["messages"][1]["content"]
+        context = json.loads(context_message.split("JSON:\\n", 1)[1].split("\\nReturn exactly", 1)[0])
+        observed["context"] = context
+        request_ref = context["caregiver_request"]["source_id"]
+        provider = context["known_provider_candidates"][0]
+        proposal = {
+            "contract_version": "solenos.appointment.v1",
+            "operation": "suggest",
+            "category": "medical",
+            "title": "Neurology consultation",
+            "provider_name": provider["provider_name"],
+            "time_precision": "unknown",
+            "source_refs": [request_ref, provider["source_id"]],
+            "field_source_refs": {
+                "title": [request_ref],
+                "provider_name": [provider["source_id"]],
+            },
+            "unresolved_fields": ["appointment date", "appointment time"],
+        }
+        return SimpleNamespace(content=json.dumps(proposal))
+
+    monkeypatch.setattr(appointment_proposals, "execute_conversation_turn", fake_execute)
+    result = appointment_proposals.generate_appointment_proposal(
+        appointment_proposals.AppointmentProposalGenerationRequest(
+            request_text="Please arrange a neurology appointment."
+        ),
+        request=SimpleNamespace(),
+        db=FakeDB(locations=[location]),
+    )
+
+    assert observed["context"]["known_provider_candidates"][0]["provider_name"] == "Dr. Rivera"
+    assert result["proposal"]["provider_name"] == "Dr. Rivera"
+    assert result["provider_resolution"]["caregiver_selection_required"] is False
+    assert result["provider_resolution"]["candidates"][0]["facility_name"] == "Northside Neurology"
+    assert result["provider_resolution"]["booking_channel"] == "not_resolved"
+    assert result["persisted"] is False
