@@ -3,6 +3,7 @@
 The deterministic handoff engine remains the authority for source selection and
 the persisted source snapshot. Qwen may only write a short, source-linked
 explanation for caregiver review; it cannot add, remove, or change care facts.
+The complete selected source set is summarized in one bounded pass or no overview is returned.
 """
 from __future__ import annotations
 
