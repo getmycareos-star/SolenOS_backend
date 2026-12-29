@@ -129,6 +129,14 @@ jobs:
       - name: Upgrade legacy PostgreSQL schema to head
         working-directory: backend
         run: python -m alembic upgrade head
+
+      - name: Verify Universal Care Handoff persistence, authorization, lifecycle, freshness and snapshot integrity on PostgreSQL
+        working-directory: backend
+        env:
+          APP_ENV: test
+          SOLENOS_QWEN_WORKER_ENABLED: "false"
+          SOLENOS_TEST_DISABLE_QWEN: "1"
+        run: python -m pytest tests/test_handoff_postgres_integration.py -q -vv
       - name: Verify CUAF rejects raw SQL assertion writes and truncate bypasses
         working-directory: backend
         run: python -m pytest tests/test_cuaf_assertion_database_guard_postgres.py -q -vv
