@@ -98,20 +98,6 @@ def proposal_response(messages, operation="suggest", target_id=None):
 
 def test_generation_returns_reviewable_proposal_without_persisting(monkeypatch):
     install_request_auth(monkeypatch)
-    home_location = SimpleNamespace(
-        id="home-location",
-        person_id="person-1",
-        provider=None,
-        healthcare_org=None,
-        name="Home",
-        location_type="home",
-        address="99 Private Road",
-        city="Austin",
-        state="TX",
-        country="US",
-        specialists=[],
-        timezone="America/Chicago",
-    )
     observed = {}
 
     def fake_execute(**kwargs):
@@ -267,6 +253,20 @@ def test_generation_uses_only_person_scoped_existing_provider_context(monkeypatc
         state="TX",
         country="US",
         specialists=["neurology"],
+    )
+    home_location = SimpleNamespace(
+        id="home-location",
+        person_id="person-1",
+        provider=None,
+        healthcare_org=None,
+        name="Home",
+        location_type="home",
+        address="99 Private Road",
+        city="Austin",
+        state="TX",
+        country="US",
+        specialists=[],
+        timezone="America/Chicago",
     )
     observed = {}
 
