@@ -339,3 +339,66 @@ def test_model_proposal_date_only_requires_date_and_rejects_timestamp():
                 "timezone": ["care-event-1"],
             },
         ))
+
+
+
+def test_appointment_create_accepts_naive_local_wall_time_with_iana_zone():
+    appointment = AppointmentCreate(
+        person_id="person-1",
+        title="Neurology consultation",
+        scheduled_at_local="2027-02-10T10:30:00",
+        scheduled_at_timezone="America/Chicago",
+        created_by_caregiver_id="caregiver-1",
+    )
+    assert appointment.scheduled_at_local.tzinfo is None
+    assert appointment.time_precision == "exact"
+
+
+def test_appointment_create_rejects_local_wall_time_without_timezone_or_with_offset():
+    with pytest.raises(ValidationError):
+        AppointmentCreate(
+            person_id="person-1",
+            title="Neurology consultation",
+            scheduled_at_local="2027-02-10T10:30:00",
+            created_by_caregiver_id="caregiver-1",
+        )
+    with pytest.raises(ValidationError):
+        AppointmentCreate(
+            person_id="person-1",
+            title="Neurology consultation",
+            scheduled_at_local="2027-02-10T10:30:00-06:00",
+            scheduled_at_timezone="America/Chicago",
+            created_by_caregiver_id="caregiver-1",
+        )
+
+
+def test_local_appointment_time_rejects_dst_gap_and_overlap():
+    from fastapi import HTTPException
+    from app.api.v1 import _resolve_local_appointment_datetime
+
+    with pytest.raises(HTTPException) as gap:
+        _resolve_local_appointment_datetime(
+            datetime(2027, 3, 14, 2, 30),
+            "America/New_York",
+        )
+    assert gap.value.status_code == 422
+
+    with pytest.raises(HTTPException) as overlap:
+        _resolve_local_appointment_datetime(
+            datetime(2027, 11, 7, 1, 30),
+            "America/New_York",
+        )
+    assert overlap.value.status_code == 422
+
+
+def test_local_appointment_time_resolves_unambiguous_wall_time_to_utc():
+    from app.api.v1 import _resolve_local_appointment_datetime
+
+    resolved = _resolve_local_appointment_datetime(
+        datetime(2027, 2, 10, 10, 30),
+        "America/Chicago",
+    )
+    assert resolved.tzinfo is not None
+    assert resolved.utcoffset().total_seconds() == 0
+    assert resolved.hour == 16
+    assert resolved.minute == 30
