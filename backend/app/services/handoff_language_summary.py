@@ -26,6 +26,7 @@ MAX_POINT_CHARS = 280
 TECHNICAL_LANGUAGE = re.compile(
     r"\b(?:epistemic|provenance|retrieval|longitudinal|vector database|"
     r"confidence score|semantic entailment|source_ref|person_id|caregiver_id|"
+    r"(?:care_events|appointments|evidence|documents|care_facts|care_assertions|care_timeline_entries|open_questions|care_decisions|decision_outcomes):[a-zA-Z0-9_-]+|"
     r"diagnos(?:e|is|tic)|causality|inference pipeline|LCR)\b",
     re.IGNORECASE,
 )
