@@ -56,7 +56,7 @@ def install_request_auth(monkeypatch):
 
 def proposal_response(messages, operation="suggest", target_id=None):
     context_message = messages[1]["content"]
-    context = json.loads(context_message.split("JSON:\\n", 1)[1].split("\\nReturn exactly", 1)[0])
+    context = json.loads(context_message.split("JSON:\n", 1)[1].split("\nReturn exactly", 1)[0])
     request_ref = context["caregiver_request"]["source_id"]
     source_refs = [request_ref]
     field_refs = {"title": [request_ref]}
@@ -103,7 +103,7 @@ def test_generation_returns_reviewable_proposal_without_persisting(monkeypatch):
     assert result["proposal"]["operation"] == "suggest"
     assert result["proposal"]["time_precision"] == "unknown"
     assert observed["requested_model"] is None
-    assert observed["response_format"] if "response_format" in observed else True
+    assert "response_format" not in observed
     assert db.add_calls == 0
     assert db.commit_calls == 0
 
