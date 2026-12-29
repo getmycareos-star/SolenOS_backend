@@ -135,7 +135,9 @@ def test_qwen_chat_calls_and_references_are_gateway_imports_even_when_aliased():
 
     expected_call_sites = {
         "app/api/collaboration.py",
+        "app/api/cuaf.py",
         "app/api/daily_care_intelligence.py",
+        "app/services/conversation_provider.py",
         "app/services/delta_engine.py",
         "app/services/qwen_background_worker.py",
     }
@@ -271,32 +273,48 @@ def test_companion_repair_inferences_preserve_the_original_trusted_audit_context
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         and node.name == "companion_message"
     )
-    ollama_dispatches = [
-        node for node in ast.walk(companion)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "to_thread"
-        and node.args
-        and isinstance(node.args[0], ast.Name)
-        and node.args[0].id == "_ollama_chat"
-    ]
-    assert len(ollama_dispatches) >= 4, "Companion repair paths must remain covered by the audit"
+    direct_repair_dispatches = []
+    primary_dispatches = []
+    for node in ast.walk(companion):
+        if not isinstance(node, ast.Call) or _dotted_name(node.func) != "_await_companion_inference":
+            continue
+        if len(node.args) < 2 or not isinstance(node.args[1], ast.Name):
+            continue
+        worker_name = node.args[1].id
+        if worker_name == "_ollama_chat":
+            direct_repair_dispatches.append(node)
+        elif worker_name == "_run_companion_inference_with_metrics":
+            primary_dispatches.append(node)
+
+    assert len(direct_repair_dispatches) >= 4, "Companion repair paths must remain covered by the audit"
     assert all(
-        any(keyword.arg == "audit_context" for keyword in dispatch.keywords)
-        for dispatch in ollama_dispatches
+        any(
+            keyword.arg == "audit_context"
+            and isinstance(keyword.value, ast.Name)
+            and keyword.value.id == "companion_audit_context"
+            for keyword in dispatch.keywords
+        )
+        for dispatch in direct_repair_dispatches
     ), "Every Companion repair inference must reuse the authenticated source audit context"
+
+    assert len(primary_dispatches) == 1, "The primary Companion inference must use the provider-neutral audited wrapper"
+    primary = primary_dispatches[0]
+    assert len(primary.args) >= 6 and isinstance(primary.args[5], ast.Name)
+    assert primary.args[5].id == "companion_audit_context"
+    assert any(
+        keyword.arg == "model_call"
+        and isinstance(keyword.value, ast.Name)
+        and keyword.value.id == "_ollama_chat"
+        for keyword in primary.keywords
+    )
 
     context_assignment = next(
         node for node in ast.walk(companion)
         if isinstance(node, ast.Assign)
-        and any(
-            isinstance(target, ast.Name) and target.id == "companion_audit_context"
-            for target in node.targets
-        )
+        and any(isinstance(target, ast.Name) and target.id == "companion_audit_context" for target in node.targets)
     )
     context_keys = {
-        key.value
-        for key in context_assignment.value.keys
+        key.value for key in context_assignment.value.keys
         if isinstance(key, ast.Constant) and isinstance(key.value, str)
     }
     assert {

@@ -196,7 +196,7 @@ def _requests_disabled_community(task_text: str) -> bool:
     ))
 
 
-async def _classify_task(task_text: str, context_text: str) -> str:
+async def _classify_task(task_text: str, context_text: str, *, audit_context: dict | None = None) -> str:
     if _requests_disabled_community(task_text):
         raise ValueError("community_disabled")
     routed = _route_from_text(task_text)
@@ -225,6 +225,7 @@ async def _classify_task(task_text: str, context_text: str) -> str:
          {"role": "user", "content": json.dumps({"request": task_text[:1800], "screen_context": context_text[:3000]})}],
         response_format=schema,
         options={"temperature": 0, "num_predict": 48},
+        audit_context=audit_context,
     )
     try:
         parsed = json.loads(raw.strip())
@@ -1861,7 +1862,18 @@ async def process_one_qwen_job(job_id: str | None = None) -> bool:
             db.commit()
             return True
 
-        workflow = await _classify_task(job.task_text, job.context_text or "")
+        if not _require_worker_permission_or_cancel(db, job, "view_lcr", lease_state):
+            return True
+        workflow = await _classify_task(
+            job.task_text,
+            job.context_text or "",
+            audit_context={
+                "request_id": _job_originating_request_id(job),
+                "person_id": str(job.person_id),
+                "caregiver_id": str(job.caregiver_id),
+                "job_id": str(job.id),
+            },
+        )
         # Classification is model output too. A reclaimed worker must not
         # overwrite the workflow selected by the current lease holder.
         current_job = db.query(QwenBackgroundJob).filter(

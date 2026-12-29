@@ -523,7 +523,8 @@ def qwen_chat(
                 "message": "SolenOS could not safely select the instructions for this workflow. No model inference was run.",
             },
         ) from exc
-    messages = apply_solenos_system_contract(workflow_messages)
+    messages = workflow_messages
+    messages = apply_solenos_system_contract(messages)
     audit_metadata = _inference_audit_metadata(messages, audit_context=audit_context)
     started = time.monotonic()
     try:

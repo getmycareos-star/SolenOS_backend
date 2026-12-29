@@ -1159,6 +1159,25 @@ async def ask_daily_care_qwen(
     )
     effective_daily_token_budget = daily_token_budget
     allow_output_budget_fallback = not is_critical_safety_message(payload.question)
+    daily_audit_context = {
+        "request_id": getattr(getattr(request, "state", None), "request_id", None),
+        "person_id": person_id,
+        "caregiver_id": caregiver_id,
+        "source_refs": [
+            f"{str(row.get('record_type') or row.get('source_type') or 'care_record')}:{str(row.get('record_id') or row.get('id'))}"
+            for row in selected
+            if isinstance(row, dict) and (row.get("record_id") or row.get("id"))
+        ][:100],
+        "retrieval_coverage": {
+            "status": "partial" if selection_truncated else "complete",
+            "answer_restriction": "authorized_daily_care_evidence_only",
+            "retrieval_scan_complete": True,
+            "retrieval_projection_complete": True,
+            "context_truncated": bool(selection_truncated),
+            "prompt_context_complete": not bool(selection_truncated),
+            "selection_truncated_sources": ["daily_care_records"] if selection_truncated else [],
+        },
+    }
 
     async def _call_daily_care_qwen(messages: list[dict]) -> str:
         nonlocal effective_daily_token_budget
@@ -1168,6 +1187,7 @@ async def ask_daily_care_qwen(
                 messages,
                 response_format=schema,
                 options={"temperature": 0, "num_predict": effective_daily_token_budget},
+                audit_context=daily_audit_context,
             )
         except HTTPException as exc:
             if (
@@ -1185,6 +1205,7 @@ async def ask_daily_care_qwen(
                 messages,
                 response_format=schema,
                 options={"temperature": 0, "num_predict": effective_daily_token_budget},
+                audit_context=daily_audit_context,
             )
 
     try:
