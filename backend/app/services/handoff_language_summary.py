@@ -67,8 +67,23 @@ def build_plain_language_handoff_summary(
         if not isinstance(item, dict):
             continue
         source_ref = item.get("source_ref")
-        source_text = _clean_text(item.get("supporting_quote") or item.get("text") or item.get("summary"), 1_200)
-        if not isinstance(source_ref, str) or not source_ref.strip() or not source_text:
+        raw_source_text = item.get("supporting_quote") or item.get("text") or item.get("summary")
+        if not isinstance(raw_source_text, str) or not raw_source_text.strip():
+            continue
+        if not isinstance(source_ref, str) or not source_ref.strip():
+            return {
+                "status": "not_generated_for_large_record_set",
+                "reason": "A care entry could not be linked clearly enough for a safe overview. The original entries are still shown below.",
+                "source_count": len(source_items),
+            }
+        if len(raw_source_text) > 1_200:
+            return {
+                "status": "not_generated_for_large_record_set",
+                "reason": "Some care entries are too long for a safe short overview. The full entries are still shown below.",
+                "source_count": len(sections),
+            }
+        source_text = _clean_text(raw_source_text, 1_200)
+        if not source_text:
             continue
         source_items.append({
             "source_ref": source_ref,
