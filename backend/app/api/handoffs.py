@@ -12,7 +12,7 @@ from sqlalchemy import MetaData, Table, inspect, select, text
 from app.core.database import get_db
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.models.care import Caregiver
+from app.models.care import Caregiver, Person
 from app.models.collaboration import ConsentRecord
 from app.models.notifications import CareNotification
 from app.services.caregiver_permissions import require_caregiver_permission
@@ -602,10 +602,11 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
             event_at = item.get("event_at") or source.get("event_at") or "not_recorded"
             recorded_at = item.get("recorded_at") or source.get("recorded_at") or "not_recorded"
             historical_status = "historical_or_stale" if item.get("stale_warning") or source.get("stale_warning") else "not_flagged_stale"
+            # The recipient-facing document stays in ordinary language.
+            # Detailed dates, source links and review states remain in the
+            # separate source_references list below, not inside the prose.
             grouped_sections.setdefault(scope_key, []).append(
-                f"{item.get('section', 'Care information')}: {quote} "
-                f"[epistemic_status={epistemic_status}; record_status={record_status}; "
-                f"historical_status={historical_status}; event_at={event_at}; recorded_at={recorded_at}; source={source_ref}]"
+                f"{item.get('section', 'Care information')}: {quote}"
             )
             if source.get("source_table") in allowed_source_tables:
                 source_ids.add(str(source.get("source_id")))
@@ -721,7 +722,9 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
         source_fingerprints = _capture_handoff_source_fingerprints(
             db, person_id, validated_source_records,
         )
+        person_record = db.query(Person).filter(Person.id == person_id).first()
         snapshot = {
+            "person_name": person_record.name if person_record is not None else None,
             "purpose": approved_draft.purpose,
             "audience": approved_draft.audience,
             "window": source_snapshot.get("window"),
