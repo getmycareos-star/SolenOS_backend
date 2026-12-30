@@ -15,6 +15,7 @@ from app.main import app
 from app.models.care import Caregiver, Correction, Evidence
 from app.models.care_continuity import CareDependencyReassessment, CareStateRevision
 from app.models.open_loop import OpenLoopRecord
+from app.models.reminder import CareReminder
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.change import Change
 from app.core.change_enums import ChangeType
@@ -1921,3 +1922,88 @@ def test_open_loop_outcome_corroboration_rejects_parent_linked_sources():
     )
     assert response.status_code == 409, response.text
     assert "reviews disagree" in response.text.lower()
+
+
+def test_unified_attention_queue_merges_persisted_open_loops_and_reminders_with_explicit_ownership():
+    client = TestClient(app)
+    created_session, headers = session(client, "Unified attention queue recipient")
+    now = datetime.now(timezone.utc)
+    loop = create_loop(
+        client, headers, "follow_up",
+        title="Check the follow-up result",
+        description="The outcome has not yet been recorded.",
+        deadline_at=(now + timedelta(days=5)).isoformat(),
+        deadline_source="explicit_user",
+    )
+
+    db = TestSessionLocal()
+    try:
+        reminder = CareReminder(
+            person_id=created_session["person"]["id"],
+            created_by_caregiver_id=created_session["caregiver"]["id"],
+            title="Bring the care folder",
+            note="Take the current care folder to the appointment.",
+            due_at=now + timedelta(hours=2),
+            status="open",
+        )
+        db.add(reminder)
+        db.commit()
+        db.refresh(reminder)
+        reminder_id = reminder.id
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue?limit=10", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["count"] == 2
+    assert body["has_more"] is False
+    assert [item["source"] for item in body["items"]] == ["care_reminder", "open_loop"]
+    reminder_item = body["items"][0]
+    assert reminder_item["id"] == reminder_id
+    assert reminder_item["attention_state"] == "due_today"
+    assert reminder_item["ownership_status"] == "unassigned"
+    assert reminder_item["assigned_caregiver_id"] is None
+    loop_item = body["items"][1]
+    assert loop_item["id"] == loop["id"]
+    assert loop_item["attention_state"] == "due_soon"
+    assert loop_item["ownership_status"] == "unassigned"
+    assert body["sources"]["appointments"]["status"] == "not_integrated"
+    assert body["clinical_urgency_assessed"] is False
+
+
+def test_unified_attention_queue_uses_merged_pagination_and_care_record_scope():
+    client = TestClient(app)
+    first, first_headers = session(client, "Queue pagination first recipient")
+    _, second_headers = session(client, "Queue pagination second recipient")
+    now = datetime.now(timezone.utc)
+    create_loop(
+        client, first_headers, "follow_up",
+        title="First persisted follow-up",
+        deadline_at=(now + timedelta(days=3)).isoformat(),
+        deadline_source="explicit_user",
+    )
+    create_loop(
+        client, first_headers, "follow_up",
+        title="Second persisted follow-up",
+        deadline_at=(now + timedelta(days=4)).isoformat(),
+        deadline_source="explicit_user",
+    )
+
+    first_page = client.get(
+        "/api/v1/open-loops/attention-queue?limit=1&offset=0",
+        headers=first_headers,
+    )
+    second_page = client.get(
+        "/api/v1/open-loops/attention-queue?limit=1&offset=1",
+        headers=first_headers,
+    )
+    isolated = client.get("/api/v1/open-loops/attention-queue", headers=second_headers)
+    assert first_page.status_code == 200, first_page.text
+    assert second_page.status_code == 200, second_page.text
+    assert isolated.status_code == 200, isolated.text
+    assert first_page.json()["count"] == 2
+    assert first_page.json()["has_more"] is True
+    assert second_page.json()["has_more"] is False
+    assert first_page.json()["items"][0]["id"] != second_page.json()["items"][0]["id"]
+    assert isolated.json()["items"] == []
