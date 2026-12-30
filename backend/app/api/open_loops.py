@@ -1410,6 +1410,20 @@ def get_attention_queue(
         (CareReminder.due_at <= soon_cutoff, 2),
         else_=7,
     )
+    current_reminder_grant = db.query(CaregiverAccessGrant).filter(
+        CaregiverAccessGrant.person_id == person_id,
+        CaregiverAccessGrant.caregiver_id == caregiver_id,
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+        CaregiverAccessGrant.access_scope == "full_record",
+    ).first()
+    can_assign_reminders = bool(
+        current_reminder_grant
+        and (
+            current_reminder_grant.can_manage_members
+            or "manage_reminders" in (current_reminder_grant.permissions or [])
+        )
+    )
     reminders = reminder_query.order_by(
         reminder_state_order.asc(),
         CareReminder.due_at.asc(),
@@ -1583,6 +1597,7 @@ def get_attention_queue(
             "attention_state": due_state(reminder.due_at),
             # The reminder creator is not implicitly its owner.
             "assigned_caregiver_id": str(reminder.assigned_to_caregiver_id) if reminder.assigned_to_caregiver_id else None,
+            "can_assign": can_assign_reminders,
             "assigned_caregiver_name": caregiver_names.get(str(reminder.assigned_to_caregiver_id)) if reminder.assigned_to_caregiver_id else None,
             "ownership_status": "assigned" if reminder.assigned_to_caregiver_id else "unassigned",
             "dependency_blocked": False,
