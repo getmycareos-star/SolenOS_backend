@@ -22,7 +22,7 @@ from app.models.open_loop import OpenLoopRecord
 from app.models.reminder import CareReminder
 from app.models.time_location import Appointment
 from app.models.caregiver_access import CaregiverResponsibilityTransfer, CaregiverAccessGrant
-from app.models.privacy_delivery import HandoffRecord, HandoffRecipient
+from app.models.privacy_delivery import HandoffRecord, HandoffRecipient, HandoffAcknowledgement
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.change import Change
@@ -2446,3 +2446,84 @@ def test_open_loop_delegation_is_explicit_idempotent_and_accepted_by_recipient()
         assert saved_transfer.status == "accepted"
     finally:
         db.close()
+
+
+def test_unified_attention_queue_tracks_outgoing_handoff_until_recipient_acknowledges():
+    client = TestClient(app)
+    created_session, headers = session(client, "Handoff sender queue")
+    person_id = created_session["person"]["id"]
+    sender_id = created_session["caregiver"]["id"]
+    recipient_id = "handoff-queue-recipient"
+    now = datetime.now(timezone.utc)
+    db = TestSessionLocal()
+    try:
+        recipient_caregiver = Caregiver(
+            id=recipient_id,
+            person_id=person_id,
+            name="Recipient caregiver",
+            relationship="family",
+        )
+        db.add(recipient_caregiver)
+        db.flush()
+        pending_handoff = HandoffRecord(
+            person_id=person_id,
+            caregiver_id=sender_id,
+            created_by=sender_id,
+            handoff_status="pending",
+            scope_snapshot=["lcr_summary"],
+            created_at=now - timedelta(minutes=5),
+            expires_at=now + timedelta(days=3),
+        )
+        acknowledged_handoff = HandoffRecord(
+            person_id=person_id,
+            caregiver_id=sender_id,
+            created_by=sender_id,
+            handoff_status="accepted",
+            scope_snapshot=["open_loops"],
+            created_at=now - timedelta(minutes=10),
+            expires_at=now + timedelta(days=3),
+        )
+        db.add_all([pending_handoff, acknowledged_handoff])
+        db.flush()
+        pending_recipient = HandoffRecipient(
+            person_id=person_id,
+            caregiver_id=sender_id,
+            handoff_id=pending_handoff.id,
+            recipient_id=recipient_id,
+            access_status="pending",
+        )
+        acknowledged_recipient = HandoffRecipient(
+            person_id=person_id,
+            caregiver_id=sender_id,
+            handoff_id=acknowledged_handoff.id,
+            recipient_id=recipient_id,
+            access_status="accepted",
+        )
+        db.add_all([pending_recipient, acknowledged_recipient])
+        db.flush()
+        db.add(HandoffAcknowledgement(
+            person_id=person_id,
+            caregiver_id=recipient_id,
+            handoff_id=acknowledged_handoff.id,
+            recipient_id=recipient_id,
+            acknowledged_at=now,
+            acknowledgement="received",
+        ))
+        db.commit()
+        pending_recipient_id = pending_recipient.id
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    outgoing = [
+        item for item in body["items"]
+        if item["source"] == "care_handoff" and item.get("transfer_direction") == "outgoing"
+    ]
+    assert len(outgoing) == 1
+    assert outgoing[0]["id"] == pending_recipient_id
+    assert outgoing[0]["attention_state"] == "waiting_for_another_person"
+    assert outgoing[0]["workflow_status"] == "pending"
+    assert outgoing[0]["assigned_caregiver_name"] == "Recipient caregiver"
+    assert body["sources"]["handoffs"]["outgoing_count"] == 1
