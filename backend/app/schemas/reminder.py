@@ -23,6 +23,7 @@ class CareReminderComplete(BaseModel):
 
 class CareReminderSnooze(BaseModel):
     snooze_until: datetime
+    idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=160)
 
 
 class CareReminderAssignmentEvent(BaseModel):
