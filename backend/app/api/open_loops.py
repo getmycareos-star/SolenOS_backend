@@ -1300,6 +1300,10 @@ def get_attention_queue(
         "sources": {
             "open_loops": {"status": "available", "count": total_loops},
             "care_reminders": {"status": "available", "count": total_reminders},
+            "appointment_follow_ups": {
+                "status": "covered_via_open_loops",
+                "count": loop_query.filter(OpenLoopRecord.source_type == "appointment_workspace_follow_up").count(),
+            },
             "appointments": {"status": "not_integrated", "count": None},
             "documents": {"status": "not_integrated", "count": None},
             "handoffs": {"status": "not_integrated", "count": None},
