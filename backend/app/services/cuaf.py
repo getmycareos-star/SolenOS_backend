@@ -965,6 +965,9 @@ def _verify_caregiver_authored_result(
             expected_timezone = payload.get("new_scheduled_at_timezone")
             if "new_scheduled_at_timezone" in payload and str(appointment.scheduled_at_timezone or "") != str(expected_timezone or ""):
                 raise ValueError("The appointment time zone differs from the approved change")
+            expected_booking_status = payload.get("new_booking_status")
+            if expected_booking_status is not None and str(appointment.booking_status) != str(expected_booking_status):
+                raise ValueError("The appointment booking status differs from the approved lifecycle change")
             if operation == "appointment.cancel" and appointment.status != "cancelled":
                 raise ValueError("The appointment was not marked cancelled")
             status_event_id = payload.get("status_change_event_id")
