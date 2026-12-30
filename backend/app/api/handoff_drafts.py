@@ -541,12 +541,12 @@ SOURCES = {
     "appointments": {
         "label": "Appointments",
         "kind": "appointment",
-        "fields": ("id", "title", "scheduled_at", "scheduled_at_timezone", "location", "provider", "healthcare_org", "preparation_notes", "medication_questions", "travel_notes", "status", "booking_status", "booking_confirmation_method", "booking_confirmed_at", "booking_confirmed_by_caregiver_id", "time_provenance", "location_provenance", "created_at", "updated_at"),
+        "fields": ("id", "title", "scheduled_at", "scheduled_at_timezone", "location", "provider", "healthcare_org", "preparation_notes", "medication_questions", "travel_notes", "status", "booking_status", "booking_confirmation_method", "booking_confirmed_at", "booking_confirmed_by_caregiver_id", "booking_contact", "booking_instructions", "time_provenance", "location_provenance", "created_at", "updated_at"),
         "text_fields": ("title", "provider", "healthcare_org", "location", "preparation_notes", "medication_questions", "travel_notes", "time_provenance", "location_provenance"),
         "time_fields": ("scheduled_at", "booking_confirmed_at", "created_at", "updated_at"),
         "event_time_fields": ("scheduled_at",),
         "recorded_time_fields": ("booking_confirmed_at", "created_at", "updated_at"),
-        "detail_fields": ("scheduled_at_timezone", "provider", "healthcare_org", "location", "status", "booking_status", "booking_confirmation_method", "booking_confirmed_at", "booking_confirmed_by_caregiver_id", "preparation_notes", "medication_questions", "travel_notes", "time_provenance", "location_provenance"),
+        "detail_fields": ("scheduled_at_timezone", "provider", "healthcare_org", "location", "status", "booking_status", "booking_confirmation_method", "booking_confirmed_at", "booking_confirmed_by_caregiver_id", "booking_contact", "booking_instructions", "preparation_notes", "medication_questions", "travel_notes", "time_provenance", "location_provenance"),
         "include_upcoming_outside_window": True,
     },
     "actions": {
