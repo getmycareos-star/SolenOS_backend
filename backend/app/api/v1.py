@@ -3309,6 +3309,11 @@ def review_appointment_dependency(
     )
     before = {
         "status": appointment.status,
+        "booking_status": appointment.booking_status,
+        "booking_confirmation_method": appointment.booking_confirmation_method,
+        "booking_confirmation_note": appointment.booking_confirmation_note,
+        "booking_confirmed_at": appointment.booking_confirmed_at.isoformat() if appointment.booking_confirmed_at else None,
+        "booking_confirmed_by_caregiver_id": appointment.booking_confirmed_by_caregiver_id,
         "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
         "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
         "time_precision": appointment.time_precision,
