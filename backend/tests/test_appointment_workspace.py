@@ -5210,3 +5210,34 @@ def test_legacy_appointment_cancel_updates_booking_status(client):
     assert cancelled.status_code == 200, cancelled.text
     assert cancelled.json()["status"] == "cancelled"
     assert cancelled.json()["booking_status"] == "cancelled"
+
+
+def test_appointment_creation_is_idempotent_for_same_person_and_payload(client):
+    test_client, owner, _ = client
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    payload = {
+        "person_id": owner["person"]["id"],
+        "title": "Retry-safe neurology appointment",
+        "scheduled_date": (datetime.now(timezone.utc) + timedelta(days=35)).date().isoformat(),
+        "provider": "Neurology clinic",
+        "booking_contact": "+1 555 010 1234",
+        "booking_instructions": "Ask for the referral desk and have the referral letter ready.",
+        "created_by_caregiver_id": owner["caregiver"]["id"],
+        "idempotency_key": "appointment-create-" + uuid.uuid4().hex,
+    }
+    first = test_client.post("/api/v1/appointments", headers=headers, json=payload)
+    assert first.status_code == 200, first.text
+    second = test_client.post("/api/v1/appointments", headers=headers, json=payload)
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["revision"] == first.json()["revision"]
+    assert second.json()["booking_status"] == "not_booked"
+    assert second.json()["booking_contact"] == "+1 555 010 1234"
+    assert second.json()["booking_instructions"] == "Ask for the referral desk and have the referral letter ready."
+
+    conflicting_reuse = test_client.post(
+        "/api/v1/appointments",
+        headers=headers,
+        json={**payload, "title": "Different appointment under the same key"},
+    )
+    assert conflicting_reuse.status_code == 409, conflicting_reuse.text
