@@ -1950,20 +1950,29 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
     if pending is not None:
         raise HTTPException(status_code=409, detail="This follow-up already has a delegation awaiting acceptance.")
     now = datetime.now(timezone.utc)
-    source = CaregiverResponsibility(
-        person_id=person_id,
-        caregiver_id=current_profile.id,
-        responsibility_type=loop.loop_type,
-        scope=f"{loop.title}\n{loop.description}",
-        effective_start=now,
-        status=ResponsibilityStatus.ACTIVE,
-        acceptance_status=ResponsibilityAcceptanceStatus.UNKNOWN,
-        assignment_source="open_loop_delegation",
-        is_joint=False,
-        provenance=f"Delegation source is the explicitly assigned open loop {loop.id}; no completion is implied.",
-    )
-    db.add(source)
-    db.flush()
+    source_provenance = f"Delegation source is the explicitly assigned open loop {loop.id}; no completion is implied."
+    source = db.query(CaregiverResponsibility).filter(
+        CaregiverResponsibility.person_id == person_id,
+        CaregiverResponsibility.caregiver_id == current_profile.id,
+        CaregiverResponsibility.assignment_source == "open_loop_delegation",
+        CaregiverResponsibility.provenance == source_provenance,
+        CaregiverResponsibility.status == ResponsibilityStatus.ACTIVE,
+    ).with_for_update().first()
+    if source is None:
+        source = CaregiverResponsibility(
+            person_id=person_id,
+            caregiver_id=current_profile.id,
+            responsibility_type=loop.loop_type,
+            scope=f"{loop.title}\\n{loop.description}",
+            effective_start=now,
+            status=ResponsibilityStatus.ACTIVE,
+            acceptance_status=ResponsibilityAcceptanceStatus.UNKNOWN,
+            assignment_source="open_loop_delegation",
+            is_joint=False,
+            provenance=source_provenance,
+        )
+        db.add(source)
+        db.flush()
 
     def normalized(value):
         if value is None:
