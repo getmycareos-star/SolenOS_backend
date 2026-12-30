@@ -50,6 +50,8 @@ def _appointment_context(appointment: Appointment) -> dict:
         "status": appointment.status,
         "booking_status": getattr(appointment, "booking_status", None) or "not_booked",
         "booking_confirmation_method": getattr(appointment, "booking_confirmation_method", None),
+        "booking_contact": getattr(appointment, "booking_contact", None),
+        "booking_instructions": getattr(appointment, "booking_instructions", None),
     }
 
 
