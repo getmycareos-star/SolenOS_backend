@@ -23,7 +23,7 @@ from app.services.scal_authorization import evaluate_caregiver_grant
 from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment, record_care_dependency_reassessment_review
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.models.care import Evidence
+from app.models.care import Evidence, Caregiver
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
@@ -1132,13 +1132,43 @@ def get_attention_queue(
             return "due_soon"
         return "in_progress"
 
+    assigned_ids = {
+        str(value)
+        for value in (
+            [loop.assigned_caregiver_id for loop in loops]
+            + [reminder.assigned_to_caregiver_id for reminder in reminders]
+        )
+        if value
+    }
+    caregiver_names = {}
+    if assigned_ids:
+        active_assignees = db.query(Caregiver.id, Caregiver.preferred_name, Caregiver.name).join(
+            CaregiverAccessGrant,
+            and_(
+                CaregiverAccessGrant.caregiver_id == Caregiver.id,
+                CaregiverAccessGrant.person_id == person_id,
+                CaregiverAccessGrant.status == "active",
+                CaregiverAccessGrant.revoked_at.is_(None),
+                CaregiverAccessGrant.access_scope == "full_record",
+            ),
+        ).filter(
+            Caregiver.person_id == person_id,
+            Caregiver.id.in_(sorted(assigned_ids)),
+        ).all()
+        caregiver_names = {
+            str(row.id): (row.preferred_name or row.name)
+            for row in active_assignees
+        }
+
     items = []
     for loop in loops:
         missing = [str(value) for value in (loop.missing_information or []) if value]
         if loop.dependency_review_required:
             state = "awaiting_review"
-        elif loop.status == "blocked" or loop.dependency_blocked:
-            state = "blocked_by_missing_information" if missing else "in_progress"
+        elif loop.dependency_blocked:
+            state = "blocked_by_dependency"
+        elif loop.status == "blocked":
+            state = "blocked_by_missing_information" if missing else "awaiting_review"
         elif loop.status == "waiting":
             state = "waiting_for_another_person"
         elif loop.status in {"review_abandoned", "pending_closure_verification"}:
@@ -1158,7 +1188,10 @@ def get_attention_queue(
             "workflow_status": loop.status,
             "attention_state": state,
             "assigned_caregiver_id": str(loop.assigned_caregiver_id) if loop.assigned_caregiver_id else None,
+            "assigned_caregiver_name": caregiver_names.get(str(loop.assigned_caregiver_id)) if loop.assigned_caregiver_id else None,
             "ownership_status": "assigned" if loop.assigned_caregiver_id else "unassigned",
+            "dependency_blocked": bool(loop.dependency_blocked),
+            "blocking_reason": "A required earlier step remains unresolved." if loop.dependency_blocked else None,
             "owner_role": loop.owner_role,
             "owner_label": loop.owner_label,
             "due_at": due.isoformat() if due else None,
@@ -1187,7 +1220,10 @@ def get_attention_queue(
             "attention_state": due_state(reminder.due_at),
             # The reminder creator is not implicitly its owner.
             "assigned_caregiver_id": str(reminder.assigned_to_caregiver_id) if reminder.assigned_to_caregiver_id else None,
+            "assigned_caregiver_name": caregiver_names.get(str(reminder.assigned_to_caregiver_id)) if reminder.assigned_to_caregiver_id else None,
             "ownership_status": "assigned" if reminder.assigned_to_caregiver_id else "unassigned",
+            "dependency_blocked": False,
+            "blocking_reason": None,
             "owner_role": None,
             "owner_label": None,
             "due_at": due.isoformat() if due else None,
@@ -1206,8 +1242,28 @@ def get_attention_queue(
     def sort_key(item):
         due = item["due_at"]
         created = item["created_at"] or ""
-        # No-deadline work sorts after dated work; source + ID make ordering stable.
-        return (due is None, due or "", created, item["source"], item["id"])
+        # Administrative ordering only: persisted deadlines/state and explicit
+        # caregiver-set priority. This is not a clinical urgency calculation.
+        state_order = {
+            "overdue": 0,
+            "due_today": 1,
+            "due_soon": 2,
+            "awaiting_review": 3,
+            "waiting_for_another_person": 4,
+            "blocked_by_missing_information": 5,
+            "blocked_by_dependency": 6,
+            "in_progress": 7,
+        }
+        priority_order = {"critical": 0, "high": 1, "normal": 2, "low": 3}
+        return (
+            state_order.get(item["attention_state"], 8),
+            priority_order.get(item.get("priority"), 4),
+            due is None,
+            due or "",
+            created,
+            item["source"],
+            item["id"],
+        )
 
     items.sort(key=sort_key)
     page = items[offset:offset + limit]
