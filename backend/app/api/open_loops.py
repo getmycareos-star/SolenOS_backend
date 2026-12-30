@@ -26,7 +26,7 @@ from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant, CaregiverResponsibilityTransfer
 from app.models.care import Evidence, Caregiver
 from app.models.care import CareEvent
-from app.models.capture_analysis import CaptureAnalysis
+from app.models.capture_analysis import CaptureAnalysis, DocumentReviewEvent
 from app.models.ai_output_governance import AIOutputLCRProposal
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care_continuity import EvidenceReviewRecord
@@ -1176,8 +1176,7 @@ def get_attention_queue(
     # The event itself remains the source of truth; raw AI text is never an obligation.
     capture_analyses = db.query(CaptureAnalysis).filter(
         CaptureAnalysis.person_id == person_id,
-        CaptureAnalysis.extraction_status == "available",
-        CaptureAnalysis.candidates.is_not(None),
+        CaptureAnalysis.extraction_status.in_(("available", "partial", "queued", "processing", "failed", "unavailable")),
     ).order_by(CaptureAnalysis.created_at.desc(), CaptureAnalysis.id.desc()).all()
     evidence_ids = sorted({
         str(row.source_evidence_id) for row in capture_analyses if row.source_evidence_id
@@ -1216,22 +1215,73 @@ def get_attention_queue(
             source_key = str(analysis.source_evidence_id)
             if source_key in seen_document_evidence:
                 continue
-            # The newest analysis owns the review state even when all its
-            # candidates are already resolved; older pending analyses cannot
-            # resurrect work that a caregiver has completed.
             seen_document_evidence.add(source_key)
-            candidates = analysis.candidates if isinstance(analysis.candidates, dict) else {}
-            observations = candidates.get("observations")
+            metadata = analysis.candidates if isinstance(analysis.candidates, dict) else {}
+            intelligence = metadata.get("document_intelligence")
+            if not isinstance(intelligence, dict):
+                extraction_state = str(analysis.extraction_status or "unavailable")
+                if extraction_state in {"queued", "processing"}:
+                    state = "in_progress"
+                    why = "The saved document is still being processed. It is not yet available for caregiver review."
+                    missing = []
+                elif extraction_state == "available":
+                    state = "awaiting_review"
+                    why = "The original document is saved. Open the document workflow to inspect extraction and review status."
+                    missing = []
+                else:
+                    state = "blocked_by_missing_information"
+                    why = "Document extraction is incomplete or unavailable. Review the original document and retry or record the missing information."
+                    missing = ["Readable, complete document extraction is not currently available."]
+                document_analyses.append((analysis, 0, state, missing, why))
+                continue
+
+            observations = intelligence.get("observations")
             observations = observations if isinstance(observations, list) else []
-            pending_candidates = [
-                (index, candidate) for index, candidate in enumerate(observations)
-                if isinstance(candidate, dict)
-                and candidate.get("review_status", "pending_review") in {
-                    "pending_review", "corrected_pending_approval", "corrected_by_caregiver",
-                }
-            ]
-            if pending_candidates:
-                document_analyses.append((analysis, pending_candidates))
+            visible_indexes = intelligence.get("visible_candidate_indexes")
+            if not isinstance(visible_indexes, list):
+                visible_indexes = list(range(len(observations)))
+            review_events = db.query(DocumentReviewEvent).filter(
+                DocumentReviewEvent.person_id == person_id,
+                DocumentReviewEvent.analysis_id == analysis.id,
+            ).order_by(DocumentReviewEvent.candidate_index.asc(), DocumentReviewEvent.decision_version.asc()).all()
+            latest_decisions = {}
+            for review_event in review_events:
+                latest_decisions[int(review_event.candidate_index)] = str(review_event.decision or "").casefold()
+            pending_candidates = []
+            for index in visible_indexes:
+                if not isinstance(index, int) or index < 0 or index >= len(observations):
+                    continue
+                candidate = observations[index]
+                if not isinstance(candidate, dict):
+                    continue
+                latest_decision = latest_decisions.get(index)
+                if latest_decision in {"accept", "reject"}:
+                    continue
+                review_status = str(candidate.get("review_status") or "pending_review")
+                if review_status in {"pending_review", "corrected_pending_approval"}:
+                    pending_candidates.append((index, candidate))
+            overflow = bool(intelligence.get("candidate_overflow"))
+            unreadable_pages = intelligence.get("unreadable_page_numbers")
+            unreadable_pages = unreadable_pages if isinstance(unreadable_pages, list) else []
+            unprocessed_pages = intelligence.get("unprocessed_page_numbers")
+            unprocessed_pages = unprocessed_pages if isinstance(unprocessed_pages, list) else []
+            if unreadable_pages:
+                state = "blocked_by_missing_information"
+                missing = [f"Document pages could not be read: {', '.join(str(page) for page in unreadable_pages[:12])}."]
+                why = "Some original document pages have no readable extracted text. Review those pages manually; no facts were inferred from them."
+            elif pending_candidates or overflow:
+                state = "awaiting_review"
+                missing = []
+                why = f"{len(pending_candidates)} visible extracted observation(s) await caregiver review." + (
+                    " More source-backed observations will become available after this group is reviewed." if overflow else ""
+                )
+            elif unprocessed_pages:
+                state = "in_progress"
+                missing = []
+                why = "Document extraction still has pages waiting to be processed."
+            else:
+                continue
+            document_analyses.append((analysis, len(pending_candidates), state, missing, why))
             continue
 
         source_event = daily_events_by_id.get(str(analysis.source_event_id or ""))
@@ -1240,8 +1290,21 @@ def get_attention_queue(
         source_key = str(analysis.source_event_id)
         if source_key in seen_daily_events:
             continue
-        # As above, only the latest analysis determines whether review remains.
         seen_daily_events.add(source_key)
+        extraction_state = str(analysis.extraction_status or "unavailable")
+        if extraction_state in {"queued", "processing"}:
+            daily_care_analyses.append((
+                analysis, source_event, [], "in_progress", [],
+                "The saved care update is still being processed. Its extracted observations are not yet ready for review.",
+            ))
+            continue
+        if extraction_state in {"partial", "failed", "unavailable"}:
+            daily_care_analyses.append((
+                analysis, source_event, [], "blocked_by_missing_information",
+                ["The care update could not be fully processed."],
+                "Review the original caregiver report. Incomplete extraction must not be treated as accepted care information.",
+            ))
+            continue
         candidates = analysis.candidates if isinstance(analysis.candidates, dict) else {}
         observations = candidates.get("observations")
         observations = observations if isinstance(observations, list) else []
@@ -1249,11 +1312,14 @@ def get_attention_queue(
             (index, candidate) for index, candidate in enumerate(observations)
             if isinstance(candidate, dict)
             and candidate.get("review_status", "pending_review") in {
-                "pending_review", "corrected_pending_approval", "corrected_by_caregiver",
+                "pending_review", "corrected_pending_approval",
             }
         ]
         if pending_candidates:
-            daily_care_analyses.append((analysis, source_event, pending_candidates))
+            daily_care_analyses.append((
+                analysis, source_event, pending_candidates, "awaiting_review", [],
+                f"{len(pending_candidates)} extracted observation(s) still require caregiver review before they can be relied on in the care record.",
+            ))
 
     accepted_companion_count = db.query(AIOutputLCRProposal.id).filter(
         AIOutputLCRProposal.person_id == person_id,
@@ -1576,16 +1642,16 @@ def get_attention_queue(
             "review_path": "/workspace/appointments",
         })
 
-    for analysis, source_event, pending_candidates in daily_care_analyses:
+    for analysis, source_event, pending_candidates, review_state, review_missing, review_why in daily_care_analyses:
         items.append({
             "id": str(analysis.id),
             "source": "daily_care_review",
             "source_id": str(analysis.id),
             "title": "Review a saved care update",
             "description": source_event.title,
-            "why": f"{len(pending_candidates)} extracted observation(s) still require caregiver review before they can be relied on in the care record.",
+            "why": review_why,
             "workflow_status": "pending_review",
-            "attention_state": "awaiting_review",
+            "attention_state": review_state,
             "assigned_caregiver_id": None,
             "assigned_caregiver_name": None,
             "ownership_status": "unassigned",
@@ -1596,7 +1662,7 @@ def get_attention_queue(
             "due_at": None,
             "review_at": as_utc(analysis.created_at).isoformat() if analysis.created_at else None,
             "priority": None,
-            "missing_information": [],
+            "missing_information": review_missing,
             "source_type": "daily_care_capture_analysis",
             "source_record_id": str(source_event.id),
             "created_at": as_utc(analysis.created_at).isoformat() if analysis.created_at else None,
@@ -1607,16 +1673,16 @@ def get_attention_queue(
             "pending_candidate_count": len(pending_candidates),
         })
 
-    for analysis, pending_candidates in document_analyses:
+    for analysis, pending_candidate_count, review_state, review_missing, review_why in document_analyses:
         items.append({
             "id": str(analysis.id),
             "source": "document_review",
             "source_id": str(analysis.id),
             "title": "Review information extracted from a document",
             "description": "An uploaded document has extracted observations awaiting caregiver review.",
-            "why": f"{len(pending_candidates)} extracted observation(s) still require caregiver review. The original document remains the supporting source.",
+            "why": review_why,
             "workflow_status": "pending_review",
-            "attention_state": "awaiting_review",
+            "attention_state": review_state,
             "assigned_caregiver_id": None,
             "assigned_caregiver_name": None,
             "ownership_status": "unassigned",
@@ -1627,7 +1693,7 @@ def get_attention_queue(
             "due_at": None,
             "review_at": as_utc(analysis.created_at).isoformat() if analysis.created_at else None,
             "priority": None,
-            "missing_information": [],
+            "missing_information": review_missing,
             "source_type": "document_capture_analysis",
             "source_record_id": str(analysis.source_evidence_id),
             "created_at": as_utc(analysis.created_at).isoformat() if analysis.created_at else None,
@@ -1635,7 +1701,7 @@ def get_attention_queue(
             "version": None,
             "completion_rule": "Review extracted observations against the original document and source quotations; accept, correct, or reject each candidate.",
             "review_path": "/workspace/documents",
-            "pending_candidate_count": len(pending_candidates),
+            "pending_candidate_count": pending_candidate_count,
         })
 
     for handoff, recipient in incoming_handoffs:
