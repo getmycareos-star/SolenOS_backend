@@ -2064,13 +2064,6 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
     _lock_dependency_graph(db, person_id)
     loop = _get_scoped(db, person_id, caregiver_id, loop_id, for_update=True)
-    _require_expected_version(loop, payload.expected_version)
-    if loop.status in TERMINAL_STATES:
-        raise HTTPException(status_code=409, detail="A closed or cancelled follow-up cannot be delegated.")
-    if str(loop.assigned_caregiver_id or "") != str(caregiver_id):
-        raise HTTPException(status_code=409, detail="Only the explicitly assigned caregiver can delegate this follow-up.")
-    if str(payload.to_caregiver_id) == str(caregiver_id):
-        raise HTTPException(status_code=422, detail="Choose another authorised caregiver.")
     existing_event = db.query(OpenLoopEvent).filter(
         OpenLoopEvent.person_id == person_id,
         OpenLoopEvent.idempotency_key == payload.idempotency_key,
@@ -2093,6 +2086,14 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
         if prior_transfer is None:
             raise HTTPException(status_code=409, detail="The original delegation request could not be recovered.")
         return {"id": prior_transfer.id, "status": prior_transfer.status, "related_record_type": "open_loop", "related_record_id": loop.id, "idempotent_replay": True}
+    _require_expected_version(loop, payload.expected_version)
+    if loop.status in TERMINAL_STATES:
+        raise HTTPException(status_code=409, detail="A closed or cancelled follow-up cannot be delegated.")
+    if str(loop.assigned_caregiver_id or "") != str(caregiver_id):
+        raise HTTPException(status_code=409, detail="Only the explicitly assigned caregiver can delegate this follow-up.")
+    if str(payload.to_caregiver_id) == str(caregiver_id):
+        raise HTTPException(status_code=422, detail="Choose another authorised caregiver.")
+
 
     current_profile = db.query(CaregiverProfile).filter(
         CaregiverProfile.person_id == person_id,
