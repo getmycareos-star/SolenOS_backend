@@ -3690,9 +3690,6 @@ def update_appointment_booking_status(
             detail="This appointment depends on corrected care information. Review that information before changing its booking status.",
         )
 
-    if int(appointment.revision or 1) != payload.expected_revision:
-        raise HTTPException(status_code=409, detail="Appointment changed after it was loaded; refresh before retrying")
-
     current_status = str(appointment.booking_status or "not_booked")
     allowed_transitions = {
         "not_booked": {"booking_requested", "cancelled"},
@@ -3702,8 +3699,22 @@ def update_appointment_booking_status(
         "cancelled": {"booking_requested"},
     }
     if payload.status == current_status:
+        if payload.status == "confirmed" and (
+            payload.confirmation_method != appointment.booking_confirmation_method
+            or payload.confirmation_note != appointment.booking_confirmation_note
+        ):
+            raise HTTPException(status_code=409, detail="This appointment already has a different recorded provider confirmation.")
+        if payload.status == "rescheduled" and (
+            (payload.scheduled_at is not None and (
+                appointment.scheduled_at is None
+                or payload.scheduled_at.astimezone(timezone.utc) != appointment.scheduled_at.astimezone(timezone.utc)
+            ))
+            or (payload.scheduled_date is not None and payload.scheduled_date != appointment.scheduled_date)
+        ):
+            raise HTTPException(status_code=409, detail="This appointment already has a different rescheduled date.")
         return {
             "id": appointment.id,
+            "already_applied": True,
             "booking_status": current_status,
             "booking_confirmed_at": appointment.booking_confirmed_at.isoformat() if appointment.booking_confirmed_at else None,
             "booking_confirmed_by_caregiver_id": appointment.booking_confirmed_by_caregiver_id,
@@ -3719,6 +3730,8 @@ def update_appointment_booking_status(
                 "message": f"Booking status cannot move from {current_status} to {payload.status}.",
             },
         )
+    if int(appointment.revision or 1) != payload.expected_revision:
+        raise HTTPException(status_code=409, detail="Appointment changed after it was loaded; refresh before retrying")
 
     now = utc_now()
     caregiver_id = str(session.caregiver_id)
