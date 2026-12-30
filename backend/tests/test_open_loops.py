@@ -2195,7 +2195,7 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     assert response.status_code == 200, response.text
     body = response.json()
     appointment_items = [item for item in body["items"] if item["source"] == "appointment"]
-    assert len(appointment_items) == 2
+    assert len(appointment_items) == 3
     item = next(row for row in appointment_items if row["id"] == appointment_id)
     assert item["id"] == appointment_id
     assert item["attention_state"] == "due_soon"
@@ -2249,7 +2249,27 @@ def test_unified_attention_queue_includes_only_latest_pending_daily_care_review(
                 {"subject":"sleep","observation":"Woke frequently","review_status":"accepted_by_caregiver"},
             ]},
         )
-        db.add_all([pending, reviewed])
+        active_event = CareEvent(
+            person_id=person_id,
+            event_type="daily_care_entry",
+            status="recorded",
+            title="Unreviewed daily care update",
+            description="A second saved care update.",
+            created_by_caregiver_id=caregiver_id,
+        )
+        db.add(active_event)
+        db.flush()
+        active_pending = CaptureAnalysis(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            source_event_id=active_event.id,
+            source_text="New pending daily care text",
+            extraction_status="available",
+            candidates={"observations":[
+                {"subject":"mobility","observation":"Needed assistance","review_status":"pending_review"},
+            ]},
+        )
+        db.add_all([pending, reviewed, active_pending])
         db.commit()
     finally:
         db.close()
@@ -2258,8 +2278,10 @@ def test_unified_attention_queue_includes_only_latest_pending_daily_care_review(
     assert response.status_code == 200, response.text
     body = response.json()
     daily_items = [item for item in body["items"] if item["source"] == "daily_care_review"]
-    assert daily_items == []
-    assert body["sources"]["daily_care"]["count"] == 0
+    assert len(daily_items) == 1
+    assert daily_items[0]["title"] == "Review a saved care update"
+    assert daily_items[0]["pending_candidate_count"] == 1
+    assert body["sources"]["daily_care"]["count"] == 1
 
 
 def test_unified_attention_queue_includes_pending_document_extraction_review():
