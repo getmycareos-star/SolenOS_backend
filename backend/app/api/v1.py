@@ -3548,7 +3548,7 @@ def update_appointment_lifecycle_endpoint(
         )
         if proposed_status == "cancelled":
             proposed_booking_status = "cancelled"
-        elif schedule_changed and previous_booking_status == "confirmed":
+        elif (schedule_changed or proposed_status == "rescheduled") and previous_booking_status == "confirmed":
             # A confirmation belongs to the old slot. Changing that slot must
             # revoke its current-confirmed meaning until the replacement is
             # explicitly confirmed by the provider and recorded by the caregiver.
