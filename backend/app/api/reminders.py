@@ -358,6 +358,19 @@ def snooze_reminder(
         raise HTTPException(status_code=404, detail="Reminder not found")
     permission = "complete_assigned_reminders" if (reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id) == caregiver_id else "manage_reminders"
     require_caregiver_permission(db, person_id, caregiver_id, permission)
+    if payload.idempotency_key:
+        prior_events = db.query(AuditLogEvent).filter(
+            AuditLogEvent.person_id == person_id,
+            AuditLogEvent.target_type == "care_reminder",
+            AuditLogEvent.target_id == reminder.id,
+            AuditLogEvent.action == "care.reminder.snoozed",
+        ).order_by(AuditLogEvent.occurred_at.desc()).limit(100).all()
+        if any(
+            isinstance(event.record_metadata, dict)
+            and event.record_metadata.get("idempotency_key") == payload.idempotency_key
+            for event in prior_events
+        ):
+            return _reminder_response(db, reminder)
     if reminder.status != "open":
         raise HTTPException(status_code=409, detail="Only an open reminder can be snoozed")
     if payload.snooze_until.tzinfo is None or payload.snooze_until.utcoffset() is None:
@@ -383,6 +396,7 @@ def snooze_reminder(
             "previous_due_at": previous_due_at.isoformat() if previous_due_at else None,
             "new_due_at": snooze_until.isoformat(),
             "snooze_count": reminder.snooze_count,
+            "idempotency_key": payload.idempotency_key,
         },
     ))
     _commit_reminder_update(db)
