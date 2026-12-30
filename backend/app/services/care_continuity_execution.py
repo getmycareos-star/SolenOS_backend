@@ -891,7 +891,7 @@ def _load_correction_dependency_edges(
                 target_type="evidence", target_id=evidence_id,
             ))
         for evidence_id in sorted(baseline_evidence_ids):
-            baseline_subject = str(baseline.subject_id or "").strip().casefold()
+            baseline_subject = str(getattr(baseline, "subject_id", None) or "").strip().casefold()
             for observation in observations_by_evidence.get(evidence_id, []):
                 observation_attribute = str(observation.attribute or "").strip().casefold()
                 # Evidence can contain several unrelated observations. Only
