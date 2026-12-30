@@ -5241,3 +5241,57 @@ def test_appointment_creation_is_idempotent_for_same_person_and_payload(client):
         json={**payload, "title": "Different appointment under the same key"},
     )
     assert conflicting_reuse.status_code == 409, conflicting_reuse.text
+
+
+def test_rescheduling_without_replacement_date_removes_current_confirmed_meaning(client):
+    test_client, owner, _ = client
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    first_date = (datetime.now(timezone.utc) + timedelta(days=25)).date().isoformat()
+    created = test_client.post("/api/v1/appointments", headers=headers, json={
+        "person_id": owner["person"]["id"],
+        "title": "Reschedule date not yet known",
+        "scheduled_date": first_date,
+        "created_by_caregiver_id": owner["caregiver"]["id"],
+    })
+    assert created.status_code == 200, created.text
+    appointment_id = created.json()["id"]
+    requested = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json={
+            "expected_revision": created.json()["revision"],
+            "status": "booking_requested",
+            "change_reason": "Caregiver requested an appointment.",
+        },
+    )
+    assert requested.status_code == 200, requested.text
+    confirmed = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json={
+            "expected_revision": requested.json()["revision"],
+            "status": "confirmed",
+            "confirmation_method": "phone",
+            "confirmation_note": "Caregiver reports clinic staff confirmed the first appointment slot.",
+            "change_reason": "Caregiver recorded provider confirmation.",
+        },
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    rescheduled = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/lifecycle",
+        headers=headers,
+        json={
+            "expected_revision": confirmed.json()["revision"],
+            "status": "rescheduled",
+            "scheduled_at": None,
+            "scheduled_date": None,
+            "change_reason": "Provider changed the appointment; replacement date is not known yet.",
+        },
+    )
+    assert rescheduled.status_code == 200, rescheduled.text
+    assert rescheduled.json()["status"] == "rescheduled"
+    assert rescheduled.json()["booking_status"] == "rescheduled"
+    assert rescheduled.json()["scheduled_at"] is None
+    assert rescheduled.json()["scheduled_date"] is None
+    assert rescheduled.json()["booking_confirmed_at"] == confirmed.json()["booking_confirmed_at"]
