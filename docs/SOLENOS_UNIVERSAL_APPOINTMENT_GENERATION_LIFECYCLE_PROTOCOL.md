@@ -330,3 +330,32 @@ rejected and must be retried after refreshing the appointment revision.
 availability search, provider marketplace, provider API integrations, automated
 phone calls and insurance verification. The product promise is reliable
 organization, preparation, tracking and follow-through—not autonomous booking.
+
+
+### Contact details, planning and retry contract
+
+Appointment records may also carry caregiver-supplied `booking_contact` and
+`booking_instructions`. These values are not provider-verified. They are
+available to the caregiver during preparation and may be included in a reviewed
+handoff; they do not trigger a message, call or booking.
+
+Appointment creation accepts a person-scoped `idempotency_key`. Repeating the
+same request with the same key returns the existing appointment. Reusing that
+key with different request details returns a conflict instead of creating a
+second appointment. Clients should retain the key until the create operation
+has a definitive result.
+
+A caregiver may create an appointment plan as `not_booked` before contacting
+the provider, then record `booking_requested` after they have actually
+requested the appointment. Provider confirmation may be recorded from
+`not_booked` or `booking_requested`, but requires the provider-supplied date
+(or exact time with an IANA timezone), the confirmation channel and a caregiver
+note. The booking-status transition can record that date/time atomically with
+confirmation, so a previously saved plan does not need to be recreated.
+
+`rescheduled` is reserved for a previously confirmed booking whose slot has
+changed. A booking request that has not yet been confirmed is not described as
+rescheduled. If a confirmed appointment's date is changed through the legacy
+visit-lifecycle endpoint or dependency review, its current booking state is
+demoted to `rescheduled`; the earlier confirmation remains historical and does
+not confirm the replacement slot.
