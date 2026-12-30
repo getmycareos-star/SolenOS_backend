@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
+import secrets
 
 import pytest
 from fastapi import HTTPException
@@ -13,12 +15,13 @@ from app.api.care_continuity import _build_situation_understanding_assessment
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
 from app.models.care import Caregiver, Correction, Evidence, CareEvent
+from app.models.anonymous_session import AnonymousSession
 from app.models.capture_analysis import CaptureAnalysis
 from app.models.care_continuity import CareDependencyReassessment, CareStateRevision
 from app.models.open_loop import OpenLoopRecord
 from app.models.reminder import CareReminder
 from app.models.time_location import Appointment
-from app.models.caregiver_access import CaregiverResponsibilityTransfer
+from app.models.caregiver_access import CaregiverResponsibilityTransfer, CaregiverAccessGrant
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
@@ -2341,3 +2344,105 @@ def test_unified_attention_queue_includes_pending_document_extraction_review():
     assert item["pending_candidate_count"] == 1
     assert item["review_path"] == "/workspace/documents"
     assert body["sources"]["documents"]["count"] == 1
+
+
+def test_open_loop_delegation_is_explicit_idempotent_and_accepted_by_recipient():
+    client = TestClient(app)
+    actor_session, actor_headers = session(client, "Delegating caregiver")
+    person_id = actor_session["person"]["id"]
+    actor_id = actor_session["caregiver"]["id"]
+    loop = create_loop(
+        client,
+        actor_headers,
+        assigned_caregiver_id=actor_id,
+        verification_rule="Record the clinic response in the care record.",
+    )
+    now = datetime.now(timezone.utc)
+    target_id = "delegation-recipient-caregiver"
+    raw_token = secrets.token_urlsafe(32)
+
+    db = TestSessionLocal()
+    try:
+        target_caregiver = Caregiver(
+            id=target_id,
+            person_id=person_id,
+            name="Receiving caregiver",
+            relationship="family",
+        )
+        db.add(target_caregiver)
+        db.flush()
+        target_profile = CaregiverProfile(
+            person_id=person_id,
+            session_caregiver_id=target_id,
+            name="Receiving caregiver",
+            relationship="family",
+        )
+        db.add(target_profile)
+        db.flush()
+        db.add(CaregiverAccessGrant(
+            person_id=person_id,
+            caregiver_id=target_id,
+            caregiver_profile_id=target_profile.id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            permissions=["view_lcr", "manage_responsibilities"],
+            granted_by_caregiver_id=actor_id,
+        ))
+        db.add(AnonymousSession(
+            person_id=person_id,
+            caregiver_id=target_id,
+            token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+            expires_at=now + timedelta(days=7),
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    payload = {
+        "to_caregiver_id": target_id,
+        "reason": "Please take over the clinic follow-up and record the response.",
+        "expected_version": loop["version"],
+        "idempotency_key": "delegate-open-loop-request-001",
+    }
+    created = client.post(
+        f"/api/v1/open-loops/{loop['id']}/delegate",
+        headers=actor_headers,
+        json=payload,
+    )
+    assert created.status_code == 201, created.text
+    transfer_id = created.json()["id"]
+    assert created.json()["status"] == "pending"
+    replay = client.post(
+        f"/api/v1/open-loops/{loop['id']}/delegate",
+        headers=actor_headers,
+        json=payload,
+    )
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["id"] == transfer_id
+    assert replay.json()["idempotent_replay"] is True
+
+    target_headers = {"Authorization": f"Bearer {raw_token}"}
+    accepted = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{transfer_id}/accept",
+        headers=target_headers,
+        json={},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["accepted"] is True
+    assert accepted.json()["related_record_type"] == "open_loop"
+    assert accepted.json()["related_record_id"] == loop["id"]
+
+    db = TestSessionLocal()
+    try:
+        saved_loop = db.query(OpenLoopRecord).filter(
+            OpenLoopRecord.id == loop["id"],
+            OpenLoopRecord.person_id == person_id,
+        ).one()
+        assert saved_loop.assigned_caregiver_id == target_id
+        saved_transfer = db.query(CaregiverResponsibilityTransfer).filter(
+            CaregiverResponsibilityTransfer.id == transfer_id,
+        ).one()
+        assert saved_transfer.status == "accepted"
+    finally:
+        db.close()
