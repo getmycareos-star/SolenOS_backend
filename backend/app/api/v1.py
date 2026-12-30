@@ -3764,7 +3764,7 @@ def update_appointment_booking_status(
 
     current_status = str(appointment.booking_status or "not_booked")
     allowed_transitions = {
-        "not_booked": {"booking_requested", "cancelled"},
+        "not_booked": {"booking_requested", "confirmed", "cancelled"},
         "booking_requested": {"not_booked", "confirmed", "cancelled", "rescheduled"},
         "confirmed": {"cancelled", "rescheduled"},
         "rescheduled": {"booking_requested", "confirmed", "cancelled"},
@@ -3776,14 +3776,22 @@ def update_appointment_booking_status(
             or payload.confirmation_note != appointment.booking_confirmation_note
         ):
             raise HTTPException(status_code=409, detail="This appointment already has a different recorded provider confirmation.")
-        if payload.status == "rescheduled" and (
-            (payload.scheduled_at is not None and (
-                appointment.scheduled_at is None
-                or payload.scheduled_at.astimezone(timezone.utc) != appointment.scheduled_at.astimezone(timezone.utc)
-            ))
-            or (payload.scheduled_date is not None and payload.scheduled_date != appointment.scheduled_date)
-        ):
-            raise HTTPException(status_code=409, detail="This appointment already has a different rescheduled date.")
+        if payload.scheduled_at is not None or payload.scheduled_at_local is not None or payload.scheduled_date is not None:
+            if payload.scheduled_at is not None:
+                requested_at = payload.scheduled_at.astimezone(timezone.utc)
+            elif payload.scheduled_at_local is not None:
+                requested_at = _resolve_local_appointment_datetime(
+                    payload.scheduled_at_local, payload.scheduled_at_timezone or ""
+                )
+            else:
+                requested_at = None
+            same_schedule = (
+                (requested_at is not None and appointment.scheduled_at is not None
+                 and requested_at == appointment.scheduled_at.astimezone(timezone.utc))
+                or (payload.scheduled_date is not None and payload.scheduled_date == appointment.scheduled_date)
+            )
+            if not same_schedule:
+                raise HTTPException(status_code=409, detail="This appointment already has a different recorded date or time.")
         return {
             "id": appointment.id,
             "already_applied": True,
@@ -3821,8 +3829,40 @@ def update_appointment_booking_status(
     proposed_confirmed_at = appointment.booking_confirmed_at
     proposed_confirmed_by = appointment.booking_confirmed_by_caregiver_id
 
+    if payload.status in {"confirmed", "rescheduled"} and (
+        payload.scheduled_at is not None
+        or payload.scheduled_at_local is not None
+        or payload.scheduled_date is not None
+    ):
+        if payload.scheduled_at is not None:
+            proposed_at = payload.scheduled_at.astimezone(timezone.utc)
+        elif payload.scheduled_at_local is not None:
+            proposed_at = _resolve_local_appointment_datetime(
+                payload.scheduled_at_local, payload.scheduled_at_timezone or ""
+            )
+        else:
+            proposed_at = None
+        schedule_timezone = payload.scheduled_at_timezone or appointment.scheduled_at_timezone
+        local_today = now.astimezone(ZoneInfo(schedule_timezone or "UTC")).date()
+        if proposed_at is not None:
+            if proposed_at <= now:
+                raise HTTPException(status_code=422, detail="The appointment date and time must be in the future.")
+            proposed_schedule = {
+                "scheduled_at": proposed_at.isoformat(),
+                "scheduled_date": None,
+                "scheduled_at_timezone": schedule_timezone,
+            }
+        else:
+            if payload.scheduled_date <= local_today:
+                raise HTTPException(status_code=422, detail="The appointment date must be in the future.")
+            proposed_schedule = {
+                "scheduled_at": None,
+                "scheduled_date": payload.scheduled_date.isoformat(),
+                "scheduled_at_timezone": schedule_timezone,
+            }
+
     if payload.status == "confirmed":
-        if appointment.scheduled_at is None and appointment.scheduled_date is None:
+        if proposed_schedule["scheduled_at"] is None and proposed_schedule["scheduled_date"] is None:
             raise HTTPException(
                 status_code=422,
                 detail="A provider-confirmed booking must include the date received from the provider.",
@@ -3831,24 +3871,12 @@ def update_appointment_booking_status(
         proposed_confirmation_note = payload.confirmation_note
         proposed_confirmed_at = now
         proposed_confirmed_by = caregiver_id
+        if appointment.status in {"date_unknown", "cancelled", "rescheduled"}:
+            proposed_legacy_status = "scheduled"
 
     if payload.status == "rescheduled":
-        if payload.scheduled_at is not None:
-            if payload.scheduled_at.astimezone(timezone.utc) <= now:
-                raise HTTPException(status_code=422, detail="A rescheduled appointment date must be in the future.")
-            proposed_schedule = {
-                "scheduled_at": payload.scheduled_at.astimezone(timezone.utc).isoformat(),
-                "scheduled_date": None,
-                "scheduled_at_timezone": payload.scheduled_at_timezone,
-            }
-        else:
-            if payload.scheduled_date <= now.date():
-                raise HTTPException(status_code=422, detail="A rescheduled appointment date must be in the future.")
-            proposed_schedule = {
-                "scheduled_at": None,
-                "scheduled_date": payload.scheduled_date.isoformat(),
-                "scheduled_at_timezone": payload.scheduled_at_timezone or appointment.scheduled_at_timezone,
-            }
+        if proposed_schedule == previous_schedule:
+            raise HTTPException(status_code=422, detail="A rescheduled appointment requires a different new date or time.")
         proposed_legacy_status = "rescheduled"
     elif payload.status == "cancelled":
         proposed_legacy_status = "cancelled"
