@@ -912,8 +912,11 @@ def _verify_caregiver_authored_result(
             raise ValueError("The appointment was not persisted")
         if operation == "appointment.create":
             checks = {
-                "title": "title", "status": "status", "provider": "provider",
-                "healthcare_org": "healthcare_org", "location": "location",
+                "title": "title", "status": "status", "booking_status": "booking_status",
+                "booking_confirmation_method": "booking_confirmation_method",
+                "booking_confirmation_note": "booking_confirmation_note",
+                "booking_confirmed_by_caregiver_id": "booking_confirmed_by_caregiver_id",
+                "provider": "provider", "healthcare_org": "healthcare_org", "location": "location",
                 "location_type": "location_type", "scheduled_at_timezone": "scheduled_at_timezone",
                 "scheduled_date": "scheduled_date", "time_precision": "time_precision",
                 "preparation_notes": "preparation_notes", "documents_to_bring": "documents_to_bring",
@@ -925,6 +928,8 @@ def _verify_caregiver_authored_result(
             for payload_key, model_key in checks.items():
                 if payload_key in payload and str(getattr(appointment, model_key) or "") != str(payload[payload_key] or ""):
                     raise ValueError("The persisted appointment does not match the submitted details")
+            if appointment.booking_status != "not_booked" or appointment.booking_confirmed_at is not None:
+                raise ValueError("A newly created appointment cannot be marked as provider-confirmed")
             scheduled = payload.get("scheduled_at")
             if "scheduled_at" in payload and scheduled is None and appointment.scheduled_at is not None:
                 raise ValueError("The persisted appointment has an unexpected scheduled date")
