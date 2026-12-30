@@ -6816,6 +6816,41 @@ def _person_scoped_rows(
     return [_jsonable(dict(row)) for row in rows]
 
 
+def _record_assertion_status_change_correction(
+    db: Session,
+    *,
+    person_id: str,
+    caregiver_id: str,
+    assertion_id: str,
+    previous_value: str,
+    status: str,
+    reason: str,
+) -> Correction:
+    """Create a mutation envelope so status changes invalidate typed dependents."""
+    mutation_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+    payload = {
+        "mutation_id": mutation_id, "person_id": person_id,
+        "caregiver_id": caregiver_id, "assertion_id": assertion_id,
+        "status": status, "reason": reason, "recorded_at": now.isoformat(),
+    }
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    mutation = Correction(
+        id=mutation_id, person_id=person_id, target_type="care_assertion",
+        target_id=assertion_id, original_text=str(previous_value or ""),
+        corrected_text="", reason=f"Assertion {status}: {reason}",
+        caregiver_id=caregiver_id,
+        idempotency_key=f"assertion-status:{assertion_id}:{status}:{mutation_id}",
+        request_sha256=digest, processing_status="completed",
+        processing_attempts=1, processed_at=now,
+    )
+    db.add(mutation)
+    db.flush()
+    return mutation
+
+
 def _require_assertion_transition_applied(result, *, transition: str) -> None:
     """Reject stale conditional writes before appending history or reporting success."""
     if getattr(result, "rowcount", None) != 1:
@@ -6915,10 +6950,17 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
                 changed_by_caregiver_id=caregiver_id,
                 changed_at=datetime.now(timezone.utc),
             ))
+            mutation = _record_assertion_status_change_correction(
+                db, person_id=person_id, caregiver_id=caregiver_id,
+                assertion_id=assertion_id, previous_value=previous.get("asserted_value"),
+                status="withdrawn", reason=reason,
+            )
             execution = execute_care_continuity_reconciliation(
                 db,
                 person_id,
                 workflow="care_assertion_review",
+                source_caregiver_id=caregiver_id,
+                correction_id=mutation.id,
                 source_assertion_id=assertion_id,
                 source_evidence_ids=previous.get("evidence_ids") or [],
             )
@@ -6996,10 +7038,17 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
                 response = _jsonable(dict(updated))
                 response["change_intelligence_status"] = "deferred"
                 return response
+            mutation = _record_assertion_status_change_correction(
+                db, person_id=person_id, caregiver_id=caregiver_id,
+                assertion_id=assertion_id, previous_value=previous.get("asserted_value"),
+                status="superseded", reason=reason,
+            )
             execution = execute_care_continuity_reconciliation(
                 db,
                 person_id,
                 workflow="care_assertion_superseded",
+                source_caregiver_id=caregiver_id,
+                correction_id=mutation.id,
                 source_assertion_id=assertion_id,
                 source_evidence_ids=previous.get("evidence_ids") or [],
             )
