@@ -871,6 +871,10 @@ def _verify_caregiver_authored_result(
                 or appointment.booking_confirmed_at is None
             ):
                 raise ValueError("The provider confirmation lacks matching persisted caregiver attribution")
+        if expected_status == "cancelled" and appointment.status != "cancelled":
+            raise ValueError("The appointment was not cancelled with its booking status")
+        if expected_status == "rescheduled" and appointment.status != "rescheduled":
+            raise ValueError("The appointment visit lifecycle was not marked rescheduled")
         if expected_status == "rescheduled":
             schedule = payload.get("new_schedule") if isinstance(payload.get("new_schedule"), dict) else {}
             if str(appointment.scheduled_date or "") != str(schedule.get("scheduled_date") or ""):
