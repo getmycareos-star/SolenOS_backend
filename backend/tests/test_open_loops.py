@@ -2183,6 +2183,11 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
             scheduled_at=None,
             scheduled_date=(now + timedelta(days=4)).date(),
             status="scheduled",
+            booking_status="confirmed",
+            booking_confirmation_method="provider_portal",
+            booking_confirmation_note="Caregiver reports provider portal confirmation.",
+            booking_confirmed_at=now,
+            booking_confirmed_by_caregiver_id=created_session["caregiver"]["id"],
             created_by_caregiver_id=created_session["caregiver"]["id"],
         )
         db.add_all([appointment, completed, past_unresolved, date_only])
@@ -2199,6 +2204,7 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     item = next(row for row in appointment_items if row["id"] == appointment_id)
     assert item["id"] == appointment_id
     assert item["attention_state"] == "due_soon"
+    assert item["booking_status"] == "not_booked"
     assert item["review_path"] == "/workspace/appointments"
     assert "does not mark attendance or completion" in item["completion_rule"]
     past_item = next(item for item in appointment_items if item["title"] == "Past visit still marked scheduled")
@@ -2207,6 +2213,8 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     assert date_only_item["attention_state"] == "due_soon"
     assert date_only_item["due_at"] is None
     assert date_only_item["scheduled_date"] == (now + timedelta(days=4)).date().isoformat()
+    assert date_only_item["booking_status"] == "confirmed"
+    assert date_only_item["booking_confirmation_method"] == "provider_portal"
     assert body["sources"]["appointments"]["status"] == "available"
     assert body["sources"]["appointments"]["count"] == 3
 
