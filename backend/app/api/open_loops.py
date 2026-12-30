@@ -1417,12 +1417,17 @@ def get_attention_queue(
         CaregiverAccessGrant.revoked_at.is_(None),
         CaregiverAccessGrant.access_scope == "full_record",
     ).first()
-    can_assign_reminders = bool(
+    can_manage_responsibilities = bool(
         current_reminder_grant
         and (
             current_reminder_grant.can_manage_members
-            or "manage_reminders" in (current_reminder_grant.permissions or [])
+            or "manage_responsibilities" in (current_reminder_grant.permissions or [])
         )
+    )
+    can_assign_reminders = bool(
+        current_reminder_grant
+        and can_manage_responsibilities
+        and "manage_reminders" in (current_reminder_grant.permissions or [])
     )
     reminders = reminder_query.order_by(
         reminder_state_order.asc(),
@@ -1563,7 +1568,7 @@ def get_attention_queue(
             "workflow_status": loop.status,
             "attention_state": state,
             "assigned_caregiver_id": str(loop.assigned_caregiver_id) if loop.assigned_caregiver_id else None,
-            "can_delegate": bool(loop.assigned_caregiver_id and str(loop.assigned_caregiver_id) == str(caregiver_id)),
+            "can_delegate": bool(can_manage_responsibilities and loop.assigned_caregiver_id and str(loop.assigned_caregiver_id) == str(caregiver_id)),
             "assigned_caregiver_name": caregiver_names.get(str(loop.assigned_caregiver_id)) if loop.assigned_caregiver_id else None,
             "ownership_status": "assigned" if loop.assigned_caregiver_id else ("named_owner" if loop.owner_label or loop.owner_role else "unassigned"),
             "dependency_blocked": bool(loop.dependency_blocked),
