@@ -65,6 +65,9 @@ class Appointment(Base):
     booking_confirmation_note = Column(Text, nullable=True)
     booking_confirmed_at = Column(DateTime(timezone=True), nullable=True)
     booking_confirmed_by_caregiver_id = Column(String(36), nullable=True)
+    # Caregiver-supplied provider contact and booking instructions; not externally verified.
+    booking_contact = Column(Text, nullable=True)
+    booking_instructions = Column(Text, nullable=True)
     time_provenance = Column(String, nullable=True)
     location_provenance = Column(String, nullable=True)
     evidence_ids = Column(JSONList, nullable=True)
