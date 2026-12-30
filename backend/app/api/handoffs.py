@@ -1032,6 +1032,16 @@ def list_handoff_outbox(request: Request, db: Session = Depends(get_db)):
             HandoffRecipient.handoff_id == handoff.id,
             Caregiver.person_id == person_id,
         ).order_by(HandoffRecipient.invited_at.asc()).all()
+        acknowledgement_rows = db.query(
+            HandoffAcknowledgement.recipient_id,
+            HandoffAcknowledgement.acknowledged_at,
+        ).filter(
+            HandoffAcknowledgement.handoff_id == handoff.id,
+        ).all()
+        acknowledgements_by_recipient = {
+            recipient_id: acknowledged_at
+            for recipient_id, acknowledged_at in acknowledgement_rows
+        }
         item["recipients"] = [
             {
                 "caregiver_id": recipient.recipient_id,
@@ -1040,6 +1050,8 @@ def list_handoff_outbox(request: Request, db: Session = Depends(get_db)):
                 "status": recipient.access_status,
                 "invited_at": recipient.invited_at,
                 "accepted_at": recipient.accepted_at,
+                "acknowledged": recipient.recipient_id in acknowledgements_by_recipient,
+                "acknowledged_at": acknowledgements_by_recipient.get(recipient.recipient_id),
                 "revoked_at": recipient.revoked_at,
             }
             for recipient, caregiver in recipient_rows
