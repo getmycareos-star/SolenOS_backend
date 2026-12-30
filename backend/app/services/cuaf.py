@@ -37,6 +37,7 @@ OPERATION_POLICIES: dict[str, dict[str, Any]] = {
     "appointment.create": {"risk": "medium", "approval": "explicit", "standing": False},
     "appointment.update": {"risk": "medium", "approval": "explicit", "standing": False},
     "appointment.cancel": {"risk": "high", "approval": "explicit", "standing": False},
+    "appointment.booking_status.update": {"risk": "high", "approval": "explicit", "standing": False},
     "calendar.read": {"risk": "low", "approval": "standing_permission", "standing": True},
     "calendar.import": {"risk": "high", "approval": "explicit", "standing": False},
     "calendar.event.understand": {"risk": "low", "approval": "explicit", "standing": False},
@@ -60,7 +61,7 @@ CONTEXT_REQUIRED_OPERATIONS = {
     "lcr.assertion.create", "lcr.assertion.correct", "lcr.assertion.withdraw",
     "lcr.record.delete", "care_event.correct", "document.candidate.accept", "document.share",
     "handoff.draft.approve", "handoff.send", "provider.message.send", "medication.change",
-    "appointment.update", "appointment.cancel",
+    "appointment.update", "appointment.cancel", "appointment.booking_status.update",
     "plugin.execute",
 }
 
@@ -849,6 +850,78 @@ def _verify_caregiver_authored_result(
                 raise ValueError("The persisted evidence does not match the approved upload action")
         return {"verified": True, "evidence_id": str(evidence.id), "evidence_type": str(evidence.type)}
 
+    if operation == "appointment.booking_status.update":
+        appointment_id = result.get("appointment_id") or payload.get("appointment_id")
+        if not isinstance(appointment_id, str) or not appointment_id:
+            raise ValueError("CUAF booking-status receipt is missing its appointment identifier")
+        from app.models.time_location import Appointment
+        appointment = db.query(Appointment).filter(
+            Appointment.id == appointment_id, Appointment.person_id == person_id,
+        ).one_or_none()
+        if appointment is None:
+            raise ValueError("The appointment booking status was not persisted")
+        expected_status = payload.get("new_booking_status")
+        if not isinstance(expected_status, str) or str(appointment.booking_status) != expected_status:
+            raise ValueError("The persisted appointment booking status differs from the approved change")
+        if expected_status == "confirmed":
+            if (
+                str(appointment.booking_confirmation_method or "") != str(payload.get("confirmation_method") or "")
+                or str(appointment.booking_confirmation_note or "") != str(payload.get("confirmation_note") or "")
+                or str(appointment.booking_confirmed_by_caregiver_id or "") != str(payload.get("booking_confirmed_by_caregiver_id") or "")
+                or appointment.booking_confirmed_at is None
+            ):
+                raise ValueError("The provider confirmation lacks matching persisted caregiver attribution")
+        if expected_status in {"confirmed", "rescheduled"}:
+            previous_schedule = payload.get("previous_schedule") if isinstance(payload.get("previous_schedule"), dict) else {}
+            next_schedule = payload.get("new_schedule") if isinstance(payload.get("new_schedule"), dict) else {}
+            if next_schedule != previous_schedule:
+                if str(appointment.scheduled_date or "") != str(next_schedule.get("scheduled_date") or ""):
+                    raise ValueError("The persisted appointment date differs from the approved booking transition")
+                expected_time = next_schedule.get("scheduled_at")
+                if expected_time is None and appointment.scheduled_at is not None:
+                    raise ValueError("The persisted appointment time differs from the approved booking transition")
+                if expected_time is not None:
+                    expected = datetime.fromisoformat(str(expected_time).replace("Z", "+00:00"))
+                    actual = appointment.scheduled_at
+                    if actual is None:
+                        raise ValueError("The persisted appointment time is missing")
+                    if actual.tzinfo is None:
+                        actual = actual.replace(tzinfo=timezone.utc)
+                    if expected.tzinfo is None:
+                        expected = expected.replace(tzinfo=timezone.utc)
+                    if actual.astimezone(timezone.utc) != expected.astimezone(timezone.utc):
+                        raise ValueError("The persisted appointment time differs from the approved booking transition")
+                if expected_status == "confirmed" and appointment.status != "scheduled":
+                    raise ValueError("The newly confirmed appointment was not moved into scheduled visit state")
+        if expected_status == "cancelled" and appointment.status != "cancelled":
+            raise ValueError("The appointment was not cancelled with its booking status")
+        if expected_status == "rescheduled" and appointment.status != "rescheduled":
+            raise ValueError("The appointment visit lifecycle was not marked rescheduled")
+        if expected_status == "rescheduled":
+            schedule = payload.get("new_schedule") if isinstance(payload.get("new_schedule"), dict) else {}
+            if str(appointment.scheduled_date or "") != str(schedule.get("scheduled_date") or ""):
+                raise ValueError("The persisted rescheduled date differs from the approved booking change")
+            expected_time = schedule.get("scheduled_at")
+            if expected_time is None and appointment.scheduled_at is not None:
+                raise ValueError("The persisted rescheduled time differs from the approved booking change")
+            if expected_time is not None:
+                expected = datetime.fromisoformat(str(expected_time).replace("Z", "+00:00"))
+                actual = appointment.scheduled_at
+                if actual is None:
+                    raise ValueError("The persisted rescheduled appointment time is missing")
+                if actual.tzinfo is None:
+                    actual = actual.replace(tzinfo=timezone.utc)
+                if expected.tzinfo is None:
+                    expected = expected.replace(tzinfo=timezone.utc)
+                if actual.astimezone(timezone.utc) != expected.astimezone(timezone.utc):
+                    raise ValueError("The persisted rescheduled appointment time differs from the approved change")
+        return {
+            "verified": True,
+            "appointment_id": str(appointment.id),
+            "booking_status": str(appointment.booking_status),
+            "caregiver_confirmation_recorded": expected_status == "confirmed",
+        }
+
     if operation in {"appointment.create", "appointment.update", "appointment.cancel"}:
         appointment_id = result.get("appointment_id") or payload.get("appointment_id")
         if not isinstance(appointment_id, str) or not appointment_id:
@@ -861,8 +934,15 @@ def _verify_caregiver_authored_result(
             raise ValueError("The appointment was not persisted")
         if operation == "appointment.create":
             checks = {
-                "title": "title", "status": "status", "provider": "provider",
-                "healthcare_org": "healthcare_org", "location": "location",
+                "title": "title", "status": "status", "booking_status": "booking_status",
+                "booking_confirmation_method": "booking_confirmation_method",
+                "booking_confirmation_note": "booking_confirmation_note",
+                "booking_confirmed_by_caregiver_id": "booking_confirmed_by_caregiver_id",
+                "booking_contact": "booking_contact",
+                "booking_instructions": "booking_instructions",
+                "creation_idempotency_key": "creation_idempotency_key",
+                "creation_request_sha256": "creation_request_sha256",
+                "provider": "provider", "healthcare_org": "healthcare_org", "location": "location",
                 "location_type": "location_type", "scheduled_at_timezone": "scheduled_at_timezone",
                 "scheduled_date": "scheduled_date", "time_precision": "time_precision",
                 "preparation_notes": "preparation_notes", "documents_to_bring": "documents_to_bring",
@@ -874,6 +954,8 @@ def _verify_caregiver_authored_result(
             for payload_key, model_key in checks.items():
                 if payload_key in payload and str(getattr(appointment, model_key) or "") != str(payload[payload_key] or ""):
                     raise ValueError("The persisted appointment does not match the submitted details")
+            if appointment.booking_status != "not_booked" or appointment.booking_confirmed_at is not None:
+                raise ValueError("A newly created appointment cannot be marked as provider-confirmed")
             scheduled = payload.get("scheduled_at")
             if "scheduled_at" in payload and scheduled is None and appointment.scheduled_at is not None:
                 raise ValueError("The persisted appointment has an unexpected scheduled date")
@@ -918,6 +1000,9 @@ def _verify_caregiver_authored_result(
             expected_timezone = payload.get("new_scheduled_at_timezone")
             if "new_scheduled_at_timezone" in payload and str(appointment.scheduled_at_timezone or "") != str(expected_timezone or ""):
                 raise ValueError("The appointment time zone differs from the approved change")
+            expected_booking_status = payload.get("new_booking_status")
+            if expected_booking_status is not None and str(appointment.booking_status) != str(expected_booking_status):
+                raise ValueError("The appointment booking status differs from the approved lifecycle change")
             if operation == "appointment.cancel" and appointment.status != "cancelled":
                 raise ValueError("The appointment was not marked cancelled")
             status_event_id = payload.get("status_change_event_id")
