@@ -1223,9 +1223,15 @@ def test_reminder_snooze_replays_idempotently_with_same_key():
     replay = client.patch(
         f"/api/v1/reminders/{reminder_id}/snooze",
         headers=headers,
-        json={"snooze_until": replay_due.isoformat(), "idempotency_key": key},
+        json={"snooze_until": first_due.isoformat(), "idempotency_key": key},
     )
     assert replay.status_code == 200, replay.text
     assert replay.json()["snooze_count"] == 1
     assert replay.json()["due_at"] == first.json()["due_at"]
     assert replay.json()["snoozed_at"] == first.json()["snoozed_at"]
+    conflicting_replay = client.patch(
+        f"/api/v1/reminders/{reminder_id}/snooze",
+        headers=headers,
+        json={"snooze_until": replay_due.isoformat(), "idempotency_key": key},
+    )
+    assert conflicting_replay.status_code == 409, conflicting_replay.text
