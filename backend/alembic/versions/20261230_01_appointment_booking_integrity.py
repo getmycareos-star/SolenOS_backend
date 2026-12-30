@@ -65,7 +65,7 @@ def upgrade() -> None:
             "appointments",
             "booking_status <> 'confirmed' OR "
             "(booking_confirmation_method IS NOT NULL AND "
-            "booking_confirmation_note IS NOT NULL AND length(btrim(booking_confirmation_note)) >= 5 AND "
+            "booking_confirmation_note IS NOT NULL AND length(trim(booking_confirmation_note)) >= 5 AND "
             "booking_confirmed_at IS NOT NULL AND "
             "booking_confirmed_by_caregiver_id IS NOT NULL AND "
             "(scheduled_at IS NOT NULL OR scheduled_date IS NOT NULL))",
