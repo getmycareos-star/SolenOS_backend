@@ -2483,6 +2483,24 @@ def test_unified_attention_queue_tracks_outgoing_handoff_until_recipient_acknowl
         )
         db.add(recipient_caregiver)
         db.flush()
+        recipient_profile = CaregiverProfile(
+            person_id=person_id,
+            session_caregiver_id=recipient_id,
+            name="Recipient caregiver",
+            relationship="family",
+        )
+        db.add(recipient_profile)
+        db.flush()
+        db.add(CaregiverAccessGrant(
+            person_id=person_id,
+            caregiver_id=recipient_id,
+            caregiver_profile_id=recipient_profile.id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            permissions=["view_lcr", "manage_handoffs"],
+            granted_by_caregiver_id=sender_id,
+        ))
         pending_handoff = HandoffRecord(
             person_id=person_id,
             caregiver_id=sender_id,
