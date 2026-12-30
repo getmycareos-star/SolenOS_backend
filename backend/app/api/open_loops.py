@@ -1335,13 +1335,29 @@ def get_attention_queue(
         HandoffRecipient.handoff_id == HandoffRecord.id,
     ).filter(
         HandoffRecord.person_id == person_id,
-        HandoffRecord.handoff_status == "pending",
+        HandoffRecord.handoff_status.in_(("pending", "accepted")),
         HandoffRecord.revoked_at.is_(None),
         or_(HandoffRecord.expires_at.is_(None), HandoffRecord.expires_at > now),
         HandoffRecipient.recipient_id == caregiver_id,
-        HandoffRecipient.access_status == "pending",
+        HandoffRecipient.access_status.in_(("pending", "accepted")),
         HandoffRecipient.revoked_at.is_(None),
     )
+    incoming_handoff_rows = incoming_handoff_query.order_by(
+        HandoffRecord.created_at.asc(), HandoffRecord.id.asc(), HandoffRecipient.id.asc(),
+    ).all()
+    incoming_handoff_ids = sorted({str(handoff.id) for handoff, _recipient in incoming_handoff_rows})
+    incoming_recipient_ids = sorted({str(recipient.recipient_id) for _handoff, recipient in incoming_handoff_rows})
+    incoming_acknowledgements = db.query(HandoffAcknowledgement.handoff_id, HandoffAcknowledgement.recipient_id).filter(
+        HandoffAcknowledgement.person_id == person_id,
+        HandoffAcknowledgement.handoff_id.in_(incoming_handoff_ids or ["__none__"]),
+        HandoffAcknowledgement.recipient_id.in_(incoming_recipient_ids or ["__none__"]),
+    ).all()
+    incoming_acknowledged_pairs = {(str(row.handoff_id), str(row.recipient_id)) for row in incoming_acknowledgements}
+    incoming_handoffs = [
+        (handoff, recipient) for handoff, recipient in incoming_handoff_rows
+        if recipient.access_status != "accepted"
+        or (str(handoff.id), str(recipient.recipient_id)) not in incoming_acknowledged_pairs
+    ]
     outgoing_handoff_rows = db.query(HandoffRecord, HandoffRecipient).join(
         HandoffRecipient,
         HandoffRecipient.handoff_id == HandoffRecord.id,
@@ -1374,7 +1390,7 @@ def get_attention_queue(
     total_appointments = appointment_query.count()
     total_daily_care_reviews = len(daily_care_analyses)
     total_document_reviews = len(document_analyses)
-    total_incoming_handoffs = incoming_handoff_query.count()
+    total_incoming_handoffs = len(incoming_handoffs)
     total_outgoing_handoffs = len(outgoing_handoffs)
     total_handoffs = total_incoming_handoffs + total_outgoing_handoffs
 
@@ -1417,11 +1433,7 @@ def get_attention_queue(
         Appointment.created_at.asc(),
         Appointment.id.asc(),
     ).limit(candidate_count).all()
-    incoming_handoffs = incoming_handoff_query.order_by(
-        HandoffRecord.created_at.asc(),
-        HandoffRecord.id.asc(),
-        HandoffRecipient.id.asc(),
-    ).limit(candidate_count).all()
+    incoming_handoffs = incoming_handoffs[:candidate_count]
     outgoing_handoffs = outgoing_handoffs[:candidate_count]
 
     def as_utc(value):
@@ -1710,15 +1722,16 @@ def get_attention_queue(
             Caregiver.person_id == person_id,
         ).first()
         sender_name = (sender.preferred_name or sender.name) if sender else "Another caregiver"
+        already_accepted = recipient.access_status == "accepted"
         items.append({
             "id": str(recipient.id),
             "source": "care_handoff",
             "source_id": str(handoff.id),
-            "title": "Review an incoming care handoff",
-            "description": "Another caregiver shared care information that is waiting for your review.",
-            "why": "Review the shared snapshot and its source freshness before accepting it.",
-            "workflow_status": "pending",
-            "attention_state": "awaiting_acceptance",
+            "title": "Acknowledge receipt of a care handoff" if already_accepted else "Review an incoming care handoff",
+            "description": "Another caregiver shared care information with you.",
+            "why": "You accepted this handoff but have not acknowledged receipt." if already_accepted else "Review the shared snapshot and its source freshness before accepting it.",
+            "workflow_status": recipient.access_status,
+            "attention_state": "awaiting_review" if already_accepted else "awaiting_acceptance",
             "assigned_caregiver_id": str(caregiver_id),
             "assigned_caregiver_name": None,
             "ownership_status": "pending_acceptance",
@@ -1737,7 +1750,7 @@ def get_attention_queue(
             "created_at": as_utc(handoff.created_at).isoformat() if handoff.created_at else None,
             "updated_at": as_utc(handoff.updated_at).isoformat() if handoff.updated_at else None,
             "version": None,
-            "completion_rule": "Open the handoff, inspect its freshness and contents, then explicitly accept or decline.",
+            "completion_rule": "Review the snapshot, explicitly accept it, then acknowledge receipt. Acknowledgement confirms receipt, not completion of care.",
             "review_path": "/workspace/handoffs",
             "handoff_freshness_check": "performed_when_opened_and_before_acceptance",
             "recipient_id": str(recipient.id),
