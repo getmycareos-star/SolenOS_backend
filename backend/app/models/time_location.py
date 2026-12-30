@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, Text, Boolean, ForeignKey, Float, Integer, JSON, UniqueConstraint, Index, text, FetchedValue, Date
+from sqlalchemy import Column, String, DateTime, Text, Boolean, ForeignKey, Float, Integer, JSON, UniqueConstraint, Index, CheckConstraint, text, FetchedValue, Date
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 import uuid
@@ -23,6 +23,25 @@ class CareWindow(Base):
 
 class Appointment(Base):
     __tablename__ = "appointments"
+    __table_args__ = (
+        CheckConstraint(
+            "booking_status IN ('not_booked', 'booking_requested', 'confirmed', 'cancelled', 'rescheduled')",
+            name="ck_appointments_booking_status",
+        ),
+        CheckConstraint(
+            "booking_confirmation_method IS NULL OR booking_confirmation_method IN "
+            "('phone', 'provider_portal', 'provider_email', 'in_person', 'other')",
+            name="ck_appointments_booking_confirmation_method",
+        ),
+        CheckConstraint(
+            "booking_status <> 'confirmed' OR "
+            "(booking_confirmation_method IS NOT NULL AND "
+            "booking_confirmation_note IS NOT NULL AND length(trim(booking_confirmation_note)) >= 5 AND "
+            "booking_confirmed_at IS NOT NULL AND booking_confirmed_by_caregiver_id IS NOT NULL AND "
+            "(scheduled_at IS NOT NULL OR scheduled_date IS NOT NULL))",
+            name="ck_appointments_confirmed_has_attribution",
+        ),
+    )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id"), nullable=False, index=True)
     title = Column(String, nullable=False)
