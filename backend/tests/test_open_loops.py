@@ -2501,6 +2501,34 @@ def test_unified_attention_queue_tracks_outgoing_handoff_until_recipient_acknowl
             permissions=["view_lcr", "manage_handoffs"],
             granted_by_caregiver_id=sender_id,
         ))
+        revoked_recipient_id = "revoked-handoff-recipient"
+        revoked_caregiver = Caregiver(
+            id=revoked_recipient_id,
+            person_id=person_id,
+            name="Former recipient",
+            relationship="family",
+        )
+        db.add(revoked_caregiver)
+        db.flush()
+        revoked_profile = CaregiverProfile(
+            person_id=person_id,
+            session_caregiver_id=revoked_recipient_id,
+            name="Former recipient",
+            relationship="family",
+        )
+        db.add(revoked_profile)
+        db.flush()
+        db.add(CaregiverAccessGrant(
+            person_id=person_id,
+            caregiver_id=revoked_recipient_id,
+            caregiver_profile_id=revoked_profile.id,
+            role="family",
+            access_scope="full_record",
+            status="revoked",
+            revoked_at=now - timedelta(minutes=2),
+            permissions=["view_lcr", "manage_handoffs"],
+            granted_by_caregiver_id=sender_id,
+        ))
         pending_handoff = HandoffRecord(
             person_id=person_id,
             caregiver_id=sender_id,
@@ -2519,7 +2547,16 @@ def test_unified_attention_queue_tracks_outgoing_handoff_until_recipient_acknowl
             created_at=now - timedelta(minutes=10),
             expires_at=now + timedelta(days=3),
         )
-        db.add_all([pending_handoff, acknowledged_handoff])
+        revoked_handoff = HandoffRecord(
+            person_id=person_id,
+            caregiver_id=sender_id,
+            created_by=sender_id,
+            handoff_status="pending",
+            scope_snapshot=["documents"],
+            created_at=now - timedelta(minutes=2),
+            expires_at=now + timedelta(days=3),
+        )
+        db.add_all([pending_handoff, acknowledged_handoff, revoked_handoff])
         db.flush()
         pending_recipient = HandoffRecipient(
             person_id=person_id,
@@ -2535,7 +2572,14 @@ def test_unified_attention_queue_tracks_outgoing_handoff_until_recipient_acknowl
             recipient_id=recipient_id,
             access_status="accepted",
         )
-        db.add_all([pending_recipient, acknowledged_recipient])
+        revoked_recipient = HandoffRecipient(
+            person_id=person_id,
+            caregiver_id=sender_id,
+            handoff_id=revoked_handoff.id,
+            recipient_id=revoked_recipient_id,
+            access_status="pending",
+        )
+        db.add_all([pending_recipient, acknowledged_recipient, revoked_recipient])
         db.flush()
         db.add(HandoffAcknowledgement(
             person_id=person_id,
@@ -2557,12 +2601,15 @@ def test_unified_attention_queue_tracks_outgoing_handoff_until_recipient_acknowl
         item for item in body["items"]
         if item["source"] == "care_handoff" and item.get("transfer_direction") == "outgoing"
     ]
-    assert len(outgoing) == 1
-    assert outgoing[0]["id"] == pending_recipient_id
-    assert outgoing[0]["attention_state"] == "waiting_for_another_person"
-    assert outgoing[0]["workflow_status"] == "pending"
-    assert outgoing[0]["assigned_caregiver_name"] == "Recipient caregiver"
-    assert body["sources"]["handoffs"]["outgoing_count"] == 1
+    assert len(outgoing) == 2
+    active_waiting = next(item for item in outgoing if item["id"] == pending_recipient_id)
+    assert active_waiting["attention_state"] == "waiting_for_another_person"
+    assert active_waiting["workflow_status"] == "pending"
+    assert active_waiting["assigned_caregiver_name"] == "Recipient caregiver"
+    blocked = next(item for item in outgoing if item["assigned_caregiver_name"] == "Former recipient")
+    assert blocked["attention_state"] == "blocked_by_dependency"
+    assert blocked["recipient_access_active"] is False
+    assert body["sources"]["handoffs"]["outgoing_count"] == 2
 
 
 def test_accepted_incoming_handoff_stays_visible_until_receipt_acknowledgement():
