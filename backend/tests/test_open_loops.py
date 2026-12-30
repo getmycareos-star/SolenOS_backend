@@ -2536,3 +2536,73 @@ def test_unified_attention_queue_tracks_outgoing_handoff_until_recipient_acknowl
     assert outgoing[0]["workflow_status"] == "pending"
     assert outgoing[0]["assigned_caregiver_name"] == "Recipient caregiver"
     assert body["sources"]["handoffs"]["outgoing_count"] == 1
+
+
+def test_accepted_incoming_handoff_stays_visible_until_receipt_acknowledgement():
+    client = TestClient(app)
+    created_session, headers = session(client, "Handoff recipient acknowledgement queue")
+    person_id = created_session["person"]["id"]
+    recipient_id = created_session["caregiver"]["id"]
+    sender_id = "handoff-ack-sender"
+    now = datetime.now(timezone.utc)
+    db = TestSessionLocal()
+    try:
+        db.add(Caregiver(
+            id=sender_id,
+            person_id=person_id,
+            name="Sending caregiver",
+            relationship="family",
+        ))
+        db.flush()
+        handoff = HandoffRecord(
+            person_id=person_id,
+            caregiver_id=sender_id,
+            created_by=sender_id,
+            handoff_status="accepted",
+            scope_snapshot=["lcr_summary"],
+            created_at=now - timedelta(minutes=5),
+            expires_at=now + timedelta(days=3),
+        )
+        db.add(handoff)
+        db.flush()
+        recipient = HandoffRecipient(
+            person_id=person_id,
+            caregiver_id=sender_id,
+            handoff_id=handoff.id,
+            recipient_id=recipient_id,
+            access_status="accepted",
+            accepted_at=now - timedelta(minutes=1),
+        )
+        db.add(recipient)
+        db.commit()
+        handoff_id = handoff.id
+        recipient_row_id = recipient.id
+    finally:
+        db.close()
+
+    pending_ack = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert pending_ack.status_code == 200, pending_ack.text
+    item = next(row for row in pending_ack.json()["items"] if row["source"] == "care_handoff")
+    assert item["id"] == recipient_row_id
+    assert item["workflow_status"] == "accepted"
+    assert item["attention_state"] == "awaiting_review"
+    assert item["ownership_status"] == "unassigned"
+    assert "no care responsibility is transferred" in item["owner_label"]
+
+    db = TestSessionLocal()
+    try:
+        db.add(HandoffAcknowledgement(
+            person_id=person_id,
+            caregiver_id=recipient_id,
+            handoff_id=handoff_id,
+            recipient_id=recipient_id,
+            acknowledged_at=datetime.now(timezone.utc),
+            acknowledgement="received",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    after_ack = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert after_ack.status_code == 200, after_ack.text
+    assert not any(item["source"] == "care_handoff" for item in after_ack.json()["items"])
