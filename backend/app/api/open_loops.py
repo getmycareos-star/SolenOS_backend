@@ -1160,8 +1160,7 @@ def get_attention_queue(
     # appointment is never resurrected by this projection.
     appointment_query = db.query(Appointment).filter(
         Appointment.person_id == person_id,
-        Appointment.status.in_(("scheduled", "upcoming", "today", "rescheduled")),
-        or_(Appointment.scheduled_at.is_not(None), Appointment.scheduled_date.is_not(None)),
+        Appointment.status.in_(("scheduled", "upcoming", "today", "rescheduled", "date_unknown")),
     )
     # Daily-care extraction is review work only while the latest persisted
     # analysis for a source event still has caregiver-reviewable candidates.
@@ -1305,6 +1304,7 @@ def get_attention_queue(
         (Appointment.scheduled_date < now_local.date(), 3),
         (Appointment.scheduled_date == now_local.date(), 1),
         (Appointment.scheduled_date <= (now_local.date() + timedelta(days=7)), 2),
+        (Appointment.status == "date_unknown", 5),
         else_=7,
     )
     appointments = appointment_query.order_by(
@@ -1499,6 +1499,9 @@ def get_attention_queue(
                 else "in_progress"
             )
             due_display = None
+        elif appointment.status == "date_unknown":
+            appointment_state = "blocked_by_missing_information"
+            due_display = None
         else:
             appointment_state = "in_progress"
             due_display = None
@@ -1508,7 +1511,7 @@ def get_attention_queue(
             "source_id": str(appointment.id),
             "title": appointment.title,
             "description": appointment.preparation_notes,
-            "why": "This appointment is still recorded as scheduled. Review preparation, and record or correct its outcome after the visit.",
+            "why": ("The appointment is recorded without a confirmed date or time. Confirm the schedule in the appointment workflow." if appointment.status == "date_unknown" else "This appointment is still recorded as scheduled. Review preparation, and record or correct its outcome after the visit."),
             "workflow_status": appointment.status,
             "attention_state": appointment_state,
             "assigned_caregiver_id": None,
@@ -1524,13 +1527,13 @@ def get_attention_queue(
             "due_at": due.isoformat() if due else None,
             "review_at": None,
             "priority": None,
-            "missing_information": [],
+            "missing_information": ["Appointment date or time has not been confirmed."] if appointment.status == "date_unknown" else [],
             "source_type": "canonical_appointment",
             "source_record_id": str(appointment.id),
             "created_at": as_utc(appointment.created_at).isoformat() if appointment.created_at else None,
             "updated_at": as_utc(appointment.updated_at).isoformat() if appointment.updated_at else None,
             "version": appointment.revision,
-            "completion_rule": "Record the appointment outcome through the appointment workflow; this queue does not mark attendance or completion.",
+            "completion_rule": "Confirm the appointment schedule or record its outcome through the appointment workflow; this queue does not mark attendance or completion.",
             "review_path": "/workspace/appointments",
         })
 
@@ -1748,7 +1751,7 @@ def get_attention_queue(
                 "count": loop_query.filter(OpenLoopRecord.source_type == "appointment_workspace_follow_up").count(),
             },
             "daily_care": {"status": "available", "count": total_daily_care_reviews, "basis": "latest persisted extraction analysis per active daily-care event with reviewable candidates"},
-            "appointments": {"status": "available", "count": total_appointments, "basis": "scheduled_at or date-only scheduled_date; no time is inferred for date-only records"},
+            "appointments": {"status": "available", "count": total_appointments, "basis": "scheduled timestamps, date-only appointments, and date-unknown records; no time is inferred"},
             "documents": {"status": "available", "count": total_document_reviews, "basis": "latest persisted document extraction analysis per evidence record with reviewable candidates"},
             "handoffs": {"status": "available", "count": total_handoffs},
             "accepted_companion_proposals": {"status": "covered_via_lcr", "count": accepted_companion_count, "limitation": "Accepted observations are persisted LCR assertions, not automatically actionable responsibilities. Any resulting follow-up must be represented by an Open Loop."},
