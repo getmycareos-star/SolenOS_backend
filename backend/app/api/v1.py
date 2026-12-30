@@ -3003,36 +3003,64 @@ def list_care_windows(person_id: str, request: Request, status: Optional[str] = 
 def create_appointment(appointment: AppointmentCreate, request: Request, db: Session = Depends(get_db)):
     session = _require_session_scope(request, db, appointment.person_id, appointment.created_by_caregiver_id)
     require_request_caregiver_permission(request, db, "correct_records")
-
     _require_person_and_linked_caregiver(
         db, appointment.person_id, appointment.created_by_caregiver_id
     )
+
     appointment_values = appointment.model_dump()
     local_wall_time = appointment_values.pop("scheduled_at_local", None)
+    idempotency_key = appointment_values.pop("idempotency_key", None)
     if local_wall_time is not None:
         appointment_values["scheduled_at"] = _resolve_local_appointment_datetime(
             local_wall_time,
             appointment_values.get("scheduled_at_timezone") or "",
         )
     if appointment_values.get("scheduled_at") is None and appointment_values.get("scheduled_date") is None:
-        # An appointment may be known to exist before its date is confirmed.
-        # Preserve terminal caregiver-recorded states; otherwise keep the date
-        # unknown explicitly and never manufacture a timestamp.
         if appointment_values.get("status") not in {"completed", "cancelled", "resolved", "historical"}:
             appointment_values["status"] = "date_unknown"
         appointment_values["time_provenance"] = appointment_values.get("time_provenance") or "not_recorded"
+
+    request_fingerprint = hashlib.sha256(
+        json.dumps(appointment_values, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    ).hexdigest()
+    if idempotency_key:
+        existing = db.query(AppointmentModel).filter(
+            AppointmentModel.person_id == appointment.person_id,
+            AppointmentModel.creation_idempotency_key == idempotency_key,
+        ).first()
+        if existing is not None:
+            if existing.creation_request_sha256 != request_fingerprint:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This appointment creation key was already used with different details.",
+                )
+            return existing
+
     db_appt = AppointmentModel(**appointment_values)
-    db_appt.id = db_appt.id or str(uuid.uuid4())
+    if idempotency_key:
+        db_appt.creation_idempotency_key = idempotency_key
+        db_appt.creation_request_sha256 = request_fingerprint
+        db_appt.id = str(uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"solenos:appointment-create:{appointment.person_id}:{idempotency_key}",
+        ))
+    else:
+        db_appt.id = db_appt.id or str(uuid.uuid4())
+
     appointment_action_payload = {
         key: (value.isoformat() if isinstance(value, (datetime, date)) else value)
         for key, value in appointment_values.items()
     }
     appointment_action_payload["appointment_id"] = str(db_appt.id)
+    appointment_action_payload["creation_idempotency_key"] = idempotency_key
+    appointment_action_payload["creation_request_sha256"] = request_fingerprint if idempotency_key else None
     appointment_action_key = "appointment-create:" + str(db_appt.id)
     record_caregiver_authored_operation(
-        db, person_id=str(db_appt.person_id),
+        db,
+        person_id=str(db_appt.person_id),
         caregiver_id=str(db_appt.created_by_caregiver_id),
-        channel="appointments", intent="create_appointment_record",
+        channel="appointments",
+        intent="create_appointment_record",
         operation="appointment.create",
         source_text="Caregiver explicitly submitted this appointment record.",
         payload=appointment_action_payload,
@@ -3049,11 +3077,30 @@ def create_appointment(appointment: AppointmentCreate, request: Request, db: Ses
         source_id=getattr(request.state, "request_id", None),
     )
     db.add(db_appt)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        if idempotency_key:
+            existing = db.query(AppointmentModel).filter(
+                AppointmentModel.person_id == appointment.person_id,
+                AppointmentModel.creation_idempotency_key == idempotency_key,
+            ).first()
+            if existing is not None:
+                if existing.creation_request_sha256 != request_fingerprint:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="This appointment creation key was already used with different details.",
+                    )
+                return existing
+        raise
+
     governed_appointment = record_caregiver_authored_operation(
-        db, person_id=str(db_appt.person_id),
+        db,
+        person_id=str(db_appt.person_id),
         caregiver_id=str(db_appt.created_by_caregiver_id),
-        channel="appointments", intent="create_appointment_record",
+        channel="appointments",
+        intent="create_appointment_record",
         operation="appointment.create",
         source_text="Caregiver explicitly submitted this appointment record.",
         payload=appointment_action_payload,
@@ -3066,9 +3113,6 @@ def create_appointment(appointment: AppointmentCreate, request: Request, db: Ses
         raise HTTPException(status_code=503, detail="CUAF could not verify the saved appointment.")
     db.commit()
     db.refresh(db_appt)
-    # The appointment commit is the caregiver's requested write. Learning
-    # is secondary work; it must not turn a durable save into an HTTP failure
-    # that encourages the client to submit the same appointment again.
     try:
         _log_and_learn(
             db,
@@ -3089,12 +3133,8 @@ def create_appointment(appointment: AppointmentCreate, request: Request, db: Ses
         db.rollback()
         logger.exception("Learning pipeline failed after durable appointment %s", db_appt.id)
 
-    # A newly saved appointment should already have its continuity workspace
-    # before the caregiver opens the appointment screen. This is secondary
-    # preparation: a failure must never undo or misreport the durable visit.
     try:
         from app.api.appointment_workspace import ensure_upcoming_appointment_workspace
-
         ensure_upcoming_appointment_workspace(request, db)
     except Exception:
         db.rollback()
