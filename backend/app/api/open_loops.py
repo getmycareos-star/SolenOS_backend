@@ -27,6 +27,7 @@ from app.models.care import Evidence
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
+from app.models.reminder import CareReminder
 from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 
@@ -1061,6 +1062,174 @@ def list_loops(request: Request, status: Optional[str] = None, loop_type: Option
         item.update(source_review_by_loop.get(loop.id, {}))
         items.append(item)
     return {"items": items, "limit": limit, "offset": offset, "count": total}
+
+
+@router.get("/attention-queue")
+def get_attention_queue(
+    request: Request,
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=5000),
+    db: Session = Depends(get_db),
+):
+    """Read-only, persisted cross-source attention projection.
+
+    This first projection deliberately integrates the two responsibility
+    stores whose lifecycle contracts are available in this router: Open Loops
+    and Care Reminders. It does not infer responsibilities from AI assessments
+    or notifications, and reports other workflow adapters as not integrated
+    rather than implying complete source coverage.
+    """
+    person_id, caregiver_id = _scope(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
+
+    now = datetime.now(timezone.utc)
+    soon_cutoff = now + timedelta(days=7)
+    candidate_count = offset + limit
+
+    loop_query = db.query(OpenLoopRecord).filter(
+        OpenLoopRecord.person_id == person_id,
+        or_(
+            OpenLoopRecord.status.in_(OPEN_STATES),
+            OpenLoopRecord.dependency_review_required.is_(True),
+        ),
+    )
+    reminder_query = db.query(CareReminder).filter(
+        CareReminder.person_id == person_id,
+        CareReminder.status == "open",
+    )
+
+    total_loops = loop_query.count()
+    total_reminders = reminder_query.count()
+
+    # Fetch enough rows from each source to guarantee the globally sorted
+    # page is correct after merging. Immutable creation time + source ID break
+    # ties deterministically. Offset is bounded above to constrain work.
+    loops = loop_query.order_by(
+        OpenLoopRecord.deadline_at.asc().nullslast(),
+        OpenLoopRecord.created_at.asc(),
+        OpenLoopRecord.id.asc(),
+    ).limit(candidate_count).all()
+    reminders = reminder_query.order_by(
+        CareReminder.due_at.asc(),
+        CareReminder.created_at.asc(),
+        CareReminder.id.asc(),
+    ).limit(candidate_count).all()
+
+    def as_utc(value):
+        if value is None:
+            return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+    def due_state(due_at):
+        due = as_utc(due_at)
+        if due is None:
+            return "in_progress"
+        if due <= now:
+            return "overdue"
+        if due.date() == now.date():
+            return "due_today"
+        if due <= soon_cutoff:
+            return "due_soon"
+        return "in_progress"
+
+    items = []
+    for loop in loops:
+        missing = [str(value) for value in (loop.missing_information or []) if value]
+        if loop.dependency_review_required:
+            state = "awaiting_review"
+        elif loop.status == "blocked" or loop.dependency_blocked:
+            state = "blocked_by_missing_information" if missing else "in_progress"
+        elif loop.status == "waiting":
+            state = "waiting_for_another_person"
+        elif loop.status in {"review_abandoned", "pending_closure_verification"}:
+            state = "awaiting_review"
+        elif loop.status == "deferred":
+            state = due_state(loop.review_at or loop.deadline_at)
+        else:
+            state = due_state(loop.deadline_at)
+        due = as_utc(loop.deadline_at)
+        items.append({
+            "id": str(loop.id),
+            "source": "open_loop",
+            "source_id": str(loop.id),
+            "title": loop.title,
+            "description": loop.description,
+            "why": loop.consequence_of_delay or loop.description,
+            "workflow_status": loop.status,
+            "attention_state": state,
+            "assigned_caregiver_id": str(loop.assigned_caregiver_id) if loop.assigned_caregiver_id else None,
+            "ownership_status": "assigned" if loop.assigned_caregiver_id else "unassigned",
+            "owner_role": loop.owner_role,
+            "owner_label": loop.owner_label,
+            "due_at": due.isoformat() if due else None,
+            "review_at": as_utc(loop.review_at).isoformat() if loop.review_at else None,
+            "priority": loop.priority,
+            "missing_information": missing,
+            "source_type": loop.source_type,
+            "source_record_id": loop.source_id,
+            "created_at": as_utc(loop.created_at).isoformat() if loop.created_at else None,
+            "updated_at": as_utc(loop.updated_at).isoformat() if loop.updated_at else None,
+            "version": loop.version,
+            "completion_rule": loop.verification_rule,
+            "review_path": "/workspace/open-loops",
+        })
+
+    for reminder in reminders:
+        due = as_utc(reminder.due_at)
+        items.append({
+            "id": str(reminder.id),
+            "source": "care_reminder",
+            "source_id": str(reminder.id),
+            "title": reminder.title,
+            "description": reminder.note,
+            "why": reminder.note,
+            "workflow_status": reminder.status,
+            "attention_state": due_state(reminder.due_at),
+            # The reminder creator is not implicitly its owner.
+            "assigned_caregiver_id": str(reminder.assigned_to_caregiver_id) if reminder.assigned_to_caregiver_id else None,
+            "ownership_status": "assigned" if reminder.assigned_to_caregiver_id else "unassigned",
+            "owner_role": None,
+            "owner_label": None,
+            "due_at": due.isoformat() if due else None,
+            "review_at": None,
+            "priority": None,
+            "missing_information": [],
+            "source_type": "care_reminder",
+            "source_record_id": str(reminder.id),
+            "created_at": as_utc(reminder.created_at).isoformat() if reminder.created_at else None,
+            "updated_at": as_utc(reminder.updated_at).isoformat() if reminder.updated_at else None,
+            "version": reminder.version,
+            "completion_rule": "Mark the reminder complete with an optional completion note.",
+            "review_path": "/workspace/reminders",
+        })
+
+    def sort_key(item):
+        due = item["due_at"]
+        created = item["created_at"] or ""
+        # No-deadline work sorts after dated work; source + ID make ordering stable.
+        return (due is None, due or "", created, item["source"], item["id"])
+
+    items.sort(key=sort_key)
+    page = items[offset:offset + limit]
+    total = total_loops + total_reminders
+    return {
+        "items": page,
+        "limit": limit,
+        "offset": offset,
+        "count": total,
+        "has_more": offset + len(page) < total,
+        "sources": {
+            "open_loops": {"status": "available", "count": total_loops},
+            "care_reminders": {"status": "available", "count": total_reminders},
+            "appointments": {"status": "not_integrated", "count": None},
+            "documents": {"status": "not_integrated", "count": None},
+            "handoffs": {"status": "not_integrated", "count": None},
+            "accepted_companion_proposals": {"status": "not_integrated", "count": None},
+        },
+        "generated_at": now.isoformat(),
+        "ordering": "due_at_ascending_then_created_at_source_id",
+        "clinical_urgency_assessed": False,
+    }
 
 
 @router.get("/{loop_id}")
