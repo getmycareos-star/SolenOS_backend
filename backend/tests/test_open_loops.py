@@ -131,6 +131,49 @@ def test_open_loop_persists_and_lists_only_within_server_issued_session():
 
 
 
+def test_attention_sort_orders_persisted_overdue_and_due_followups_without_changing_default_history_order():
+    client = TestClient(app)
+    _, headers = session(client, "Attention queue recipient")
+    now = datetime.now(timezone.utc)
+    later = create_loop(
+        client, headers, "follow_up",
+        title="Later follow-up",
+        deadline_at=(now + timedelta(days=5)).isoformat(),
+        deadline_source="explicit_user",
+        deadline_timezone="UTC",
+    )
+    overdue = create_loop(
+        client, headers, "follow_up",
+        title="Past-due follow-up",
+        deadline_at=(now - timedelta(days=1)).isoformat(),
+        deadline_source="explicit_user",
+        deadline_timezone="UTC",
+    )
+    earlier = create_loop(
+        client, headers, "follow_up",
+        title="Earlier follow-up",
+        deadline_at=(now + timedelta(days=1)).isoformat(),
+        deadline_source="explicit_user",
+        deadline_timezone="UTC",
+    )
+
+    attention = client.get(
+        "/api/v1/open-loops?status=open&sort=attention&limit=100",
+        headers=headers,
+    )
+    assert attention.status_code == 200, attention.text
+    attention_ids = [item["id"] for item in attention.json()["items"]]
+    assert attention_ids.index(overdue["id"]) < attention_ids.index(earlier["id"])
+    assert attention_ids.index(earlier["id"]) < attention_ids.index(later["id"])
+
+    # The default endpoint remains immutable creation-order history for stable
+    # offset pagination; attention sorting is opt-in for the Today queue.
+    history = client.get("/api/v1/open-loops?status=open&limit=100", headers=headers)
+    assert history.status_code == 200, history.text
+    history_ids = [item["id"] for item in history.json()["items"]]
+    assert history_ids == [later["id"], overdue["id"], earlier["id"]]
+
+
 def test_concurrent_create_audit_collision_returns_the_committed_occurrence(monkeypatch):
     client = TestClient(app)
     _, headers = session(client, "Concurrent idempotency recipient")
