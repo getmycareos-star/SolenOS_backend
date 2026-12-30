@@ -29,6 +29,7 @@ from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_lates
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
 from app.models.reminder import CareReminder
+from app.models.privacy_delivery import HandoffRecord, HandoffRecipient
 from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
@@ -1149,9 +1150,26 @@ def get_attention_queue(
         CareReminder.person_id == person_id,
         CareReminder.status == "open",
     )
+    # An incoming shared handoff is actionable only while both the handoff
+    # and this caregiver's recipient grant remain pending and unrevoked.
+    # Expired/revoked snapshots are not presented as acceptance work.
+    incoming_handoff_query = db.query(HandoffRecord, HandoffRecipient).join(
+        HandoffRecipient,
+        HandoffRecipient.handoff_id == HandoffRecord.id,
+    ).filter(
+        HandoffRecord.person_id == person_id,
+        HandoffRecord.handoff_status == "pending",
+        HandoffRecord.revoked_at.is_(None),
+        or_(HandoffRecord.expires_at.is_(None), HandoffRecord.expires_at > now),
+        HandoffRecipient.person_id == person_id,
+        HandoffRecipient.recipient_id == caregiver_id,
+        HandoffRecipient.access_status == "pending",
+        HandoffRecipient.revoked_at.is_(None),
+    )
 
     total_loops = loop_query.count()
     total_reminders = reminder_query.count()
+    total_handoffs = incoming_handoff_query.count()
 
     # Fetch enough rows from each source to guarantee the globally sorted
     # page is correct after merging. Immutable creation time + source ID break
@@ -1174,6 +1192,11 @@ def get_attention_queue(
         CareReminder.due_at.asc(),
         CareReminder.created_at.asc(),
         CareReminder.id.asc(),
+    ).limit(candidate_count).all()
+    incoming_handoffs = incoming_handoff_query.order_by(
+        HandoffRecord.created_at.asc(),
+        HandoffRecord.id.asc(),
+        HandoffRecipient.id.asc(),
     ).limit(candidate_count).all()
 
     def as_utc(value):
@@ -1340,6 +1363,45 @@ def get_attention_queue(
             "review_path": "/workspace/reminders",
         })
 
+    for handoff, recipient in incoming_handoffs:
+        sender = db.query(Caregiver.preferred_name, Caregiver.name).filter(
+            Caregiver.id == handoff.created_by,
+            Caregiver.person_id == person_id,
+        ).first()
+        sender_name = (sender.preferred_name or sender.name) if sender else "Another caregiver"
+        items.append({
+            "id": str(recipient.id),
+            "source": "care_handoff",
+            "source_id": str(handoff.id),
+            "title": "Review an incoming care handoff",
+            "description": "Another caregiver shared care information that is waiting for your review.",
+            "why": "Review the shared snapshot and its source freshness before accepting it.",
+            "workflow_status": "pending",
+            "attention_state": "awaiting_acceptance",
+            "assigned_caregiver_id": str(caregiver_id),
+            "assigned_caregiver_name": None,
+            "ownership_status": "pending_acceptance",
+            "dependency_blocked": False,
+            "blocking_reason": None,
+            "owner_role": None,
+            "owner_label": None,
+            "from_caregiver_name": sender_name,
+            "due_at": None,
+            "expires_at": as_utc(handoff.expires_at).isoformat() if handoff.expires_at else None,
+            "review_at": None,
+            "priority": None,
+            "missing_information": [],
+            "source_type": "shared_care_handoff",
+            "source_record_id": str(handoff.id),
+            "created_at": as_utc(handoff.created_at).isoformat() if handoff.created_at else None,
+            "updated_at": as_utc(handoff.updated_at).isoformat() if handoff.updated_at else None,
+            "version": None,
+            "completion_rule": "Open the handoff, inspect its freshness and contents, then explicitly accept or decline.",
+            "review_path": "/workspace/handoffs",
+            "handoff_freshness_check": "performed_when_opened_and_before_acceptance",
+            "recipient_id": str(recipient.id),
+        })
+
     for transfer in transfers:
         incoming = str(transfer.to_caregiver_profile_id) == str(current_profile.id)
         outgoing = str(transfer.from_caregiver_profile_id) == str(current_profile.id)
@@ -1434,7 +1496,7 @@ def get_attention_queue(
 
     items.sort(key=sort_key)
     page = items[offset:offset + limit]
-    total = total_loops + total_reminders + total_transfers
+    total = total_loops + total_reminders + total_transfers + total_handoffs
     return {
         "items": page,
         "limit": limit,
@@ -1455,7 +1517,7 @@ def get_attention_queue(
             "daily_care": {"status": "not_integrated", "count": None},
             "appointments": {"status": "not_integrated", "count": None},
             "documents": {"status": "not_integrated", "count": None},
-            "handoffs": {"status": "not_integrated", "count": None},
+            "handoffs": {"status": "available", "count": total_handoffs},
             "accepted_companion_proposals": {"status": "not_integrated", "count": None},
         },
         "generated_at": now.isoformat(),
