@@ -573,6 +573,10 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     finally:
         db.close()
 
+    recipient_inbox = client.get("/api/v1/handoffs/inbox", headers=recipient_headers)
+    assert recipient_inbox.status_code == 200, recipient_inbox.text
+    assert any(item["id"] == handoff_id for item in recipient_inbox.json()["items"])
+
     acknowledged = client.post(
         f"/api/v1/handoffs/{handoff_id}/acknowledge",
         headers=recipient_headers,
