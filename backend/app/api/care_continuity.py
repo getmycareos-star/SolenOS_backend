@@ -6816,6 +6816,15 @@ def _person_scoped_rows(
     return [_jsonable(dict(row)) for row in rows]
 
 
+def _require_assertion_transition_applied(result, *, transition: str) -> None:
+    """Reject stale conditional writes before appending history or reporting success."""
+    if getattr(result, "rowcount", None) != 1:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This care detail changed while it was being reviewed. Refresh before {transition}.",
+        )
+
+
 @router.patch("/assertions/{assertion_id}/status")
 def review_assertion_status(assertion_id: str, payload: dict[str, Any], request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _scoped_identity(request, db)
@@ -6889,11 +6898,12 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
                 values["updated_by_caregiver_id"] = caregiver_id
             if "updated_at" in assertions.c:
                 values["updated_at"] = datetime.now(timezone.utc)
-            db.execute(update(assertions).where(
+            changed = db.execute(update(assertions).where(
                 assertions.c.id == assertion_id,
                 assertions.c.person_id == person_id,
                 assertions.c.assertion_status == expected_status,
             ).values(**values))
+            _require_assertion_transition_applied(changed, transition="withdrawing it")
             db.execute(insert(revisions).values(
                 id=str(uuid.uuid4()),
                 person_id=person_id,
