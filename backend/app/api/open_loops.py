@@ -1374,7 +1374,7 @@ def get_attention_queue(
     outgoing_handoff_ids = sorted({str(handoff.id) for handoff, _recipient in outgoing_handoff_rows})
     outgoing_recipient_ids = sorted({str(recipient.recipient_id) for _handoff, recipient in outgoing_handoff_rows})
     active_handoff_recipient_ids = {
-        str(value) for value in db.query(CaregiverAccessGrant.caregiver_id).filter(
+        str(row[0]) for row in db.query(CaregiverAccessGrant.caregiver_id).filter(
             CaregiverAccessGrant.person_id == person_id,
             CaregiverAccessGrant.caregiver_id.in_(outgoing_recipient_ids or ["__none__"]),
             CaregiverAccessGrant.status == "active",
