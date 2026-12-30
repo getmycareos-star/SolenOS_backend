@@ -41,6 +41,12 @@ class Appointment(Base):
             "(scheduled_at IS NOT NULL OR scheduled_date IS NOT NULL))",
             name="ck_appointments_confirmed_has_attribution",
         ),
+        CheckConstraint(
+            "creation_idempotency_key IS NULL OR "
+            "(length(creation_idempotency_key) >= 16 AND creation_request_sha256 IS NOT NULL)",
+            name="ck_appointments_creation_idempotency_pair",
+        ),
+        UniqueConstraint("person_id", "creation_idempotency_key", name="uq_appointments_person_creation_idempotency"),
     )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id"), nullable=False, index=True)
@@ -68,6 +74,8 @@ class Appointment(Base):
     # Caregiver-supplied provider contact and booking instructions; not externally verified.
     booking_contact = Column(Text, nullable=True)
     booking_instructions = Column(Text, nullable=True)
+    creation_idempotency_key = Column(String(128), nullable=True)
+    creation_request_sha256 = Column(String(64), nullable=True)
     time_provenance = Column(String, nullable=True)
     location_provenance = Column(String, nullable=True)
     evidence_ids = Column(JSONList, nullable=True)
