@@ -5,6 +5,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -1083,7 +1084,28 @@ def get_attention_queue(
     require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
 
     now = datetime.now(timezone.utc)
-    soon_cutoff = now + timedelta(days=7)
+    caregiver_timezone = "UTC"
+    timezone_configured = False
+    caregiver_profile = db.query(Caregiver.timezone, Caregiver.timezone_configured).filter(
+        Caregiver.id == caregiver_id,
+        Caregiver.person_id == person_id,
+    ).first()
+    if caregiver_profile:
+        timezone_configured = bool(caregiver_profile.timezone_configured)
+        if timezone_configured and caregiver_profile.timezone:
+            try:
+                caregiver_timezone = str(caregiver_profile.timezone)
+                display_zone = ZoneInfo(caregiver_timezone)
+            except (ZoneInfoNotFoundError, ValueError):
+                caregiver_timezone = "UTC"
+                display_zone = timezone.utc
+                timezone_configured = False
+        else:
+            display_zone = timezone.utc
+    else:
+        display_zone = timezone.utc
+    now_local = now.astimezone(display_zone)
+    soon_cutoff = now_local + timedelta(days=7)
     candidate_count = offset + limit
 
     loop_query = db.query(OpenLoopRecord).filter(
@@ -1126,9 +1148,10 @@ def get_attention_queue(
             return "in_progress"
         if due <= now:
             return "overdue"
-        if due.date() == now.date():
+        due_local = due.astimezone(display_zone)
+        if due_local.date() == now_local.date():
             return "due_today"
-        if due <= soon_cutoff:
+        if due_local <= soon_cutoff:
             return "due_soon"
         return "in_progress"
 
@@ -1283,7 +1306,9 @@ def get_attention_queue(
             "accepted_companion_proposals": {"status": "not_integrated", "count": None},
         },
         "generated_at": now.isoformat(),
-        "ordering": "due_at_ascending_then_created_at_source_id",
+        "display_timezone": caregiver_timezone,
+        "timezone_configured": timezone_configured,
+        "ordering": "attention_state_then_explicit_priority_then_due_at_created_at_source_id",
         "clinical_urgency_assessed": False,
     }
 
