@@ -1373,6 +1373,15 @@ def get_attention_queue(
     ).order_by(HandoffRecord.created_at.asc(), HandoffRecord.id.asc(), HandoffRecipient.id.asc()).all()
     outgoing_handoff_ids = sorted({str(handoff.id) for handoff, _recipient in outgoing_handoff_rows})
     outgoing_recipient_ids = sorted({str(recipient.recipient_id) for _handoff, recipient in outgoing_handoff_rows})
+    active_handoff_recipient_ids = {
+        str(value) for value in db.query(CaregiverAccessGrant.caregiver_id).filter(
+            CaregiverAccessGrant.person_id == person_id,
+            CaregiverAccessGrant.caregiver_id.in_(outgoing_recipient_ids or ["__none__"]),
+            CaregiverAccessGrant.status == "active",
+            CaregiverAccessGrant.revoked_at.is_(None),
+            CaregiverAccessGrant.access_scope == "full_record",
+        ).all()
+    }
     outgoing_acknowledgements = db.query(HandoffAcknowledgement.handoff_id, HandoffAcknowledgement.recipient_id).filter(
         HandoffAcknowledgement.person_id == person_id,
         HandoffAcknowledgement.handoff_id.in_(outgoing_handoff_ids or ["__none__"]),
@@ -1786,22 +1795,23 @@ def get_attention_queue(
             if recipient_caregiver else "The receiving caregiver"
         )
         accepted = recipient.access_status == "accepted"
+        recipient_access_active = str(recipient.recipient_id) in active_handoff_recipient_ids
         items.append({
             "id": str(recipient.id),
             "source": "care_handoff",
             "source_id": str(handoff.id),
             "title": "Care handoff shared — awaiting recipient acknowledgement" if accepted else "Care handoff shared — awaiting recipient review",
             "description": "A care summary has been shared with " + recipient_name + ".",
-            "why": "The recipient has accepted the shared snapshot but has not acknowledged receipt." if accepted else "The recipient has not yet accepted the shared snapshot.",
+            "why": ("The recipient caregiver no longer has active full-record access. The handoff cannot be accepted until access is restored or a different authorised recipient is chosen." if not recipient_access_active else "The recipient has accepted the shared snapshot but has not acknowledged receipt." if accepted else "The recipient has not yet accepted the shared snapshot."),
             "workflow_status": recipient.access_status,
-            "attention_state": "waiting_for_another_person",
+            "attention_state": "waiting_for_another_person" if recipient_access_active else "blocked_by_dependency",
             "assigned_caregiver_id": str(recipient.recipient_id),
             "assigned_caregiver_name": recipient_name,
             "ownership_status": "waiting_for_acceptance",
             "dependency_blocked": False,
             "blocking_reason": None,
             "owner_role": None,
-            "owner_label": recipient_name,
+            "owner_label": recipient_name if recipient_access_active else "Recipient access is not active",
             "from_caregiver_name": None,
             "to_caregiver_name": recipient_name,
             "due_at": None,
@@ -1818,6 +1828,7 @@ def get_attention_queue(
             "review_path": "/workspace/handoffs",
             "handoff_freshness_check": "checked_before_recipient_acceptance",
             "recipient_id": str(recipient.recipient_id),
+            "recipient_access_active": recipient_access_active,
             "transfer_direction": "outgoing",
         })
 
