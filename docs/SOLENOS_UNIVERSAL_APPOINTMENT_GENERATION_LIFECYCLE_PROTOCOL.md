@@ -279,3 +279,54 @@ accepts a local wall time plus the clinic's explicit IANA time zone and resolves
 it on the server. Nonexistent daylight-saving times and ambiguous repeated wall
 times are rejected for caregiver correction. Date-only appointments remain dates
 and are not converted to midnight timestamps.
+
+
+## MVP booking-status contract — 2026-12-30
+
+The legacy `appointments.status` field remains the visit-time/display lifecycle
+(e.g. date unknown, upcoming, overdue, completed, cancelled). It is not the
+booking confirmation state. The MVP now has a separate `booking_status` field:
+
+- `not_booked`
+- `booking_requested`
+- `confirmed`
+- `cancelled`
+- `rescheduled`
+
+New appointment records always begin as `not_booked`. The create endpoint
+rejects client-supplied confirmation state or confirmation attribution. Booking
+progress is recorded through
+`PATCH /api/v1/appointments/{appointment_id}/booking-status`, with a required
+current `expected_revision` and a server-validated transition.
+
+A transition to `confirmed` requires a known appointment date and explicit
+caregiver attestation: the confirmation channel (phone, provider portal,
+provider email, in person, or other) and a short note recording what the
+provider confirmed. The server records the authenticated caregiver ID and
+timestamp. This is **caregiver-reported provider confirmation**, not independent
+verification by SolenOS. SolenOS does not contact the provider, query availability,
+or book the appointment.
+
+A `rescheduled` transition requires the new future date or timezone-aware
+appointment instant. The earlier provider-confirmation attribution is retained
+as historical context; it does not mean the new time is confirmed. A new
+`confirmed` transition is required after the provider confirms the replacement
+time. Cancellation likewise does not erase a previous confirmation record.
+
+The PostgreSQL appointment revision trigger captures these booking fields in
+the existing immutable before/after revision ledger. The migration conservatively
+backfills all pre-existing appointments as `not_booked`; a legacy
+`appointments.status='scheduled'` is not treated as evidence of provider
+confirmation. Database checks reject unknown booking states and prevent a row
+from entering `confirmed` without method, note, timestamp and caregiver
+attribution.
+
+The endpoint is idempotent for a repeated request that already matches the
+current booking state and, for confirmation/rescheduling, the same recorded
+confirmation or replacement date. A stale mutation that would change state is
+rejected and must be retried after refreshing the appointment revision.
+
+**Explicit MVP exclusions remain:** automated provider booking, provider
+availability search, provider marketplace, provider API integrations, automated
+phone calls and insurance verification. The product promise is reliable
+organization, preparation, tracking and follow-through—not autonomous booking.
