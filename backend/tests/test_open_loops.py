@@ -12,7 +12,8 @@ import app.api.open_loops as open_loop_api
 from app.api.care_continuity import _build_situation_understanding_assessment
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
-from app.models.care import Caregiver, Correction, Evidence
+from app.models.care import Caregiver, Correction, Evidence, CareEvent
+from app.models.capture_analysis import CaptureAnalysis
 from app.models.care_continuity import CareDependencyReassessment, CareStateRevision
 from app.models.open_loop import OpenLoopRecord
 from app.models.reminder import CareReminder
@@ -2194,13 +2195,110 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     assert response.status_code == 200, response.text
     body = response.json()
     appointment_items = [item for item in body["items"] if item["source"] == "appointment"]
-    assert len(appointment_items) == 1
-    item = appointment_items[0]
+    assert len(appointment_items) == 2
+    item = next(row for row in appointment_items if row["id"] == appointment_id)
     assert item["id"] == appointment_id
     assert item["attention_state"] == "due_soon"
     assert item["review_path"] == "/workspace/appointments"
     assert "does not mark attendance or completion" in item["completion_rule"]
     past_item = next(item for item in appointment_items if item["title"] == "Past visit still marked scheduled")
     assert past_item["attention_state"] == "awaiting_review"
-    assert body["sources"]["appointments"]["status"] == "partially_available"
-    assert body["sources"]["appointments"]["count"] == 2
+    date_only_item = next(item for item in appointment_items if item["title"] == "Date-only appointment")
+    assert date_only_item["attention_state"] == "due_soon"
+    assert date_only_item["due_at"] is None
+    assert date_only_item["scheduled_date"] == (now + timedelta(days=4)).date().isoformat()
+    assert body["sources"]["appointments"]["status"] == "available"
+    assert body["sources"]["appointments"]["count"] == 3
+
+
+def test_unified_attention_queue_includes_only_latest_pending_daily_care_review():
+    client = TestClient(app)
+    created_session, headers = session(client, "Daily care review queue")
+    person_id = created_session["person"]["id"]
+    caregiver_id = created_session["caregiver"]["id"]
+    db = TestSessionLocal()
+    try:
+        event = CareEvent(
+            person_id=person_id,
+            event_type="quick_daily_checkin",
+            status="recorded",
+            title="Daily care update",
+            description="Caregiver recorded a change.",
+            created_by_caregiver_id=caregiver_id,
+        )
+        db.add(event)
+        db.flush()
+        pending = CaptureAnalysis(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            source_event_id=event.id,
+            source_text="Care update text",
+            extraction_status="available",
+            candidates={"observations":[
+                {"subject":"sleep","observation":"Woke frequently","review_status":"pending_review"},
+                {"subject":"appetite","observation":"Ate breakfast","review_status":"accepted_by_caregiver"},
+            ]},
+        )
+        reviewed = CaptureAnalysis(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            source_event_id=event.id,
+            source_text="Later analysis",
+            extraction_status="available",
+            candidates={"observations":[
+                {"subject":"sleep","observation":"Woke frequently","review_status":"accepted_by_caregiver"},
+            ]},
+        )
+        db.add_all([pending, reviewed])
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    daily_items = [item for item in body["items"] if item["source"] == "daily_care_review"]
+    assert daily_items == []
+    assert body["sources"]["daily_care"]["count"] == 0
+
+
+def test_unified_attention_queue_includes_pending_document_extraction_review():
+    client = TestClient(app)
+    created_session, headers = session(client, "Document review queue")
+    person_id = created_session["person"]["id"]
+    caregiver_id = created_session["caregiver"]["id"]
+    db = TestSessionLocal()
+    try:
+        evidence = Evidence(
+            person_id=person_id,
+            type="document",
+            source_text="Original uploaded discharge summary",
+            uploaded_by_caregiver_id=caregiver_id,
+        )
+        db.add(evidence)
+        db.flush()
+        analysis = CaptureAnalysis(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            source_evidence_id=evidence.id,
+            source_text="Extracted discharge summary",
+            extraction_status="available",
+            candidates={"observations":[
+                {"subject":"follow-up","observation":"Review with clinician","review_status":"pending_review"},
+            ]},
+        )
+        db.add(analysis)
+        db.commit()
+        analysis_id = analysis.id
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    item = next(row for row in body["items"] if row["source"] == "document_review")
+    assert item["id"] == analysis_id
+    assert item["attention_state"] == "awaiting_review"
+    assert item["pending_candidate_count"] == 1
+    assert item["review_path"] == "/workspace/documents"
+    assert body["sources"]["documents"]["count"] == 1
