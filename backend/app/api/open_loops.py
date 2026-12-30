@@ -1203,7 +1203,7 @@ def get_attention_queue(
         CareReminder.id.asc(),
     ).limit(candidate_count).all()
     appointment_state_order = case(
-        (Appointment.scheduled_at <= now, 0),
+        (Appointment.scheduled_at <= now, 3),
         (and_(Appointment.scheduled_at >= local_day_start, Appointment.scheduled_at < local_day_end), 1),
         (Appointment.scheduled_at <= soon_cutoff, 2),
         else_=7,
@@ -1392,9 +1392,9 @@ def get_attention_queue(
             "source_id": str(appointment.id),
             "title": appointment.title,
             "description": appointment.preparation_notes,
-            "why": "This appointment is still recorded as scheduled. Review preparation and record the outcome after the visit.",
+            "why": "This appointment is still recorded as scheduled. Review preparation, and record or correct its outcome after the visit.",
             "workflow_status": appointment.status,
-            "attention_state": due_state(appointment.scheduled_at),
+            "attention_state": "awaiting_review" if due is not None and due <= now else due_state(appointment.scheduled_at),
             "assigned_caregiver_id": None,
             "assigned_caregiver_name": None,
             "ownership_status": "unassigned",
