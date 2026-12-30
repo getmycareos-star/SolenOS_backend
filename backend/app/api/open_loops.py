@@ -1189,18 +1189,29 @@ def get_attention_queue(
         CaregiverProfile.session_caregiver_id == caregiver_id,
     ).first()
     transfers = []
+    total_transfers = 0
     if current_profile is not None:
-        transfers = db.query(CaregiverResponsibilityTransfer).filter(
+        incoming_transfer_query = db.query(CaregiverResponsibilityTransfer).filter(
             CaregiverResponsibilityTransfer.person_id == person_id,
+            CaregiverResponsibilityTransfer.to_caregiver_profile_id == current_profile.id,
             CaregiverResponsibilityTransfer.status == "pending",
-            or_(
-                CaregiverResponsibilityTransfer.from_caregiver_profile_id == current_profile.id,
-                CaregiverResponsibilityTransfer.to_caregiver_profile_id == current_profile.id,
-            ),
-        ).order_by(
+        )
+        outgoing_transfer_query = db.query(CaregiverResponsibilityTransfer).filter(
+            CaregiverResponsibilityTransfer.person_id == person_id,
+            CaregiverResponsibilityTransfer.from_caregiver_profile_id == current_profile.id,
+            CaregiverResponsibilityTransfer.status == "pending",
+        )
+        incoming_transfer_count = incoming_transfer_query.count()
+        outgoing_transfer_count = outgoing_transfer_query.count()
+        total_transfers = incoming_transfer_count + outgoing_transfer_count
+        transfer_order = (
             CaregiverResponsibilityTransfer.created_at.asc(),
             CaregiverResponsibilityTransfer.id.asc(),
-        ).limit(candidate_count).all()
+        )
+        transfers = (
+            incoming_transfer_query.order_by(*transfer_order).limit(candidate_count).all()
+            + outgoing_transfer_query.order_by(*transfer_order).limit(candidate_count).all()
+        )
 
     items = []
     for loop in loops:
@@ -1375,7 +1386,6 @@ def get_attention_queue(
 
     items.sort(key=sort_key)
     page = items[offset:offset + limit]
-    total_transfers = len(transfers)
     total = total_loops + total_reminders + total_transfers
     return {
         "items": page,
