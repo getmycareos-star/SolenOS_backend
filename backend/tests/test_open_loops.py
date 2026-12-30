@@ -16,6 +16,8 @@ from app.models.care import Caregiver, Correction, Evidence
 from app.models.care_continuity import CareDependencyReassessment, CareStateRevision
 from app.models.open_loop import OpenLoopRecord
 from app.models.reminder import CareReminder
+from app.models.caregiver_access import CaregiverResponsibilityTransfer
+from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.change import Change
 from app.core.change_enums import ChangeType
@@ -2007,3 +2009,60 @@ def test_unified_attention_queue_uses_merged_pagination_and_care_record_scope():
     assert second_page.json()["has_more"] is False
     assert first_page.json()["items"][0]["id"] != second_page.json()["items"][0]["id"]
     assert isolated.json()["items"] == []
+
+
+def test_unified_attention_queue_includes_incoming_responsibility_transfer_without_claiming_acceptance():
+    client = TestClient(app)
+    created_session, headers = session(client, "Incoming transfer queue recipient")
+    now = datetime.now(timezone.utc)
+
+    db = TestSessionLocal()
+    try:
+        sender = CaregiverProfile(
+            person_id=created_session["person"]["id"],
+            name="Sending caregiver",
+            relationship="Family member",
+        )
+        recipient = CaregiverProfile(
+            person_id=created_session["person"]["id"],
+            session_caregiver_id=created_session["caregiver"]["id"],
+            name="Receiving caregiver",
+            relationship="Family member",
+        )
+        db.add_all([sender, recipient])
+        db.flush()
+        responsibility = CaregiverResponsibility(
+            person_id=created_session["person"]["id"],
+            caregiver_id=sender.id,
+            responsibility_type="Appointment coordination",
+            effective_start=now,
+        )
+        db.add(responsibility)
+        db.flush()
+        transfer = CaregiverResponsibilityTransfer(
+            person_id=created_session["person"]["id"],
+            source_responsibility_id=responsibility.id,
+            from_caregiver_profile_id=sender.id,
+            to_caregiver_profile_id=recipient.id,
+            created_by_caregiver_id=created_session["caregiver"]["id"],
+            status="pending",
+            source_snapshot={"responsibility_type": "Appointment coordination"},
+            source_fingerprint="a" * 64,
+        )
+        db.add(transfer)
+        db.commit()
+        transfer_id = transfer.id
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    item = next(row for row in body["items"] if row["source"] == "responsibility_transfer")
+    assert item["id"] == transfer_id
+    assert item["attention_state"] == "awaiting_acceptance"
+    assert item["ownership_status"] == "pending_acceptance"
+    assert item["assigned_caregiver_name"] == "Receiving caregiver"
+    assert item["transfer_direction"] == "incoming"
+    assert item["review_path"] == "/workspace/settings"
+    assert body["sources"]["responsibility_transfers"]["count"] == 1
