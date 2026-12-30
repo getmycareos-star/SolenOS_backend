@@ -359,3 +359,27 @@ rescheduled. If a confirmed appointment's date is changed through the legacy
 visit-lifecycle endpoint or dependency review, its current booking state is
 demoted to `rescheduled`; the earlier confirmation remains historical and does
 not confirm the replacement slot.
+
+
+## MVP product promise and deliberate exclusions
+
+**SolenOS helps family caregivers organize, prepare for, track and follow through
+on healthcare appointments without losing important care information.**
+
+The appointment MVP is caregiver-led. SolenOS stores appointment plans,
+caregiver-reported booking requests, provider-reported confirmations, visit
+outcomes and resulting follow-up responsibilities. It does not book with a
+provider or represent a caregiver's intention as an actual booking.
+
+Explicitly out of scope for this MVP:
+
+- Automatic hospital or clinic appointment booking.
+- A provider marketplace or provider discovery directory.
+- Real-time provider availability searches.
+- Healthcare provider API integrations.
+- Automated phone calls or messages to providers.
+- Insurance verification.
+
+These exclusions remain in force until caregiver demand is demonstrated and
+the product has the resources, permissions and integration evidence required
+to support them safely.
