@@ -25,6 +25,9 @@ from app.services.care_continuity_execution import has_unresolved_care_dependenc
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant, CaregiverResponsibilityTransfer
 from app.models.care import Evidence, Caregiver
+from app.models.care import CareEvent
+from app.models.capture_analysis import CaptureAnalysis
+from app.models.ai_output_governance import AIOutputLCRProposal
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
@@ -1157,8 +1160,71 @@ def get_attention_queue(
     appointment_query = db.query(Appointment).filter(
         Appointment.person_id == person_id,
         Appointment.status.in_(("scheduled", "upcoming", "today", "rescheduled")),
-        Appointment.scheduled_at.is_not(None),
+        or_(Appointment.scheduled_at.is_not(None), Appointment.scheduled_date.is_not(None)),
     )
+    # Daily-care extraction is review work only while the latest persisted
+    # analysis for a source event still has caregiver-reviewable candidates.
+    # The event itself remains the source of truth; raw AI text is never an obligation.
+    capture_analyses = db.query(CaptureAnalysis).filter(
+        CaptureAnalysis.person_id == person_id,
+        CaptureAnalysis.extraction_status == "available",
+        CaptureAnalysis.candidates.is_not(None),
+    ).order_by(CaptureAnalysis.created_at.desc(), CaptureAnalysis.id.desc()).all()
+    daily_care_analyses = []
+    document_analyses = []
+    seen_daily_events = set()
+    seen_document_evidence = set()
+    for analysis in capture_analyses:
+        candidates = analysis.candidates if isinstance(analysis.candidates, dict) else {}
+        observations = candidates.get("observations")
+        observations = observations if isinstance(observations, list) else []
+        pending_candidates = [
+            (index, candidate) for index, candidate in enumerate(observations)
+            if isinstance(candidate, dict)
+            and candidate.get("review_status", "pending_review") in {
+                "pending_review", "corrected_pending_approval", "corrected_by_caregiver",
+            }
+        ]
+        if not pending_candidates:
+            continue
+        source_evidence = db.query(Evidence).filter(
+            Evidence.id == analysis.source_evidence_id,
+            Evidence.person_id == person_id,
+            Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+        ).first() if analysis.source_evidence_id else None
+        if source_evidence is not None and str(source_evidence.type or "").casefold() in {
+            "document", "uploaded_document", "care_document",
+        }:
+            source_key = str(analysis.source_evidence_id)
+            if source_key in seen_document_evidence:
+                continue
+            seen_document_evidence.add(source_key)
+            document_analyses.append((analysis, pending_candidates))
+            continue
+        source_event = db.query(CareEvent).filter(
+            CareEvent.id == analysis.source_event_id,
+            CareEvent.person_id == person_id,
+            CareEvent.event_type.in_((
+                "structured_daily_capture", "quick_daily_checkin", "daily_care_entry",
+            )),
+            func.lower(CareEvent.status).notin_((
+                "invalidated", "superseded", "unparsed_raw", "rejected",
+                "withdrawn", "deleted_by_caregiver",
+            )),
+        ).first() if analysis.source_event_id else None
+        if source_event is not None:
+            source_key = str(analysis.source_event_id)
+            if source_key in seen_daily_events:
+                continue
+            seen_daily_events.add(source_key)
+            daily_care_analyses.append((analysis, source_event, pending_candidates))
+
+    accepted_companion_count = db.query(AIOutputLCRProposal.id).filter(
+        AIOutputLCRProposal.person_id == person_id,
+        AIOutputLCRProposal.status == "accepted",
+        AIOutputLCRProposal.proposal_type == "companion_care_observation",
+    ).count()
+
     # An incoming shared handoff is actionable only while both the handoff
     # and this caregiver's recipient grant remain pending and unrevoked.
     # Expired/revoked snapshots are not presented as acceptance work.
@@ -1178,6 +1244,8 @@ def get_attention_queue(
     total_loops = loop_query.count()
     total_reminders = reminder_query.count()
     total_appointments = appointment_query.count()
+    total_daily_care_reviews = len(daily_care_analyses)
+    total_document_reviews = len(document_analyses)
     total_handoffs = incoming_handoff_query.count()
 
     # Fetch enough rows from each source to guarantee the globally sorted
@@ -1203,14 +1271,18 @@ def get_attention_queue(
         CareReminder.id.asc(),
     ).limit(candidate_count).all()
     appointment_state_order = case(
-        (Appointment.scheduled_at <= now, 3),
+        (Appointment.scheduled_at.is_not(None) & (Appointment.scheduled_at <= now), 3),
         (and_(Appointment.scheduled_at >= local_day_start, Appointment.scheduled_at < local_day_end), 1),
         (Appointment.scheduled_at <= soon_cutoff, 2),
+        (Appointment.scheduled_date < now_local.date(), 3),
+        (Appointment.scheduled_date == now_local.date(), 1),
+        (Appointment.scheduled_date <= (now_local.date() + timedelta(days=7)), 2),
         else_=7,
     )
     appointments = appointment_query.order_by(
         appointment_state_order.asc(),
-        Appointment.scheduled_at.asc(),
+        Appointment.scheduled_at.asc().nullslast(),
+        Appointment.scheduled_date.asc().nullslast(),
         Appointment.created_at.asc(),
         Appointment.id.asc(),
     ).limit(candidate_count).all()
@@ -1339,7 +1411,8 @@ def get_attention_queue(
             "blocking_reason": "A required earlier step remains unresolved." if loop.dependency_blocked else None,
             "owner_role": loop.owner_role,
             "owner_label": loop.owner_label,
-            "due_at": due.isoformat() if due else None,
+            "due_at": due_display,
+            "scheduled_date": scheduled_date.isoformat() if scheduled_date else None,
             "review_at": as_utc(loop.review_at).isoformat() if loop.review_at else None,
             "priority": loop.priority,
             "missing_information": missing,
@@ -1386,6 +1459,21 @@ def get_attention_queue(
 
     for appointment in appointments:
         due = as_utc(appointment.scheduled_at)
+        scheduled_date = appointment.scheduled_date
+        if due is not None:
+            appointment_state = "awaiting_review" if due <= now else due_state(due)
+            due_display = due.isoformat()
+        elif scheduled_date is not None:
+            appointment_state = (
+                "awaiting_review" if scheduled_date < now_local.date()
+                else "due_today" if scheduled_date == now_local.date()
+                else "due_soon" if scheduled_date <= now_local.date() + timedelta(days=7)
+                else "in_progress"
+            )
+            due_display = None
+        else:
+            appointment_state = "in_progress"
+            due_display = None
         items.append({
             "id": str(appointment.id),
             "source": "appointment",
@@ -1394,7 +1482,7 @@ def get_attention_queue(
             "description": appointment.preparation_notes,
             "why": "This appointment is still recorded as scheduled. Review preparation, and record or correct its outcome after the visit.",
             "workflow_status": appointment.status,
-            "attention_state": "awaiting_review" if due is not None and due <= now else due_state(appointment.scheduled_at),
+            "attention_state": appointment_state,
             "assigned_caregiver_id": None,
             "assigned_caregiver_name": None,
             "ownership_status": "unassigned",
@@ -1416,6 +1504,68 @@ def get_attention_queue(
             "version": appointment.revision,
             "completion_rule": "Record the appointment outcome through the appointment workflow; this queue does not mark attendance or completion.",
             "review_path": "/workspace/appointments",
+        })
+
+    for analysis, source_event, pending_candidates in daily_care_analyses:
+        items.append({
+            "id": str(analysis.id),
+            "source": "daily_care_review",
+            "source_id": str(analysis.id),
+            "title": "Review a saved care update",
+            "description": source_event.title,
+            "why": f"{len(pending_candidates)} extracted observation(s) still require caregiver review before they can be relied on in the care record.",
+            "workflow_status": "pending_review",
+            "attention_state": "awaiting_review",
+            "assigned_caregiver_id": None,
+            "assigned_caregiver_name": None,
+            "ownership_status": "unassigned",
+            "dependency_blocked": False,
+            "blocking_reason": None,
+            "owner_role": None,
+            "owner_label": None,
+            "due_at": None,
+            "review_at": as_utc(analysis.created_at).isoformat() if analysis.created_at else None,
+            "priority": None,
+            "missing_information": [],
+            "source_type": "daily_care_capture_analysis",
+            "source_record_id": str(source_event.id),
+            "created_at": as_utc(analysis.created_at).isoformat() if analysis.created_at else None,
+            "updated_at": as_utc(analysis.updated_at).isoformat() if analysis.updated_at else None,
+            "version": None,
+            "completion_rule": "Review each extracted observation against the original care update; accept, correct, or reject it in the capture review workflow.",
+            "review_path": "/workspace/daily-care",
+            "pending_candidate_count": len(pending_candidates),
+        })
+
+    for analysis, pending_candidates in document_analyses:
+        items.append({
+            "id": str(analysis.id),
+            "source": "document_review",
+            "source_id": str(analysis.id),
+            "title": "Review information extracted from a document",
+            "description": "An uploaded document has extracted observations awaiting caregiver review.",
+            "why": f"{len(pending_candidates)} extracted observation(s) still require caregiver review. The original document remains the supporting source.",
+            "workflow_status": "pending_review",
+            "attention_state": "awaiting_review",
+            "assigned_caregiver_id": None,
+            "assigned_caregiver_name": None,
+            "ownership_status": "unassigned",
+            "dependency_blocked": False,
+            "blocking_reason": None,
+            "owner_role": None,
+            "owner_label": None,
+            "due_at": None,
+            "review_at": as_utc(analysis.created_at).isoformat() if analysis.created_at else None,
+            "priority": None,
+            "missing_information": [],
+            "source_type": "document_capture_analysis",
+            "source_record_id": str(analysis.source_evidence_id),
+            "created_at": as_utc(analysis.created_at).isoformat() if analysis.created_at else None,
+            "updated_at": as_utc(analysis.updated_at).isoformat() if analysis.updated_at else None,
+            "version": None,
+            "completion_rule": "Review extracted observations against the original document and source quotations; accept, correct, or reject each candidate.",
+            "review_path": "/workspace/documents",
+            "pending_candidate_count": len(pending_candidates),
         })
 
     for handoff, recipient in incoming_handoffs:
@@ -1551,7 +1701,7 @@ def get_attention_queue(
 
     items.sort(key=sort_key)
     page = items[offset:offset + limit]
-    total = total_loops + total_reminders + total_appointments + total_transfers + total_handoffs
+    total = total_loops + total_reminders + total_appointments + total_daily_care_reviews + total_document_reviews + total_transfers + total_handoffs
     return {
         "items": page,
         "limit": limit,
@@ -1569,11 +1719,11 @@ def get_attention_queue(
                 "status": "covered_via_open_loops",
                 "count": loop_query.filter(OpenLoopRecord.source_type == "appointment_workspace_follow_up").count(),
             },
-            "daily_care": {"status": "not_integrated", "count": None},
-            "appointments": {"status": "partially_available", "count": total_appointments, "limitation": "Only canonical appointments with a persisted scheduled_at timestamp are included."},
-            "documents": {"status": "not_integrated", "count": None},
+            "daily_care": {"status": "available", "count": total_daily_care_reviews, "basis": "latest persisted extraction analysis per active daily-care event with reviewable candidates"},
+            "appointments": {"status": "available", "count": total_appointments, "basis": "scheduled_at or date-only scheduled_date; no time is inferred for date-only records"},
+            "documents": {"status": "available", "count": total_document_reviews, "basis": "latest persisted document extraction analysis per evidence record with reviewable candidates"},
             "handoffs": {"status": "available", "count": total_handoffs},
-            "accepted_companion_proposals": {"status": "not_integrated", "count": None},
+            "accepted_companion_proposals": {"status": "covered_via_lcr", "count": accepted_companion_count, "limitation": "Accepted observations are persisted LCR assertions, not automatically actionable responsibilities. Any resulting follow-up must be represented by an Open Loop."},
         },
         "generated_at": now.isoformat(),
         "display_timezone": caregiver_timezone,
