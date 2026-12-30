@@ -1158,8 +1158,8 @@ def get_attention_queue(
     # ties deterministically. Offset is bounded above to constrain work.
     loops = loop_query.order_by(
         loop_state_order.asc(),
-        priority_order.asc(),
         loop_due_for_sort.asc().nullslast(),
+        priority_order.asc(),
         OpenLoopRecord.created_at.asc(),
         OpenLoopRecord.id.asc(),
     ).limit(candidate_count).all()
@@ -1424,9 +1424,9 @@ def get_attention_queue(
         item_priority_order = {"critical": 0, "high": 1, "normal": 2, "low": 3}
         return (
             state_order.get(item["attention_state"], 8),
-            item_priority_order.get(item.get("priority"), 4),
             due is None,
             due or "",
+            item_priority_order.get(item.get("priority"), 4),
             created,
             item["source"],
             item["id"],
@@ -1461,7 +1461,7 @@ def get_attention_queue(
         "generated_at": now.isoformat(),
         "display_timezone": caregiver_timezone,
         "timezone_configured": timezone_configured,
-        "ordering": "attention_state_then_explicit_priority_then_due_at_created_at_source_id",
+        "ordering": "attention_state_then_due_at_then_explicit_priority_then_created_at_source_id",
         "clinical_urgency_assessed": False,
     }
 
