@@ -29,6 +29,7 @@ from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_lates
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
 from app.models.reminder import CareReminder
+from app.models.time_location import Appointment
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient
 from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
@@ -1150,6 +1151,14 @@ def get_attention_queue(
         CareReminder.person_id == person_id,
         CareReminder.status == "open",
     )
+    # Canonical appointments are included only while their persisted lifecycle
+    # still says scheduled/upcoming/today/rescheduled. A completed or cancelled
+    # appointment is never resurrected by this projection.
+    appointment_query = db.query(Appointment).filter(
+        Appointment.person_id == person_id,
+        Appointment.status.in_(("scheduled", "upcoming", "today", "rescheduled")),
+        Appointment.scheduled_at.is_not(None),
+    )
     # An incoming shared handoff is actionable only while both the handoff
     # and this caregiver's recipient grant remain pending and unrevoked.
     # Expired/revoked snapshots are not presented as acceptance work.
@@ -1169,6 +1178,7 @@ def get_attention_queue(
 
     total_loops = loop_query.count()
     total_reminders = reminder_query.count()
+    total_appointments = appointment_query.count()
     total_handoffs = incoming_handoff_query.count()
 
     # Fetch enough rows from each source to guarantee the globally sorted
@@ -1192,6 +1202,18 @@ def get_attention_queue(
         CareReminder.due_at.asc(),
         CareReminder.created_at.asc(),
         CareReminder.id.asc(),
+    ).limit(candidate_count).all()
+    appointment_state_order = case(
+        (Appointment.scheduled_at <= now, 0),
+        (and_(Appointment.scheduled_at >= local_day_start, Appointment.scheduled_at < local_day_end), 1),
+        (Appointment.scheduled_at <= soon_cutoff, 2),
+        else_=7,
+    )
+    appointments = appointment_query.order_by(
+        appointment_state_order.asc(),
+        Appointment.scheduled_at.asc(),
+        Appointment.created_at.asc(),
+        Appointment.id.asc(),
     ).limit(candidate_count).all()
     incoming_handoffs = incoming_handoff_query.order_by(
         HandoffRecord.created_at.asc(),
@@ -1363,6 +1385,40 @@ def get_attention_queue(
             "review_path": "/workspace/reminders",
         })
 
+    for appointment in appointments:
+        due = as_utc(appointment.scheduled_at)
+        items.append({
+            "id": str(appointment.id),
+            "source": "appointment",
+            "source_id": str(appointment.id),
+            "title": appointment.title,
+            "description": appointment.preparation_notes,
+            "why": "This appointment is still recorded as scheduled. Review preparation and record the outcome after the visit.",
+            "workflow_status": appointment.status,
+            "attention_state": due_state(appointment.scheduled_at),
+            "assigned_caregiver_id": None,
+            "assigned_caregiver_name": None,
+            "ownership_status": "unassigned",
+            "dependency_blocked": False,
+            "blocking_reason": None,
+            "owner_role": None,
+            "owner_label": None,
+            "provider": appointment.provider,
+            "healthcare_org": appointment.healthcare_org,
+            "location": appointment.location,
+            "due_at": due.isoformat() if due else None,
+            "review_at": None,
+            "priority": None,
+            "missing_information": [],
+            "source_type": "canonical_appointment",
+            "source_record_id": str(appointment.id),
+            "created_at": as_utc(appointment.created_at).isoformat() if appointment.created_at else None,
+            "updated_at": as_utc(appointment.updated_at).isoformat() if appointment.updated_at else None,
+            "version": appointment.revision,
+            "completion_rule": "Record the appointment outcome through the appointment workflow; this queue does not mark attendance or completion.",
+            "review_path": "/workspace/appointments",
+        })
+
     for handoff, recipient in incoming_handoffs:
         sender = db.query(Caregiver.preferred_name, Caregiver.name).filter(
             Caregiver.id == handoff.created_by,
@@ -1496,7 +1552,7 @@ def get_attention_queue(
 
     items.sort(key=sort_key)
     page = items[offset:offset + limit]
-    total = total_loops + total_reminders + total_transfers + total_handoffs
+    total = total_loops + total_reminders + total_appointments + total_transfers + total_handoffs
     return {
         "items": page,
         "limit": limit,
@@ -1515,7 +1571,7 @@ def get_attention_queue(
                 "count": loop_query.filter(OpenLoopRecord.source_type == "appointment_workspace_follow_up").count(),
             },
             "daily_care": {"status": "not_integrated", "count": None},
-            "appointments": {"status": "not_integrated", "count": None},
+            "appointments": {"status": "partially_available", "count": total_appointments, "limitation": "Only canonical appointments with a persisted scheduled_at timestamp are included."},
             "documents": {"status": "not_integrated", "count": None},
             "handoffs": {"status": "available", "count": total_handoffs},
             "accepted_companion_proposals": {"status": "not_integrated", "count": None},
