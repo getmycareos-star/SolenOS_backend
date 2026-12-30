@@ -2169,6 +2169,13 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
             status="completed",
             created_by_caregiver_id=created_session["caregiver"]["id"],
         )
+        past_unresolved = Appointment(
+            person_id=created_session["person"]["id"],
+            title="Past visit still marked scheduled",
+            scheduled_at=now - timedelta(hours=2),
+            status="scheduled",
+            created_by_caregiver_id=created_session["caregiver"]["id"],
+        )
         date_only = Appointment(
             person_id=created_session["person"]["id"],
             title="Date-only appointment",
@@ -2177,7 +2184,7 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
             status="scheduled",
             created_by_caregiver_id=created_session["caregiver"]["id"],
         )
-        db.add_all([appointment, completed, date_only])
+        db.add_all([appointment, completed, past_unresolved, date_only])
         db.commit()
         appointment_id = appointment.id
     finally:
@@ -2193,5 +2200,7 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     assert item["attention_state"] == "due_soon"
     assert item["review_path"] == "/workspace/appointments"
     assert "does not mark attendance or completion" in item["completion_rule"]
+    past_item = next(item for item in appointment_items if item["title"] == "Past visit still marked scheduled")
+    assert past_item["attention_state"] == "awaiting_review"
     assert body["sources"]["appointments"]["status"] == "partially_available"
-    assert body["sources"]["appointments"]["count"] == 1
+    assert body["sources"]["appointments"]["count"] == 2
