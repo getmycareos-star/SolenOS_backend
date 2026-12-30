@@ -1170,7 +1170,6 @@ def get_attention_queue(
         HandoffRecord.handoff_status == "pending",
         HandoffRecord.revoked_at.is_(None),
         or_(HandoffRecord.expires_at.is_(None), HandoffRecord.expires_at > now),
-        HandoffRecipient.person_id == person_id,
         HandoffRecipient.recipient_id == caregiver_id,
         HandoffRecipient.access_status == "pending",
         HandoffRecipient.revoked_at.is_(None),
