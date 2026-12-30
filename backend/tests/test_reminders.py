@@ -1193,3 +1193,39 @@ def test_timezone_preference_change_releases_assigned_reminder_deferral_for_reci
         assert notification.person_id == primary["person"]["id"]
     finally:
         db.close()
+
+
+def test_reminder_snooze_replays_idempotently_with_same_key():
+    client = TestClient(app)
+    session = create_session(client, "Caregiver snooze idempotency")
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    created = client.post(
+        "/api/v1/reminders",
+        headers=headers,
+        json={
+            "person_id": session["person"]["id"],
+            "title": "Review care instructions",
+            "due_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+        },
+    )
+    assert created.status_code == 201, created.text
+    reminder_id = created.json()["id"]
+    key = "daily-queue-snooze-0001"
+    first_due = datetime.now(timezone.utc) + timedelta(days=2)
+    replay_due = datetime.now(timezone.utc) + timedelta(days=4)
+
+    first = client.patch(
+        f"/api/v1/reminders/{reminder_id}/snooze",
+        headers=headers,
+        json={"snooze_until": first_due.isoformat(), "idempotency_key": key},
+    )
+    assert first.status_code == 200, first.text
+    replay = client.patch(
+        f"/api/v1/reminders/{reminder_id}/snooze",
+        headers=headers,
+        json={"snooze_until": replay_due.isoformat(), "idempotency_key": key},
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["snooze_count"] == 1
+    assert replay.json()["due_at"] == first.json()["due_at"]
+    assert replay.json()["snoozed_at"] == first.json()["snoozed_at"]
