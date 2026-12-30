@@ -871,6 +871,28 @@ def _verify_caregiver_authored_result(
                 or appointment.booking_confirmed_at is None
             ):
                 raise ValueError("The provider confirmation lacks matching persisted caregiver attribution")
+        if expected_status in {"confirmed", "rescheduled"}:
+            previous_schedule = payload.get("previous_schedule") if isinstance(payload.get("previous_schedule"), dict) else {}
+            next_schedule = payload.get("new_schedule") if isinstance(payload.get("new_schedule"), dict) else {}
+            if next_schedule != previous_schedule:
+                if str(appointment.scheduled_date or "") != str(next_schedule.get("scheduled_date") or ""):
+                    raise ValueError("The persisted appointment date differs from the approved booking transition")
+                expected_time = next_schedule.get("scheduled_at")
+                if expected_time is None and appointment.scheduled_at is not None:
+                    raise ValueError("The persisted appointment time differs from the approved booking transition")
+                if expected_time is not None:
+                    expected = datetime.fromisoformat(str(expected_time).replace("Z", "+00:00"))
+                    actual = appointment.scheduled_at
+                    if actual is None:
+                        raise ValueError("The persisted appointment time is missing")
+                    if actual.tzinfo is None:
+                        actual = actual.replace(tzinfo=timezone.utc)
+                    if expected.tzinfo is None:
+                        expected = expected.replace(tzinfo=timezone.utc)
+                    if actual.astimezone(timezone.utc) != expected.astimezone(timezone.utc):
+                        raise ValueError("The persisted appointment time differs from the approved booking transition")
+                if expected_status == "confirmed" and appointment.status != "scheduled":
+                    raise ValueError("The newly confirmed appointment was not moved into scheduled visit state")
         if expected_status == "cancelled" and appointment.status != "cancelled":
             raise ValueError("The appointment was not cancelled with its booking status")
         if expected_status == "rescheduled" and appointment.status != "rescheduled":
