@@ -17,6 +17,7 @@ from app.models.care_continuity import CareDependencyReassessment, CareStateRevi
 from app.models.open_loop import OpenLoopRecord
 from app.models.reminder import CareReminder
 from app.models.caregiver_access import CaregiverResponsibilityTransfer
+from app.models.privacy_delivery import HandoffRecord, HandoffRecipient
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.change import Change
@@ -2064,3 +2065,83 @@ def test_unified_attention_queue_includes_incoming_responsibility_transfer_witho
     assert item["transfer_direction"] == "incoming"
     assert item["review_path"] == "/workspace/settings"
     assert body["sources"]["responsibility_transfers"]["count"] == 1
+
+
+def test_unified_attention_queue_includes_only_current_caregivers_pending_incoming_handoffs():
+    client = TestClient(app)
+    created_session, headers = session(client, "Incoming handoff queue recipient")
+    person_id = created_session["person"]["id"]
+    caregiver_id = created_session["caregiver"]["id"]
+    now = datetime.now(timezone.utc)
+
+    db = TestSessionLocal()
+    try:
+        pending = HandoffRecord(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            created_by=caregiver_id,
+            handoff_status="pending",
+            scope_snapshot=["lcr_summary"],
+            created_at=now - timedelta(minutes=5),
+            expires_at=now + timedelta(days=3),
+        )
+        expired = HandoffRecord(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            created_by=caregiver_id,
+            handoff_status="pending",
+            scope_snapshot=["open_loops"],
+            created_at=now - timedelta(days=10),
+            expires_at=now - timedelta(days=1),
+        )
+        revoked = HandoffRecord(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            created_by=caregiver_id,
+            handoff_status="revoked",
+            scope_snapshot=["documents"],
+            created_at=now - timedelta(minutes=3),
+            expires_at=now + timedelta(days=3),
+        )
+        db.add_all([pending, expired, revoked])
+        db.flush()
+        db.add_all([
+            HandoffRecipient(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                handoff_id=pending.id,
+                recipient_id=caregiver_id,
+                access_status="pending",
+            ),
+            HandoffRecipient(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                handoff_id=expired.id,
+                recipient_id=caregiver_id,
+                access_status="pending",
+            ),
+            HandoffRecipient(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                handoff_id=revoked.id,
+                recipient_id=caregiver_id,
+                access_status="pending",
+            ),
+        ])
+        db.commit()
+        pending_id = pending.id
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    handoff_items = [item for item in body["items"] if item["source"] == "care_handoff"]
+    assert len(handoff_items) == 1
+    item = handoff_items[0]
+    assert item["source_id"] == pending_id
+    assert item["attention_state"] == "awaiting_acceptance"
+    assert item["ownership_status"] == "pending_acceptance"
+    assert item["review_path"] == "/workspace/handoffs"
+    assert item["handoff_freshness_check"] == "performed_when_opened_and_before_acceptance"
+    assert body["sources"]["handoffs"] == {"status": "available", "count": 1}
