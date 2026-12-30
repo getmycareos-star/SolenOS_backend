@@ -3414,6 +3414,7 @@ def update_appointment_lifecycle_endpoint(
 
     if payload is not None:
         previous_status = appointment.status
+        previous_booking_status = str(appointment.booking_status or "not_booked")
         previous_scheduled_at = appointment.scheduled_at
         previous_scheduled_date = appointment.scheduled_date
         previous_time_precision = appointment.time_precision
@@ -3487,12 +3488,28 @@ def update_appointment_lifecycle_endpoint(
             else "date_only" if proposed_scheduled_date is not None
             else "unknown"
         )
-        status_or_date_changed = (
-            proposed_status != previous_status
-            or proposed_scheduled_at != previous_scheduled_at
+        proposed_booking_status = previous_booking_status
+        schedule_changed = (
+            proposed_scheduled_at != previous_scheduled_at
             or proposed_scheduled_date != previous_scheduled_date
             or proposed_time_precision != previous_time_precision
             or proposed_scheduled_timezone != previous_scheduled_timezone
+        )
+        if proposed_status == "cancelled":
+            proposed_booking_status = "cancelled"
+        elif schedule_changed and previous_booking_status == "confirmed":
+            # A confirmation belongs to the old slot. Changing that slot must
+            # revoke its current-confirmed meaning until the replacement is
+            # explicitly confirmed by the provider and recorded by the caregiver.
+            proposed_booking_status = (
+                "rescheduled"
+                if proposed_scheduled_at is not None or proposed_scheduled_date is not None
+                else "booking_requested"
+            )
+        status_or_date_changed = (
+            proposed_status != previous_status
+            or schedule_changed
+            or proposed_booking_status != previous_booking_status
         )
         completed_at_will_change = proposed_status == "completed" and previous_completed_at is None
         resolved_at_will_change = proposed_status == "resolved" and previous_resolved_at is None
@@ -3511,6 +3528,8 @@ def update_appointment_lifecycle_endpoint(
             "previous_time_precision": previous_time_precision,
             "previous_scheduled_at_timezone": previous_scheduled_timezone,
             "new_status": str(proposed_status),
+            "previous_booking_status": previous_booking_status,
+            "new_booking_status": proposed_booking_status,
             "new_scheduled_at": proposed_scheduled_at.isoformat() if proposed_scheduled_at else None,
             "new_scheduled_date": proposed_scheduled_date.isoformat() if proposed_scheduled_date else None,
             "new_time_precision": proposed_time_precision,
@@ -3552,6 +3571,7 @@ def update_appointment_lifecycle_endpoint(
             source_id=getattr(request.state, "request_id", None),
         )
         appointment.status = proposed_status
+        appointment.booking_status = proposed_booking_status
         appointment.scheduled_at = proposed_scheduled_at
         appointment.scheduled_date = proposed_scheduled_date
         appointment.time_precision = proposed_time_precision
