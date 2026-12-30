@@ -2216,6 +2216,7 @@ def test_unified_attention_queue_includes_only_latest_pending_daily_care_review(
     created_session, headers = session(client, "Daily care review queue")
     person_id = created_session["person"]["id"]
     caregiver_id = created_session["caregiver"]["id"]
+    now = datetime.now(timezone.utc)
     db = TestSessionLocal()
     try:
         event = CareEvent(
@@ -2238,6 +2239,7 @@ def test_unified_attention_queue_includes_only_latest_pending_daily_care_review(
                 {"subject":"sleep","observation":"Woke frequently","review_status":"pending_review"},
                 {"subject":"appetite","observation":"Ate breakfast","review_status":"accepted_by_caregiver"},
             ]},
+            created_at=now - timedelta(minutes=2),
         )
         reviewed = CaptureAnalysis(
             person_id=person_id,
@@ -2248,6 +2250,7 @@ def test_unified_attention_queue_includes_only_latest_pending_daily_care_review(
             candidates={"observations":[
                 {"subject":"sleep","observation":"Woke frequently","review_status":"accepted_by_caregiver"},
             ]},
+            created_at=now - timedelta(minutes=1),
         )
         active_event = CareEvent(
             person_id=person_id,
@@ -2268,6 +2271,7 @@ def test_unified_attention_queue_includes_only_latest_pending_daily_care_review(
             candidates={"observations":[
                 {"subject":"mobility","observation":"Needed assistance","review_status":"pending_review"},
             ]},
+            created_at=now,
         )
         db.add_all([pending, reviewed, active_pending])
         db.commit()
