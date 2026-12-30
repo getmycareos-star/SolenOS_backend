@@ -1175,18 +1175,6 @@ def get_attention_queue(
     seen_daily_events = set()
     seen_document_evidence = set()
     for analysis in capture_analyses:
-        candidates = analysis.candidates if isinstance(analysis.candidates, dict) else {}
-        observations = candidates.get("observations")
-        observations = observations if isinstance(observations, list) else []
-        pending_candidates = [
-            (index, candidate) for index, candidate in enumerate(observations)
-            if isinstance(candidate, dict)
-            and candidate.get("review_status", "pending_review") in {
-                "pending_review", "corrected_pending_approval", "corrected_by_caregiver",
-            }
-        ]
-        if not pending_candidates:
-            continue
         source_evidence = db.query(Evidence).filter(
             Evidence.id == analysis.source_evidence_id,
             Evidence.person_id == person_id,
@@ -1198,9 +1186,24 @@ def get_attention_queue(
             source_key = str(analysis.source_evidence_id)
             if source_key in seen_document_evidence:
                 continue
+            # The newest analysis owns the review state even when all its
+            # candidates are already resolved; older pending analyses cannot
+            # resurrect work that a caregiver has completed.
             seen_document_evidence.add(source_key)
-            document_analyses.append((analysis, pending_candidates))
+            candidates = analysis.candidates if isinstance(analysis.candidates, dict) else {}
+            observations = candidates.get("observations")
+            observations = observations if isinstance(observations, list) else []
+            pending_candidates = [
+                (index, candidate) for index, candidate in enumerate(observations)
+                if isinstance(candidate, dict)
+                and candidate.get("review_status", "pending_review") in {
+                    "pending_review", "corrected_pending_approval", "corrected_by_caregiver",
+                }
+            ]
+            if pending_candidates:
+                document_analyses.append((analysis, pending_candidates))
             continue
+
         source_event = db.query(CareEvent).filter(
             CareEvent.id == analysis.source_event_id,
             CareEvent.person_id == person_id,
@@ -1212,11 +1215,24 @@ def get_attention_queue(
                 "withdrawn", "deleted_by_caregiver",
             )),
         ).first() if analysis.source_event_id else None
-        if source_event is not None:
-            source_key = str(analysis.source_event_id)
-            if source_key in seen_daily_events:
-                continue
-            seen_daily_events.add(source_key)
+        if source_event is None:
+            continue
+        source_key = str(analysis.source_event_id)
+        if source_key in seen_daily_events:
+            continue
+        # As above, only the latest analysis determines whether review remains.
+        seen_daily_events.add(source_key)
+        candidates = analysis.candidates if isinstance(analysis.candidates, dict) else {}
+        observations = candidates.get("observations")
+        observations = observations if isinstance(observations, list) else []
+        pending_candidates = [
+            (index, candidate) for index, candidate in enumerate(observations)
+            if isinstance(candidate, dict)
+            and candidate.get("review_status", "pending_review") in {
+                "pending_review", "corrected_pending_approval", "corrected_by_caregiver",
+            }
+        ]
+        if pending_candidates:
             daily_care_analyses.append((analysis, source_event, pending_candidates))
 
     accepted_companion_count = db.query(AIOutputLCRProposal.id).filter(
