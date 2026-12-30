@@ -1171,17 +1171,39 @@ def get_attention_queue(
         CaptureAnalysis.extraction_status == "available",
         CaptureAnalysis.candidates.is_not(None),
     ).order_by(CaptureAnalysis.created_at.desc(), CaptureAnalysis.id.desc()).all()
+    evidence_ids = sorted({
+        str(row.source_evidence_id) for row in capture_analyses if row.source_evidence_id
+    })
+    event_ids = sorted({
+        str(row.source_event_id) for row in capture_analyses if row.source_event_id
+    })
+    document_evidence_by_id = {
+        str(row.id): row for row in db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.id.in_(evidence_ids or ["__none__"]),
+            document_evidence_predicate(Evidence),
+            Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+        ).all()
+    }
+    daily_events_by_id = {
+        str(row.id): row for row in db.query(CareEvent).filter(
+            CareEvent.person_id == person_id,
+            CareEvent.id.in_(event_ids or ["__none__"]),
+            CareEvent.event_type.in_((
+                "structured_daily_capture", "quick_daily_checkin", "daily_care_entry",
+            )),
+            func.lower(CareEvent.status).notin_((
+                "invalidated", "superseded", "unparsed_raw", "rejected",
+                "withdrawn", "deleted_by_caregiver",
+            )),
+        ).all()
+    }
     daily_care_analyses = []
     document_analyses = []
     seen_daily_events = set()
     seen_document_evidence = set()
     for analysis in capture_analyses:
-        source_evidence = db.query(Evidence).filter(
-            Evidence.id == analysis.source_evidence_id,
-            Evidence.person_id == person_id,
-            document_evidence_predicate(Evidence),
-            Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
-        ).first() if analysis.source_evidence_id else None
+        source_evidence = document_evidence_by_id.get(str(analysis.source_evidence_id or ""))
         if source_evidence is not None:
             source_key = str(analysis.source_evidence_id)
             if source_key in seen_document_evidence:
@@ -1204,17 +1226,7 @@ def get_attention_queue(
                 document_analyses.append((analysis, pending_candidates))
             continue
 
-        source_event = db.query(CareEvent).filter(
-            CareEvent.id == analysis.source_event_id,
-            CareEvent.person_id == person_id,
-            CareEvent.event_type.in_((
-                "structured_daily_capture", "quick_daily_checkin", "daily_care_entry",
-            )),
-            func.lower(CareEvent.status).notin_((
-                "invalidated", "superseded", "unparsed_raw", "rejected",
-                "withdrawn", "deleted_by_caregiver",
-            )),
-        ).first() if analysis.source_event_id else None
+        source_event = daily_events_by_id.get(str(analysis.source_event_id or ""))
         if source_event is None:
             continue
         source_key = str(analysis.source_event_id)
