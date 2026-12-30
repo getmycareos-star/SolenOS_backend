@@ -16,6 +16,7 @@ from app.models.care import Caregiver, Correction, Evidence
 from app.models.care_continuity import CareDependencyReassessment, CareStateRevision
 from app.models.open_loop import OpenLoopRecord
 from app.models.reminder import CareReminder
+from app.models.time_location import Appointment
 from app.models.caregiver_access import CaregiverResponsibilityTransfer
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
@@ -2145,3 +2146,52 @@ def test_unified_attention_queue_includes_only_current_caregivers_pending_incomi
     assert item["review_path"] == "/workspace/handoffs"
     assert item["handoff_freshness_check"] == "performed_when_opened_and_before_acceptance"
     assert body["sources"]["handoffs"] == {"status": "available", "count": 1}
+
+
+def test_unified_attention_queue_includes_scheduled_canonical_appointments_without_claiming_completion():
+    client = TestClient(app)
+    created_session, headers = session(client, "Appointment queue recipient")
+    now = datetime.now(timezone.utc)
+    db = TestSessionLocal()
+    try:
+        appointment = Appointment(
+            person_id=created_session["person"]["id"],
+            title="Neurology follow-up",
+            scheduled_at=now + timedelta(days=2),
+            status="scheduled",
+            created_by_caregiver_id=created_session["caregiver"]["id"],
+            preparation_notes="Bring the current medication list.",
+        )
+        completed = Appointment(
+            person_id=created_session["person"]["id"],
+            title="Previously completed visit",
+            scheduled_at=now - timedelta(days=2),
+            status="completed",
+            created_by_caregiver_id=created_session["caregiver"]["id"],
+        )
+        date_only = Appointment(
+            person_id=created_session["person"]["id"],
+            title="Date-only appointment",
+            scheduled_at=None,
+            scheduled_date=(now + timedelta(days=4)).date(),
+            status="scheduled",
+            created_by_caregiver_id=created_session["caregiver"]["id"],
+        )
+        db.add_all([appointment, completed, date_only])
+        db.commit()
+        appointment_id = appointment.id
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    appointment_items = [item for item in body["items"] if item["source"] == "appointment"]
+    assert len(appointment_items) == 1
+    item = appointment_items[0]
+    assert item["id"] == appointment_id
+    assert item["attention_state"] == "due_soon"
+    assert item["review_path"] == "/workspace/appointments"
+    assert "does not mark attendance or completion" in item["completion_rule"]
+    assert body["sources"]["appointments"]["status"] == "partially_available"
+    assert body["sources"]["appointments"]["count"] == 1
