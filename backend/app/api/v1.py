@@ -104,6 +104,7 @@ from app.schemas.time_location import (
     CareWindow as CareWindowSchema,
     AppointmentCreate,
     AppointmentLifecycleUpdate,
+    AppointmentBookingStatusUpdate,
     Appointment as AppointmentSchema,
     CareTransitionCreate,
     CareTransition as CareTransitionSchema,
@@ -3649,6 +3650,206 @@ def update_appointment_lifecycle_endpoint(
         "revision": int(appointment.revision or 1),
         "external_booking_confirmed": False,
         "interpretation_limit": "This is a caregiver-recorded lifecycle state. It does not confirm an external booking.",
+    }
+
+
+
+@router.patch("/appointments/{appointment_id}/booking-status")
+def update_appointment_booking_status(
+    appointment_id: str,
+    payload: AppointmentBookingStatusUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Record the caregiver's booking progress and explicit provider confirmation.
+
+    This endpoint records what the authenticated caregiver reports. It does not
+    contact a provider or independently verify the provider's statement.
+    """
+    session = _require_session_scope(request, db, None)
+    appointment = (
+        db.query(AppointmentModel)
+        .filter(
+            AppointmentModel.id == appointment_id,
+            AppointmentModel.person_id == session.person_id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if appointment is None:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+    require_request_caregiver_permission(request, db, "correct_records")
+    if has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=appointment.person_id,
+        dependent_type="appointment",
+        dependent_id=appointment.id,
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="This appointment depends on corrected care information. Review that information before changing its booking status.",
+        )
+
+    if int(appointment.revision or 1) != payload.expected_revision:
+        raise HTTPException(status_code=409, detail="Appointment changed after it was loaded; refresh before retrying")
+
+    current_status = str(appointment.booking_status or "not_booked")
+    allowed_transitions = {
+        "not_booked": {"booking_requested", "cancelled"},
+        "booking_requested": {"not_booked", "confirmed", "cancelled", "rescheduled"},
+        "confirmed": {"cancelled", "rescheduled"},
+        "rescheduled": {"booking_requested", "confirmed", "cancelled"},
+        "cancelled": {"booking_requested"},
+    }
+    if payload.status == current_status:
+        return {
+            "id": appointment.id,
+            "booking_status": current_status,
+            "booking_confirmed_at": appointment.booking_confirmed_at.isoformat() if appointment.booking_confirmed_at else None,
+            "booking_confirmed_by_caregiver_id": appointment.booking_confirmed_by_caregiver_id,
+            "revision": int(appointment.revision or 1),
+            "confirmation_interpretation": "caregiver_recorded_provider_confirmation" if current_status == "confirmed" else None,
+            "external_booking_verified_by_solenos": False,
+        }
+    if payload.status not in allowed_transitions.get(current_status, set()):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "invalid_appointment_booking_transition",
+                "message": f"Booking status cannot move from {current_status} to {payload.status}.",
+            },
+        )
+
+    now = utc_now()
+    caregiver_id = str(session.caregiver_id)
+    previous_schedule = {
+        "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+        "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
+        "scheduled_at_timezone": appointment.scheduled_at_timezone,
+    }
+    next_schedule = dict(previous_schedule)
+
+    if payload.status == "confirmed":
+        if appointment.scheduled_at is None and appointment.scheduled_date is None:
+            raise HTTPException(
+                status_code=422,
+                detail="A provider-confirmed booking must include the date received from the provider.",
+            )
+        appointment.booking_confirmation_method = payload.confirmation_method
+        appointment.booking_confirmation_note = payload.confirmation_note
+        appointment.booking_confirmed_at = now
+        appointment.booking_confirmed_by_caregiver_id = caregiver_id
+
+    if payload.status == "rescheduled":
+        if payload.scheduled_at is None and payload.scheduled_date is None:
+            raise HTTPException(status_code=422, detail="A rescheduled appointment requires its new date or time.")
+        if payload.scheduled_at is not None:
+            if payload.scheduled_at.astimezone(timezone.utc) <= now:
+                raise HTTPException(status_code=422, detail="A rescheduled appointment date must be in the future.")
+            appointment.scheduled_at = payload.scheduled_at.astimezone(timezone.utc)
+            appointment.scheduled_date = None
+            appointment.time_precision = "exact"
+            appointment.scheduled_at_timezone = payload.scheduled_at_timezone
+        else:
+            if payload.scheduled_date <= now.date():
+                raise HTTPException(status_code=422, detail="A rescheduled appointment date must be in the future.")
+            appointment.scheduled_at = None
+            appointment.scheduled_date = payload.scheduled_date
+            appointment.time_precision = "date_only"
+            appointment.scheduled_at_timezone = payload.scheduled_at_timezone or appointment.scheduled_at_timezone
+        next_schedule = {
+            "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+            "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
+            "scheduled_at_timezone": appointment.scheduled_at_timezone,
+        }
+        appointment.status = "rescheduled"
+
+    appointment.booking_status = payload.status
+    if payload.status == "cancelled":
+        appointment.status = "cancelled"
+    elif payload.status == "booking_requested" and appointment.status == "cancelled":
+        appointment.status = "date_unknown" if appointment.time_precision == "unknown" else "scheduled"
+
+    action_payload = {
+        "appointment_id": str(appointment.id),
+        "previous_booking_status": current_status,
+        "new_booking_status": payload.status,
+        "previous_schedule": previous_schedule,
+        "new_schedule": next_schedule,
+        "confirmation_method": payload.confirmation_method,
+        "confirmation_note": payload.confirmation_note,
+        "booking_confirmed_at": appointment.booking_confirmed_at.isoformat() if appointment.booking_confirmed_at else None,
+        "booking_confirmed_by_caregiver_id": appointment.booking_confirmed_by_caregiver_id,
+        "change_reason": payload.change_reason,
+        "expected_revision": payload.expected_revision,
+    }
+    action_fingerprint = hashlib.sha256(
+        json.dumps(action_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    _set_appointment_audit_context(
+        db,
+        caregiver_id=caregiver_id,
+        session_id=str(session.id),
+        reason=payload.change_reason,
+        source_type="caregiver_booking_status",
+        source_id=getattr(request.state, "request_id", None),
+    )
+    governed = record_caregiver_authored_operation(
+        db,
+        person_id=str(appointment.person_id),
+        caregiver_id=caregiver_id,
+        channel="appointments",
+        intent="record_appointment_booking_status",
+        operation="appointment.booking_status.update",
+        source_text=(
+            "Caregiver recorded that the healthcare provider confirmed this appointment."
+            if payload.status == "confirmed"
+            else f"Caregiver recorded appointment booking status as {payload.status}."
+        ),
+        payload=action_payload,
+        idempotency_key="appointment-booking-status:" + str(appointment.id) + ":" + action_fingerprint[:20],
+        context_status="retrieved_complete",
+        execute_now=False,
+    )
+    if not governed.get("proposal"):
+        raise HTTPException(status_code=503, detail="The booking status change could not be authorized.")
+    db.flush()
+    governed = record_caregiver_authored_operation(
+        db,
+        person_id=str(appointment.person_id),
+        caregiver_id=caregiver_id,
+        channel="appointments",
+        intent="record_appointment_booking_status",
+        operation="appointment.booking_status.update",
+        source_text=(
+            "Caregiver recorded that the healthcare provider confirmed this appointment."
+            if payload.status == "confirmed"
+            else f"Caregiver recorded appointment booking status as {payload.status}."
+        ),
+        payload=action_payload,
+        idempotency_key="appointment-booking-status:" + str(appointment.id) + ":" + action_fingerprint[:20],
+        result={"appointment_id": str(appointment.id), "booking_status": payload.status},
+        context_status="retrieved_complete",
+        execute_now=True,
+    )
+    if not governed.get("execution") or governed["execution"].status != "verified":
+        raise HTTPException(status_code=503, detail="The booking status change could not be verified.")
+    db.commit()
+    db.refresh(appointment)
+    return {
+        "id": appointment.id,
+        "booking_status": appointment.booking_status,
+        "booking_confirmation_method": appointment.booking_confirmation_method,
+        "booking_confirmation_note": appointment.booking_confirmation_note,
+        "booking_confirmed_at": appointment.booking_confirmed_at.isoformat() if appointment.booking_confirmed_at else None,
+        "booking_confirmed_by_caregiver_id": appointment.booking_confirmed_by_caregiver_id,
+        "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+        "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
+        "time_precision": appointment.time_precision,
+        "scheduled_at_timezone": appointment.scheduled_at_timezone,
+        "revision": int(appointment.revision or 1),
+        "confirmation_interpretation": "caregiver_recorded_provider_confirmation" if payload.status == "confirmed" else None,
+        "external_booking_verified_by_solenos": False,
     }
 
 
