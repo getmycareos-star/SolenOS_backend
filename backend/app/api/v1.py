@@ -3871,7 +3871,7 @@ def update_appointment_booking_status(
         proposed_confirmation_note = payload.confirmation_note
         proposed_confirmed_at = now
         proposed_confirmed_by = caregiver_id
-        if appointment.status in {"date_unknown", "cancelled", "rescheduled"}:
+        if proposed_schedule != previous_schedule or appointment.status in {"date_unknown", "cancelled", "rescheduled"}:
             proposed_legacy_status = "scheduled"
 
     if payload.status == "rescheduled":
