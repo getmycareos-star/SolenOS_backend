@@ -3845,6 +3845,8 @@ def prepare_handoff_draft(
             "booking_confirmation_method": selected_appointment.booking_confirmation_method,
             "booking_confirmed_at": _iso(selected_appointment.booking_confirmed_at),
             "booking_confirmed_by_caregiver_id": selected_appointment.booking_confirmed_by_caregiver_id,
+            "booking_contact": selected_appointment.booking_contact,
+            "booking_instructions": selected_appointment.booking_instructions,
         } if selected_appointment is not None else None),
     }
     source_snapshot["snapshot_sha256"] = _fingerprint({
