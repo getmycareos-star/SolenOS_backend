@@ -35,6 +35,7 @@ from app.models.reminder import CareReminder
 from app.models.time_location import Appointment
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient
 from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs
+from app.services.document_access import document_evidence_predicate
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
 
@@ -1178,11 +1179,10 @@ def get_attention_queue(
         source_evidence = db.query(Evidence).filter(
             Evidence.id == analysis.source_evidence_id,
             Evidence.person_id == person_id,
+            document_evidence_predicate(Evidence),
             Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
         ).first() if analysis.source_evidence_id else None
-        if source_evidence is not None and str(source_evidence.type or "").casefold() in {
-            "document", "uploaded_document", "care_document",
-        }:
+        if source_evidence is not None:
             source_key = str(analysis.source_evidence_id)
             if source_key in seen_document_evidence:
                 continue
