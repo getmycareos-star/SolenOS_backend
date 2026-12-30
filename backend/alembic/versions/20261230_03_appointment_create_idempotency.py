@@ -17,8 +17,9 @@ def upgrade() -> None:
     op.create_check_constraint(
         "ck_appointments_creation_idempotency_pair",
         "appointments",
-        "creation_idempotency_key IS NULL OR "
-        "(length(creation_idempotency_key) >= 16 AND creation_request_sha256 IS NOT NULL)",
+        "(creation_idempotency_key IS NULL AND creation_request_sha256 IS NULL) OR "
+        "(creation_idempotency_key IS NOT NULL AND length(creation_idempotency_key) >= 16 "
+        "AND creation_request_sha256 IS NOT NULL AND length(creation_request_sha256) = 64)",
     )
     op.create_unique_constraint(
         "uq_appointments_person_creation_idempotency",
