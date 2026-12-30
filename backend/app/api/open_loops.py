@@ -1442,6 +1442,7 @@ def get_attention_queue(
             "workflow_status": loop.status,
             "attention_state": state,
             "assigned_caregiver_id": str(loop.assigned_caregiver_id) if loop.assigned_caregiver_id else None,
+            "can_delegate": bool(loop.assigned_caregiver_id and str(loop.assigned_caregiver_id) == str(caregiver_id)),
             "assigned_caregiver_name": caregiver_names.get(str(loop.assigned_caregiver_id)) if loop.assigned_caregiver_id else None,
             "ownership_status": "assigned" if loop.assigned_caregiver_id else ("named_owner" if loop.owner_label or loop.owner_role else "unassigned"),
             "dependency_blocked": bool(loop.dependency_blocked),
