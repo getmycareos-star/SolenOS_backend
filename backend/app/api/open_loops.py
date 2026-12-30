@@ -23,7 +23,7 @@ from app.services.caregiver_permissions import require_caregiver_permission
 from app.services.scal_authorization import evaluate_caregiver_grant
 from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment, record_care_dependency_reassessment_review
 from app.models.anonymous_session import AnonymousSession
-from app.models.caregiver_access import CaregiverAccessGrant
+from app.models.caregiver_access import CaregiverAccessGrant, CaregiverResponsibilityTransfer
 from app.models.care import Evidence, Caregiver
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care_continuity import EvidenceReviewRecord
@@ -31,6 +31,7 @@ from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurren
 from app.models.reminder import CareReminder
 from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
+from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
 
 router = APIRouter(prefix="/open-loops", tags=["open-loops"])
 
@@ -1183,6 +1184,24 @@ def get_attention_queue(
             for row in active_assignees
         }
 
+    current_profile = db.query(CaregiverProfile).filter(
+        CaregiverProfile.person_id == person_id,
+        CaregiverProfile.session_caregiver_id == caregiver_id,
+    ).first()
+    transfers = []
+    if current_profile is not None:
+        transfers = db.query(CaregiverResponsibilityTransfer).filter(
+            CaregiverResponsibilityTransfer.person_id == person_id,
+            CaregiverResponsibilityTransfer.status == "pending",
+            or_(
+                CaregiverResponsibilityTransfer.from_caregiver_profile_id == current_profile.id,
+                CaregiverResponsibilityTransfer.to_caregiver_profile_id == current_profile.id,
+            ),
+        ).order_by(
+            CaregiverResponsibilityTransfer.created_at.asc(),
+            CaregiverResponsibilityTransfer.id.asc(),
+        ).limit(candidate_count).all()
+
     items = []
     for loop in loops:
         missing = [str(value) for value in (loop.missing_information or []) if value]
@@ -1262,6 +1281,71 @@ def get_attention_queue(
             "review_path": "/workspace/reminders",
         })
 
+    for transfer in transfers:
+        incoming = str(transfer.to_caregiver_profile_id) == str(current_profile.id)
+        outgoing = str(transfer.from_caregiver_profile_id) == str(current_profile.id)
+        source_responsibility = db.query(CaregiverResponsibility).filter(
+            CaregiverResponsibility.id == transfer.source_responsibility_id,
+            CaregiverResponsibility.person_id == person_id,
+        ).first()
+        from_profile = db.query(CaregiverProfile).filter(
+            CaregiverProfile.id == transfer.from_caregiver_profile_id,
+            CaregiverProfile.person_id == person_id,
+        ).first()
+        to_profile = db.query(CaregiverProfile).filter(
+            CaregiverProfile.id == transfer.to_caregiver_profile_id,
+            CaregiverProfile.person_id == person_id,
+        ).first()
+        responsibility_title = (
+            source_responsibility.responsibility_type
+            if source_responsibility is not None
+            else "Care responsibility"
+        )
+        is_stale = bool(transfer.stale_at) or source_responsibility is None or not transfer.source_fingerprint
+        items.append({
+            "id": str(transfer.id),
+            "source": "responsibility_transfer",
+            "source_id": str(transfer.id),
+            "title": responsibility_title,
+            "description": transfer.reason,
+            "why": transfer.reason or (
+                "A caregiver has proposed transferring this responsibility. "
+                "The receiving caregiver must explicitly accept or decline."
+            ),
+            "workflow_status": transfer.status,
+            "attention_state": "awaiting_review" if is_stale else (
+                "awaiting_acceptance" if incoming else "waiting_for_another_person"
+            ),
+            "assigned_caregiver_id": (
+                str(to_profile.session_caregiver_id)
+                if to_profile and to_profile.session_caregiver_id else None
+            ),
+            "assigned_caregiver_name": to_profile.name if to_profile else None,
+            "ownership_status": "pending_acceptance" if incoming else "waiting_for_acceptance",
+            "owner_role": None,
+            "owner_label": to_profile.name if to_profile else None,
+            "from_caregiver_name": from_profile.name if from_profile else "Previous caregiver",
+            "to_caregiver_name": to_profile.name if to_profile else "Caregiver",
+            "due_at": None,
+            "review_at": None,
+            "priority": None,
+            "missing_information": [],
+            "dependency_blocked": False,
+            "blocking_reason": (
+                transfer.stale_reason or "This transfer needs review because its original responsibility may have changed."
+            ) if is_stale else None,
+            "source_type": "caregiver_responsibility_transfer",
+            "source_record_id": str(transfer.source_responsibility_id),
+            "created_at": as_utc(transfer.created_at).isoformat() if transfer.created_at else None,
+            "updated_at": as_utc(transfer.accepted_at or transfer.rejected_at or transfer.created_at).isoformat() if (transfer.accepted_at or transfer.rejected_at or transfer.created_at) else None,
+            "version": None,
+            "completion_rule": "The receiving caregiver must explicitly accept or decline the transfer in caregiver settings.",
+            "review_path": "/workspace/settings",
+            "transfer_direction": "incoming" if incoming else "outgoing",
+            "transfer_reason": transfer.reason,
+            "transfer_source_current": not is_stale,
+        })
+
     def sort_key(item):
         due = item["due_at"]
         created = item["created_at"] or ""
@@ -1273,6 +1357,7 @@ def get_attention_queue(
             "due_soon": 2,
             "awaiting_review": 3,
             "waiting_for_another_person": 4,
+            "awaiting_acceptance": 3,
             "blocked_by_missing_information": 5,
             "blocked_by_dependency": 6,
             "in_progress": 7,
@@ -1290,7 +1375,8 @@ def get_attention_queue(
 
     items.sort(key=sort_key)
     page = items[offset:offset + limit]
-    total = total_loops + total_reminders
+    total_transfers = len(transfers)
+    total = total_loops + total_reminders + total_transfers
     return {
         "items": page,
         "limit": limit,
@@ -1300,6 +1386,10 @@ def get_attention_queue(
         "sources": {
             "open_loops": {"status": "available", "count": total_loops},
             "care_reminders": {"status": "available", "count": total_reminders},
+            "responsibility_transfers": {
+                "status": "available" if current_profile is not None else "unavailable",
+                "count": total_transfers if current_profile is not None else None,
+            },
             "appointment_follow_ups": {
                 "status": "covered_via_open_loops",
                 "count": loop_query.filter(OpenLoopRecord.source_type == "appointment_workspace_follow_up").count(),
