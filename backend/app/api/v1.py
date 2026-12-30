@@ -3697,11 +3697,7 @@ def update_appointment_booking_status(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """Record the caregiver's booking progress and explicit provider confirmation.
-
-    This endpoint records what the authenticated caregiver reports. It does not
-    contact a provider or independently verify the provider's statement.
-    """
+    """Record caregiver-reported booking progress; never book with a provider."""
     session = _require_session_scope(request, db, None)
     appointment = (
         db.query(AppointmentModel)
@@ -3752,6 +3748,8 @@ def update_appointment_booking_status(
             "id": appointment.id,
             "already_applied": True,
             "booking_status": current_status,
+            "booking_confirmation_method": appointment.booking_confirmation_method,
+            "booking_confirmation_note": appointment.booking_confirmation_note,
             "booking_confirmed_at": appointment.booking_confirmed_at.isoformat() if appointment.booking_confirmed_at else None,
             "booking_confirmed_by_caregiver_id": appointment.booking_confirmed_by_caregiver_id,
             "revision": int(appointment.revision or 1),
@@ -3776,7 +3774,12 @@ def update_appointment_booking_status(
         "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
         "scheduled_at_timezone": appointment.scheduled_at_timezone,
     }
-    next_schedule = dict(previous_schedule)
+    proposed_schedule = dict(previous_schedule)
+    proposed_legacy_status = str(appointment.status)
+    proposed_confirmation_method = appointment.booking_confirmation_method
+    proposed_confirmation_note = appointment.booking_confirmation_note
+    proposed_confirmed_at = appointment.booking_confirmed_at
+    proposed_confirmed_by = appointment.booking_confirmed_by_caregiver_id
 
     if payload.status == "confirmed":
         if appointment.scheduled_at is None and appointment.scheduled_date is None:
@@ -3784,57 +3787,76 @@ def update_appointment_booking_status(
                 status_code=422,
                 detail="A provider-confirmed booking must include the date received from the provider.",
             )
-        appointment.booking_confirmation_method = payload.confirmation_method
-        appointment.booking_confirmation_note = payload.confirmation_note
-        appointment.booking_confirmed_at = now
-        appointment.booking_confirmed_by_caregiver_id = caregiver_id
+        proposed_confirmation_method = payload.confirmation_method
+        proposed_confirmation_note = payload.confirmation_note
+        proposed_confirmed_at = now
+        proposed_confirmed_by = caregiver_id
 
     if payload.status == "rescheduled":
-        if payload.scheduled_at is None and payload.scheduled_date is None:
-            raise HTTPException(status_code=422, detail="A rescheduled appointment requires its new date or time.")
         if payload.scheduled_at is not None:
             if payload.scheduled_at.astimezone(timezone.utc) <= now:
                 raise HTTPException(status_code=422, detail="A rescheduled appointment date must be in the future.")
-            appointment.scheduled_at = payload.scheduled_at.astimezone(timezone.utc)
-            appointment.scheduled_date = None
-            appointment.time_precision = "exact"
-            appointment.scheduled_at_timezone = payload.scheduled_at_timezone
+            proposed_schedule = {
+                "scheduled_at": payload.scheduled_at.astimezone(timezone.utc).isoformat(),
+                "scheduled_date": None,
+                "scheduled_at_timezone": payload.scheduled_at_timezone,
+            }
         else:
             if payload.scheduled_date <= now.date():
                 raise HTTPException(status_code=422, detail="A rescheduled appointment date must be in the future.")
-            appointment.scheduled_at = None
-            appointment.scheduled_date = payload.scheduled_date
-            appointment.time_precision = "date_only"
-            appointment.scheduled_at_timezone = payload.scheduled_at_timezone or appointment.scheduled_at_timezone
-        next_schedule = {
-            "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
-            "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
-            "scheduled_at_timezone": appointment.scheduled_at_timezone,
-        }
-        appointment.status = "rescheduled"
-
-    appointment.booking_status = payload.status
-    if payload.status == "cancelled":
-        appointment.status = "cancelled"
+            proposed_schedule = {
+                "scheduled_at": None,
+                "scheduled_date": payload.scheduled_date.isoformat(),
+                "scheduled_at_timezone": payload.scheduled_at_timezone or appointment.scheduled_at_timezone,
+            }
+        proposed_legacy_status = "rescheduled"
+    elif payload.status == "cancelled":
+        proposed_legacy_status = "cancelled"
     elif payload.status == "booking_requested" and appointment.status == "cancelled":
-        appointment.status = "date_unknown" if appointment.time_precision == "unknown" else "scheduled"
+        proposed_legacy_status = "date_unknown" if appointment.time_precision == "unknown" else "scheduled"
 
     action_payload = {
         "appointment_id": str(appointment.id),
         "previous_booking_status": current_status,
         "new_booking_status": payload.status,
+        "previous_status": str(appointment.status),
+        "new_status": proposed_legacy_status,
         "previous_schedule": previous_schedule,
-        "new_schedule": next_schedule,
+        "new_schedule": proposed_schedule,
         "confirmation_method": payload.confirmation_method,
         "confirmation_note": payload.confirmation_note,
-        "booking_confirmed_at": appointment.booking_confirmed_at.isoformat() if appointment.booking_confirmed_at else None,
-        "booking_confirmed_by_caregiver_id": appointment.booking_confirmed_by_caregiver_id,
+        "booking_confirmed_at": proposed_confirmed_at.isoformat() if proposed_confirmed_at else None,
+        "booking_confirmed_by_caregiver_id": proposed_confirmed_by,
         "change_reason": payload.change_reason,
         "expected_revision": payload.expected_revision,
     }
     action_fingerprint = hashlib.sha256(
         json.dumps(action_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+    idempotency_key = "appointment-booking-status:" + str(appointment.id) + ":" + action_fingerprint[:20]
+    source_text = (
+        "Caregiver recorded that the healthcare provider confirmed this appointment."
+        if payload.status == "confirmed"
+        else f"Caregiver recorded appointment booking status as {payload.status}."
+    )
+
+    # Obtain the central authorization decision before mutating the appointment.
+    governed = record_caregiver_authored_operation(
+        db,
+        person_id=str(appointment.person_id),
+        caregiver_id=caregiver_id,
+        channel="appointments",
+        intent="record_appointment_booking_status",
+        operation="appointment.booking_status.update",
+        source_text=source_text,
+        payload=action_payload,
+        idempotency_key=idempotency_key,
+        context_status="retrieved_complete",
+        execute_now=False,
+    )
+    if not governed.get("proposal"):
+        raise HTTPException(status_code=503, detail="The booking status change could not be authorized.")
+
     _set_appointment_audit_context(
         db,
         caregiver_id=caregiver_id,
@@ -3843,26 +3865,28 @@ def update_appointment_booking_status(
         source_type="caregiver_booking_status",
         source_id=getattr(request.state, "request_id", None),
     )
-    governed = record_caregiver_authored_operation(
-        db,
-        person_id=str(appointment.person_id),
-        caregiver_id=caregiver_id,
-        channel="appointments",
-        intent="record_appointment_booking_status",
-        operation="appointment.booking_status.update",
-        source_text=(
-            "Caregiver recorded that the healthcare provider confirmed this appointment."
-            if payload.status == "confirmed"
-            else f"Caregiver recorded appointment booking status as {payload.status}."
-        ),
-        payload=action_payload,
-        idempotency_key="appointment-booking-status:" + str(appointment.id) + ":" + action_fingerprint[:20],
-        context_status="retrieved_complete",
-        execute_now=False,
+    appointment.booking_status = payload.status
+    appointment.status = proposed_legacy_status
+    appointment.scheduled_at = (
+        datetime.fromisoformat(proposed_schedule["scheduled_at"])
+        if proposed_schedule["scheduled_at"] else None
     )
-    if not governed.get("proposal"):
-        raise HTTPException(status_code=503, detail="The booking status change could not be authorized.")
+    appointment.scheduled_date = (
+        date.fromisoformat(proposed_schedule["scheduled_date"])
+        if proposed_schedule["scheduled_date"] else None
+    )
+    appointment.time_precision = (
+        "exact" if appointment.scheduled_at is not None
+        else "date_only" if appointment.scheduled_date is not None
+        else "unknown"
+    )
+    appointment.scheduled_at_timezone = proposed_schedule["scheduled_at_timezone"]
+    appointment.booking_confirmation_method = proposed_confirmation_method
+    appointment.booking_confirmation_note = proposed_confirmation_note
+    appointment.booking_confirmed_at = proposed_confirmed_at
+    appointment.booking_confirmed_by_caregiver_id = proposed_confirmed_by
     db.flush()
+
     governed = record_caregiver_authored_operation(
         db,
         person_id=str(appointment.person_id),
@@ -3870,13 +3894,9 @@ def update_appointment_booking_status(
         channel="appointments",
         intent="record_appointment_booking_status",
         operation="appointment.booking_status.update",
-        source_text=(
-            "Caregiver recorded that the healthcare provider confirmed this appointment."
-            if payload.status == "confirmed"
-            else f"Caregiver recorded appointment booking status as {payload.status}."
-        ),
+        source_text=source_text,
         payload=action_payload,
-        idempotency_key="appointment-booking-status:" + str(appointment.id) + ":" + action_fingerprint[:20],
+        idempotency_key=idempotency_key,
         result={"appointment_id": str(appointment.id), "booking_status": payload.status},
         context_status="retrieved_complete",
         execute_now=True,
