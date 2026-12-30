@@ -15,6 +15,7 @@ from app.core.database import SessionLocal
 from app.main import app
 
 from app.models.privacy_delivery import HandoffAcknowledgement
+from app.models.caregiver_access import CaregiverAccessGrant
 
 pytestmark = pytest.mark.skipif(
     SessionLocal.kw["bind"].dialect.name != "postgresql",
@@ -556,6 +557,22 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
 
     accepted = client.post(f"/api/v1/handoffs/{handoff_id}/accept", headers=recipient_headers)
     assert accepted.status_code == 200, accepted.text
+
+    # Receipt acknowledgement belongs to the accepted recipient. Restrict that
+    # caregiver to ordinary LCR visibility: they must not need sender-side
+    # manage_handoffs authority merely to confirm receipt.
+    db = SessionLocal()
+    try:
+        recipient_grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=owner["person"]["id"], caregiver_id=recipient_id,
+        ).one()
+        recipient_grant.permissions = ["view_lcr"]
+        recipient_grant.can_manage_members = False
+        recipient_grant.access_scope = "full_record"
+        db.commit()
+    finally:
+        db.close()
+
     acknowledged = client.post(
         f"/api/v1/handoffs/{handoff_id}/acknowledge",
         headers=recipient_headers,
