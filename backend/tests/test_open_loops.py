@@ -2218,6 +2218,7 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     assert item["id"] == appointment_id
     assert item["attention_state"] == "due_soon"
     assert item["booking_status"] == "not_booked"
+    assert "no provider-confirmed booking" in item["why"]
     assert item["review_path"] == "/workspace/appointments"
     assert "does not mark attendance or completion" in item["completion_rule"]
     past_item = next(item for item in appointment_items if item["title"] == "Past visit still marked scheduled")
