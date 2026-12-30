@@ -2183,9 +2183,19 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
             scheduled_at=None,
             scheduled_date=(now + timedelta(days=4)).date(),
             status="scheduled",
+            time_precision="date_only",
             created_by_caregiver_id=created_session["caregiver"]["id"],
         )
-        db.add_all([appointment, completed, past_unresolved, date_only])
+        date_unknown = Appointment(
+            person_id=created_session["person"]["id"],
+            title="Appointment awaiting confirmation",
+            scheduled_at=None,
+            scheduled_date=None,
+            status="date_unknown",
+            time_precision="unknown",
+            created_by_caregiver_id=created_session["caregiver"]["id"],
+        )
+        db.add_all([appointment, completed, past_unresolved, date_only, date_unknown])
         db.commit()
         appointment_id = appointment.id
     finally:
@@ -2195,7 +2205,7 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     assert response.status_code == 200, response.text
     body = response.json()
     appointment_items = [item for item in body["items"] if item["source"] == "appointment"]
-    assert len(appointment_items) == 3
+    assert len(appointment_items) == 4
     item = next(row for row in appointment_items if row["id"] == appointment_id)
     assert item["id"] == appointment_id
     assert item["attention_state"] == "due_soon"
@@ -2208,7 +2218,10 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     assert date_only_item["due_at"] is None
     assert date_only_item["scheduled_date"] == (now + timedelta(days=4)).date().isoformat()
     assert body["sources"]["appointments"]["status"] == "available"
-    assert body["sources"]["appointments"]["count"] == 3
+    unknown_item = next(item for item in appointment_items if item["title"] == "Appointment awaiting confirmation")
+    assert unknown_item["attention_state"] == "blocked_by_missing_information"
+    assert unknown_item["missing_information"] == ["Appointment date or time has not been confirmed."]
+    assert body["sources"]["appointments"]["count"] == 4
 
 
 def test_unified_attention_queue_includes_only_latest_pending_daily_care_review():
