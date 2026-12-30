@@ -916,6 +916,8 @@ def _verify_caregiver_authored_result(
                 "booking_confirmation_method": "booking_confirmation_method",
                 "booking_confirmation_note": "booking_confirmation_note",
                 "booking_confirmed_by_caregiver_id": "booking_confirmed_by_caregiver_id",
+                "booking_contact": "booking_contact",
+                "booking_instructions": "booking_instructions",
                 "provider": "provider", "healthcare_org": "healthcare_org", "location": "location",
                 "location_type": "location_type", "scheduled_at_timezone": "scheduled_at_timezone",
                 "scheduled_date": "scheduled_date", "time_precision": "time_precision",
