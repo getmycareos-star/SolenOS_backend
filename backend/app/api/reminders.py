@@ -364,7 +364,7 @@ def snooze_reminder(
             AuditLogEvent.target_type == "care_reminder",
             AuditLogEvent.target_id == reminder.id,
             AuditLogEvent.action == "care.reminder.snoozed",
-        ).order_by(AuditLogEvent.occurred_at.desc()).limit(100).all()
+        ).order_by(AuditLogEvent.occurred_at.desc()).all()
         if any(
             isinstance(event.record_metadata, dict)
             and event.record_metadata.get("idempotency_key") == payload.idempotency_key
