@@ -3360,7 +3360,7 @@ def review_appointment_dependency(
         "scheduled_at_timezone": appointment.scheduled_at_timezone,
     }
     if payload.outcome == "reschedule":
-        if str(appointment.booking_status or "not_booked") in {"confirmed", "booking_requested"}:
+        if str(appointment.booking_status or "not_booked") == "confirmed":
             # A corrected/rescheduled slot cannot inherit confirmation of the old slot.
             appointment.booking_status = "rescheduled"
         appointment.status = "rescheduled"
@@ -3765,7 +3765,7 @@ def update_appointment_booking_status(
     current_status = str(appointment.booking_status or "not_booked")
     allowed_transitions = {
         "not_booked": {"booking_requested", "confirmed", "cancelled"},
-        "booking_requested": {"not_booked", "confirmed", "cancelled", "rescheduled"},
+        "booking_requested": {"not_booked", "confirmed", "cancelled"},
         "confirmed": {"cancelled", "rescheduled"},
         "rescheduled": {"booking_requested", "confirmed", "cancelled"},
         "cancelled": {"booking_requested"},
