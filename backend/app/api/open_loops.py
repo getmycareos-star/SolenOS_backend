@@ -38,6 +38,7 @@ from app.services.task_context_engine import seed_task_context_contract, open_lo
 from app.services.document_access import document_evidence_predicate
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
+from app.core.caregiver_enums import ResponsibilityStatus, ResponsibilityAcceptanceStatus
 
 router = APIRouter(prefix="/open-loops", tags=["open-loops"])
 
@@ -150,6 +151,14 @@ class EvidenceAction(BaseModel):
         if value is not None and value not in {"response_received", "callback_promised"}:
             raise ValueError("response_outcome must identify a received response or a promised callback")
         return value
+
+
+class LoopDelegate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    to_caregiver_id: str = Field(min_length=1, max_length=160)
+    reason: str = Field(min_length=1, max_length=2000)
+    expected_version: int = Field(ge=1)
+    idempotency_key: str = Field(min_length=1, max_length=160)
 
 
 class DependencyInput(BaseModel):
@@ -1872,6 +1881,152 @@ def update_loop(loop_id: str, payload: LoopUpdate, request: Request, db: Session
     db.commit()
     db.refresh(loop)
     return _snapshot(loop)
+
+
+@router.post("/{loop_id}/delegate", status_code=201)
+def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db: Session = Depends(get_db)):
+    """Create an explicit, recipient-accepted transfer for an assigned open loop."""
+    person_id, caregiver_id = _scope(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
+    _lock_dependency_graph(db, person_id)
+    loop = _get_scoped(db, person_id, caregiver_id, loop_id, for_update=True)
+    _require_expected_version(loop, payload.expected_version)
+    if loop.status in TERMINAL_STATES:
+        raise HTTPException(status_code=409, detail="A closed or cancelled follow-up cannot be delegated.")
+    if str(loop.assigned_caregiver_id or "") != str(caregiver_id):
+        raise HTTPException(status_code=409, detail="Only the explicitly assigned caregiver can delegate this follow-up.")
+    if str(payload.to_caregiver_id) == str(caregiver_id):
+        raise HTTPException(status_code=422, detail="Choose another authorised caregiver.")
+    existing_event = db.query(OpenLoopEvent).filter(
+        OpenLoopEvent.person_id == person_id,
+        OpenLoopEvent.idempotency_key == payload.idempotency_key,
+    ).first()
+    request_fingerprint = _request_fingerprint({
+        "loop_id": loop.id,
+        "to_caregiver_id": payload.to_caregiver_id,
+        "reason": payload.reason.strip(),
+        "expected_version": payload.expected_version,
+    })
+    if existing_event is not None:
+        prior_fingerprint = (existing_event.after_state or {}).get("request_fingerprint")
+        if existing_event.event_type != "delegation_requested" or prior_fingerprint != request_fingerprint:
+            raise HTTPException(status_code=409, detail="This idempotency key was already used for a different follow-up action.")
+        prior_transfer_id = (existing_event.after_state or {}).get("transfer_id")
+        prior_transfer = db.query(CaregiverResponsibilityTransfer).filter(
+            CaregiverResponsibilityTransfer.id == prior_transfer_id,
+            CaregiverResponsibilityTransfer.person_id == person_id,
+        ).first()
+        if prior_transfer is None:
+            raise HTTPException(status_code=409, detail="The original delegation request could not be recovered.")
+        return {"id": prior_transfer.id, "status": prior_transfer.status, "related_record_type": "open_loop", "related_record_id": loop.id, "idempotent_replay": True}
+
+    current_profile = db.query(CaregiverProfile).filter(
+        CaregiverProfile.person_id == person_id,
+        CaregiverProfile.session_caregiver_id == caregiver_id,
+    ).first()
+    target = db.query(CaregiverProfile).filter(
+        CaregiverProfile.person_id == person_id,
+        CaregiverProfile.session_caregiver_id == payload.to_caregiver_id,
+    ).first()
+    if current_profile is None or target is None:
+        raise HTTPException(status_code=404, detail="The current or receiving caregiver profile was not found.")
+    target_grant = db.query(CaregiverAccessGrant).filter(
+        CaregiverAccessGrant.person_id == person_id,
+        CaregiverAccessGrant.caregiver_id == payload.to_caregiver_id,
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+        CaregiverAccessGrant.access_scope == "full_record",
+    ).first()
+    if target_grant is None:
+        raise HTTPException(status_code=403, detail="The receiving caregiver does not have active full-record access.")
+    require_caregiver_permission(db, person_id, payload.to_caregiver_id, "view_lcr")
+    require_caregiver_permission(db, person_id, payload.to_caregiver_id, "manage_responsibilities")
+    pending = db.query(CaregiverResponsibilityTransfer).filter(
+        CaregiverResponsibilityTransfer.person_id == person_id,
+        CaregiverResponsibilityTransfer.related_record_type == "open_loop",
+        CaregiverResponsibilityTransfer.related_record_id == loop.id,
+        CaregiverResponsibilityTransfer.status == "pending",
+    ).first()
+    if pending is not None:
+        raise HTTPException(status_code=409, detail="This follow-up already has a delegation awaiting acceptance.")
+    now = datetime.now(timezone.utc)
+    source = CaregiverResponsibility(
+        person_id=person_id,
+        caregiver_id=current_profile.id,
+        responsibility_type=loop.loop_type,
+        scope=f"{loop.title}\n{loop.description}",
+        effective_start=now,
+        status=ResponsibilityStatus.ACTIVE,
+        acceptance_status=ResponsibilityAcceptanceStatus.UNKNOWN,
+        assignment_source="open_loop_delegation",
+        is_joint=False,
+        provenance=f"Delegation source is the explicitly assigned open loop {loop.id}; no completion is implied.",
+    )
+    db.add(source)
+    db.flush()
+
+    def normalized(value):
+        if value is None:
+            return None
+        enum_value = getattr(value, "value", None)
+        if enum_value is not None:
+            return str(enum_value)
+        if hasattr(value, "isoformat"):
+            return value.isoformat()
+        return value
+
+    snapshot_fields = (
+        "id", "person_id", "caregiver_id", "responsibility_type", "scope",
+        "effective_start", "effective_end", "status", "acceptance_status",
+        "assignment_source", "is_joint", "joint_with_caregiver_id",
+        "schedule_pattern", "provenance", "version", "updated_at",
+    )
+    source_snapshot = {field: normalized(getattr(source, field, None)) for field in snapshot_fields}
+    source_fingerprint = hashlib.sha256(json.dumps(
+        source_snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")).hexdigest()
+    transfer = CaregiverResponsibilityTransfer(
+        person_id=person_id,
+        source_responsibility_id=source.id,
+        from_caregiver_profile_id=current_profile.id,
+        to_caregiver_profile_id=target.id,
+        created_by_caregiver_id=caregiver_id,
+        related_record_type="open_loop",
+        related_record_id=loop.id,
+        reason=payload.reason.strip(),
+        status="pending",
+        source_snapshot=source_snapshot,
+        source_fingerprint=source_fingerprint,
+    )
+    db.add(transfer)
+    db.flush()
+    before = _snapshot(loop)
+    db.add(OpenLoopEvent(
+        loop_id=loop.id,
+        person_id=person_id,
+        caregiver_id=caregiver_id,
+        event_type="delegation_requested",
+        before_state=before,
+        after_state={
+            "transfer_id": transfer.id,
+            "from_caregiver_id": caregiver_id,
+            "to_caregiver_id": payload.to_caregiver_id,
+            "status": "pending_acceptance",
+            "request_fingerprint": request_fingerprint,
+        },
+        evidence=[{"type": "caregiver_responsibility_transfer", "transfer_id": transfer.id}],
+        idempotency_key=payload.idempotency_key,
+        actor=caregiver_id,
+    ))
+    db.commit()
+    return {
+        "id": transfer.id,
+        "status": transfer.status,
+        "related_record_type": "open_loop",
+        "related_record_id": loop.id,
+        "to_caregiver_id": payload.to_caregiver_id,
+        "idempotent_replay": False,
+    }
 
 
 @router.post("/{loop_id}/responses")
