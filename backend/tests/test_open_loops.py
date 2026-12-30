@@ -2325,9 +2325,18 @@ def test_unified_attention_queue_includes_pending_document_extraction_review():
             source_evidence_id=evidence.id,
             source_text="Extracted discharge summary",
             extraction_status="available",
-            candidates={"observations":[
-                {"subject":"follow-up","observation":"Review with clinician","review_status":"pending_review"},
-            ]},
+            candidates={
+                "kind": "document_extraction_v1",
+                "document_intelligence": {
+                    "observations": [
+                        {"subject":"follow-up","observation":"Review with clinician","review_status":"pending_review","source_quote":"Review with clinician."},
+                    ],
+                    "visible_candidate_indexes": [0],
+                    "candidate_overflow": False,
+                    "unprocessed_page_numbers": [],
+                    "unreadable_page_numbers": [],
+                },
+            },
         )
         db.add(analysis)
         db.commit()
