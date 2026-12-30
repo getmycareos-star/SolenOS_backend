@@ -1138,6 +1138,8 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         "booking_confirmation_method": next_appointment_row.booking_confirmation_method,
         "booking_confirmed_at": _iso(next_appointment_row.booking_confirmed_at),
         "booking_confirmed_by_caregiver_id": next_appointment_row.booking_confirmed_by_caregiver_id,
+        "booking_contact": next_appointment_row.booking_contact,
+        "booking_instructions": next_appointment_row.booking_instructions,
         "preparation_notes": next_appointment_row.preparation_notes,
         "evidence_ids": next_appointment_row.evidence_ids or [],
     } if next_appointment_row is not None else None)
@@ -1588,6 +1590,8 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         "booking_confirmation_method": item.booking_confirmation_method,
         "booking_confirmed_at": _iso(item.booking_confirmed_at),
         "booking_confirmed_by_caregiver_id": item.booking_confirmed_by_caregiver_id,
+        "booking_contact": item.booking_contact,
+        "booking_instructions": item.booking_instructions,
         "preparation_notes": item.preparation_notes,
         "evidence_ids": item.evidence_ids or [],
     } for item in appointments]
