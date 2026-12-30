@@ -5093,22 +5093,24 @@ def test_appointment_rescheduled_booking_status_requires_new_future_date(client)
     assert created.status_code == 200, created.text
     appointment_id = created.json()["id"]
 
-    requested = test_client.patch(
+    confirmed = test_client.patch(
         f"/api/v1/appointments/{appointment_id}/booking-status",
         headers=headers,
         json={
             "expected_revision": created.json()["revision"],
-            "status": "booking_requested",
-            "change_reason": "Caregiver requested a new appointment date.",
+            "status": "confirmed",
+            "confirmation_method": "phone",
+            "confirmation_note": "Caregiver reports provider confirmed the original appointment slot.",
+            "change_reason": "Caregiver recorded provider confirmation.",
         },
     )
-    assert requested.status_code == 200, requested.text
+    assert confirmed.status_code == 200, confirmed.text
 
     missing_new_date = test_client.patch(
         f"/api/v1/appointments/{appointment_id}/booking-status",
         headers=headers,
         json={
-            "expected_revision": requested.json()["revision"],
+            "expected_revision": confirmed.json()["revision"],
             "status": "rescheduled",
             "change_reason": "Provider offered a new date.",
         },
