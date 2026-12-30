@@ -39,6 +39,13 @@ class Appointment(Base):
     medication_questions = Column(JSONList, nullable=True)
     travel_notes = Column(Text, nullable=True)
     status = Column(String, nullable=False, default="scheduled")
+    # Booking confirmation is separate from the legacy time/display lifecycle.
+    # Only an explicit caregiver action after provider confirmation may set confirmed.
+    booking_status = Column(String(32), nullable=False, default="not_booked", server_default="not_booked")
+    booking_confirmation_method = Column(String(32), nullable=True)
+    booking_confirmation_note = Column(Text, nullable=True)
+    booking_confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    booking_confirmed_by_caregiver_id = Column(String(36), nullable=True)
     time_provenance = Column(String, nullable=True)
     location_provenance = Column(String, nullable=True)
     evidence_ids = Column(JSONList, nullable=True)
