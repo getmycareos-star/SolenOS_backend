@@ -358,6 +358,12 @@ def snooze_reminder(
         raise HTTPException(status_code=404, detail="Reminder not found")
     permission = "complete_assigned_reminders" if (reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id) == caregiver_id else "manage_reminders"
     require_caregiver_permission(db, person_id, caregiver_id, permission)
+    if payload.snooze_until.tzinfo is None or payload.snooze_until.utcoffset() is None:
+        raise HTTPException(status_code=422, detail="snooze_until must include a timezone offset")
+    snooze_until = payload.snooze_until.astimezone(timezone.utc)
+    snooze_fingerprint = hashlib.sha256(
+        f"{reminder.id}:{snooze_until.isoformat()}".encode("utf-8")
+    ).hexdigest()
     if payload.idempotency_key:
         prior_events = db.query(AuditLogEvent).filter(
             AuditLogEvent.person_id == person_id,
@@ -365,17 +371,17 @@ def snooze_reminder(
             AuditLogEvent.target_id == reminder.id,
             AuditLogEvent.action == "care.reminder.snoozed",
         ).order_by(AuditLogEvent.occurred_at.desc()).all()
-        if any(
-            isinstance(event.record_metadata, dict)
+        prior = next((
+            event for event in prior_events
+            if isinstance(event.record_metadata, dict)
             and event.record_metadata.get("idempotency_key") == payload.idempotency_key
-            for event in prior_events
-        ):
+        ), None)
+        if prior is not None:
+            if (prior.record_metadata or {}).get("snooze_fingerprint") != snooze_fingerprint:
+                raise HTTPException(status_code=409, detail="This idempotency key was already used for a different deferral time.")
             return _reminder_response(db, reminder)
     if reminder.status != "open":
         raise HTTPException(status_code=409, detail="Only an open reminder can be snoozed")
-    if payload.snooze_until.tzinfo is None or payload.snooze_until.utcoffset() is None:
-        raise HTTPException(status_code=422, detail="snooze_until must include a timezone offset")
-    snooze_until = payload.snooze_until.astimezone(timezone.utc)
     now = datetime.now(timezone.utc)
     if snooze_until <= now:
         raise HTTPException(status_code=422, detail="Choose a future snooze time")
@@ -397,6 +403,7 @@ def snooze_reminder(
             "new_due_at": snooze_until.isoformat(),
             "snooze_count": reminder.snooze_count,
             "idempotency_key": payload.idempotency_key,
+            "snooze_fingerprint": snooze_fingerprint,
         },
     ))
     _commit_reminder_update(db)
