@@ -1452,6 +1452,7 @@ def get_attention_queue(
                 "status": "covered_via_open_loops",
                 "count": loop_query.filter(OpenLoopRecord.source_type == "appointment_workspace_follow_up").count(),
             },
+            "daily_care": {"status": "not_integrated", "count": None},
             "appointments": {"status": "not_integrated", "count": None},
             "documents": {"status": "not_integrated", "count": None},
             "handoffs": {"status": "not_integrated", "count": None},
