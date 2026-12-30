@@ -2422,6 +2422,8 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             "scheduled_at_timezone": previous_appointment_row.scheduled_at_timezone,
             "provider": previous_appointment_row.provider,
             "status": previous_appointment_row.status,
+            "booking_status": previous_appointment_row.booking_status,
+            "booking_confirmation_method": previous_appointment_row.booking_confirmation_method,
         } if previous_appointment_row is not None else None),
         "change_window": {
             "starts_at": _iso(change_window_start),
