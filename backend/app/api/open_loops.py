@@ -1290,7 +1290,7 @@ def get_attention_queue(
             "attention_state": state,
             "assigned_caregiver_id": str(loop.assigned_caregiver_id) if loop.assigned_caregiver_id else None,
             "assigned_caregiver_name": caregiver_names.get(str(loop.assigned_caregiver_id)) if loop.assigned_caregiver_id else None,
-            "ownership_status": "assigned" if loop.assigned_caregiver_id else "unassigned",
+            "ownership_status": "assigned" if loop.assigned_caregiver_id else ("named_owner" if loop.owner_label or loop.owner_role else "unassigned"),
             "dependency_blocked": bool(loop.dependency_blocked),
             "blocking_reason": "A required earlier step remains unresolved." if loop.dependency_blocked else None,
             "owner_role": loop.owner_role,
