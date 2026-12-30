@@ -104,6 +104,7 @@ from app.schemas.time_location import (
     CareWindow as CareWindowSchema,
     AppointmentCreate,
     AppointmentLifecycleUpdate,
+    AppointmentBookingStatusUpdate,
     Appointment as AppointmentSchema,
     CareTransitionCreate,
     CareTransition as CareTransitionSchema,
@@ -3002,36 +3003,64 @@ def list_care_windows(person_id: str, request: Request, status: Optional[str] = 
 def create_appointment(appointment: AppointmentCreate, request: Request, db: Session = Depends(get_db)):
     session = _require_session_scope(request, db, appointment.person_id, appointment.created_by_caregiver_id)
     require_request_caregiver_permission(request, db, "correct_records")
-
     _require_person_and_linked_caregiver(
         db, appointment.person_id, appointment.created_by_caregiver_id
     )
+
     appointment_values = appointment.model_dump()
     local_wall_time = appointment_values.pop("scheduled_at_local", None)
+    idempotency_key = appointment_values.pop("idempotency_key", None)
     if local_wall_time is not None:
         appointment_values["scheduled_at"] = _resolve_local_appointment_datetime(
             local_wall_time,
             appointment_values.get("scheduled_at_timezone") or "",
         )
     if appointment_values.get("scheduled_at") is None and appointment_values.get("scheduled_date") is None:
-        # An appointment may be known to exist before its date is confirmed.
-        # Preserve terminal caregiver-recorded states; otherwise keep the date
-        # unknown explicitly and never manufacture a timestamp.
         if appointment_values.get("status") not in {"completed", "cancelled", "resolved", "historical"}:
             appointment_values["status"] = "date_unknown"
         appointment_values["time_provenance"] = appointment_values.get("time_provenance") or "not_recorded"
+
+    request_fingerprint = hashlib.sha256(
+        json.dumps(appointment_values, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    ).hexdigest()
+    if idempotency_key:
+        existing = db.query(AppointmentModel).filter(
+            AppointmentModel.person_id == appointment.person_id,
+            AppointmentModel.creation_idempotency_key == idempotency_key,
+        ).first()
+        if existing is not None:
+            if existing.creation_request_sha256 != request_fingerprint:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This appointment creation key was already used with different details.",
+                )
+            return existing
+
     db_appt = AppointmentModel(**appointment_values)
-    db_appt.id = db_appt.id or str(uuid.uuid4())
+    if idempotency_key:
+        db_appt.creation_idempotency_key = idempotency_key
+        db_appt.creation_request_sha256 = request_fingerprint
+        db_appt.id = str(uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"solenos:appointment-create:{appointment.person_id}:{idempotency_key}",
+        ))
+    else:
+        db_appt.id = db_appt.id or str(uuid.uuid4())
+
     appointment_action_payload = {
         key: (value.isoformat() if isinstance(value, (datetime, date)) else value)
         for key, value in appointment_values.items()
     }
     appointment_action_payload["appointment_id"] = str(db_appt.id)
+    appointment_action_payload["creation_idempotency_key"] = idempotency_key
+    appointment_action_payload["creation_request_sha256"] = request_fingerprint if idempotency_key else None
     appointment_action_key = "appointment-create:" + str(db_appt.id)
     record_caregiver_authored_operation(
-        db, person_id=str(db_appt.person_id),
+        db,
+        person_id=str(db_appt.person_id),
         caregiver_id=str(db_appt.created_by_caregiver_id),
-        channel="appointments", intent="create_appointment_record",
+        channel="appointments",
+        intent="create_appointment_record",
         operation="appointment.create",
         source_text="Caregiver explicitly submitted this appointment record.",
         payload=appointment_action_payload,
@@ -3048,11 +3077,30 @@ def create_appointment(appointment: AppointmentCreate, request: Request, db: Ses
         source_id=getattr(request.state, "request_id", None),
     )
     db.add(db_appt)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        if idempotency_key:
+            existing = db.query(AppointmentModel).filter(
+                AppointmentModel.person_id == appointment.person_id,
+                AppointmentModel.creation_idempotency_key == idempotency_key,
+            ).first()
+            if existing is not None:
+                if existing.creation_request_sha256 != request_fingerprint:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="This appointment creation key was already used with different details.",
+                    )
+                return existing
+        raise
+
     governed_appointment = record_caregiver_authored_operation(
-        db, person_id=str(db_appt.person_id),
+        db,
+        person_id=str(db_appt.person_id),
         caregiver_id=str(db_appt.created_by_caregiver_id),
-        channel="appointments", intent="create_appointment_record",
+        channel="appointments",
+        intent="create_appointment_record",
         operation="appointment.create",
         source_text="Caregiver explicitly submitted this appointment record.",
         payload=appointment_action_payload,
@@ -3065,9 +3113,6 @@ def create_appointment(appointment: AppointmentCreate, request: Request, db: Ses
         raise HTTPException(status_code=503, detail="CUAF could not verify the saved appointment.")
     db.commit()
     db.refresh(db_appt)
-    # The appointment commit is the caregiver's requested write. Learning
-    # is secondary work; it must not turn a durable save into an HTTP failure
-    # that encourages the client to submit the same appointment again.
     try:
         _log_and_learn(
             db,
@@ -3088,12 +3133,8 @@ def create_appointment(appointment: AppointmentCreate, request: Request, db: Ses
         db.rollback()
         logger.exception("Learning pipeline failed after durable appointment %s", db_appt.id)
 
-    # A newly saved appointment should already have its continuity workspace
-    # before the caregiver opens the appointment screen. This is secondary
-    # preparation: a failure must never undo or misreport the durable visit.
     try:
         from app.api.appointment_workspace import ensure_upcoming_appointment_workspace
-
         ensure_upcoming_appointment_workspace(request, db)
     except Exception:
         db.rollback()
@@ -3308,12 +3349,20 @@ def review_appointment_dependency(
     )
     before = {
         "status": appointment.status,
+        "booking_status": appointment.booking_status,
+        "booking_confirmation_method": appointment.booking_confirmation_method,
+        "booking_confirmation_note": appointment.booking_confirmation_note,
+        "booking_confirmed_at": appointment.booking_confirmed_at.isoformat() if appointment.booking_confirmed_at else None,
+        "booking_confirmed_by_caregiver_id": appointment.booking_confirmed_by_caregiver_id,
         "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
         "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
         "time_precision": appointment.time_precision,
         "scheduled_at_timezone": appointment.scheduled_at_timezone,
     }
     if payload.outcome == "reschedule":
+        if str(appointment.booking_status or "not_booked") in {"confirmed", "booking_requested"}:
+            # A corrected/rescheduled slot cannot inherit confirmation of the old slot.
+            appointment.booking_status = "rescheduled"
         appointment.status = "rescheduled"
         appointment.scheduled_at = payload.scheduled_at
         appointment.scheduled_date = payload.scheduled_date
@@ -3321,6 +3370,7 @@ def review_appointment_dependency(
         appointment.scheduled_at_timezone = payload.scheduled_at_timezone or appointment.scheduled_at_timezone
         appointment.time_provenance = "caregiver_reviewed"
     elif payload.outcome == "cancel":
+        appointment.booking_status = "cancelled"
         appointment.status = "cancelled"
         appointment.resolved_at = now
     appointment.updated_at = now
@@ -3331,12 +3381,14 @@ def review_appointment_dependency(
         "reason": payload.reason,
         "before": before,
         "new_status": appointment.status,
+        "new_booking_status": appointment.booking_status,
         "new_scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
         "new_scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
         "new_time_precision": appointment.time_precision,
         "new_scheduled_at_timezone": appointment.scheduled_at_timezone,
         "after": {
             "status": appointment.status,
+            "booking_status": appointment.booking_status,
             "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
             "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
             "time_precision": appointment.time_precision,
@@ -3413,6 +3465,7 @@ def update_appointment_lifecycle_endpoint(
 
     if payload is not None:
         previous_status = appointment.status
+        previous_booking_status = str(appointment.booking_status or "not_booked")
         previous_scheduled_at = appointment.scheduled_at
         previous_scheduled_date = appointment.scheduled_date
         previous_time_precision = appointment.time_precision
@@ -3486,12 +3539,28 @@ def update_appointment_lifecycle_endpoint(
             else "date_only" if proposed_scheduled_date is not None
             else "unknown"
         )
-        status_or_date_changed = (
-            proposed_status != previous_status
-            or proposed_scheduled_at != previous_scheduled_at
+        proposed_booking_status = previous_booking_status
+        schedule_changed = (
+            proposed_scheduled_at != previous_scheduled_at
             or proposed_scheduled_date != previous_scheduled_date
             or proposed_time_precision != previous_time_precision
             or proposed_scheduled_timezone != previous_scheduled_timezone
+        )
+        if proposed_status == "cancelled":
+            proposed_booking_status = "cancelled"
+        elif schedule_changed and previous_booking_status == "confirmed":
+            # A confirmation belongs to the old slot. Changing that slot must
+            # revoke its current-confirmed meaning until the replacement is
+            # explicitly confirmed by the provider and recorded by the caregiver.
+            proposed_booking_status = (
+                "rescheduled"
+                if proposed_scheduled_at is not None or proposed_scheduled_date is not None
+                else "booking_requested"
+            )
+        status_or_date_changed = (
+            proposed_status != previous_status
+            or schedule_changed
+            or proposed_booking_status != previous_booking_status
         )
         completed_at_will_change = proposed_status == "completed" and previous_completed_at is None
         resolved_at_will_change = proposed_status == "resolved" and previous_resolved_at is None
@@ -3510,6 +3579,8 @@ def update_appointment_lifecycle_endpoint(
             "previous_time_precision": previous_time_precision,
             "previous_scheduled_at_timezone": previous_scheduled_timezone,
             "new_status": str(proposed_status),
+            "previous_booking_status": previous_booking_status,
+            "new_booking_status": proposed_booking_status,
             "new_scheduled_at": proposed_scheduled_at.isoformat() if proposed_scheduled_at else None,
             "new_scheduled_date": proposed_scheduled_date.isoformat() if proposed_scheduled_date else None,
             "new_time_precision": proposed_time_precision,
@@ -3551,6 +3622,7 @@ def update_appointment_lifecycle_endpoint(
             source_id=getattr(request.state, "request_id", None),
         )
         appointment.status = proposed_status
+        appointment.booking_status = proposed_booking_status
         appointment.scheduled_at = proposed_scheduled_at
         appointment.scheduled_date = proposed_scheduled_date
         appointment.time_precision = proposed_time_precision
@@ -3642,6 +3714,11 @@ def update_appointment_lifecycle_endpoint(
     return {
         "id": appointment.id,
         "status": appointment.status,
+        "booking_status": appointment.booking_status,
+        "booking_confirmation_method": appointment.booking_confirmation_method,
+        "booking_confirmation_note": appointment.booking_confirmation_note,
+        "booking_confirmed_at": appointment.booking_confirmed_at.isoformat() if appointment.booking_confirmed_at else None,
+        "booking_confirmed_by_caregiver_id": appointment.booking_confirmed_by_caregiver_id,
         "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
         "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
         "time_precision": appointment.time_precision,
@@ -3649,6 +3726,267 @@ def update_appointment_lifecycle_endpoint(
         "revision": int(appointment.revision or 1),
         "external_booking_confirmed": False,
         "interpretation_limit": "This is a caregiver-recorded lifecycle state. It does not confirm an external booking.",
+    }
+
+
+
+@router.patch("/appointments/{appointment_id}/booking-status")
+def update_appointment_booking_status(
+    appointment_id: str,
+    payload: AppointmentBookingStatusUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Record caregiver-reported booking progress; never book with a provider."""
+    session = _require_session_scope(request, db, None)
+    appointment = (
+        db.query(AppointmentModel)
+        .filter(
+            AppointmentModel.id == appointment_id,
+            AppointmentModel.person_id == session.person_id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if appointment is None:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+    require_request_caregiver_permission(request, db, "correct_records")
+    if has_unresolved_care_dependency_reassessment(
+        db,
+        person_id=appointment.person_id,
+        dependent_type="appointment",
+        dependent_id=appointment.id,
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="This appointment depends on corrected care information. Review that information before changing its booking status.",
+        )
+
+    current_status = str(appointment.booking_status or "not_booked")
+    allowed_transitions = {
+        "not_booked": {"booking_requested", "confirmed", "cancelled"},
+        "booking_requested": {"not_booked", "confirmed", "cancelled", "rescheduled"},
+        "confirmed": {"cancelled", "rescheduled"},
+        "rescheduled": {"booking_requested", "confirmed", "cancelled"},
+        "cancelled": {"booking_requested"},
+    }
+    if payload.status == current_status:
+        if payload.status == "confirmed" and (
+            payload.confirmation_method != appointment.booking_confirmation_method
+            or payload.confirmation_note != appointment.booking_confirmation_note
+        ):
+            raise HTTPException(status_code=409, detail="This appointment already has a different recorded provider confirmation.")
+        if payload.scheduled_at is not None or payload.scheduled_at_local is not None or payload.scheduled_date is not None:
+            if payload.scheduled_at is not None:
+                requested_at = payload.scheduled_at.astimezone(timezone.utc)
+            elif payload.scheduled_at_local is not None:
+                requested_at = _resolve_local_appointment_datetime(
+                    payload.scheduled_at_local, payload.scheduled_at_timezone or ""
+                )
+            else:
+                requested_at = None
+            same_schedule = (
+                (requested_at is not None and appointment.scheduled_at is not None
+                 and requested_at == appointment.scheduled_at.astimezone(timezone.utc))
+                or (payload.scheduled_date is not None and payload.scheduled_date == appointment.scheduled_date)
+            )
+            if not same_schedule:
+                raise HTTPException(status_code=409, detail="This appointment already has a different recorded date or time.")
+        return {
+            "id": appointment.id,
+            "already_applied": True,
+            "booking_status": current_status,
+            "booking_confirmation_method": appointment.booking_confirmation_method,
+            "booking_confirmation_note": appointment.booking_confirmation_note,
+            "booking_confirmed_at": appointment.booking_confirmed_at.isoformat() if appointment.booking_confirmed_at else None,
+            "booking_confirmed_by_caregiver_id": appointment.booking_confirmed_by_caregiver_id,
+            "revision": int(appointment.revision or 1),
+            "confirmation_interpretation": "caregiver_recorded_provider_confirmation" if current_status == "confirmed" else None,
+            "external_booking_verified_by_solenos": False,
+        }
+    if payload.status not in allowed_transitions.get(current_status, set()):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "invalid_appointment_booking_transition",
+                "message": f"Booking status cannot move from {current_status} to {payload.status}.",
+            },
+        )
+    if int(appointment.revision or 1) != payload.expected_revision:
+        raise HTTPException(status_code=409, detail="Appointment changed after it was loaded; refresh before retrying")
+
+    now = utc_now()
+    caregiver_id = str(session.caregiver_id)
+    previous_schedule = {
+        "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+        "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
+        "scheduled_at_timezone": appointment.scheduled_at_timezone,
+    }
+    proposed_schedule = dict(previous_schedule)
+    proposed_legacy_status = str(appointment.status)
+    proposed_confirmation_method = appointment.booking_confirmation_method
+    proposed_confirmation_note = appointment.booking_confirmation_note
+    proposed_confirmed_at = appointment.booking_confirmed_at
+    proposed_confirmed_by = appointment.booking_confirmed_by_caregiver_id
+
+    if payload.status in {"confirmed", "rescheduled"} and (
+        payload.scheduled_at is not None
+        or payload.scheduled_at_local is not None
+        or payload.scheduled_date is not None
+    ):
+        if payload.scheduled_at is not None:
+            proposed_at = payload.scheduled_at.astimezone(timezone.utc)
+        elif payload.scheduled_at_local is not None:
+            proposed_at = _resolve_local_appointment_datetime(
+                payload.scheduled_at_local, payload.scheduled_at_timezone or ""
+            )
+        else:
+            proposed_at = None
+        schedule_timezone = payload.scheduled_at_timezone or appointment.scheduled_at_timezone
+        local_today = now.astimezone(ZoneInfo(schedule_timezone or "UTC")).date()
+        if proposed_at is not None:
+            if proposed_at <= now:
+                raise HTTPException(status_code=422, detail="The appointment date and time must be in the future.")
+            proposed_schedule = {
+                "scheduled_at": proposed_at.isoformat(),
+                "scheduled_date": None,
+                "scheduled_at_timezone": schedule_timezone,
+            }
+        else:
+            if payload.scheduled_date <= local_today:
+                raise HTTPException(status_code=422, detail="The appointment date must be in the future.")
+            proposed_schedule = {
+                "scheduled_at": None,
+                "scheduled_date": payload.scheduled_date.isoformat(),
+                "scheduled_at_timezone": schedule_timezone,
+            }
+
+    if payload.status == "confirmed":
+        if proposed_schedule["scheduled_at"] is None and proposed_schedule["scheduled_date"] is None:
+            raise HTTPException(
+                status_code=422,
+                detail="A provider-confirmed booking must include the date received from the provider.",
+            )
+        proposed_confirmation_method = payload.confirmation_method
+        proposed_confirmation_note = payload.confirmation_note
+        proposed_confirmed_at = now
+        proposed_confirmed_by = caregiver_id
+        if appointment.status in {"date_unknown", "cancelled", "rescheduled"}:
+            proposed_legacy_status = "scheduled"
+
+    if payload.status == "rescheduled":
+        if proposed_schedule == previous_schedule:
+            raise HTTPException(status_code=422, detail="A rescheduled appointment requires a different new date or time.")
+        proposed_legacy_status = "rescheduled"
+    elif payload.status == "cancelled":
+        proposed_legacy_status = "cancelled"
+    elif payload.status == "booking_requested" and appointment.status == "cancelled":
+        proposed_legacy_status = "date_unknown" if appointment.time_precision == "unknown" else "scheduled"
+
+    action_payload = {
+        "appointment_id": str(appointment.id),
+        "previous_booking_status": current_status,
+        "new_booking_status": payload.status,
+        "previous_status": str(appointment.status),
+        "new_status": proposed_legacy_status,
+        "previous_schedule": previous_schedule,
+        "new_schedule": proposed_schedule,
+        "confirmation_method": payload.confirmation_method,
+        "confirmation_note": payload.confirmation_note,
+        "booking_confirmed_at": proposed_confirmed_at.isoformat() if proposed_confirmed_at else None,
+        "booking_confirmed_by_caregiver_id": proposed_confirmed_by,
+        "change_reason": payload.change_reason,
+        "expected_revision": payload.expected_revision,
+    }
+    action_fingerprint = hashlib.sha256(
+        json.dumps(action_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    idempotency_key = "appointment-booking-status:" + str(appointment.id) + ":" + action_fingerprint[:20]
+    source_text = (
+        "Caregiver recorded that the healthcare provider confirmed this appointment."
+        if payload.status == "confirmed"
+        else f"Caregiver recorded appointment booking status as {payload.status}."
+    )
+
+    # Obtain the central authorization decision before mutating the appointment.
+    governed = record_caregiver_authored_operation(
+        db,
+        person_id=str(appointment.person_id),
+        caregiver_id=caregiver_id,
+        channel="appointments",
+        intent="record_appointment_booking_status",
+        operation="appointment.booking_status.update",
+        source_text=source_text,
+        payload=action_payload,
+        idempotency_key=idempotency_key,
+        context_status="retrieved_complete",
+        execute_now=False,
+    )
+    if not governed.get("proposal"):
+        raise HTTPException(status_code=503, detail="The booking status change could not be authorized.")
+
+    _set_appointment_audit_context(
+        db,
+        caregiver_id=caregiver_id,
+        session_id=str(session.id),
+        reason=payload.change_reason,
+        source_type="caregiver_booking_status",
+        source_id=getattr(request.state, "request_id", None),
+    )
+    appointment.booking_status = payload.status
+    appointment.status = proposed_legacy_status
+    appointment.scheduled_at = (
+        datetime.fromisoformat(proposed_schedule["scheduled_at"])
+        if proposed_schedule["scheduled_at"] else None
+    )
+    appointment.scheduled_date = (
+        date.fromisoformat(proposed_schedule["scheduled_date"])
+        if proposed_schedule["scheduled_date"] else None
+    )
+    appointment.time_precision = (
+        "exact" if appointment.scheduled_at is not None
+        else "date_only" if appointment.scheduled_date is not None
+        else "unknown"
+    )
+    appointment.scheduled_at_timezone = proposed_schedule["scheduled_at_timezone"]
+    appointment.booking_confirmation_method = proposed_confirmation_method
+    appointment.booking_confirmation_note = proposed_confirmation_note
+    appointment.booking_confirmed_at = proposed_confirmed_at
+    appointment.booking_confirmed_by_caregiver_id = proposed_confirmed_by
+    db.flush()
+
+    governed = record_caregiver_authored_operation(
+        db,
+        person_id=str(appointment.person_id),
+        caregiver_id=caregiver_id,
+        channel="appointments",
+        intent="record_appointment_booking_status",
+        operation="appointment.booking_status.update",
+        source_text=source_text,
+        payload=action_payload,
+        idempotency_key=idempotency_key,
+        result={"appointment_id": str(appointment.id), "booking_status": payload.status},
+        context_status="retrieved_complete",
+        execute_now=True,
+    )
+    if not governed.get("execution") or governed["execution"].status != "verified":
+        raise HTTPException(status_code=503, detail="The booking status change could not be verified.")
+    db.commit()
+    db.refresh(appointment)
+    return {
+        "id": appointment.id,
+        "booking_status": appointment.booking_status,
+        "booking_confirmation_method": appointment.booking_confirmation_method,
+        "booking_confirmation_note": appointment.booking_confirmation_note,
+        "booking_confirmed_at": appointment.booking_confirmed_at.isoformat() if appointment.booking_confirmed_at else None,
+        "booking_confirmed_by_caregiver_id": appointment.booking_confirmed_by_caregiver_id,
+        "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
+        "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
+        "time_precision": appointment.time_precision,
+        "scheduled_at_timezone": appointment.scheduled_at_timezone,
+        "revision": int(appointment.revision or 1),
+        "confirmation_interpretation": "caregiver_recorded_provider_confirmation" if payload.status == "confirmed" else None,
+        "external_booking_verified_by_solenos": False,
     }
 
 
