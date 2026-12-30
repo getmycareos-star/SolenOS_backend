@@ -5185,7 +5185,7 @@ def test_legacy_appointment_lifecycle_cannot_leave_stale_booking_confirmation(cl
     assert changed.json()["scheduled_date"] == replacement_date
     assert changed.json()["booking_status"] == "rescheduled"
     assert changed.json()["booking_confirmed_at"] == confirmed.json()["booking_confirmed_at"]
-    assert changed.json()["external_booking_verified"] is False
+    assert changed.json()["external_booking_confirmed"] is False
 
 
 def test_legacy_appointment_cancel_updates_booking_status(client):
