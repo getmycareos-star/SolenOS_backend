@@ -3320,6 +3320,9 @@ def review_appointment_dependency(
         "scheduled_at_timezone": appointment.scheduled_at_timezone,
     }
     if payload.outcome == "reschedule":
+        if str(appointment.booking_status or "not_booked") in {"confirmed", "booking_requested"}:
+            # A corrected/rescheduled slot cannot inherit confirmation of the old slot.
+            appointment.booking_status = "rescheduled"
         appointment.status = "rescheduled"
         appointment.scheduled_at = payload.scheduled_at
         appointment.scheduled_date = payload.scheduled_date
@@ -3327,6 +3330,7 @@ def review_appointment_dependency(
         appointment.scheduled_at_timezone = payload.scheduled_at_timezone or appointment.scheduled_at_timezone
         appointment.time_provenance = "caregiver_reviewed"
     elif payload.outcome == "cancel":
+        appointment.booking_status = "cancelled"
         appointment.status = "cancelled"
         appointment.resolved_at = now
     appointment.updated_at = now
@@ -3337,12 +3341,14 @@ def review_appointment_dependency(
         "reason": payload.reason,
         "before": before,
         "new_status": appointment.status,
+        "new_booking_status": appointment.booking_status,
         "new_scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
         "new_scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
         "new_time_precision": appointment.time_precision,
         "new_scheduled_at_timezone": appointment.scheduled_at_timezone,
         "after": {
             "status": appointment.status,
+            "booking_status": appointment.booking_status,
             "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
             "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
             "time_precision": appointment.time_precision,
@@ -3668,6 +3674,11 @@ def update_appointment_lifecycle_endpoint(
     return {
         "id": appointment.id,
         "status": appointment.status,
+        "booking_status": appointment.booking_status,
+        "booking_confirmation_method": appointment.booking_confirmation_method,
+        "booking_confirmation_note": appointment.booking_confirmation_note,
+        "booking_confirmed_at": appointment.booking_confirmed_at.isoformat() if appointment.booking_confirmed_at else None,
+        "booking_confirmed_by_caregiver_id": appointment.booking_confirmed_by_caregiver_id,
         "scheduled_at": appointment.scheduled_at.isoformat() if appointment.scheduled_at else None,
         "scheduled_date": appointment.scheduled_date.isoformat() if appointment.scheduled_date else None,
         "time_precision": appointment.time_precision,
