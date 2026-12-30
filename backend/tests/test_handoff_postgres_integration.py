@@ -605,6 +605,13 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     finally:
         db.close()
 
+    owner_outbox = client.get("/api/v1/handoffs/outbox", headers=owner_headers)
+    assert owner_outbox.status_code == 200, owner_outbox.text
+    shared_outbox_item = next(item for item in owner_outbox.json()["items"] if item["id"] == handoff_id)
+    recipient_receipt = next(item for item in shared_outbox_item["recipients"] if item["caregiver_id"] == recipient_id)
+    assert recipient_receipt["acknowledged"] is True
+    assert recipient_receipt["acknowledged_at"] is not None
+
     revoked = client.post(f"/api/v1/handoffs/{handoff_id}/revoke", headers=owner_headers)
     assert revoked.status_code == 200, revoked.text
     blocked = client.get(f"/api/v1/handoffs/{handoff_id}/summary", headers=recipient_headers)
