@@ -1657,8 +1657,23 @@ def get_attention_queue(
             "source_id": str(appointment.id),
             "title": appointment.title,
             "description": appointment.preparation_notes,
-            "why": ("The appointment is recorded without a confirmed date or time. Confirm the schedule in the appointment workflow." if appointment.status == "date_unknown" else "This appointment is still recorded as scheduled. Review preparation, and record or correct its outcome after the visit."),
+            "why": (
+                "A booking request is recorded, but provider confirmation is still pending."
+                if appointment.booking_status == "booking_requested"
+                else "Appointment details are saved, but no provider-confirmed booking is recorded."
+                if appointment.booking_status == "not_booked"
+                else "A replacement date is recorded, but confirmation of the new slot is still pending."
+                if appointment.booking_status == "rescheduled"
+                else "The appointment is recorded without a confirmed date or time. Confirm the schedule in the appointment workflow."
+                if appointment.status == "date_unknown"
+                else "This appointment is recorded as confirmed. Review preparation, and record or correct its outcome after the visit."
+                if appointment.booking_status == "confirmed"
+                else "Review preparation, and record or correct the appointment outcome after the visit."
+            ),
             "workflow_status": appointment.status,
+            "booking_status": appointment.booking_status,
+            "booking_confirmation_method": appointment.booking_confirmation_method,
+            "booking_confirmed_at": as_utc(appointment.booking_confirmed_at).isoformat() if appointment.booking_confirmed_at else None,
             "attention_state": appointment_state,
             "assigned_caregiver_id": None,
             "assigned_caregiver_name": None,

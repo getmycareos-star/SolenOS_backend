@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, Text, Boolean, ForeignKey, Float, Integer, JSON, UniqueConstraint, Index, text, FetchedValue, Date
+from sqlalchemy import Column, String, DateTime, Text, Boolean, ForeignKey, Float, Integer, JSON, UniqueConstraint, Index, CheckConstraint, text, FetchedValue, Date
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 import uuid
@@ -23,6 +23,32 @@ class CareWindow(Base):
 
 class Appointment(Base):
     __tablename__ = "appointments"
+    __table_args__ = (
+        CheckConstraint(
+            "booking_status IN ('not_booked', 'booking_requested', 'confirmed', 'cancelled', 'rescheduled')",
+            name="ck_appointments_booking_status",
+        ),
+        CheckConstraint(
+            "booking_confirmation_method IS NULL OR booking_confirmation_method IN "
+            "('phone', 'provider_portal', 'provider_email', 'in_person', 'other')",
+            name="ck_appointments_booking_confirmation_method",
+        ),
+        CheckConstraint(
+            "booking_status <> 'confirmed' OR "
+            "(booking_confirmation_method IS NOT NULL AND "
+            "booking_confirmation_note IS NOT NULL AND length(trim(booking_confirmation_note)) >= 5 AND "
+            "booking_confirmed_at IS NOT NULL AND booking_confirmed_by_caregiver_id IS NOT NULL AND "
+            "(scheduled_at IS NOT NULL OR scheduled_date IS NOT NULL))",
+            name="ck_appointments_confirmed_has_attribution",
+        ),
+        CheckConstraint(
+            "(creation_idempotency_key IS NULL AND creation_request_sha256 IS NULL) OR "
+            "(creation_idempotency_key IS NOT NULL AND length(creation_idempotency_key) >= 16 "
+            "AND creation_request_sha256 IS NOT NULL AND length(creation_request_sha256) = 64)",
+            name="ck_appointments_creation_idempotency_pair",
+        ),
+        UniqueConstraint("person_id", "creation_idempotency_key", name="uq_appointments_person_creation_idempotency"),
+    )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id"), nullable=False, index=True)
     title = Column(String, nullable=False)
@@ -39,6 +65,18 @@ class Appointment(Base):
     medication_questions = Column(JSONList, nullable=True)
     travel_notes = Column(Text, nullable=True)
     status = Column(String, nullable=False, default="scheduled")
+    # Booking confirmation is separate from the legacy time/display lifecycle.
+    # Only an explicit caregiver action after provider confirmation may set confirmed.
+    booking_status = Column(String(32), nullable=False, default="not_booked", server_default="not_booked")
+    booking_confirmation_method = Column(String(32), nullable=True)
+    booking_confirmation_note = Column(Text, nullable=True)
+    booking_confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    booking_confirmed_by_caregiver_id = Column(String(36), nullable=True)
+    # Caregiver-supplied provider contact and booking instructions; not externally verified.
+    booking_contact = Column(Text, nullable=True)
+    booking_instructions = Column(Text, nullable=True)
+    creation_idempotency_key = Column(String(128), nullable=True)
+    creation_request_sha256 = Column(String(64), nullable=True)
     time_provenance = Column(String, nullable=True)
     location_provenance = Column(String, nullable=True)
     evidence_ids = Column(JSONList, nullable=True)
