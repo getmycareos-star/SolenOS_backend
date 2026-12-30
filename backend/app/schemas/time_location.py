@@ -49,8 +49,8 @@ class AppointmentBase(BaseModel):
     booking_confirmation_note: Optional[str] = None
     booking_confirmed_at: Optional[datetime] = None
     booking_confirmed_by_caregiver_id: Optional[str] = None
-    booking_contact: Optional[str] = None
-    booking_instructions: Optional[str] = None
+    booking_contact: Optional[str] = Field(default=None, max_length=1000)
+    booking_instructions: Optional[str] = Field(default=None, max_length=5000)
     time_provenance: Optional[str] = None
     location_provenance: Optional[str] = None
     evidence_ids: Optional[List[str]] = None
