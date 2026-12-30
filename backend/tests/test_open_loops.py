@@ -2023,13 +2023,11 @@ def test_unified_attention_queue_includes_incoming_responsibility_transfer_witho
             name="Sending caregiver",
             relationship="Family member",
         )
-        recipient = CaregiverProfile(
-            person_id=created_session["person"]["id"],
-            session_caregiver_id=created_session["caregiver"]["id"],
-            name="Receiving caregiver",
-            relationship="Family member",
-        )
-        db.add_all([sender, recipient])
+        recipient = db.query(CaregiverProfile).filter(
+            CaregiverProfile.person_id == created_session["person"]["id"],
+            CaregiverProfile.session_caregiver_id == created_session["caregiver"]["id"],
+        ).one()
+        db.add(sender)
         db.flush()
         responsibility = CaregiverResponsibility(
             person_id=created_session["person"]["id"],
