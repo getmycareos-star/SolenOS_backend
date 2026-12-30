@@ -44,6 +44,13 @@ class AppointmentBase(BaseModel):
     medication_questions: Optional[List[str]] = None
     travel_notes: Optional[str] = None
     status: str = "scheduled"
+    booking_status: Literal["not_booked", "booking_requested", "confirmed", "cancelled", "rescheduled"] = "not_booked"
+    booking_confirmation_method: Optional[Literal["phone", "provider_portal", "provider_email", "in_person", "other"]] = None
+    booking_confirmation_note: Optional[str] = None
+    booking_confirmed_at: Optional[datetime] = None
+    booking_confirmed_by_caregiver_id: Optional[str] = None
+    booking_contact: Optional[str] = Field(default=None, max_length=1000)
+    booking_instructions: Optional[str] = Field(default=None, max_length=5000)
     time_provenance: Optional[str] = None
     location_provenance: Optional[str] = None
     evidence_ids: Optional[List[str]] = None
@@ -52,6 +59,18 @@ class AppointmentBase(BaseModel):
 
 class AppointmentCreate(AppointmentBase):
     scheduled_at_local: Optional[datetime] = None
+    idempotency_key: Optional[str] = Field(default=None, min_length=16, max_length=128)
+
+    @model_validator(mode="after")
+    def prevent_client_created_booking_confirmation(self):
+        if self.booking_status != "not_booked" or any((
+            self.booking_confirmation_method,
+            self.booking_confirmation_note,
+            self.booking_confirmed_at,
+            self.booking_confirmed_by_caregiver_id,
+        )):
+            raise ValueError("New appointments start as not_booked; record provider confirmation through the booking-status workflow.")
+        return self
 
     @model_validator(mode="after")
     def validate_appointment_time_contract(self):
@@ -145,6 +164,51 @@ class AppointmentLifecycleUpdate(BaseModel):
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError("scheduled_at_timezone must be a valid IANA timezone") from None
         return value
+
+
+class AppointmentBookingStatusUpdate(BaseModel):
+    expected_revision: int = Field(ge=1)
+    status: Literal["not_booked", "booking_requested", "confirmed", "cancelled", "rescheduled"]
+    change_reason: str = Field(min_length=3, max_length=2000)
+    confirmation_method: Optional[Literal["phone", "provider_portal", "provider_email", "in_person", "other"]] = None
+    confirmation_note: Optional[str] = Field(default=None, min_length=5, max_length=2000)
+    scheduled_at: Optional[datetime] = None
+    scheduled_at_local: Optional[datetime] = None
+    scheduled_date: Optional[date] = None
+    scheduled_at_timezone: Optional[str] = Field(default=None, max_length=80)
+
+    @model_validator(mode="after")
+    def validate_booking_update(self):
+        if self.scheduled_at is not None and (self.scheduled_at.tzinfo is None or self.scheduled_at.utcoffset() is None):
+            raise ValueError("scheduled_at must include an explicit timezone offset")
+        if self.scheduled_at_local is not None and (
+            self.scheduled_at_local.tzinfo is not None and self.scheduled_at_local.utcoffset() is not None
+        ):
+            raise ValueError("scheduled_at_local must be a local wall time without a UTC offset")
+        supplied_times = sum(value is not None for value in (self.scheduled_at, self.scheduled_at_local, self.scheduled_date))
+        if supplied_times > 1:
+            raise ValueError("provide only one of scheduled_at, scheduled_at_local, or scheduled_date")
+        if (self.scheduled_at is not None or self.scheduled_at_local is not None) and not self.scheduled_at_timezone:
+            raise ValueError("scheduled_at_timezone is required for an exact appointment time")
+        if self.scheduled_at_timezone:
+            if "/" not in self.scheduled_at_timezone and self.scheduled_at_timezone not in {"UTC", "Etc/UTC", "Etc/GMT"}:
+                raise ValueError("scheduled_at_timezone must be an IANA region identifier")
+            try:
+                ZoneInfo(self.scheduled_at_timezone)
+            except (ZoneInfoNotFoundError, ValueError):
+                raise ValueError("scheduled_at_timezone must be a valid IANA timezone") from None
+        if self.status == "confirmed":
+            if not self.confirmation_method or not self.confirmation_note:
+                raise ValueError("Provider confirmation method and caregiver confirmation note are required.")
+        elif self.confirmation_method is not None or self.confirmation_note is not None:
+            raise ValueError("Confirmation details may only be supplied when recording confirmed status.")
+        if self.status == "rescheduled" and supplied_times == 0:
+            raise ValueError("A rescheduled appointment requires its new date or time.")
+        if self.status not in {"confirmed", "rescheduled"} and supplied_times > 0:
+            raise ValueError("New appointment timing may only be supplied when confirming or rescheduling.")
+        return self
+
+
 
 
 class Appointment(AppointmentBase):
