@@ -2441,6 +2441,15 @@ def test_open_loop_delegation_is_explicit_idempotent_and_accepted_by_recipient()
     assert accepted.json()["accepted"] is True
     assert accepted.json()["related_record_type"] == "open_loop"
     assert accepted.json()["related_record_id"] == loop["id"]
+    accepted_replay = client.post(
+        f"/api/v1/open-loops/{loop['id']}/delegate",
+        headers=actor_headers,
+        json=payload,
+    )
+    assert accepted_replay.status_code == 201, accepted_replay.text
+    assert accepted_replay.json()["id"] == transfer_id
+    assert accepted_replay.json()["status"] == "accepted"
+    assert accepted_replay.json()["idempotent_replay"] is True
 
     db = TestSessionLocal()
     try:
