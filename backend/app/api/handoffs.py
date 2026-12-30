@@ -933,8 +933,9 @@ def list_handoff_recipients(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/inbox")
 def list_handoff_inbox(request: Request, db: Session = Depends(get_db)):
+    # _scope requires active full-record access and view_lcr. The inbox is a
+    # recipient's own incoming shares, not authority to create/manage shares.
     person_id, caregiver_id = _scope(request, db)
-    require_caregiver_permission(db, person_id, caregiver_id, "manage_handoffs")
     if not _has_required_consent(db, person_id, caregiver_id):
         db.add(AuditLogEvent(
             id=str(uuid.uuid4()), actor_id=caregiver_id, subject_id=person_id,
