@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import (
     Boolean, Column, DateTime, ForeignKey, Index, Integer, JSON, String, Text,
-    UniqueConstraint, and_, or_, text
+    UniqueConstraint, and_, case, or_, text
 )
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -953,6 +953,7 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
 @router.get("")
 def list_loops(request: Request, status: Optional[str] = None, loop_type: Optional[str] = None,
                priority: Optional[str] = None, overdue: Optional[bool] = None,
+               sort: Optional[str] = Query(default=None, pattern="^(attention|created)$"),
                limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
                db: Session = Depends(get_db)):
     person_id, caregiver_id = _scope(request, db)
@@ -1000,10 +1001,43 @@ def list_loops(request: Request, status: Optional[str] = None, loop_type: Option
     # Offset pagination must not reorder existing rows when a caregiver
     # edits a deadline, status, or description between page requests. Creation
     # time and ID are immutable ordering keys; newly created rows append later.
-    rows = query.order_by(
-        OpenLoopRecord.created_at.asc(),
-        OpenLoopRecord.id.asc(),
-    ).offset(offset).limit(limit).all()
+    if sort == "attention":
+        # This is an administrative ordering of persisted responsibilities,
+        # not a clinical risk score. It uses only explicit deadlines/review
+        # dates and the priority already stored on the open-loop record.
+        overdue_order = case(
+            (
+                and_(
+                    OpenLoopRecord.deadline_at.is_not(None),
+                    OpenLoopRecord.deadline_at <= now,
+                    OpenLoopRecord.status.notin_(TERMINAL_STATES),
+                ),
+                0,
+            ),
+            else_=1,
+        )
+        priority_order = case(
+            (OpenLoopRecord.priority == "critical", 0),
+            (OpenLoopRecord.priority == "high", 1),
+            (OpenLoopRecord.priority == "normal", 2),
+            (OpenLoopRecord.priority == "low", 3),
+            else_=4,
+        )
+        rows = query.order_by(
+            overdue_order.asc(),
+            OpenLoopRecord.deadline_at.asc().nullslast(),
+            OpenLoopRecord.review_at.asc().nullslast(),
+            priority_order.asc(),
+            OpenLoopRecord.created_at.asc(),
+            OpenLoopRecord.id.asc(),
+        ).offset(offset).limit(limit).all()
+    else:
+        # Stable default history ordering: editing a deadline or status must
+        # not reorder offset-paginated history between page requests.
+        rows = query.order_by(
+            OpenLoopRecord.created_at.asc(),
+            OpenLoopRecord.id.asc(),
+        ).offset(offset).limit(limit).all()
     items = []
     source_review_by_loop = _healthcare_source_evidence_states(db, person_id, rows)
     for loop in rows:
