@@ -4955,3 +4955,289 @@ def test_appointment_preparation_dependency_gate_covers_every_shared_lcr_source(
     assert set(_LCR_SOURCE_DEPENDENCY_TYPES).issubset(APPOINTMENT_DEPENDENCY_GATED_LCR_SOURCES)
     assert {"decisions", "decision_outcomes"}.issubset(APPOINTMENT_DEPENDENCY_GATED_LCR_SOURCES)
 
+
+
+def test_appointment_booking_status_requires_caregiver_recorded_provider_confirmation(client):
+    test_client, owner, other = client
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    appointment_date = (datetime.now(timezone.utc) + timedelta(days=30)).date().isoformat()
+    created = test_client.post("/api/v1/appointments", headers=headers, json={
+        "person_id": owner["person"]["id"],
+        "title": "Booking confirmation integrity consultation",
+        "scheduled_date": appointment_date,
+        "created_by_caregiver_id": owner["caregiver"]["id"],
+    })
+    assert created.status_code == 200, created.text
+    appointment_id = created.json()["id"]
+    assert created.json()["booking_status"] == "not_booked"
+    assert created.json()["booking_confirmed_at"] is None
+
+    # The ordinary appointment-create endpoint cannot manufacture a confirmed booking.
+    forged_create = test_client.post("/api/v1/appointments", headers=headers, json={
+        "person_id": owner["person"]["id"],
+        "title": "Must not be created as confirmed",
+        "scheduled_date": appointment_date,
+        "booking_status": "confirmed",
+        "booking_confirmation_method": "phone",
+        "booking_confirmation_note": "Provider confirmed by phone.",
+        "created_by_caregiver_id": owner["caregiver"]["id"],
+    })
+    assert forged_create.status_code == 422, forged_create.text
+
+    missing_confirmation = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json={
+            "expected_revision": created.json()["revision"],
+            "status": "confirmed",
+            "change_reason": "Attempt to record a booking",
+        },
+    )
+    assert missing_confirmation.status_code == 422, missing_confirmation.text
+
+    skipped_request = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json={
+            "expected_revision": created.json()["revision"],
+            "status": "confirmed",
+            "confirmation_method": "phone",
+            "confirmation_note": "Clinic staff confirmed the appointment by phone.",
+            "change_reason": "Caregiver says provider confirmed",
+        },
+    )
+    assert skipped_request.status_code == 409, skipped_request.text
+    assert skipped_request.json()["detail"]["code"] == "invalid_appointment_booking_transition"
+
+    requested = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json={
+            "expected_revision": created.json()["revision"],
+            "status": "booking_requested",
+            "change_reason": "Caregiver called the clinic to request an appointment.",
+        },
+    )
+    assert requested.status_code == 200, requested.text
+    assert requested.json()["booking_status"] == "booking_requested"
+    assert requested.json()["external_booking_verified_by_solenos"] is False
+
+    confirmation_payload = {
+        "expected_revision": requested.json()["revision"],
+        "status": "confirmed",
+        "confirmation_method": "phone",
+        "confirmation_note": "Caregiver reports clinic staff confirmed the visit by phone.",
+        "change_reason": "Caregiver recorded the provider's confirmation.",
+    }
+    confirmed = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json=confirmation_payload,
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["booking_status"] == "confirmed"
+    assert confirmed.json()["booking_confirmation_method"] == "phone"
+    assert confirmed.json()["booking_confirmed_at"]
+    assert confirmed.json()["booking_confirmed_by_caregiver_id"] == owner["caregiver"]["id"]
+    assert confirmed.json()["confirmation_interpretation"] == "caregiver_recorded_provider_confirmation"
+    assert confirmed.json()["external_booking_verified_by_solenos"] is False
+
+    # A retried identical confirmation is an idempotent read of the recorded state.
+    replay = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json=confirmation_payload,
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["already_applied"] is True
+    assert replay.json()["booking_confirmed_by_caregiver_id"] == owner["caregiver"]["id"]
+
+    cancelled = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json={
+            "expected_revision": confirmed.json()["revision"],
+            "status": "cancelled",
+            "change_reason": "Caregiver recorded that the provider cancelled the visit.",
+        },
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["booking_status"] == "cancelled"
+    # The prior confirmation remains in the revision-backed appointment history
+    # projection as provenance; cancellation does not erase the fact it was once confirmed.
+    assert cancelled.json()["booking_confirmed_at"] == confirmed.json()["booking_confirmed_at"]
+
+    denied = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers={"Authorization": f"Bearer {other['access_token']}"},
+        json={
+            "expected_revision": cancelled.json()["revision"],
+            "status": "booking_requested",
+            "change_reason": "Cross-person booking status mutation",
+        },
+    )
+    assert denied.status_code == 404, denied.text
+
+
+def test_appointment_rescheduled_booking_status_requires_new_future_date(client):
+    test_client, owner, _ = client
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    original_date = (datetime.now(timezone.utc) + timedelta(days=20)).date().isoformat()
+    new_date = (datetime.now(timezone.utc) + timedelta(days=45)).date().isoformat()
+    created = test_client.post("/api/v1/appointments", headers=headers, json={
+        "person_id": owner["person"]["id"],
+        "title": "Rescheduled consultation",
+        "scheduled_date": original_date,
+        "created_by_caregiver_id": owner["caregiver"]["id"],
+    })
+    assert created.status_code == 200, created.text
+    appointment_id = created.json()["id"]
+
+    requested = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json={
+            "expected_revision": created.json()["revision"],
+            "status": "booking_requested",
+            "change_reason": "Caregiver requested a new appointment date.",
+        },
+    )
+    assert requested.status_code == 200, requested.text
+
+    missing_new_date = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json={
+            "expected_revision": requested.json()["revision"],
+            "status": "rescheduled",
+            "change_reason": "Provider offered a new date.",
+        },
+    )
+    assert missing_new_date.status_code == 422, missing_new_date.text
+
+    rescheduled = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json={
+            "expected_revision": requested.json()["revision"],
+            "status": "rescheduled",
+            "scheduled_date": new_date,
+            "change_reason": "Caregiver recorded the provider's new appointment date.",
+        },
+    )
+    assert rescheduled.status_code == 200, rescheduled.text
+    assert rescheduled.json()["booking_status"] == "rescheduled"
+    assert rescheduled.json()["scheduled_date"] == new_date
+    assert rescheduled.json()["external_booking_verified_by_solenos"] is False
+
+
+def test_legacy_appointment_lifecycle_cannot_leave_stale_booking_confirmation(client):
+    test_client, owner, _ = client
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    first_date = (datetime.now(timezone.utc) + timedelta(days=25)).date().isoformat()
+    replacement_date = (datetime.now(timezone.utc) + timedelta(days=50)).date().isoformat()
+    created = test_client.post("/api/v1/appointments", headers=headers, json={
+        "person_id": owner["person"]["id"],
+        "title": "Legacy lifecycle confirmation invalidation",
+        "scheduled_date": first_date,
+        "created_by_caregiver_id": owner["caregiver"]["id"],
+    })
+    assert created.status_code == 200, created.text
+    appointment_id = created.json()["id"]
+
+    requested = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json={
+            "expected_revision": created.json()["revision"],
+            "status": "booking_requested",
+            "change_reason": "Caregiver requested the original appointment slot.",
+        },
+    )
+    assert requested.status_code == 200, requested.text
+    confirmed = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json={
+            "expected_revision": requested.json()["revision"],
+            "status": "confirmed",
+            "confirmation_method": "provider_portal",
+            "confirmation_note": "Caregiver reports the provider portal confirmed the original slot.",
+            "change_reason": "Caregiver recorded the provider portal confirmation.",
+        },
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["booking_status"] == "confirmed"
+
+    # A date change through the older lifecycle route must invalidate the
+    # confirmation attached to the old slot. It must not remain confirmed.
+    changed = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/lifecycle",
+        headers=headers,
+        json={
+            "expected_revision": confirmed.json()["revision"],
+            "status": "rescheduled",
+            "scheduled_date": replacement_date,
+            "change_reason": "Caregiver recorded a replacement appointment date.",
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["scheduled_date"] == replacement_date
+    assert changed.json()["booking_status"] == "rescheduled"
+    assert changed.json()["booking_confirmed_at"] == confirmed.json()["booking_confirmed_at"]
+    assert changed.json()["external_booking_confirmed"] is False
+
+
+def test_legacy_appointment_cancel_updates_booking_status(client):
+    test_client, owner, _ = client
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    created = test_client.post("/api/v1/appointments", headers=headers, json={
+        "person_id": owner["person"]["id"],
+        "title": "Legacy lifecycle cancellation",
+        "created_by_caregiver_id": owner["caregiver"]["id"],
+    })
+    assert created.status_code == 200, created.text
+    appointment_id = created.json()["id"]
+    cancelled = test_client.patch(
+        f"/api/v1/appointments/{appointment_id}/lifecycle",
+        headers=headers,
+        json={
+            "expected_revision": created.json()["revision"],
+            "status": "cancelled",
+            "change_reason": "Caregiver recorded that this appointment was cancelled.",
+        },
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled"
+    assert cancelled.json()["booking_status"] == "cancelled"
+
+
+def test_appointment_creation_is_idempotent_for_same_person_and_payload(client):
+    test_client, owner, _ = client
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    payload = {
+        "person_id": owner["person"]["id"],
+        "title": "Retry-safe neurology appointment",
+        "scheduled_date": (datetime.now(timezone.utc) + timedelta(days=35)).date().isoformat(),
+        "provider": "Neurology clinic",
+        "booking_contact": "+1 555 010 1234",
+        "booking_instructions": "Ask for the referral desk and have the referral letter ready.",
+        "created_by_caregiver_id": owner["caregiver"]["id"],
+        "idempotency_key": "appointment-create-" + uuid.uuid4().hex,
+    }
+    first = test_client.post("/api/v1/appointments", headers=headers, json=payload)
+    assert first.status_code == 200, first.text
+    second = test_client.post("/api/v1/appointments", headers=headers, json=payload)
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["revision"] == first.json()["revision"]
+    assert second.json()["booking_status"] == "not_booked"
+    assert second.json()["booking_contact"] == "+1 555 010 1234"
+    assert second.json()["booking_instructions"] == "Ask for the referral desk and have the referral letter ready."
+
+    conflicting_reuse = test_client.post(
+        "/api/v1/appointments",
+        headers=headers,
+        json={**payload, "title": "Different appointment under the same key"},
+    )
+    assert conflicting_reuse.status_code == 409, conflicting_reuse.text
