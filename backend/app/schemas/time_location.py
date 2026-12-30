@@ -59,6 +59,7 @@ class AppointmentBase(BaseModel):
 
 class AppointmentCreate(AppointmentBase):
     scheduled_at_local: Optional[datetime] = None
+    idempotency_key: Optional[str] = Field(default=None, min_length=16, max_length=128)
 
     @model_validator(mode="after")
     def prevent_client_created_booking_confirmation(self):
