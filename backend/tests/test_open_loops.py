@@ -1943,7 +1943,7 @@ def test_unified_attention_queue_merges_persisted_open_loops_and_reminders_with_
             created_by_caregiver_id=created_session["caregiver"]["id"],
             title="Bring the care folder",
             note="Take the current care folder to the appointment.",
-            due_at=now + timedelta(hours=2),
+            due_at=now + timedelta(days=2),
             status="open",
         )
         db.add(reminder)
@@ -1961,7 +1961,7 @@ def test_unified_attention_queue_merges_persisted_open_loops_and_reminders_with_
     assert [item["source"] for item in body["items"]] == ["care_reminder", "open_loop"]
     reminder_item = body["items"][0]
     assert reminder_item["id"] == reminder_id
-    assert reminder_item["attention_state"] == "due_today"
+    assert reminder_item["attention_state"] == "due_soon"
     assert reminder_item["ownership_status"] == "unassigned"
     assert reminder_item["assigned_caregiver_id"] is None
     loop_item = body["items"][1]
