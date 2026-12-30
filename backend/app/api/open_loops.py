@@ -1409,7 +1409,7 @@ def get_attention_queue(
         due = item.get("review_at") if item.get("workflow_status") == "deferred" else item["due_at"]
         created = item["created_at"] or ""
         # Administrative ordering only: persisted deadlines/state and explicit
-        # caregiver-set priority. This is not a clinical urgency calculation.
+        # priority already persisted by the Open Loop lifecycle. This is not a clinical urgency calculation.
         state_order = {
             "overdue": 0,
             "due_today": 1,
