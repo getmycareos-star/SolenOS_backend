@@ -95,6 +95,12 @@ The authoritative lifecycle must distinguish at least:
 
 These are not all current database enum values. They are the target semantics. Do not map them into existing `appointments.status` until the storage and migration design explicitly represents booking confirmation separately from occurrence/lifecycle.
 
+These are not all values of the legacy `appointments.status` field. Booking state is now stored separately in `appointments.booking_status`; the two fields must not be conflated. The booking state values are `unverified_legacy`, `not_booked`, `booking_requested`, `confirmed`, `cancelled`, and `rescheduled`. Existing records are migrated to `unverified_legacy`; the migration does not infer that an old `scheduled` record was externally booked.
+
+A caregiver can change booking state through `PATCH /api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status`. The endpoint derives actor identity from the authenticated session, checks person scope and the current appointment revision under row lock, rejects invalid transitions, persists a caregiver-attributed evidence record for every booking-state change, and requires explicit provider-confirmation details before `confirmed`. The confirmation record is a caregiver report, not independent provider verification. Idempotency is scoped to appointment and caregiver-supplied key; reusing a key with different content conflicts. Appointment cancellation or rescheduling through the existing lifecycle endpoint clears the prior confirmation pointer and moves booking state to cancelled or rescheduled.
+
+`confirmed` means that a caregiver has recorded that the provider confirmed the booking. It does not mean SolenOS contacted the provider, checked live availability, or independently verified the provider's system. Proposal acceptance and booking-request recording never set `confirmed`. Attendance and outcome remain separate from booking state.
+
 ## 8. Update protocol
 
 Every update must:
@@ -185,6 +191,9 @@ Implemented across the foundational and revision-ledger changes:
 - strict appointment create/update timezone validation and server-side DST-safe local-time resolution;
 - first-class exact/date-only/unknown scheduling precision, including all-day calendar event mapping;
 - PostgreSQL-trigger-owned monotonic appointment revision token;
+- separate PostgreSQL-persisted booking state, caregiver-attributed source evidence and confirmation-only validation;
+- authenticated booking-status endpoint with row-lock revision checks, transition validation and idempotent replay for persisted status reports;
+- appointment preparation, proposal context and deterministic handoff snapshots that expose booking status without presenting caregiver reports as independent verification;
 - append-only before/after appointment revision ledger with person-scoped read policy;
 - database-captured actor/session/transaction/reason provenance where a verified request context exists;
 - row-locked lifecycle updates with mandatory expected revision and stale-write conflicts;
