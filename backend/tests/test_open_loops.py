@@ -2880,6 +2880,37 @@ def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_
     assert body["sources"]["appointment_outcome_reviews"]["status"] == "available"
     assert body["sources"]["appointment_outcome_reviews"]["count"] == 2
 
+    # A later person-scoped care-state revision invalidates the workspace
+    # freshness watermark even when the workspace revision itself is unchanged.
+    db = TestSessionLocal()
+    try:
+        saved_workspace = db.query(AppointmentWorkspaceRecord).filter(
+            AppointmentWorkspaceRecord.id == workspace_id,
+            AppointmentWorkspaceRecord.person_id == person_id,
+        ).one()
+        changed_at = saved_workspace.updated_at + timedelta(seconds=5)
+        db.add(CareStateRevision(
+            person_id=person_id,
+            target_type="care_event",
+            target_id="later-care-state-change",
+            revision_number=1,
+            change_kind="updated",
+            changed_at=changed_at,
+        ))
+        db.commit()
+    finally:
+        db.close()
+    stale_after_care_change = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert stale_after_care_change.status_code == 200, stale_after_care_change.text
+    invalidated_item = next(
+        item for item in stale_after_care_change.json()["items"]
+        if item["source"] == "appointment_outcome_review"
+        and item["id"] == "appointment-outcome-current-proposal"
+    )
+    assert invalidated_item["attention_state"] == "blocked_by_dependency"
+    assert invalidated_item["source_is_current"] is False
+    assert "care record changed after it was saved" in invalidated_item["why"]
+
 
 def test_unified_attention_queue_includes_only_latest_pending_daily_care_review():
     client = TestClient(app)
