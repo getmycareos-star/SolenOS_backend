@@ -13,7 +13,7 @@ import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Literal
+from typing import Any, Literal
 
 from pypdf import PdfReader
 
