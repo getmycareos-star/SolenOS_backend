@@ -1122,6 +1122,11 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
             ).with_for_update().first()
             if linked_action is None or linked_action.status in {"completed", "cancelled"}:
                 raise HTTPException(status_code=409, detail="The linked care action is no longer active; no assignment was transferred.")
+            previous_action_owner = str(
+                linked_action.responsible_caregiver_id or linked_action.created_by_caregiver_id
+            )
+            if previous_action_owner != previous_owner_id:
+                raise HTTPException(status_code=409, detail="The linked action and reminder no longer have the same owner. Review both before transferring.")
             linked_action.responsible_caregiver_id = session_caregiver_id
             db.add(AuditLogEvent(
                 actor_id=session_caregiver_id, subject_id=person_id, person_id=person_id,
@@ -1129,9 +1134,7 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
                 target_type="registered_action", target_id=linked_action.id,
                 occurred_at=now, outcome="success", policy_version="registered-action-responsibility-v1",
                 record_metadata={
-                    "previous_responsible_caregiver_id": (
-                        linked_action.responsible_caregiver_id or linked_action.created_by_caregiver_id
-                    ),
+                    "previous_responsible_caregiver_id": previous_action_owner,
                     "responsible_caregiver_id": session_caregiver_id,
                     "linked_reminder_id": linked_reminder.id,
                     "transfer_id": transfer.id,
