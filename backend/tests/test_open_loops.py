@@ -2104,6 +2104,57 @@ def test_unassigned_open_loop_can_be_assigned_only_with_current_version():
     assert any(member["caregiver_id"] == created_session["caregiver"]["id"] and member["is_current"] is True for member in members.json())
 
 
+
+def test_attention_queue_flags_revoked_open_loop_assignee_and_allows_reassignment():
+    client = TestClient(app)
+    created_session, headers = session(client, "Revoked assignee queue")
+    loop = create_loop(client, headers, "follow_up")
+    revoked_id = "revoked-open-loop-assignee"
+    db = TestSessionLocal()
+    try:
+        db.add(Caregiver(
+            id=revoked_id,
+            person_id=created_session["person"]["id"],
+            name="Former caregiver",
+            relationship="family",
+        ))
+        db.flush()
+        profile = CaregiverProfile(
+            person_id=created_session["person"]["id"],
+            session_caregiver_id=revoked_id,
+            name="Former caregiver",
+            relationship="family",
+        )
+        db.add(profile)
+        db.flush()
+        db.add(CaregiverAccessGrant(
+            person_id=created_session["person"]["id"],
+            caregiver_id=revoked_id,
+            caregiver_profile_id=profile.id,
+            role="family",
+            access_scope="full_record",
+            status="revoked",
+            revoked_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+            permissions=["view_lcr", "manage_responsibilities"],
+            granted_by_caregiver_id=created_session["caregiver"]["id"],
+        ))
+        stored = db.query(OpenLoopRecord).filter(OpenLoopRecord.id == loop["id"]).one()
+        stored.assigned_caregiver_id = revoked_id
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    item = next(row for row in response.json()["items"] if row["source"] == "open_loop" and row["id"] == loop["id"])
+    assert item["ownership_status"] == "assigned"
+    assert item["assigned_caregiver_id"] == revoked_id
+    assert item["assigned_caregiver_name"] is None
+    assert item["assigned_caregiver_access_active"] is False
+    assert item["assignment_blocked"] is True
+    assert item["can_assign"] is True
+
+
 def test_unified_attention_queue_uses_merged_pagination_and_care_record_scope():
     client = TestClient(app)
     first, first_headers = session(client, "Queue pagination first recipient")
