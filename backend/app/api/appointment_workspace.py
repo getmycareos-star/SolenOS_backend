@@ -2524,6 +2524,17 @@ def change_appointment_booking_status(
     """
     person_id, caregiver_id = _scope(request, db)
     _require_appointment_permission(request, db, person_id, caregiver_id, "add_evidence", read_only=False)
+    session_token = require_request_session_token(request)
+    session_token_hash = hashlib.sha256(session_token.encode("utf-8")).hexdigest()
+    authenticated_session_id = db.query(AnonymousSession.id).filter(
+        AnonymousSession.token_hash == session_token_hash,
+        AnonymousSession.person_id == person_id,
+        AnonymousSession.caregiver_id == caregiver_id,
+        AnonymousSession.revoked_at.is_(None),
+        AnonymousSession.expires_at > datetime.now(timezone.utc),
+    ).scalar()
+    if not authenticated_session_id:
+        raise HTTPException(status_code=401, detail="A verified caregiver session is required")
 
     appointment = db.query(Appointment).filter(
         Appointment.id == appointment_id,
@@ -2629,6 +2640,7 @@ def change_appointment_booking_status(
         SELECT
             set_config('app.current_person_id', :person_id, true),
             set_config('app.current_caregiver_id', :caregiver_id, true),
+            set_config('app.current_session_id', :session_id, true),
             set_config('app.current_actor_type', 'caregiver', true),
             set_config('app.audit_reason', :audit_reason, true),
             set_config('app.audit_source_type', 'caregiver_api', true),
@@ -2636,6 +2648,7 @@ def change_appointment_booking_status(
     """), {
         "person_id": person_id,
         "caregiver_id": caregiver_id,
+        "session_id": str(authenticated_session_id),
         "audit_reason": payload.reason or ("caregiver recorded booking status: " + payload.status),
         "audit_source_id": str(getattr(request.state, "request_id", None) or appointment_id),
     })
