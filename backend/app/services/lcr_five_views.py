@@ -253,7 +253,7 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
         "read_only": True,
         "views": {
             "what_we_know": {"items": views["what_we_know"][:200], "count": len(views["what_we_know"]),
-                "has_more": len(views["what_we_know"]) > 200 or source_has_more("assertions", "facts", "events", "evidence_observations", "caregiver_observations", "caregiver_contexts"),
+                "has_more": len(views["what_we_know"]) > 200 or source_has_more("assertions", "facts", "evidence_observations", "caregiver_observations", "caregiver_contexts"),
                 "notice": "Established information is distinguished from caregiver-reported information; reports are not silently upgraded."},
             "what_happened": {"items": views["what_happened"][:200], "count": len(views["what_happened"]),
                 "has_more": len(views["what_happened"]) > 200 or source_has_more("events", "decision_outcomes", "action_outcomes", "follow_up_links"), "ordering": "event_time_then_record_time; missing event time remains explicit"},
