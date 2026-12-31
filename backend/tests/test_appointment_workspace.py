@@ -516,6 +516,18 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
     assert adjudicated.status_code == 200, adjudicated.text
     assert adjudicated.json()["consumer_currentness_changed"] is True
     assert "does not independently verify a medical fact" in adjudicated.json()["interpretation_limit"]
+    from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment
+    from app.services.assertion_currentness import load_unresolved_dependent_ids
+    with TestSessionLocal() as db:
+        assert has_unresolved_care_dependency_reassessment(
+            db, person_id=person_id, dependent_type="appointment",
+            dependent_id=f"dep-appointment-{suffix}",
+        ) is False
+        unresolved, checked = load_unresolved_dependent_ids(
+            db, person_id, "appointment",
+        )
+        assert checked is True
+        assert f"dep-appointment-{suffix}" not in unresolved
 
 
 def test_temporal_reconstruction_separates_event_time_from_record_time(client):
