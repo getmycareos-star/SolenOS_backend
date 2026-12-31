@@ -27,6 +27,7 @@ from app.services.caregiver_permissions import require_caregiver_permission
 from app.core.caregiver_enums import ClaimType, ObservationType, InformationVisibility
 from app.services.document_access import document_evidence_predicate
 from app.services.lcr_context import SOURCE_SPECS, build_lcr_context
+from app.services.lcr_five_views import build_lcr_five_views
 from app.services.claim_provenance import structured_observation_qualifiers_preserved
 from app.services.temporal import parse_occurred_at, OCCURRED_AT_PRECISIONS
 from app.services.unified_lcr_retrieval import build_unified_lcr_context
@@ -4709,6 +4710,47 @@ def current_care_projection(
         )
 
     projection_limit = max(1, min(int(limit_per_source), 50))
+    source_coverage = {
+        name: {
+            "status": value.get("status"),
+            "dependency_review": value.get("dependency_review"),
+            "returned_count": value.get("returned_count", 0),
+            "candidate_count": value.get("candidate_count"),
+            "has_more": value.get("has_more", False),
+            "limit": value.get("limit", limit_per_source),
+            "offset": value.get("offset", 0),
+            "next_offset": value.get("next_offset"),
+            "returned_history_complete": value.get("returned_history_complete", False),
+            "error_code": value.get("error_code"),
+            "enrichment_status": value.get("enrichment_status"),
+            "interpretation_limit": value.get("interpretation_limit"),
+            "required": SOURCE_SPECS.get(name, {}).get("required", False),
+        }
+        for name, value in sources.items()
+    }
+    five_views = build_lcr_five_views(
+        items=ordered,
+        source_coverage=source_coverage,
+        retrieval_status=(
+            "failed"
+            if not any(value.get("status") in {"available", "empty"} for value in sources.values())
+            and any(value.get("status") in {"failed", "partial", "unavailable_schema", "unavailable_scope"} for value in sources.values())
+            else "partial"
+            if context.get("failed_sources")
+            or context.get("missing_required_sources")
+            or context.get("missing_optional_sources")
+            or evidence_authorization_status == "failed"
+            or context.get("evidence_lineage", {}).get("status") in {"failed", "partial", "unavailable"}
+            or context.get("evidence_lineage", {}).get("review_required") is True
+            or any(non_current_claims.values())
+            else "empty" if not ordered else "available"
+        ),
+        history_coverage=context.get("history_coverage", "bounded_subset"),
+        longitudinal_attribute_assessments=(
+            (context.get("historical_understanding") or {}).get("longitudinal_attribute_assessments") or []
+        ),
+        non_current_claims=non_current_claims,
+    )
     return {
         "person_id": person_id,
         "as_of": context.get("as_of"),
@@ -4823,24 +4865,8 @@ def current_care_projection(
             name for name, value in sources.items()
             if value.get("status") in {"failed", "partial", "unavailable_schema", "unavailable_scope"}
         ),
-        "source_coverage": {
-            name: {
-                "status": value.get("status"),
-                "dependency_review": value.get("dependency_review"),
-                "returned_count": value.get("returned_count", 0),
-                "candidate_count": value.get("candidate_count"),
-                "has_more": value.get("has_more", False),
-                "limit": value.get("limit", limit_per_source),
-                "offset": value.get("offset", 0),
-                "next_offset": value.get("next_offset"),
-                "returned_history_complete": value.get("returned_history_complete", False),
-                "error_code": value.get("error_code"),
-                "enrichment_status": value.get("enrichment_status"),
-                "interpretation_limit": value.get("interpretation_limit"),
-                "required": SOURCE_SPECS.get(name, {}).get("required", False),
-            }
-            for name, value in sources.items()
-        },
+        "source_coverage": source_coverage,
+        "views": five_views,
         "notice": (
             "Some care claims were withheld because their source lineage is blocked or could not be checked. "
             "Review the underlying record history before relying on those claims. "
