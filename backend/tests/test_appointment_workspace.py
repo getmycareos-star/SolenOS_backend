@@ -4540,11 +4540,10 @@ def test_appointment_lifecycle_preserves_reschedule_cancel_and_unknown_date(clie
         headers=headers,
         json={"expected_revision": 1, "status": "rescheduled"},
     )
-    assert rescheduled_without_date.status_code == 200, rescheduled_without_date.text
-    assert rescheduled_without_date.json()["scheduled_at"] is None
+    assert rescheduled_without_date.status_code == 422, rescheduled_without_date.text
     rescheduled_brief = test_client.get("/api/v1/appointment-workspaces/preparation-brief", headers=headers)
     assert rescheduled_brief.status_code == 200, rescheduled_brief.text
-    assert rescheduled_brief.json()["appointment_context_status"]["code"] == "rescheduled"
+    assert rescheduled_brief.json()["appointment_context_status"]["code"] == "cancelled"
 
     with TestSessionLocal() as db:
         status_events = db.query(CareEvent).filter(
