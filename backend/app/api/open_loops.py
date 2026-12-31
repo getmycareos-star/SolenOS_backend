@@ -2072,7 +2072,7 @@ def get_attention_queue(
             "documents": {"status": "available", "count": total_document_reviews, "basis": "active uploaded document evidence without extraction plus latest persisted extraction/review state per evidence record"},
             "handoffs": {"status": "available", "count": total_handoffs, "incoming_count": total_incoming_handoffs, "outgoing_count": total_outgoing_handoffs},
             "accepted_companion_proposals": {"status": "covered_via_lcr", "count": accepted_companion_count, "limitation": "Accepted observations are persisted LCR assertions, not automatically actionable responsibilities. Any resulting follow-up must be represented by an Open Loop."},
-            "companion_proposal_reviews": {"status": "available" if can_review_companion_proposals else "unavailable", "count": total_companion_reviews if can_review_companion_proposals else None, "limitation": "Pending Companion observations require caregiver review and are never treated as accepted LCR facts."},
+            "companion_proposal_reviews": {"status": "available" if can_review_companion_proposals else "restricted", "count": total_companion_reviews if can_review_companion_proposals else None, "limitation": "Pending Companion observations require caregiver review and are never treated as accepted LCR facts." if can_review_companion_proposals else "This caregiver does not have conversation-review permission; Companion proposals are not exposed in this queue."},
         },
         "generated_at": now.isoformat(),
         "display_timezone": caregiver_timezone,
