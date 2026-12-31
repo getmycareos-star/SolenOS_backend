@@ -617,8 +617,8 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
         )
         assert db.query(HandoffAcknowledgement).filter_by(handoff_id=handoff_id, recipient_id=recipient_id).count() == 1
         persisted_handoff = db.query(HandoffRecord).filter_by(id=handoff_id).one()
-        assert persisted_handoff.handoff_status == "pending", (
-            "recipient acknowledgement is not a delivery or care-completion outcome"
+        assert persisted_handoff.handoff_status == "accepted", (
+            "acceptance is a handoff access state, not a delivery or care-completion outcome"
         )
         assert persisted_handoff.record_metadata["delivery_status"] == "in_app_notification_enqueued"
     finally:
