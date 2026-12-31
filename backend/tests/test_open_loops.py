@@ -23,10 +23,11 @@ from app.models.open_loop import OpenLoopRecord
 from app.models.action import Action
 from app.models.reminder import CareReminder
 from app.models.time_location import Appointment
+from app.core.caregiver_enums import HandoffAcceptanceStatus
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.caregiver_access import CaregiverResponsibilityTransfer, CaregiverAccessGrant
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient, HandoffAcknowledgement
-from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverAppointmentCoverageEvent
+from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverAppointmentCoverageEvent, CaregiverHandoff
 from app.models.collaboration import EvidenceUpload
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.change import Change
@@ -2807,6 +2808,136 @@ def test_appointment_booking_lifecycle_changes_daily_attention_state():
         assert items[title]["booking_status_reason"] == "Provider or caregiver supplied booking status."
     assert items["Booking was cancelled"]["booking_status"] == "cancelled"
     assert items["Legacy booking status"]["booking_status"] == "unverified_legacy"
+
+
+def test_unified_attention_queue_includes_respite_request_and_completion_lifecycle():
+    client = TestClient(app)
+    created_session, headers = session(client, "Respite queue")
+    person_id = created_session["person"]["id"]
+    caregiver_id = created_session["caregiver"]["id"]
+    current_profile_id = created_session["caregiver"]["profile_id"]
+    now = datetime.now(timezone.utc)
+    sender_id = "respite-request-sender"
+    sender_profile_id = "respite-request-sender-profile"
+    incoming_id = "respite-incoming-request"
+    outgoing_id = "respite-outgoing-request"
+    db = TestSessionLocal()
+    try:
+        sender = Caregiver(
+            id=sender_id,
+            person_id=person_id,
+            name="Respite requesting caregiver",
+            relationship="family",
+        )
+        db.add(sender)
+        db.flush()
+        sender_profile = CaregiverProfile(
+            id=sender_profile_id,
+            person_id=person_id,
+            session_caregiver_id=sender_id,
+            name="Respite requesting caregiver",
+            relationship="family",
+        )
+        db.add(sender_profile)
+        db.flush()
+        db.add(CaregiverAccessGrant(
+            person_id=person_id,
+            caregiver_id=sender_id,
+            caregiver_profile_id=sender_profile_id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            permissions=["view_lcr", "manage_handoffs"],
+            granted_by_caregiver_id=caregiver_id,
+        ))
+        db.add_all([
+            CaregiverHandoff(
+                id=incoming_id,
+                person_id=person_id,
+                from_caregiver_id=sender_profile_id,
+                to_caregiver_id=current_profile_id,
+                responsibility_type="respite_support",
+                handoff_kind="respite",
+                support_scope="daily_care",
+                planned_duration_hours=4,
+                scope="Help with daily care while the primary caregiver rests.",
+                effective_time=now + timedelta(hours=1),
+                context="Explicit temporary respite request.",
+                timestamp=now,
+                acceptance_status=HandoffAcceptanceStatus.UNCONFIRMED,
+                is_completed=False,
+                provenance="test_respite_queue",
+            ),
+            CaregiverHandoff(
+                id=outgoing_id,
+                person_id=person_id,
+                from_caregiver_id=current_profile_id,
+                to_caregiver_id=sender_profile_id,
+                responsibility_type="respite_support",
+                handoff_kind="respite",
+                support_scope="transport",
+                planned_duration_hours=2,
+                scope="Provide transport support.",
+                effective_time=now + timedelta(hours=2),
+                context="Outgoing respite request.",
+                timestamp=now,
+                acceptance_status=HandoffAcceptanceStatus.UNCONFIRMED,
+                is_completed=False,
+                provenance="test_respite_queue",
+            ),
+        ])
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    respite = [item for item in body["items"] if item["source"] == "respite_handoff"]
+    assert len(respite) == 2
+    incoming = next(item for item in respite if item["id"] == incoming_id)
+    assert incoming["attention_state"] == "awaiting_acceptance"
+    assert incoming["can_accept"] is True
+    assert incoming["can_decline"] is True
+    outgoing = next(item for item in respite if item["id"] == outgoing_id)
+    assert outgoing["attention_state"] == "waiting_for_another_person"
+    assert outgoing["ownership_status"] == "waiting_for_acceptance"
+    assert body["sources"]["respite_handoffs"]["count"] == 2
+
+    accepted = client.post(
+        f"/api/v1/caregiver-handoffs/{incoming_id}/accept",
+        headers=headers,
+        json={},
+    )
+    assert accepted.status_code == 200, accepted.text
+    db = TestSessionLocal()
+    try:
+        handoff = db.query(CaregiverHandoff).filter(CaregiverHandoff.id == incoming_id).one()
+        handoff.effective_time = now - timedelta(hours=1)
+        db.commit()
+    finally:
+        db.close()
+    after_start = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert after_start.status_code == 200, after_start.text
+    accepted_item = next(
+        item for item in after_start.json()["items"]
+        if item["source"] == "respite_handoff" and item["id"] == incoming_id
+    )
+    assert accepted_item["attention_state"] == "awaiting_review"
+    assert accepted_item["can_complete_respite"] is True
+    assert accepted_item["can_report_respite_not_delivered"] is True
+    completed = client.post(
+        f"/api/v1/caregiver-handoffs/{incoming_id}/complete",
+        headers=headers,
+        json={"completion_evidence": "Caregiver reports the planned daily-care respite support was delivered."},
+    )
+    assert completed.status_code == 200, completed.text
+    after_completion = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert after_completion.status_code == 200, after_completion.text
+    assert not any(
+        item["source"] == "respite_handoff" and item["id"] == incoming_id
+        for item in after_completion.json()["items"]
+    )
 
 
 def test_unified_attention_queue_includes_family_appointment_coverage_lifecycles():
