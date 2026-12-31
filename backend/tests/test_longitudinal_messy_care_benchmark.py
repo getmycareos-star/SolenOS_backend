@@ -1731,6 +1731,14 @@ def test_correction_rejects_stale_assertion_value_without_mutating_source():
             CareRecordRelationship.relationship_type == "corrects",
             CareRecordRelationship.target_type == "care_assertion",
         ).count() == 0
+        assert db.query(CareRecordRelationship).filter_by(
+            person_id=person.id,
+            source_type="correction",
+            source_id=inactive_insight_correction.id,
+            relationship_type="corrects",
+            target_type="insight",
+            target_id=inactive_insight.id,
+        ).count() == 0
 
 
 def test_scenario_03_multi_person_medication_conflict_preserves_source_history():
