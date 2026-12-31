@@ -62,9 +62,9 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
     for source_name, source_payload in raw_sources.items():
         if source_name not in (_KNOWLEDGE | _UNSURE | _FOLLOW_UP | _HAPPENED):
             continue
-        if source_name == "events":
-            # Event rows are supplied through event_records after corrected
-            # source IDs have been removed from the active event projection.
+        if source_name in {"events", "open_loop_records"}:
+            # Events and Open Loops have dedicated projections below so their
+            # correction filtering and dependency-review metadata are retained.
             continue
         for source_row in _rows(source_payload.get("items") if isinstance(source_payload, dict) else None):
             rows.append({**source_row, "source_collection": source_name})
