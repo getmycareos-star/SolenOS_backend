@@ -164,6 +164,7 @@ def test_proactive_notifications_require_person_scoped_evidence_and_explicit_que
                 id=loop_id,
                 person_id=person.id,
                 caregiver_id=caregiver_id,
+                assigned_caregiver_id=caregiver_id,
                 loop_type=loop_type,
                 title=f"Follow-up {loop_id}",
                 description=f"Recorded follow-up {loop_id}",
