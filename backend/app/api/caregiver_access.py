@@ -1090,6 +1090,11 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
                 and str(linked_open_loop.assigned_caregiver_id or "")
                     != str(from_profile.session_caregiver_id)
             )
+            or (
+                (transfer.source_snapshot or {}).get("related_record_version") is not None
+                and int((transfer.source_snapshot or {}).get("related_record_version"))
+                    != int(linked_open_loop.version or 1)
+            )
         ):
             transfer.status = "stale"
             transfer.stale_at = now
@@ -1164,6 +1169,11 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
                 not unassigned_proposal
                 and str(linked_reminder.assigned_to_caregiver_id or "")
                     != str(from_profile.session_caregiver_id)
+            )
+            or (
+                (transfer.source_snapshot or {}).get("related_record_version") is not None
+                and int((transfer.source_snapshot or {}).get("related_record_version"))
+                    != int(linked_reminder.version or 1)
             )
         ):
             transfer.status = "stale"
