@@ -1668,6 +1668,7 @@ def get_attention_queue(
             "attention_state": state,
             "assigned_caregiver_id": str(loop.assigned_caregiver_id) if loop.assigned_caregiver_id else None,
             "can_delegate": bool(can_manage_responsibilities and loop.assigned_caregiver_id and str(loop.assigned_caregiver_id) == str(caregiver_id)),
+            "can_assign": bool(can_manage_responsibilities and not loop.assigned_caregiver_id),
             "assigned_caregiver_name": caregiver_names.get(str(loop.assigned_caregiver_id)) if loop.assigned_caregiver_id else None,
             "ownership_status": "assigned" if loop.assigned_caregiver_id else ("named_owner" if loop.owner_label or loop.owner_role else "unassigned"),
             "dependency_blocked": bool(loop.dependency_blocked),
@@ -2190,7 +2191,11 @@ def update_loop(loop_id: str, payload: LoopUpdate, request: Request, db: Session
     replay = _replay_event(db, person_id, caregiver_id, loop_id, "updated", payload.idempotency_key, payload)
     if replay is not None:
         return replay
-    if payload.status is not None or payload.expected_version is not None:
+    if (
+        payload.status is not None
+        or payload.expected_version is not None
+        or "assigned_caregiver_id" in payload.model_fields_set
+    ):
         _require_expected_version(loop, payload.expected_version)
     before = _snapshot(loop)
     changes = payload.model_dump(exclude_unset=True)
