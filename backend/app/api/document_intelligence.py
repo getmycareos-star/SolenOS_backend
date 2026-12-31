@@ -2352,6 +2352,29 @@ def review_document_candidate(
         raise HTTPException(status_code=409, detail="This candidate is not awaiting caregiver review")
 
     original = copy.deepcopy(candidate)
+    if payload.decision == "clarify":
+        prior_clarification = db.query(DocumentReviewEvent).filter(
+            DocumentReviewEvent.analysis_id == analysis_id,
+            DocumentReviewEvent.candidate_index == payload.candidate_index,
+            DocumentReviewEvent.decision == "clarify",
+        ).order_by(DocumentReviewEvent.decision_version.desc()).first()
+        prior_question_id = candidate.get("clarification_question_id")
+        if (
+            prior_clarification is not None
+            and prior_clarification.rationale == (payload.rationale or "").strip()
+            and prior_question_id
+        ):
+            return {
+                "analysis_id": analysis_id,
+                "candidate": candidate,
+                "review_decision": "clarify",
+                "review_event_id": prior_clarification.id,
+                "clarification_question_id": prior_question_id,
+                "source_record_ref": None,
+                "written_to_lcr": False,
+                "review_required": True,
+                "idempotent_replay": True,
+            }
     if payload.decision in {"clarify", "defer", "resume"}:
         now = datetime.now(timezone.utc)
         if payload.decision == "clarify":
