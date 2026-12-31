@@ -2725,13 +2725,13 @@ def retry_correction(
     ).first()
     if correction_row is None:
         raise HTTPException(status_code=404, detail="Correction not found")
+    session = _require_session_scope(request, db, person_id, correction_row.caregiver_id)
+    require_caregiver_permission(db, person_id, session.caregiver_id, "correct_records")
     if correction_row.processing_error == "target_changed_since_review":
         raise HTTPException(
             status_code=409,
             detail="This correction was prepared against an older version. Refresh the care information and create a new correction.",
         )
-    session = _require_session_scope(request, db, person_id, correction_row.caregiver_id)
-    require_caregiver_permission(db, person_id, session.caregiver_id, "correct_records")
     return _process_persisted_correction(db, person_id, correction_id, force=True)
 
 
