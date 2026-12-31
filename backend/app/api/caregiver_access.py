@@ -608,6 +608,11 @@ def revoke_member_access(caregiver_id: str, request: Request, db: Session = Depe
         OpenLoopRecord.assigned_caregiver_id == caregiver_id,
         OpenLoopRecord.status.notin_(("closed", "cancelled", "canceled", "withdrawn")),
     ).order_by(OpenLoopRecord.created_at.asc(), OpenLoopRecord.id.asc()).with_for_update().all()
+    reminder_rows = db.query(CareReminder).filter(
+        CareReminder.person_id == person_id,
+        CareReminder.assigned_to_caregiver_id == caregiver_id,
+        CareReminder.status == "open",
+    ).order_by(CareReminder.created_at.asc(), CareReminder.id.asc()).with_for_update().all()
 
     affected_responsibilities = [
         {
@@ -630,6 +635,16 @@ def revoke_member_access(caregiver_id: str, request: Request, db: Session = Depe
             "requires_explicit_reassignment": True,
         }
         for item in open_loop_rows
+    )
+    affected_responsibilities.extend(
+        {
+            "record_type": "care_reminder",
+            "record_id": str(item.id),
+            "title": item.title,
+            "status": item.status,
+            "requires_explicit_reassignment": True,
+        }
+        for item in reminder_rows
     )
     db.add(_audit_event(
         actor_id,
