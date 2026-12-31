@@ -52,7 +52,8 @@ def _ref(row: dict[str, Any]) -> dict[str, Any]:
 def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: str,
                          history_coverage: str, longitudinal_attribute_assessments: Any = None,
                          non_current_claims: Any = None, open_loop_records: Any = None,
-                         event_records: Any = None, state_revisions: Any = None) -> dict[str, Any]:
+                         event_records: Any = None, state_revisions: Any = None,
+                         change_analyses: Any = None) -> dict[str, Any]:
     """Create five traceable lenses; never promote reports or infer causation."""
     rows = _rows(items)
     coverage = source_coverage if isinstance(source_coverage, dict) else {}
@@ -188,6 +189,39 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
         and value["dependency_review"].get("status") == "review_required"
         for value in coverage.values()
     )
+    # Persisted Delta runs are included as derived assessments, never as
+    # authoritative facts. Keep their source identity and explicit limitation.
+    for run in _rows(change_analyses):
+        run_id = str(run.get("id") or "")
+        if not run_id:
+            continue
+        try:
+            payload = run.get("delta_json")
+            parsed = payload if isinstance(payload, dict) else json.loads(payload) if isinstance(payload, str) else {}
+        except (TypeError, ValueError):
+            parsed = {}
+        summary = ""
+        if isinstance(parsed, dict):
+            for key in ("summary", "plain_language_summary", "change_summary", "interpretation"):
+                candidate = parsed.get(key)
+                if isinstance(candidate, str) and candidate.strip():
+                    summary = candidate.strip()[:1000]
+                    break
+        views["what_changed"].append({
+            "id": run_id,
+            "source_collection": "change_analyses",
+            "source_type": run.get("source") or "persisted_change_analysis",
+            "title": str(run.get("source") or "Persisted change analysis").replace("_", " ").title(),
+            "description": summary or "A persisted change assessment is available for review.",
+            "status": "persisted_assessment",
+            "epistemic_state": "derived_assessment",
+            "occurred_at": run.get("event_date"),
+            "recorded_at": run.get("created_at"),
+            "evidence_ids": list(run.get("evidence_ids") or []),
+            "source_event_id": run.get("source_event_id"),
+            "interpretation_limit": "This is a persisted derived assessment. It does not establish causation or independently verify the underlying care reports.",
+        })
+
     # Recorded state revisions provide an auditable "what changed" lane.
     # Their timestamp is record time, not necessarily the time the care event
     # occurred. Preserve that distinction in every projected item.
@@ -258,7 +292,7 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
             "what_happened": {"items": views["what_happened"][:200], "count": len(views["what_happened"]),
                 "has_more": len(views["what_happened"]) > 200 or source_has_more("events", "decision_outcomes", "action_outcomes", "follow_up_links"), "ordering": "event_time_then_record_time; missing event time remains explicit"},
             "what_changed": {"items": views["what_changed"][:100], "count": len(views["what_changed"]),
-                "has_more": len(views["what_changed"]) > 100 or source_has_more("care_state_revisions", "change_analyses", "baselines"), "causal_inference": "not_performed",
+                "has_more": len(views["what_changed"]) > 100 or source_has_more("care_state_revisions", "change_analyses"), "causal_inference": "not_performed",
                 "notice": "Longitudinal assessments are derived comparisons, not causal conclusions."},
             "what_is_uncertain": {"items": views["what_is_uncertain"][:200] + notices,
                 "count": len(views["what_is_uncertain"]) + len(notices),
