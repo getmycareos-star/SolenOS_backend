@@ -2243,7 +2243,7 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     try:
         appointment = Appointment(
             person_id=created_session["person"]["id"],
-            title="Neurology follow-up",
+            title="Neurology follow-up",\n            booking_status="confirmed",
             scheduled_at=now + timedelta(days=2),
             status="scheduled",
             created_by_caregiver_id=created_session["caregiver"]["id"],
@@ -2258,21 +2258,21 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
         )
         past_unresolved = Appointment(
             person_id=created_session["person"]["id"],
-            title="Past visit still marked scheduled",
+            title="Past visit still marked scheduled",\n            booking_status="confirmed",
             scheduled_at=now - timedelta(hours=2),
             status="scheduled",
             created_by_caregiver_id=created_session["caregiver"]["id"],
         )
         explicitly_overdue = Appointment(
             person_id=created_session["person"]["id"],
-            title="Appointment marked overdue",
+            title="Appointment marked overdue",\n            booking_status="confirmed",
             scheduled_at=now - timedelta(days=1),
             status="overdue",
             created_by_caregiver_id=created_session["caregiver"]["id"],
         )
         date_only = Appointment(
             person_id=created_session["person"]["id"],
-            title="Date-only appointment",
+            title="Date-only appointment",\n            booking_status="confirmed",
             scheduled_at=None,
             scheduled_date=(now + timedelta(days=4)).date(),
             status="scheduled",
@@ -2302,6 +2302,7 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     item = next(row for row in appointment_items if row["id"] == appointment_id)
     assert item["id"] == appointment_id
     assert item["attention_state"] == "due_soon"
+    assert item["booking_status"] == "confirmed"
     assert item["review_path"] == "/workspace/appointments"
     assert "does not mark attendance or completion" in item["completion_rule"]
     past_item = next(item for item in appointment_items if item["title"] == "Past visit still marked scheduled")
@@ -2321,6 +2322,50 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     assert first_page.status_code == 200, first_page.text
     assert first_page.json()["items"][0]["id"] == overdue_item["id"]
     assert first_page.json()["has_more"] is True
+
+
+
+def test_appointment_booking_lifecycle_changes_daily_attention_state():
+    client = TestClient(app)
+    created_session, headers = session(client, "Appointment booking lifecycle")
+    now = datetime.now(timezone.utc)
+    db = TestSessionLocal()
+    try:
+        statuses = [
+            ("Provider has booking request", "booking_requested"),
+            ("Needs caregiver booking", "not_booked"),
+            ("Booking was cancelled", "cancelled"),
+            ("Appointment was rescheduled", "rescheduled"),
+            ("Legacy booking status", "unverified_legacy"),
+        ]
+        records = []
+        for title, booking_status in statuses:
+            record = Appointment(
+                person_id=created_session["person"]["id"],
+                title=title,
+                scheduled_at=now + timedelta(days=3),
+                status="scheduled",
+                booking_status=booking_status,
+                booking_status_reason="Provider or caregiver supplied booking status.",
+                created_by_caregiver_id=created_session["caregiver"]["id"],
+            )
+            db.add(record)
+            records.append(record)
+        db.commit()
+        record_ids = {title: record.id for title, record in zip([x[0] for x in statuses], records)}
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    items = {item["title"]: item for item in response.json()["items"] if item["source"] == "appointment"}
+    assert items["Provider has booking request"]["attention_state"] == "waiting_for_another_person"
+    assert "provider response is still outstanding" in items["Provider has booking request"]["why"]
+    for title in ["Needs caregiver booking", "Booking was cancelled", "Appointment was rescheduled", "Legacy booking status"]:
+        assert items[title]["attention_state"] == "awaiting_review"
+        assert items[title]["booking_status_reason"] == "Provider or caregiver supplied booking status."
+    assert items["Booking was cancelled"]["booking_status"] == "cancelled"
+    assert items["Legacy booking status"]["booking_status"] == "unverified_legacy"
 
 
 def test_unified_attention_queue_includes_only_latest_pending_daily_care_review():
