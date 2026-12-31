@@ -4743,7 +4743,12 @@ def current_care_projection(
             or context.get("evidence_lineage", {}).get("status") in {"failed", "partial", "unavailable"}
             or context.get("evidence_lineage", {}).get("review_required") is True
             or any(non_current_claims.values())
-            else "empty" if not ordered else "available"
+            or any(
+                isinstance(value.get("dependency_review"), dict)
+                and value["dependency_review"].get("status") == "review_required"
+                for value in sources.values()
+            )
+            else "empty" if not any(value.get("items") for value in sources.values()) else "available"
         ),
         history_coverage=context.get("history_coverage", "bounded_subset"),
         longitudinal_attribute_assessments=(
@@ -4777,7 +4782,12 @@ def current_care_projection(
             or context.get("evidence_lineage", {}).get("status") in {"failed", "partial", "unavailable"}
             or context.get("evidence_lineage", {}).get("review_required") is True
             or any(non_current_claims.values())
-            else "empty" if not ordered else "available"
+            or any(
+                isinstance(value.get("dependency_review"), dict)
+                and value["dependency_review"].get("status") == "review_required"
+                for value in sources.values()
+            )
+            else "empty" if not any(value.get("items") for value in sources.values()) else "available"
         ),
         "evidence_authorization_status": evidence_authorization_status,
         "evidence_lineage_status": context.get("evidence_lineage", {}).get("status", "not_assessed"),
