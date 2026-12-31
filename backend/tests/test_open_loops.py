@@ -23,7 +23,7 @@ from app.models.open_loop import OpenLoopRecord
 from app.models.action import Action
 from app.models.reminder import CareReminder
 from app.models.time_location import Appointment
-from app.models.appointment_workspace import AppointmentWorkspaceRecord
+from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.caregiver_access import CaregiverResponsibilityTransfer, CaregiverAccessGrant
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient, HandoffAcknowledgement
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
@@ -2825,6 +2825,14 @@ def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_
         )
         db.add(workspace)
         db.flush()
+        db.add(AppointmentWorkspaceRevision(
+            record_id=workspace.id,
+            person_id=person_id,
+            revision_number=4,
+            payload={"caregiverReport": "The provider discussed the latest follow-up plan."},
+            change_reason="Persist current appointment outcome source revision",
+            changed_by_caregiver_id=caregiver_id,
+        ))
         current = AIOutputLCRProposal(
             id="appointment-outcome-current-proposal",
             person_id=person_id,
