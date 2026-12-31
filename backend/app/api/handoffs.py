@@ -1322,8 +1322,9 @@ def read_handoff_summary(handoff_id: str, request: Request, db: Session = Depend
 
 @router.post("/{handoff_id}/accept")
 def accept_handoff(handoff_id: str, request: Request, db: Session = Depends(get_db)):
+    # _scope enforces the recipient's active full-record grant and view_lcr.
+    # Accepting an invitation is a recipient action, not sender-side handoff management.
     person_id, caregiver_id = _scope(request, db)
-    require_caregiver_permission(db, person_id, caregiver_id, "manage_handoffs")
     handoff = db.query(HandoffRecord).filter(
         HandoffRecord.id == handoff_id, HandoffRecord.person_id == person_id
     ).first()
