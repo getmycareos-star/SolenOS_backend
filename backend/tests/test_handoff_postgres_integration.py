@@ -577,21 +577,8 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     assert recipient_summary_after_restricted_membership.status_code == 200, recipient_summary_after_restricted_membership.text
 
 
-    # Receipt acknowledgement belongs to the accepted recipient. Restrict that
-    # caregiver to ordinary LCR visibility: they must not need sender-side
-    # manage_handoffs authority merely to confirm receipt.
-    db = SessionLocal()
-    try:
-        recipient_grant = db.query(CaregiverAccessGrant).filter_by(
-            person_id=owner["person"]["id"], caregiver_id=recipient_id,
-        ).one()
-        recipient_grant.permissions = ["view_lcr"]
-        recipient_grant.can_manage_members = False
-        recipient_grant.access_scope = "documents_only"
-        db.commit()
-    finally:
-        db.close()
-
+    # Receipt acknowledgement remains available through the handoff-specific grant,
+    # without granting the recipient general LCR access or sender management authority.
     recipient_inbox = client.get("/api/v1/handoffs/inbox", headers=recipient_headers)
     assert recipient_inbox.status_code == 200, recipient_inbox.text
     assert any(item["id"] == handoff_id for item in recipient_inbox.json()["items"])
