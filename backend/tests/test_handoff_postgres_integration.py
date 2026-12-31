@@ -571,6 +571,11 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
 
     accepted = client.post(f"/api/v1/handoffs/{handoff_id}/accept", headers=recipient_headers)
     assert accepted.status_code == 200, accepted.text
+    recipient_summary_after_restricted_membership = client.get(
+        f"/api/v1/handoffs/{handoff_id}/summary", headers=recipient_headers,
+    )
+    assert recipient_summary_after_restricted_membership.status_code == 200, recipient_summary_after_restricted_membership.text
+
 
     # Receipt acknowledgement belongs to the accepted recipient. Restrict that
     # caregiver to ordinary LCR visibility: they must not need sender-side
