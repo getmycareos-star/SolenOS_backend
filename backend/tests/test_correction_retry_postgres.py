@@ -850,6 +850,29 @@ def test_postgres_real_care_assertion_correction_recovers_expired_lease_without_
             ).one()
             assert persisted.processing_status == "completed"
             assert persisted.processing_attempts == 2
+
+            # A new database session builds the same authoritative LCR context
+            # consumed by Companion. The replacement remains a reported claim;
+            # the superseded wording is retained only as historical lineage.
+            from app.services.unified_lcr_retrieval import build_unified_lcr_context
+            companion_context = build_unified_lcr_context(
+                db,
+                person_id,
+                caregiver_id,
+                query="sleep",
+                limit_per_source=50,
+            )
+            assertion_items = companion_context["sources"]["assertions"]["items"]
+            original_context = next(
+                item for item in assertion_items if item["id"] == assertion_id
+            )
+            replacement_context = next(
+                item for item in assertion_items if item["id"] == replacement_id
+            )
+            assert original_context["assertion_status"] == "superseded"
+            assert replacement_context["assertion_status"] == "reported"
+            assert replacement_context["asserted_value"] == payload["corrected_text"]
+            assert replacement_context["epistemic_state"] == "reported"
     finally:
         # The immutable care-state revision and dependency audit ledgers retain
         # their synthetic parent scope by design; no production data is touched.
