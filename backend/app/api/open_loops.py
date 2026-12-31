@@ -845,7 +845,41 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
             OpenLoopRecord.loop_type == payload.loop_type,
         ).first()
         if replay:
-            return _snapshot(_get_scoped(db, person_id, caregiver_id, replay.loop_id))
+            existing_loop = _get_scoped(db, person_id, caregiver_id, replay.loop_id, for_update=True)
+            existing_occurrence_evidence = list(replay.evidence or [])
+            new_occurrence_evidence = [
+                item for item in payload.evidence
+                if item not in existing_occurrence_evidence
+            ]
+            if new_occurrence_evidence:
+                before = _snapshot(existing_loop)
+                replay.evidence = [*existing_occurrence_evidence, *new_occurrence_evidence]
+                current_loop_evidence = list(existing_loop.evidence or [])
+                existing_loop.evidence = [
+                    *current_loop_evidence,
+                    *[item for item in new_occurrence_evidence if item not in current_loop_evidence],
+                ]
+                existing_loop.updated_at = datetime.now(timezone.utc)
+                existing_loop.version = int(existing_loop.version or 0) + 1
+                _audit(
+                    db, existing_loop, "source_evidence_updated", before,
+                    new_occurrence_evidence, payload.idempotency_key,
+                    event_context={"source_type": payload.source_type, "source_id": payload.source_id},
+                )
+                db.commit()
+                db.refresh(existing_loop)
+                return {
+                    **_snapshot(existing_loop),
+                    "recurrence_detected": True,
+                    "occurrence_id": replay.id,
+                    "evidence_updated": True,
+                }
+            return {
+                **_snapshot(existing_loop),
+                "recurrence_detected": True,
+                "occurrence_id": replay.id,
+                "evidence_updated": False,
+            }
     recurrence = db.query(OpenLoopRecord).filter(
         # A repeated care matter is deduplicated across the whole shared care
         # record, not separately for each caregiver who reports it.
