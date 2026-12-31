@@ -1070,19 +1070,38 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
             CaregiverProfile.id == transfer.from_caregiver_profile_id,
             CaregiverProfile.person_id == person_id,
         ).first()
+        unassigned_open_loop_proposal = (
+            source.assignment_source == "unassigned_open_loop_proposal"
+            and getattr(source.status, "value", source.status) == "unassigned"
+        )
         if (
             linked_open_loop is None
             or from_profile is None
             or not from_profile.session_caregiver_id
             or not profile.session_caregiver_id
-            or str(linked_open_loop.assigned_caregiver_id or linked_open_loop.caregiver_id) != str(from_profile.session_caregiver_id)
+            or (
+                unassigned_open_loop_proposal
+                and linked_open_loop.assigned_caregiver_id is not None
+            )
+            or (
+                not unassigned_open_loop_proposal
+                and str(linked_open_loop.assigned_caregiver_id or "")
+                    != str(from_profile.session_caregiver_id)
+            )
         ):
             transfer.status = "stale"
+            transfer.stale_at = now
+            transfer.stale_reason = "The follow-up was assigned or otherwise changed before acceptance."
+            db.add(_audit_event(
+                session_caregiver_id, person_id, "caregiver.responsibility_transfer.stale",
+                "caregiver_responsibility_transfer", transfer.id, {"reason": transfer.stale_reason},
+            ))
             db.commit()
             raise HTTPException(status_code=409, detail="The linked follow-up changed before this transfer was accepted.")
         before_state = {
             "assigned_caregiver_id": linked_open_loop.assigned_caregiver_id,
             "creator_caregiver_id": linked_open_loop.caregiver_id,
+            "assignment_origin": "unassigned" if unassigned_open_loop_proposal else "accepted_owner",
         }
         linked_open_loop.assigned_caregiver_id = profile.session_caregiver_id
         linked_open_loop.owner_label = profile.name
