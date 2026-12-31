@@ -2,7 +2,7 @@
 from __future__ import annotations
 from typing import Any
 
-_RETIRED = {"withdrawn", "retracted", "superseded", "deleted", "rejected"}
+_RETIRED = {"withdrawn", "retracted", "superseded", "deleted", "rejected", "historical_event", "historical_observation", "historical_fact", "unprocessed_capture", "event_correction_pending", "event_currentness_unknown", "observation_currentness_unknown"}
 _UNSURE = {"reconciliations", "conflicts", "uncertainties", "information_gaps", "missing_information", "open_questions"}
 _FOLLOW_UP = {"follow_up_links", "follow_up_outcomes", "open_loop_records"}
 _HAPPENED = {"events", "decision_outcomes", "action_outcomes", "follow_up_outcomes"}
@@ -62,7 +62,14 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
             add("what_is_uncertain", row, uncertainty_kind=source or status)
         elif source in _FOLLOW_UP or row.get("kind") in {"Follow-up", "Open care responsibility"}:
             add("what_needs_follow_up", row, follow_up_status=status)
-        elif status not in _RETIRED and currentness == "current" and not information_status.startswith("blocked"):
+        elif (
+            status not in _RETIRED
+            and currentness == "current"
+            and not any(token in information_status for token in (
+                "blocked", "stale", "unknown", "conflicting", "incomplete",
+                "uncertain", "missing", "not_current", "correction_pending",
+            ))
+        ):
             knowledge_state = ("established" if epistemic in _ESTABLISHED else
                                "reported_not_independently_verified" if epistemic in {"reported", "caregiver_reported", "caregiver_report", "unverified"} else
                                "epistemic_status_not_established")
