@@ -4553,6 +4553,16 @@ def test_appointment_lifecycle_preserves_reschedule_cancel_and_unknown_date(clie
         ).all()
         assert len(status_events) >= 3
         assert all(event.created_by_caregiver_id == owner["caregiver"]["id"] for event in status_events)
+        booking_reports = db.query(Evidence).filter(
+            Evidence.person_id == owner["person"]["id"],
+            Evidence.source_type == "appointment_booking_status_report",
+            Evidence.origin_channel == "appointment_lifecycle",
+        ).all()
+        assert len(booking_reports) == 2
+        assert all(item.reported_by_caregiver_id == owner["caregiver"]["id"] for item in booking_reports)
+        assert all(item.evidence_kind == "caregiver_report" for item in booking_reports)
+        saved_appointment = db.query(Appointment).filter_by(id=appointment_id).one()
+        assert {item.id for item in booking_reports}.issubset(set(saved_appointment.evidence_ids or []))
 
 
 def test_appointment_workspace_survives_session_refresh_and_logout_revokes_access(client):
