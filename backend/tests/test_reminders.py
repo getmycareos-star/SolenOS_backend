@@ -506,11 +506,17 @@ def test_reminder_snooze_moves_due_time_and_records_caregiver_without_completing
     )
     assert created.status_code == 201, created.text
     reminder_id = created.json()["id"]
+    initial_version = created.json()["version"]
     snooze_until = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    snooze_payload = {
+        "snooze_until": snooze_until,
+        "expected_version": initial_version,
+        "idempotency_key": "queue-snooze-reminder-001",
+    }
     snoozed = client.patch(
         f"/api/v1/reminders/{reminder_id}/snooze",
         headers=headers,
-        json={"snooze_until": snooze_until},
+        json=snooze_payload,
     )
     assert snoozed.status_code == 200, snoozed.text
     body = snoozed.json()
@@ -521,6 +527,19 @@ def test_reminder_snooze_moves_due_time_and_records_caregiver_without_completing
     assert body["lifecycle_history"][-1]["action"] == "care.reminder.snoozed"
     assert body["lifecycle_history"][-1]["actor_caregiver_id"] == session["caregiver"]["id"]
     assert abs((datetime.fromisoformat(body["due_at"]) - datetime.fromisoformat(snooze_until)).total_seconds()) < 1
+    replay = client.patch(f"/api/v1/reminders/{reminder_id}/snooze", headers=headers, json=snooze_payload)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["snooze_count"] == 1
+    stale = client.patch(
+        f"/api/v1/reminders/{reminder_id}/snooze",
+        headers=headers,
+        json={
+            "snooze_until": (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat(),
+            "expected_version": initial_version,
+            "idempotency_key": "queue-snooze-reminder-002",
+        },
+    )
+    assert stale.status_code == 409, stale.text
     from app.models.reminder import CareReminder
     db = TestSessionLocal()
     try:
