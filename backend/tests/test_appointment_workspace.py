@@ -296,6 +296,32 @@ def test_current_care_projection_requires_session(client):
     assert response.status_code == 401, response.text
 
 
+def test_current_care_exposes_five_views_from_the_same_scoped_projection(client):
+    test_client, session, _ = client
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    response = test_client.get(
+        "/api/v1/care-continuity/current-care?limit_per_source=20",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["views"]["contract_version"] == "lcr-five-views.v1"
+    assert body["views"]["projection_source"] == "authoritative_current_care_projection"
+    assert body["views"]["read_only"] is True
+    assert set(body["views"]["views"]) == {
+        "what_we_know", "what_happened", "what_changed",
+        "what_is_uncertain", "what_needs_follow_up",
+    }
+    assert body["views"]["coverage"]["source_coverage"] == body["source_coverage"]
+    assert body["views"]["coverage"]["retrieval_status"] == body["retrieval_status"]
+    for view in body["views"]["views"].values():
+        assert isinstance(view["items"], list)
+        for item in view["items"]:
+            if item.get("source_collection") in body["source_coverage"]:
+                assert item["id"]
+                assert item["source_collection"]
+
+
 def test_appointment_workspace_requires_session(client):
     test_client, _, _ = client
     assert test_client.get("/api/v1/appointment-workspaces").status_code == 401
