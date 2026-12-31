@@ -102,7 +102,15 @@ class LearningEngine:
             counts[event_type] = counts.get(event_type, 0) + 1
         return {"window_days": 30, "event_counts": counts, "care_record_modified": False}
 
-    def apply_correction(self, correction, *, commit: bool = True):
+    def apply_correction(
+        self, correction, *, commit: bool = True, reconcile: bool = True,
+    ):
+        """Apply an append-only correction; optionally leave shared reconciliation to the caller.
+
+        API correction processing owns one transaction boundary and invokes the
+        shared coordinator once after source mutation and follow-up invalidation.
+        Direct service callers retain the historical self-contained behavior.
+        """
         target_type = correction.target_type
         target_id = correction.target_id
         corrected_text = correction.corrected_text
@@ -189,14 +197,15 @@ class LearningEngine:
             )
             if not governed_event_correction.get("execution") or governed_event_correction["execution"].status != "verified":
                 raise RuntimeError("CUAF could not verify the caregiver source-event correction")
-            from app.services.care_continuity_execution import execute_care_continuity_reconciliation
-            execute_care_continuity_reconciliation(
-                self.db,
-                person_id,
-                workflow="caregiver_correction_applied",
-                correction_id=str(correction.id),
-                source_event_id=str(target_id),
-            )
+            if reconcile:
+                from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+                execute_care_continuity_reconciliation(
+                    self.db,
+                    person_id,
+                    workflow="caregiver_correction_applied",
+                    correction_id=str(correction.id),
+                    source_event_id=str(target_id),
+                )
             if commit:
                 self.db.commit()
             return
@@ -252,14 +261,15 @@ class LearningEngine:
                 # A retry must also recover any incomplete downstream work.
                 original.assertion_status = "superseded"
                 self.db.flush()
-                from app.services.care_continuity_execution import execute_care_continuity_reconciliation
-                execute_care_continuity_reconciliation(
-                    self.db,
-                    person_id,
-                    workflow="caregiver_correction_applied",
-                    correction_id=str(correction.id),
-                    source_assertion_id=str(existing_link.target_id),
-                )
+                if reconcile:
+                    from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+                    execute_care_continuity_reconciliation(
+                        self.db,
+                        person_id,
+                        workflow="caregiver_correction_applied",
+                        correction_id=str(correction.id),
+                        source_assertion_id=str(existing_link.target_id),
+                    )
                 replacement = self.db.query(CareAssertion).filter(
                     CareAssertion.id == existing_link.target_id,
                     CareAssertion.person_id == person_id,
@@ -351,14 +361,15 @@ class LearningEngine:
             )
             if not governed_correction.get("execution") or governed_correction["execution"].status != "verified":
                 raise RuntimeError("CUAF could not verify the caregiver correction replacement")
-            from app.services.care_continuity_execution import execute_care_continuity_reconciliation
-            execute_care_continuity_reconciliation(
-                self.db,
-                person_id,
-                workflow="caregiver_correction_applied",
-                correction_id=str(correction.id),
-                source_assertion_id=str(replacement.id),
-            )
+            if reconcile:
+                from app.services.care_continuity_execution import execute_care_continuity_reconciliation
+                execute_care_continuity_reconciliation(
+                    self.db,
+                    person_id,
+                    workflow="caregiver_correction_applied",
+                    correction_id=str(correction.id),
+                    source_assertion_id=str(replacement.id),
+                )
             if commit:
                 self.db.commit()
             return
