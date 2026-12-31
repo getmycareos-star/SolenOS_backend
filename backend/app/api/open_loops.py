@@ -34,6 +34,7 @@ from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurren
 from app.models.action import Action
 from app.models.reminder import CareReminder
 from app.models.time_location import Appointment
+from app.models.appointment_workspace import AppointmentWorkspaceRecord
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient, HandoffAcknowledgement
 from app.models.collaboration import EvidenceUpload
 from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs
@@ -1551,6 +1552,7 @@ def get_attention_queue(
     total_daily_care_reviews = len(daily_care_analyses)
     total_document_reviews = len(document_analyses) + len(unprocessed_document_evidence)
     total_companion_reviews = len(pending_companion_proposals)
+    total_appointment_outcome_reviews = len(latest_appointment_outcome_proposals)
     total_incoming_handoffs = len(incoming_handoffs)
     total_outgoing_handoffs = len(outgoing_handoffs)
     total_handoffs = total_incoming_handoffs + total_outgoing_handoffs
@@ -1595,6 +1597,45 @@ def get_attention_queue(
         current_reminder_grant
         and evaluate_caregiver_grant(current_reminder_grant, "correct_records").allowed
     )
+    can_review_appointment_outcomes = bool(
+        current_reminder_grant
+        and evaluate_caregiver_grant(current_reminder_grant, "add_evidence").allowed
+    )
+    pending_appointment_outcome_rows = (
+        db.query(AIOutputLCRProposal).filter(
+            AIOutputLCRProposal.person_id == person_id,
+            AIOutputLCRProposal.proposal_type == "appointment_workspace_outcome",
+            AIOutputLCRProposal.status == "pending_authorization",
+        ).order_by(
+            AIOutputLCRProposal.created_at.asc(),
+            AIOutputLCRProposal.id.asc(),
+        ).all()
+        if can_review_appointment_outcomes else []
+    )
+    latest_appointment_outcome_proposals = {}
+    for proposal in pending_appointment_outcome_rows:
+        proposed = proposal.proposed_change_json if isinstance(proposal.proposed_change_json, dict) else {}
+        source_record_id = str(proposed.get("source_record_id") or "")
+        candidate_index = proposed.get("candidate_index", proposal.candidate_index)
+        if not source_record_id:
+            continue
+        key = (source_record_id, candidate_index)
+        previous = latest_appointment_outcome_proposals.get(key)
+        if previous is None or int(proposal.proposal_version or 1) >= int(previous.proposal_version or 1):
+            latest_appointment_outcome_proposals[key] = proposal
+    appointment_workspace_ids = sorted({
+        key[0] for key in latest_appointment_outcome_proposals
+    })
+    appointment_workspace_versions = {
+        str(row.id): int(row.version_number or 0)
+        for row in db.query(
+            AppointmentWorkspaceRecord.id,
+            AppointmentWorkspaceRecord.version_number,
+        ).filter(
+            AppointmentWorkspaceRecord.person_id == person_id,
+            AppointmentWorkspaceRecord.id.in_(appointment_workspace_ids or ["__none__"]),
+        ).all()
+    }
     reminders = queue_reminder_query.order_by(
         reminder_state_order.asc(),
         CareReminder.due_at.asc(),
@@ -1991,6 +2032,62 @@ def get_attention_queue(
             "review_path": "/workspace/appointments",
         })
 
+    for proposal in latest_appointment_outcome_proposals.values():
+        proposed = proposal.proposed_change_json if isinstance(proposal.proposed_change_json, dict) else {}
+        source_record_id = str(proposed.get("source_record_id") or "")
+        source_record_version = proposed.get("source_record_version")
+        current_workspace_version = appointment_workspace_versions.get(source_record_id)
+        source_is_current = (
+            current_workspace_version is not None
+            and source_record_version is not None
+            and int(source_record_version) == current_workspace_version
+        )
+        if current_workspace_version is None:
+            state = "blocked_by_missing_information"
+            why = "The original appointment workspace could not be found. The proposal remains pending and must not be accepted without its source."
+            missing = ["The original appointment workspace is unavailable."]
+        elif not source_is_current:
+            state = "blocked_by_dependency"
+            why = "The appointment workspace changed after this proposal was generated. Review the current appointment and generate a new outcome review before accepting or correcting this proposal."
+            missing = ["A current appointment workspace revision is required."]
+        else:
+            state = "awaiting_review"
+            why = "This is a caregiver-reported appointment outcome candidate. Review the original appointment note and confirm your understanding before accepting or correcting it. Acceptance creates a caregiver-reviewed assertion, not a clinically verified fact."
+            missing = []
+        candidate_label = str(proposed.get("label") or proposed.get("field") or "appointment outcome")
+        items.append({
+            "id": str(proposal.id),
+            "source": "appointment_outcome_review",
+            "source_id": source_record_id,
+            "title": "Review appointment outcome — " + candidate_label,
+            "description": str(proposed.get("source_quote") or ""),
+            "source_quote": str(proposed.get("source_quote") or ""),
+            "why": why,
+            "workflow_status": str(proposal.status or "pending_authorization"),
+            "attention_state": state,
+            "assigned_caregiver_id": None,
+            "assigned_caregiver_name": None,
+            "ownership_status": "unassigned",
+            "dependency_blocked": not source_is_current,
+            "blocking_reason": why if not source_is_current else None,
+            "owner_role": None,
+            "owner_label": None,
+            "due_at": None,
+            "review_at": as_utc(proposal.created_at).isoformat() if proposal.created_at else None,
+            "priority": None,
+            "missing_information": missing,
+            "source_type": "appointment_workspace_outcome",
+            "source_record_id": source_record_id,
+            "created_at": as_utc(proposal.created_at).isoformat() if proposal.created_at else None,
+            "updated_at": as_utc(proposal.created_at).isoformat() if proposal.created_at else None,
+            "version": int(proposal.proposal_version or 1),
+            "completion_rule": "Review the source revision and confirm understanding before accepting or correcting. Rejection preserves the decision without creating an LCR assertion.",
+            "review_path": "/workspace/appointments#appointment-workspace",
+            "source_record_version": source_record_version,
+            "source_is_current": source_is_current,
+            "can_review": bool(can_review_appointment_outcomes and source_is_current),
+        })
+
     for analysis, source_event, pending_candidates, review_state, review_missing, review_why in daily_care_analyses:
         items.append({
             "id": str(analysis.id),
@@ -2358,7 +2455,7 @@ def get_attention_queue(
 
     items.sort(key=sort_key)
     page = items[offset:offset + limit]
-    total = total_loops + total_queue_reminders + total_appointments + total_daily_care_reviews + total_document_reviews + total_companion_reviews + total_transfers + total_handoffs
+    total = total_loops + total_queue_reminders + total_appointments + total_daily_care_reviews + total_document_reviews + total_companion_reviews + total_appointment_outcome_reviews + total_transfers + total_handoffs
 
     # Workload support is an operational count, not a caregiver-capacity,
     # burden, or clinical-urgency score. Keep assignment metrics limited to
@@ -2434,6 +2531,7 @@ def get_attention_queue(
             "handoffs": {"status": "available", "count": total_handoffs, "incoming_count": total_incoming_handoffs, "outgoing_count": total_outgoing_handoffs},
             "accepted_companion_proposals": {"status": "covered_via_lcr", "count": accepted_companion_count, "limitation": "Accepted observations are persisted LCR assertions, not automatically actionable responsibilities. Any resulting follow-up must be represented by an Open Loop."},
             "companion_proposal_reviews": {"status": "available" if can_review_companion_proposals else "restricted", "count": total_companion_reviews if can_review_companion_proposals else None, "limitation": "Pending Companion observations require caregiver review and are never treated as accepted LCR facts." if can_review_companion_proposals else "This caregiver does not have conversation-review permission; Companion proposals are not exposed in this queue."},
+            "appointment_outcome_reviews": {"status": "available" if can_review_appointment_outcomes else "restricted", "count": total_appointment_outcome_reviews if can_review_appointment_outcomes else None, "limitation": "Pending appointment outcome proposals require source-revision review; stale proposals remain visible but cannot be accepted until regenerated." if can_review_appointment_outcomes else "This caregiver does not have add-evidence permission; appointment outcome proposals are not exposed in this queue."},
         },
         "generated_at": now.isoformat(),
         "display_timezone": caregiver_timezone,
