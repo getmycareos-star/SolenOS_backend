@@ -161,13 +161,18 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
         linked = db.query(CareReminder).filter_by(id=linked_reminder_id).one()
         assert action.responsible_caregiver_id == primary_id
         assert linked.assigned_to_caregiver_id == primary_id
-        reassignment_audit = db.query(AuditLogEvent).filter_by(
+        reassignment_audits = db.query(AuditLogEvent).filter_by(
             action="care.action.responsibility_reassigned",
             target_type="registered_action",
             target_id=action_id,
-        ).one()
-        assert reassignment_audit.actor_id == primary_id
-        assert reassignment_audit.record_metadata["responsible_caregiver_id"] == primary_id
+        ).order_by(AuditLogEvent.occurred_at.asc(), AuditLogEvent.id.asc()).all()
+        assert len(reassignment_audits) == 2
+        assert reassignment_audits[0].actor_id == recipient_id
+        assert reassignment_audits[0].record_metadata["previous_responsible_caregiver_id"] == primary_id
+        assert reassignment_audits[0].record_metadata["responsible_caregiver_id"] == recipient_id
+        assert reassignment_audits[1].actor_id == primary_id
+        assert reassignment_audits[1].record_metadata["previous_responsible_caregiver_id"] == recipient_id
+        assert reassignment_audits[1].record_metadata["responsible_caregiver_id"] == primary_id
 
     due_at = datetime(2000, 1, 1, tzinfo=timezone.utc).isoformat()
     created = client.post(
