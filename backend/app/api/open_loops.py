@@ -1700,6 +1700,7 @@ def get_attention_queue(
                 "due_at": as_utc(linked_reminder.due_at).isoformat() if linked_reminder.due_at else None,
                 "assigned_caregiver_id": str(linked_reminder.assigned_to_caregiver_id) if linked_reminder.assigned_to_caregiver_id else None,
                 "assigned_caregiver_name": caregiver_names.get(str(linked_reminder.assigned_to_caregiver_id)) if linked_reminder.assigned_to_caregiver_id else None,
+                "assigned_caregiver_access_active": bool(linked_reminder.assigned_to_caregiver_id and str(linked_reminder.assigned_to_caregiver_id) in caregiver_names),
                 "version": linked_reminder.version,
                 "can_dismiss": can_manage_reminders,
             } for linked_reminder in linked_reminders_by_loop_id.get(str(loop.id), [])],
