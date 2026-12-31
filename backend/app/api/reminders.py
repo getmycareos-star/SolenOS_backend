@@ -325,7 +325,8 @@ def create_reminder(payload: CareReminderCreate, request: Request, db: Session =
         raise HTTPException(status_code=422, detail="Reminder title cannot be blank")
 
     requested_assignee_id = payload.assigned_to_caregiver_id or caregiver_id
-    _require_assignable_caregiver(db, person_id, requested_assignee_id)
+    if requested_assignee_id != caregiver_id:
+        _require_assignable_caregiver(db, person_id, requested_assignee_id)
     reminder = CareReminder(
         person_id=person_id,
         created_by_caregiver_id=caregiver_id,
