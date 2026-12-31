@@ -470,6 +470,10 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
         )
         db.add(reminder)
         db.flush()
+        from app.api.reminders import _assignment_audit
+        db.add(_assignment_audit(
+            scoped_person_id, caregiver_id, reminder.id, None, caregiver_id,
+        ))
         if requested_responsible_caregiver_id != caregiver_id:
             from app.api.reminders import _create_reminder_transfer
             transfer = _create_reminder_transfer(
