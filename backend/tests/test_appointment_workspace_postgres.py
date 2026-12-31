@@ -1293,19 +1293,26 @@ def test_booking_lifecycle_requires_provider_evidence_and_is_idempotent(monkeypa
                 db.refresh(appointment)
                 initial_revision = int(appointment.revision or 1)
 
+            request_key = "booking-request-" + uuid.uuid4().hex[:16]
+            requested_payload = {
+                "status": "booking_requested",
+                "expected_revision": initial_revision,
+                "reason": "Caregiver is contacting the provider.",
+                "idempotency_key": request_key,
+            }
             requested = client.patch(
                 f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
-                headers=headers,
-                json={
-                    "status": "booking_requested",
-                    "expected_revision": initial_revision,
-                    "reason": "Caregiver is contacting the provider.",
-                    "idempotency_key": "booking-request-" + uuid.uuid4().hex[:16],
-                },
+                headers=headers, json=requested_payload,
             )
             assert requested.status_code == 200, requested.text
             assert requested.json()["booking_status"] == "booking_requested"
             assert requested.json()["booking_confirmation_evidence_id"] is None
+            conflicting_replay = client.patch(
+                f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
+                headers=headers,
+                json={**requested_payload, "reason": "A different request reusing the same key."},
+            )
+            assert conflicting_replay.status_code == 409, conflicting_replay.text
 
             confirmed_payload = {
                 "status": "confirmed",
