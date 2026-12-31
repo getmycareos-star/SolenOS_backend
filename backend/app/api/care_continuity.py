@@ -53,6 +53,7 @@ from app.services.care_continuity_execution import execute_care_continuity_recon
 from app.services.claim_dependency_impact import build_claim_dependency_impact
 from app.services.claim_dependency_snapshot import build_claim_dependency_snapshot, dependency_snapshot_covers_source
 from app.services.care_record_dependency_impact import build_typed_record_dependency_impact, DEPENDENCY_RELATIONSHIP_TYPES
+from app.services.care_dependency_reassessment_lifecycle import transition_reassessment, ReassessmentTransitionError
 from app.services.individual_care_understanding import reviewed_baseline_observation_ids, classify_baseline_candidate
 from pydantic import ValidationError
 from app.models.care_continuity import CareRecordRelationship, EvidenceReviewRecord, EvidenceClaimAssessment, EvidenceClaimDependency, CareAssertion, CareStateRevision, CareDependencyReassessment, TRACKED_TABLES, EvidenceFreshnessPolicy, EvidenceFreshnessAssessment, EvidenceCompletenessPolicy, EvidenceCompletenessAssessment, EvidenceObservation
@@ -7266,6 +7267,122 @@ def review_assertion_status(assertion_id: str, payload: dict[str, Any], request:
         db.rollback()
         logger.exception("Assertion review could not be persisted")
         raise HTTPException(status_code=503, detail="Assertion review could not be persisted") from exc
+
+
+@router.get("/dependency-reassessments")
+def list_current_dependency_reassessments(
+    request: Request,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """List the current append-only state of correction-dependent consumers."""
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
+    if status is not None and status not in {
+        "pending", "in_progress", "completed", "review_required", "failed",
+        "no_longer_applicable",
+    }:
+        raise HTTPException(status_code=422, detail="Unknown reassessment status.")
+    superseded_ids = select(CareDependencyReassessment.supersedes_id).where(
+        CareDependencyReassessment.person_id == person_id,
+        CareDependencyReassessment.supersedes_id.is_not(None),
+    )
+    query = db.query(CareDependencyReassessment).filter(
+        CareDependencyReassessment.person_id == person_id,
+        ~CareDependencyReassessment.id.in_(superseded_ids),
+    )
+    if status:
+        query = query.filter(CareDependencyReassessment.outcome_status == status)
+    total = query.count()
+    rows = query.order_by(
+        CareDependencyReassessment.created_at.desc(),
+        CareDependencyReassessment.id.asc(),
+    ).offset(offset).limit(limit).all()
+    return {
+        "person_id": person_id,
+        "projection_type": "current_dependency_reassessment_work",
+        "read_only": True,
+        "items": [
+            {
+                "id": row.id,
+                "correction_id": row.correction_id,
+                "changed_record_type": row.changed_record_type,
+                "changed_record_id": row.changed_record_id,
+                "dependent_type": row.dependent_type,
+                "dependent_id": row.dependent_id,
+                "consumer_kind": row.consumer_kind,
+                "dependency_path": row.dependency_path or [],
+                "prerequisite_revision_vector": row.prerequisite_revision_vector or [],
+                "status": row.outcome_status,
+                "review_rationale": row.review_rationale,
+                "reason_code": row.reason_code,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "supersedes_id": row.supersedes_id,
+            }
+            for row in rows
+        ],
+        "coverage": {
+            "total_current_items": total,
+            "returned_count": len(rows),
+            "offset": offset,
+            "limit": limit,
+            "has_more": offset + len(rows) < total,
+        },
+    }
+
+
+@router.post("/dependency-reassessments/{reassessment_id}/transition")
+def transition_current_dependency_reassessment(
+    reassessment_id: str,
+    payload: dict,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Advance one current reassessment by appending an immutable successor."""
+    person_id, caregiver_id = _scoped_identity(request, db)
+    require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
+    current = db.query(CareDependencyReassessment).filter(
+        CareDependencyReassessment.id == reassessment_id,
+        CareDependencyReassessment.person_id == person_id,
+    ).with_for_update().first()
+    if current is None:
+        raise HTTPException(status_code=404, detail="Reassessment not found.")
+    already_superseded = db.query(CareDependencyReassessment.id).filter(
+        CareDependencyReassessment.person_id == person_id,
+        CareDependencyReassessment.supersedes_id == current.id,
+    ).first()
+    if already_superseded:
+        raise HTTPException(
+            status_code=409,
+            detail="This reassessment is no longer current. Refresh the reassessment queue.",
+        )
+    target_status = str(payload.get("status") or "").strip().casefold()
+    rationale = str(payload.get("rationale") or "").strip()
+    try:
+        successor = transition_reassessment(
+            db, current,
+            target_status=target_status,
+            caregiver_id=caregiver_id,
+            rationale=rationale,
+        )
+        db.commit()
+        db.refresh(successor)
+    except ReassessmentTransitionError as exc:
+        db.rollback()
+        status_code = 409 if exc.code in {"transition_not_allowed", "transition_race"} else 422
+        raise HTTPException(status_code=status_code, detail={
+            "code": exc.code, "message": str(exc),
+        }) from exc
+    return {
+        "id": successor.id,
+        "supersedes_id": successor.supersedes_id,
+        "status": successor.outcome_status,
+        "rationale": successor.review_rationale,
+        "created_at": successor.created_at.isoformat() if successor.created_at else None,
+        "append_only": True,
+    }
 
 
 @router.get("/temporal-reconstruction")
