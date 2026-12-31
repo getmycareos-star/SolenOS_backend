@@ -391,6 +391,13 @@ def test_responsibility_transfer_waits_for_recipient_acceptance_and_preserves_so
     assert accepted.json()["accepted"] is True
     assert accepted.json()["related_record_id"] == existing_loop_id
 
+    accepted_queue = client.get("/api/v1/open-loops/attention-queue", headers=james_headers)
+    assert accepted_queue.status_code == 200, accepted_queue.text
+    accepted_queue_item = next(item for item in accepted_queue.json()["items"] if item["source"] == "responsibility_transfer")
+    assert accepted_queue_item["id"] == transfer_id
+    assert accepted_queue_item["workflow_status"] == "accepted"
+    assert accepted_queue_item["can_complete_transfer"] is True
+
     # A post-acceptance reassignment invalidates the recipient's ability to
     # claim the handover is operationalized; the transfer remains accepted.
     db = TestSessionLocal()
@@ -428,6 +435,10 @@ def test_responsibility_transfer_waits_for_recipient_acceptance_and_preserves_so
     assert completed.json()["status"] == "accepted"
     assert completed.json()["handoff_is_completed"] is True
     assert completed.json()["underlying_care_action_completed"] is False
+
+    completed_queue = client.get("/api/v1/open-loops/attention-queue", headers=james_headers)
+    assert completed_queue.status_code == 200, completed_queue.text
+    assert not any(item["source"] == "responsibility_transfer" and item["id"] == transfer_id for item in completed_queue.json()["items"])
     duplicate_completion = client.post(
         f"/api/v1/caregiver-access/responsibility-transfers/{transfer_id}/complete",
         headers=james_headers,
