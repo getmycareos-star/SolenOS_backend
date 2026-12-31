@@ -1169,7 +1169,7 @@ def get_attention_queue(
     # appointment is never resurrected by this projection.
     appointment_query = db.query(Appointment).filter(
         Appointment.person_id == person_id,
-        Appointment.status.in_(("scheduled", "upcoming", "today", "rescheduled", "date_unknown")),
+        Appointment.status.in_(("scheduled", "upcoming", "today", "rescheduled", "date_unknown", "overdue")),
     )
     # Daily-care extraction is review work only while the latest persisted
     # analysis for a source event still has caregiver-reviewable candidates.
@@ -1635,7 +1635,11 @@ def get_attention_queue(
         due = as_utc(appointment.scheduled_at)
         scheduled_date = appointment.scheduled_date
         if due is not None:
-            appointment_state = "awaiting_review" if due <= now else due_state(due)
+            appointment_state = (
+                "overdue" if appointment.status == "overdue" and due <= now
+                else "awaiting_review" if due <= now
+                else due_state(due)
+            )
             due_display = due.isoformat()
         elif scheduled_date is not None:
             appointment_state = (
