@@ -720,7 +720,6 @@ def ensure_upcoming_appointment_workspace(request: Request, db: Session = Depend
             Appointment.person_id == person_id,
             Appointment.status.in_(["scheduled", "upcoming", "today", "rescheduled"]),
             Appointment.booking_status != "cancelled",
-        Appointment.booking_status != "cancelled",
             Appointment.time_precision == "date_only",
             Appointment.scheduled_date >= now.date(),
         ).order_by(Appointment.scheduled_date.asc(), Appointment.updated_at.desc()).with_for_update().first()
