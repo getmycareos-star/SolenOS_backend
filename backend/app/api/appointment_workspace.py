@@ -1135,6 +1135,10 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         "healthcare_org": next_appointment_row.healthcare_org,
         "location": next_appointment_row.location,
         "status": next_appointment_row.status,
+        "booking_status": next_appointment_row.booking_status or "unverified_legacy",
+        "booking_confirmation_evidence_id": next_appointment_row.booking_confirmation_evidence_id,
+        "booking_status_changed_at": _iso(next_appointment_row.booking_status_changed_at),
+        "booking_status_reason": next_appointment_row.booking_status_reason,
         "preparation_notes": next_appointment_row.preparation_notes,
         "evidence_ids": next_appointment_row.evidence_ids or [],
     } if next_appointment_row is not None else None)
