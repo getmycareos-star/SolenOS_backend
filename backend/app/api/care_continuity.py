@@ -4762,6 +4762,7 @@ def current_care_projection(
         ],
         state_revisions=(sources.get("care_state_revisions") or {}).get("items") or [],
         change_analyses=(sources.get("change_analyses") or {}).get("items") or [],
+        source_records=sources,
     )
     return {
         "person_id": person_id,
