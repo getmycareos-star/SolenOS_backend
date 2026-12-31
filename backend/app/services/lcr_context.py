@@ -24,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.models.care_continuity import CareStateRevision, EvidenceReviewRecord, CareDependencyReassessment
 from app.models.care import Evidence
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
+from app.services.care_dependency_reassessment_lifecycle import reviewed_reassessment_ancestor_ids
 from app.services.epistemic_contract import assertion_information_status, assertion_is_current_for_intelligence
 from app.services.semantic_relationship_evaluation import evaluate_semantic_relationship_candidates
 from app.services.evidence_lineage import (
@@ -2170,12 +2171,7 @@ def _attach_lcr_source_lineage(db: Session, context: dict[str, Any], person_id: 
                     ).limit(MAX_LCR_LINEAGE_DEPENDENCY_REASSESSMENTS + 1).all()
                 if len(reassessment_rows) > MAX_LCR_LINEAGE_DEPENDENCY_REASSESSMENTS:
                     raise RuntimeError("evidence_lineage_dependency_review_scope_exceeded")
-                reviewed_lineage_ids = {
-                    str(row.supersedes_id)
-                    for row in reassessment_rows
-                    if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
-                    and row.supersedes_id
-                }
+                reviewed_lineage_ids = reviewed_reassessment_ancestor_ids(reassessment_rows)
                 pending_lineage_relationship_ids = {
                     str(row.dependent_id)
                     for row in reassessment_rows
@@ -2464,47 +2460,42 @@ def build_lcr_context(
                 }
                 (missing_required if spec["required"] else missing_optional).append(source_name)
                 continue
-            reviewed_reassessment_ids = select(reassessment_table.c.supersedes_id).where(
-                reassessment_table.c.person_id == str(person_id),
-                reassessment_table.c.dependent_type == dependency_type,
-                reassessment_table.c.outcome_status.in_(
-                    ("reviewed_current", "reviewed_rejected", "reviewed_corrected")
-                ),
-                reassessment_table.c.supersedes_id.is_not(None),
-            )
-            pending_dependent_ids = select(reassessment_table.c.dependent_id).where(
-                reassessment_table.c.person_id == str(person_id),
-                reassessment_table.c.dependent_type == dependency_type,
-                reassessment_table.c.outcome_status == "review_required",
-                ~reassessment_table.c.id.in_(reviewed_reassessment_ids),
-            )
-            # A correction whose downstream graph could not be completely
-            # enumerated creates a person-wide barrier. Apply it to every
-            # derived consumer, not only IDs found in the partial graph.
-            global_reviewed_ids = select(reassessment_table.c.supersedes_id).where(
-                reassessment_table.c.person_id == str(person_id),
-                reassessment_table.c.dependent_type == "__all_consumers__",
-                reassessment_table.c.outcome_status.in_(
-                    ("reviewed_current", "reviewed_rejected", "reviewed_corrected")
-                ),
-                reassessment_table.c.supersedes_id.is_not(None),
-            )
-            global_barrier_pending = exists(
-                select(1).select_from(reassessment_table).where(
-                    reassessment_table.c.person_id == str(person_id),
-                    reassessment_table.c.dependent_type == "__all_consumers__",
-                    reassessment_table.c.dependent_id == "*",
-                    reassessment_table.c.outcome_status == "review_required",
-                    ~reassessment_table.c.id.in_(global_reviewed_ids),
-                )
-            )
             try:
+                reassessment_rows = db.query(
+                    CareDependencyReassessment.id,
+                    CareDependencyReassessment.dependent_type,
+                    CareDependencyReassessment.dependent_id,
+                    CareDependencyReassessment.supersedes_id,
+                    CareDependencyReassessment.outcome_status,
+                ).filter(
+                    CareDependencyReassessment.person_id == str(person_id),
+                ).order_by(
+                    CareDependencyReassessment.created_at.asc(),
+                    CareDependencyReassessment.id.asc(),
+                ).limit(50001).all()
+                if len(reassessment_rows) > 50000:
+                    raise RuntimeError("dependency_review_scope_exceeded")
+                reviewed_ancestor_ids = reviewed_reassessment_ancestor_ids(reassessment_rows)
+                pending_dependent_ids = {
+                    str(row.dependent_id)
+                    for row in reassessment_rows
+                    if row.dependent_type == dependency_type
+                    and row.outcome_status == "review_required"
+                    and str(row.id) not in reviewed_ancestor_ids
+                }
+                # A correction whose downstream graph could not be completely
+                # enumerated creates a person-wide barrier. Resolve it through
+                # the full append-only successor chain, not only its last hop.
+                global_barrier_active = any(
+                    row.dependent_type == "__all_consumers__"
+                    and str(row.dependent_id) == "*"
+                    and row.outcome_status == "review_required"
+                    and str(row.id) not in reviewed_ancestor_ids
+                    for row in reassessment_rows
+                )
                 # Report derived records withheld by correction review instead of
                 # making a filtered-empty source look like no information exists.
                 with db.begin_nested():
-                    global_barrier_active = bool(db.execute(
-                        select(global_barrier_pending)
-                    ).scalar_one())
                     withheld_count_statement = select(func.count()).select_from(table).where(
                         table.c.person_id == str(person_id),
                     )
