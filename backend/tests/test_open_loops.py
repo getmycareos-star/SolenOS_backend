@@ -17,6 +17,7 @@ from app.main import app
 from app.models.care import Caregiver, Correction, Evidence, CareEvent
 from app.models.anonymous_session import AnonymousSession
 from app.models.capture_analysis import CaptureAnalysis
+from app.models.ai_output_governance import AIOutputLCRProposal
 from app.models.care_continuity import CareDependencyReassessment, CareStateRevision
 from app.models.open_loop import OpenLoopRecord
 from app.models.reminder import CareReminder
@@ -2389,6 +2390,46 @@ def test_unified_attention_queue_includes_pending_document_extraction_review():
     assert unprocessed_item["review_path"] == "/workspace/documents"
     assert body["sources"]["documents"]["status"] == "available"
     assert body["sources"]["documents"]["count"] == 2
+
+
+def test_unified_attention_queue_includes_pending_companion_proposals_as_review_not_accepted_facts():
+    client = TestClient(app)
+    created_session, headers = session(client, "Companion proposal queue")
+    person_id = created_session["person"]["id"]
+    caregiver_id = created_session["caregiver"]["id"]
+    db = TestSessionLocal()
+    try:
+        proposal = AIOutputLCRProposal(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            proposal_type="companion_care_observation",
+            proposed_change_json={
+                "asserted_value": "The caregiver reported reduced appetite yesterday.",
+                "source_quote": "She ate less yesterday.",
+            },
+            source_event_ids_json=[],
+            source_evidence_ids_json=[],
+            status="pending_authorization",
+        )
+        db.add(proposal)
+        db.commit()
+        proposal_id = proposal.id
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    item = next(row for row in body["items"] if row["source"] == "companion_proposal_review")
+    assert item["id"] == proposal_id
+    assert item["attention_state"] == "awaiting_review"
+    assert item["ownership_status"] == "assigned"
+    assert item["description"] == "The caregiver reported reduced appetite yesterday."
+    assert item["source_quote"] == "She ate less yesterday."
+    assert item["review_path"] == "/workspace/companion"
+    assert body["sources"]["companion_proposal_reviews"]["status"] == "available"
+    assert body["sources"]["companion_proposal_reviews"]["count"] == 1
+    assert body["sources"]["accepted_companion_proposals"]["count"] == 0
 
 
 def test_open_loop_delegation_is_explicit_idempotent_and_accepted_by_recipient():
