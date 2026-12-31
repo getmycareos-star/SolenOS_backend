@@ -2965,6 +2965,53 @@ def test_unified_attention_queue_includes_family_appointment_coverage_lifecycles
     assert not any(item["id"] == "coverage-completed" for item in coverage)
     assert body["sources"]["appointment_coverage"]["count"] == 4
 
+    accepted_response = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{appointments['Coverage attendance']}/coverage/coverage-incoming-proposed/respond",
+        headers=headers,
+        json={"decision": "accepted", "timezone": "UTC"},
+    )
+    assert accepted_response.status_code == 201, accepted_response.text
+    after_acceptance = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert after_acceptance.status_code == 200, after_acceptance.text
+    accepted_item = next(
+        item for item in after_acceptance.json()["items"]
+        if item["source"] == "appointment_coverage" and item["id"] == "coverage-incoming-proposed"
+    )
+    assert accepted_item["workflow_status"] == "accepted"
+    assert accepted_item["attention_state"] == "due_soon"
+    assert accepted_item["can_complete_coverage"] is False
+
+    db = TestSessionLocal()
+    try:
+        saved_appointment = db.query(Appointment).filter(
+            Appointment.id == appointments["Coverage attendance"],
+            Appointment.person_id == person_id,
+        ).one()
+        saved_appointment.scheduled_at = now - timedelta(hours=1)
+        db.commit()
+    finally:
+        db.close()
+    after_appointment_time = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert after_appointment_time.status_code == 200, after_appointment_time.text
+    ready_item = next(
+        item for item in after_appointment_time.json()["items"]
+        if item["source"] == "appointment_coverage" and item["id"] == "coverage-incoming-proposed"
+    )
+    assert ready_item["attention_state"] == "awaiting_review"
+    assert ready_item["can_complete_coverage"] is True
+    completed_response = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{appointments['Coverage attendance']}/coverage/coverage-incoming-proposed/complete",
+        headers=headers,
+        json={},
+    )
+    assert completed_response.status_code == 201, completed_response.text
+    after_completion = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert after_completion.status_code == 200, after_completion.text
+    assert not any(
+        item["source"] == "appointment_coverage" and item["id"] == "coverage-incoming-proposed"
+        for item in after_completion.json()["items"]
+    )
+
 
 def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_reviews():
     client = TestClient(app)
