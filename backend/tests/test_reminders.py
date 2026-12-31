@@ -1115,6 +1115,13 @@ def test_due_reminder_notification_targets_current_assignee_not_creator():
         },
     )
     assert created.status_code == 201, created.text
+    assert created.json()["assigned_to_caregiver_id"] is None
+    accepted_transfer = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{created.json()['pending_assignment_transfer_id']}/accept",
+        headers={"Authorization": f"Bearer {accepted.json()['access_token']}"},
+        json={},
+    )
+    assert accepted_transfer.status_code == 200, accepted_transfer.text
 
     db = TestSessionLocal()
     try:
@@ -1167,6 +1174,8 @@ def test_due_reminder_is_not_disclosed_to_revoked_assignee_or_silently_reassigne
         },
     )
     assert created.status_code == 201, created.text
+    assert created.json()["assigned_to_caregiver_id"] is None
+    assert created.json()["pending_assignment_transfer_id"]
 
     revoked = client.delete(f"/api/v1/caregiver-access/members/{assignee_id}", headers=headers)
     assert revoked.status_code == 200, revoked.text
@@ -1176,8 +1185,14 @@ def test_due_reminder_is_not_disclosed_to_revoked_assignee_or_silently_reassigne
         assert deliver_due_reminders(db=db, now=datetime.now(timezone.utc)) == 0
         reminder = db.query(CareReminder).filter_by(id=created.json()["id"]).one()
         assert reminder.status == "open"
-        assert reminder.assigned_to_caregiver_id == assignee_id
-        assert reminder.notification_deferred_until is not None
+        assert reminder.assigned_to_caregiver_id is None
+        assert reminder.notification_deferred_until is None
+        from app.models.caregiver_access import CaregiverResponsibilityTransfer
+        stale_transfer = db.query(CaregiverResponsibilityTransfer).filter_by(
+            related_record_type="care_reminder",
+            related_record_id=reminder.id,
+        ).one()
+        assert stale_transfer.status == "stale"
         assert db.query(CareNotification).filter_by(
             source_event_id=reminder.id,
             category="reminder_due",
