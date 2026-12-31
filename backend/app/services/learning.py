@@ -418,9 +418,12 @@ class LearningEngine:
                 CareRecordRelationship.target_type == "insight",
                 CareRecordRelationship.target_id == target_id,
             ).first()
-            if existing_link is None and str(getattr(insight, "status", "") or "").casefold() in {
-                "superseded", "withdrawn", "retracted", "rejected", "deleted",
-            }:
+            if existing_link is None and (
+                getattr(insight, "is_active", True) is False
+                or str(getattr(insight, "status", "") or "").casefold() in {
+                    "superseded", "withdrawn", "retracted", "rejected", "deleted",
+                }
+            ):
                 raise CorrectionTargetChangedError(
                     "This saved care summary is no longer current. Open the latest entry before correcting it."
                 )
