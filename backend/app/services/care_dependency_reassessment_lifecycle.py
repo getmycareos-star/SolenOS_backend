@@ -39,27 +39,35 @@ def reviewed_reassessment_ancestor_ids(rows) -> set[str]:
     outcome. Currentness consumers must follow the full supersession chain,
     not just inspect the reviewed row's immediate parent.
     """
+    def field(row, name: str):
+        if isinstance(row, dict):
+            return row.get(name)
+        try:
+            return row[name]
+        except (TypeError, KeyError, IndexError):
+            return getattr(row, name, None)
+
     materialized = list(rows or [])
     by_id: dict[str, object] = {}
     for row in materialized:
-        row_id = str(getattr(row, "id", "") or "")
+        row_id = str(field(row, "id") or "")
         if row_id:
             by_id[row_id] = row
     resolved: set[str] = set()
     terminal_review_statuses = {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
     for row in materialized:
-        if str(getattr(row, "outcome_status", "") or "") not in terminal_review_statuses:
+        if str(field(row, "outcome_status") or "") not in terminal_review_statuses:
             continue
-        cursor = str(getattr(row, "supersedes_id", "") or "")
+        cursor = str(field(row, "supersedes_id") or "")
         visited: set[str] = set()
         while cursor and cursor not in visited:
             visited.add(cursor)
             ancestor = by_id.get(cursor)
             if ancestor is None:
                 break
-            if str(getattr(ancestor, "outcome_status", "") or "") == "review_required":
+            if str(field(ancestor, "outcome_status") or "") == "review_required":
                 resolved.add(cursor)
-            cursor = str(getattr(ancestor, "supersedes_id", "") or "")
+            cursor = str(field(ancestor, "supersedes_id") or "")
     return resolved
 
 
