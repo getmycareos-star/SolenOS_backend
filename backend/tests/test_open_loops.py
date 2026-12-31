@@ -2820,8 +2820,8 @@ def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_
             person_id=person_id,
             created_by_caregiver_id=caregiver_id,
             status="after",
-            version_number=3,
-            payload={"caregiverReport": "The provider discussed the follow-up plan."},
+            version_number=4,
+            payload={"caregiverReport": "The provider discussed the latest follow-up plan."},
         )
         db.add(workspace)
         db.flush()
@@ -2857,6 +2857,22 @@ def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_
             proposal_version=2,
             status="pending_authorization",
         )
+        current_v3 = AIOutputLCRProposal(
+            id="appointment-outcome-current-proposal-v3",
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            proposal_type="appointment_workspace_outcome",
+            proposed_change_json={
+                "source_record_id": workspace.id,
+                "source_record_version": 4,
+                "candidate_index": 0,
+                "label": "Caregiver report",
+                "source_quote": "The provider discussed the latest follow-up plan.",
+            },
+            candidate_index=0,
+            proposal_version=1,
+            status="pending_authorization",
+        )
         stale = AIOutputLCRProposal(
             id="appointment-outcome-stale-proposal",
             person_id=person_id,
@@ -2873,7 +2889,7 @@ def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_
             proposal_version=1,
             status="pending_authorization",
         )
-        db.add_all([current, current_v2, stale])
+        db.add_all([current, current_v2, current_v3, stale])
         db.commit()
         workspace_id = workspace.id
     finally:
@@ -2884,12 +2900,12 @@ def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_
     body = response.json()
     outcome_items = [item for item in body["items"] if item["source"] == "appointment_outcome_review"]
     assert len(outcome_items) == 2
-    current_item = next(item for item in outcome_items if item["id"] == "appointment-outcome-current-proposal-v2")
+    current_item = next(item for item in outcome_items if item["id"] == "appointment-outcome-current-proposal-v3")
     stale_item = next(item for item in outcome_items if item["id"] == "appointment-outcome-stale-proposal")
     assert current_item["attention_state"] == "awaiting_review"
     assert current_item["source_is_current"] is True
     assert current_item["source_id"] == workspace_id
-    assert current_item["source_quote"] == "The provider discussed the updated follow-up plan."
+    assert current_item["source_quote"] == "The provider discussed the latest follow-up plan."
     assert stale_item["attention_state"] == "blocked_by_dependency"
     assert stale_item["source_is_current"] is False
     assert "changed after this proposal was generated" in stale_item["why"]
@@ -2921,7 +2937,7 @@ def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_
     invalidated_item = next(
         item for item in stale_after_care_change.json()["items"]
         if item["source"] == "appointment_outcome_review"
-        and item["id"] == "appointment-outcome-current-proposal-v2"
+        and item["id"] == "appointment-outcome-current-proposal-v3"
     )
     assert invalidated_item["attention_state"] == "blocked_by_dependency"
     assert invalidated_item["source_is_current"] is False
