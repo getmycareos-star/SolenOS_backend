@@ -20,6 +20,7 @@ from app.models.care_continuity import (
     EvidenceSourceRelationship,
 )
 from app.models.collaboration import ConversationMessage, ConversationSession
+from app.services.care_dependency_reassessment_lifecycle import reviewed_reassessment_ancestor_ids
 MAX_ASSERTIONS_FOR_CURRENTNESS = 10000
 MAX_LINEAGE_ROWS_FOR_CURRENTNESS = 50000
 
@@ -134,11 +135,7 @@ def load_current_assertion_ids(
         ).limit(MAX_LINEAGE_ROWS_FOR_CURRENTNESS + 1).all()
         if len(reassessments) > MAX_LINEAGE_ROWS_FOR_CURRENTNESS:
             return set(), False
-        reviewed_ids = {
-            str(row.supersedes_id) for row in reassessments
-            if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
-            and row.supersedes_id
-        }
+        reviewed_ids = reviewed_reassessment_ancestor_ids(reassessments)
         pending_assertion_ids: set[str] = set()
         pending_semantic_assertion_ids: set[str] = set()
         pending_event_ids: set[str] = set()
