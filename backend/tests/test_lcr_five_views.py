@@ -1,0 +1,99 @@
+from app.services.lcr_five_views import build_lcr_five_views
+
+
+def _build(items, **kwargs):
+    return build_lcr_five_views(
+        items=items,
+        source_coverage=kwargs.pop("source_coverage", {}),
+        retrieval_status=kwargs.pop("retrieval_status", "available"),
+        history_coverage=kwargs.pop("history_coverage", "complete"),
+        **kwargs,
+    )
+
+
+def test_five_views_keep_reported_assertions_distinct_from_established_information():
+    result = _build([
+        {
+            "id": "assertion-1", "source_collection": "assertions",
+            "title": "Sleep was disrupted", "description": "Caregiver reported poor sleep.",
+            "status": "reported", "epistemic_state": "reported",
+            "dependency_currentness": "current", "occurred_at": "2026-12-01T21:00:00Z",
+        },
+        {
+            "id": "assertion-2", "source_collection": "assertions",
+            "title": "Allergy", "description": "Allergy confirmed in reviewed record.",
+            "status": "accepted", "epistemic_state": "verified",
+            "dependency_currentness": "current",
+        },
+    ])
+    known = result["views"]["what_we_know"]["items"]
+    by_id = {row["id"]: row for row in known}
+    assert by_id["assertion-1"]["knowledge_state"] == "reported_not_independently_verified"
+    assert by_id["assertion-2"]["knowledge_state"] == "established"
+    assert result["views"]["what_we_know"]["count"] == 2
+
+
+def test_five_views_separate_history_uncertainty_and_follow_up_without_merging():
+    result = _build([
+        {"id": "event-1", "source_collection": "events", "title": "Fall reported",
+         "status": "active", "epistemic_state": "caregiver_reported", "occurred_at": None,
+         "recorded_at": "2026-12-01T12:00:00Z"},
+        {"id": "conflict-1", "source_collection": "conflicts", "title": "Different accounts",
+         "status": "open", "epistemic_state": "uncertain"},
+        {"id": "loop-1", "source_collection": "open_loop_records", "title": "Call clinic",
+         "status": "open", "epistemic_state": "reported"},
+    ])
+    views = result["views"]
+    assert [row["id"] for row in views["what_happened"]["items"]] == ["event-1"]
+    assert views["what_happened"]["items"][0]["event_time_basis"] == "recorded_at_fallback"
+    assert [row["id"] for row in views["what_is_uncertain"]["items"]] == ["conflict-1"]
+    assert [row["id"] for row in views["what_needs_follow_up"]["items"]] == ["loop-1"]
+
+
+def test_five_views_include_longitudinal_assessments_as_changes_not_causal_facts():
+    result = _build(
+        [],
+        longitudinal_attribute_assessments=[{
+            "assessment_id": "trajectory-1", "attribute": "sleep",
+            "summary": "Reported sleep duration varied across the observation window.",
+            "status": "available", "evidence_ids": ["evidence-1"],
+            "interpretation_limit": "Sparse reports do not establish a trend.",
+        }],
+    )
+    changed = result["views"]["what_changed"]
+    assert changed["count"] == 1
+    assert changed["items"][0]["id"] == "trajectory-1"
+    assert changed["items"][0]["epistemic_state"] == "derived_assessment"
+    assert changed["causal_inference"] == "not_performed"
+
+
+def test_five_views_disclose_bounded_and_failed_source_coverage():
+    result = _build(
+        [{"id": "a1", "source_collection": "assertions", "status": "reported"}],
+        retrieval_status="partial",
+        history_coverage="bounded_subset",
+        source_coverage={
+            "assertions": {"status": "available", "has_more": True},
+            "events": {"status": "failed", "has_more": False},
+        },
+        non_current_claims={"blocked": 2, "unknown": 1},
+    )
+    uncertain = result["views"]["what_is_uncertain"]
+    kinds = {row["kind"] for row in uncertain["items"]}
+    assert {"blocked_claims", "unknown_currentness", "incomplete_retrieval_coverage"} <= kinds
+    assert result["coverage"]["incomplete"] is True
+    assert result["views"]["what_needs_follow_up"]["items"] == []
+
+
+def test_five_views_are_read_only_and_keep_canonical_source_references():
+    result = _build([{
+        "id": "assertion-x", "source_collection": "assertions",
+        "source_type": "care_assertion", "title": "Pain report",
+        "description": "Reported by caregiver.", "status": "reported",
+        "epistemic_state": "reported", "evidence_ids": ["evidence-x"],
+    }])
+    assert result["read_only"] is True
+    item = result["views"]["what_we_know"]["items"][0]
+    assert item["source_collection"] == "assertions"
+    assert item["id"] == "assertion-x"
+    assert item["evidence_ids"] == ["evidence-x"]
