@@ -1251,6 +1251,12 @@ def get_attention_queue(
                 document_analyses.append((analysis, 0, state, missing, why))
                 continue
 
+            if extraction_state in {"pending", "queued", "processing", "running"}:
+                document_analyses.append((analysis, 0, "in_progress", [], "Document extraction is still processing; extracted observations are not yet ready for review."))
+                continue
+            if extraction_state not in {"available", "partial"}:
+                document_analyses.append((analysis, 0, "blocked_by_missing_information", ["The latest document extraction has an unsupported processing state."], "Review the original document and retry extraction; no extracted facts are assumed."))
+                continue
             observations = intelligence.get("observations")
             observations = observations if isinstance(observations, list) else []
             visible_indexes = intelligence.get("visible_candidate_indexes")
