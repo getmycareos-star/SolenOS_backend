@@ -1642,7 +1642,7 @@ def get_attention_queue(
     items = []
     for loop in loops:
         missing = [str(value) for value in (loop.missing_information or []) if value]
-        if loop.dependency_review_required:
+        if loop.dependency_review_required or loop.outcome_status in {"outcome_reported", "outcome_verified"}:
             state = "awaiting_review"
         elif loop.dependency_blocked:
             state = "blocked_by_dependency"
@@ -1663,8 +1663,19 @@ def get_attention_queue(
             "source_id": str(loop.id),
             "title": loop.title,
             "description": loop.description,
-            "why": loop.consequence_of_delay or loop.description,
+            "why": (
+                "The caregiver reported an outcome. Supporting evidence still needs review before this responsibility can be closed."
+                if loop.outcome_status == "outcome_reported"
+                else "The outcome is verified. Review the source record and close the responsibility if no further work remains."
+                if loop.outcome_status == "outcome_verified"
+                else loop.consequence_of_delay or loop.description
+            ),
             "workflow_status": loop.status,
+            "outcome_status": loop.outcome_status,
+            "can_close": bool(
+                loop.outcome_status == "outcome_verified"
+                or (loop.loop_type in {"professional_input", "awaiting_response"} and loop.response_evidence)
+            ),
             "attention_state": state,
             "assigned_caregiver_id": str(loop.assigned_caregiver_id) if loop.assigned_caregiver_id else None,
             "can_delegate": bool(can_manage_responsibilities and loop.assigned_caregiver_id and str(loop.assigned_caregiver_id) == str(caregiver_id)),
