@@ -1976,12 +1976,7 @@ def care_dependency_review_state(
             ).limit(MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS + 1).all()
         if len(rows) > MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS:
             return {"status": "unavailable", "checked": False, "blocked_ids": set(requested_ids)}
-        reviewed_ids = {
-            str(row.supersedes_id)
-            for row in rows
-            if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
-            and row.supersedes_id
-        }
+        reviewed_ids = reviewed_reassessment_ancestor_ids(rows)
         global_barrier = any(
             row.dependent_type == "__all_consumers__"
             and row.dependent_id == "*"
@@ -2047,12 +2042,7 @@ def has_unresolved_care_dependency_reassessment(
             ).limit(MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS + 1).all()
         if len(rows) > MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS:
             return True
-        reviewed_ids = {
-            str(row.supersedes_id)
-            for row in rows
-            if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
-            and row.supersedes_id
-        }
+        reviewed_ids = reviewed_reassessment_ancestor_ids(rows)
         return any(
             row.outcome_status == "review_required" and str(row.id) not in reviewed_ids
             for row in rows
