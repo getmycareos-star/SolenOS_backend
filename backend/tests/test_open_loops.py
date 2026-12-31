@@ -2424,6 +2424,14 @@ def test_attention_queue_flags_revoked_open_loop_assignee_and_allows_reassignmen
     )
     assert delegated.status_code == 201, delegated.text
     assert delegated.json()["status"] == "pending"
+    sender_queue = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert sender_queue.status_code == 200, sender_queue.text
+    outgoing_request = next(
+        row for row in sender_queue.json()["items"]
+        if row["source"] == "responsibility_transfer" and row["id"] == delegated.json()["id"]
+    )
+    assert outgoing_request["transfer_direction"] == "outgoing"
+    assert outgoing_request["attention_state"] == "waiting_for_another_person"
     db = TestSessionLocal()
     try:
         unchanged = db.query(OpenLoopRecord).filter(OpenLoopRecord.id == loop["id"]).one()
