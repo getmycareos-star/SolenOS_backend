@@ -394,6 +394,8 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
         "unanchored": "dual-time-unanchored-" + uuid.uuid4().hex[:8],
         "legacy": "dual-time-legacy-" + uuid.uuid4().hex[:8],
         "future": "dual-time-future-" + uuid.uuid4().hex[:8],
+        "withdrawn": "dual-time-withdrawn-" + uuid.uuid4().hex[:8],
+        "unreconstructable": "dual-time-unreconstructable-" + uuid.uuid4().hex[:8],
     }
     with TestSessionLocal() as db:
         db.add_all([
@@ -442,6 +444,24 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
                 created_by_caregiver_id=caregiver_id,
             ),
             CareEvent(
+                id=ids["withdrawn"], person_id=person_id, event_type="caregiver_observation",
+                status="withdrawn", title="Current withdrawn title",
+                description="This event was withdrawn after the historical record cutoff.",
+                occurred_at=event_cutoff - timedelta(days=5),
+                occurred_at_precision="exact", occurred_at_timezone="UTC",
+                recorded_at=record_cutoff - timedelta(days=3),
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareEvent(
+                id=ids["unreconstructable"], person_id=person_id, event_type="caregiver_observation",
+                status="withdrawn", title="Withdrawn without revision",
+                description="Historical state cannot be established from available revisions.",
+                occurred_at=event_cutoff - timedelta(days=6),
+                occurred_at_precision="exact", occurred_at_timezone="UTC",
+                recorded_at=record_cutoff - timedelta(days=4),
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareEvent(
                 id=ids["future"], person_id=person_id, event_type="caregiver_observation",
                 status="recorded", title="Event after event cutoff",
                 description="Recorded before record cutoff but happened after event cutoff.",
@@ -451,9 +471,35 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
                 created_by_caregiver_id=caregiver_id,
             ),
         ])
+        db.add_all([
+            CareStateRevision(
+                id=f"dual-time-rev-before-{uuid.uuid4().hex[:8]}",
+                person_id=person_id, target_type="care_events", target_id=ids["withdrawn"],
+                revision_number=1, change_kind="created", before_state=None,
+                after_state=json.dumps({
+                    "status": "recorded", "title": "Original historical title",
+                    "description": "This event was active at the record cutoff.",
+                    "occurred_at": (event_cutoff - timedelta(days=5)).isoformat(),
+                    "occurred_at_precision": "exact", "occurred_at_timezone": "UTC",
+                }),
+                evidence_ids=[], changed_by_caregiver_id=caregiver_id,
+                changed_at=record_cutoff - timedelta(days=2),
+            ),
+            CareStateRevision(
+                id=f"dual-time-rev-after-{uuid.uuid4().hex[:8]}",
+                person_id=person_id, target_type="care_events", target_id=ids["withdrawn"],
+                revision_number=2, change_kind="updated", before_state=None,
+                after_state=json.dumps({
+                    "status": "withdrawn", "title": "Current withdrawn title",
+                    "description": "Withdrawn after the historical cutoff.",
+                }),
+                evidence_ids=[], changed_by_caregiver_id=caregiver_id,
+                changed_at=record_cutoff + timedelta(minutes=1),
+            ),
+        ])
         db.commit()
 
-    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    headers = {"Authorization": f"Bearer {session['access_token']}"};
     response = test_client.get(
         "/api/v1/care-continuity/temporal-reconstruction",
         headers=headers,
@@ -465,8 +511,12 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
     )
     assert response.status_code == 200, response.text
     body = response.json()
-    assert {row["id"] for row in body["events"]} == {ids["known"], ids["known2"]}
+    assert {row["id"] for row in body["events"]} == {ids["known"], ids["known2"], ids["withdrawn"]}
+    withdrawn_row = next(row for row in body["events"] if row["id"] == ids["withdrawn"])
+    assert withdrawn_row["status"] == "recorded"
+    assert withdrawn_row["title"] == "Original historical title"
     assert {row["id"] for row in body["unanchored_events"]} == {ids["unanchored"], ids["legacy"]}
+    assert ids["unreconstructable"] in {row["id"] for row in body["historical_state_unavailable"]}
     legacy_row = next(row for row in body["unanchored_events"] if row["id"] == ids["legacy"])
     assert legacy_row["occurred_at"] is None
     assert legacy_row["unverified_occurred_at"] is not None
