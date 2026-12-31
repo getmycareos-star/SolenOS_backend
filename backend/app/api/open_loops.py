@@ -40,7 +40,7 @@ from app.models.collaboration import EvidenceUpload
 from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs
 from app.services.document_access import document_evidence_predicate
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
-from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverAppointmentCoverageEvent
+from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverAppointmentCoverageEvent, CaregiverHandoff
 from app.core.caregiver_enums import ResponsibilityStatus, ResponsibilityAcceptanceStatus
 
 router = APIRouter(prefix="/open-loops", tags=["open-loops"])
@@ -1555,6 +1555,7 @@ def get_attention_queue(
     total_appointment_outcome_reviews = len(latest_appointment_outcome_proposals)
     total_incoming_handoffs = len(incoming_handoffs)
     total_outgoing_handoffs = len(outgoing_handoffs)
+    total_respite_handoffs = len(respite_handoffs)
     total_handoffs = total_incoming_handoffs + total_outgoing_handoffs
 
     # Fetch enough rows from each source to guarantee the globally sorted
@@ -1774,6 +1775,40 @@ def get_attention_queue(
             CaregiverAccessGrant.revoked_at.is_(None),
         ).all()
         if evaluate_caregiver_grant(grant, "view_lcr").allowed
+    }
+
+    can_manage_handoffs = bool(
+        current_reminder_grant
+        and evaluate_caregiver_grant(current_reminder_grant, "manage_handoffs").allowed
+    )
+    respite_handoffs = (
+        db.query(CaregiverHandoff).filter(
+            CaregiverHandoff.person_id == person_id,
+            CaregiverHandoff.handoff_kind == "respite",
+            CaregiverHandoff.is_completed.is_(False),
+            or_(
+                CaregiverHandoff.from_caregiver_id == current_profile.id,
+                CaregiverHandoff.to_caregiver_id == current_profile.id,
+            ),
+        ).order_by(
+            CaregiverHandoff.effective_time.asc().nullslast(),
+            CaregiverHandoff.created_at.asc(),
+            CaregiverHandoff.id.asc(),
+        ).all()
+        if current_profile is not None else []
+    )
+    respite_profile_ids = sorted({
+        profile_id
+        for handoff in respite_handoffs
+        for profile_id in (handoff.from_caregiver_id, handoff.to_caregiver_id)
+        if profile_id
+    })
+    respite_profiles = {
+        str(profile.id): profile
+        for profile in db.query(CaregiverProfile).filter(
+            CaregiverProfile.person_id == person_id,
+            CaregiverProfile.id.in_(respite_profile_ids or ["__none__"]),
+        ).all()
     }
 
     def as_utc(value):
@@ -2153,6 +2188,123 @@ def get_attention_queue(
         "follow_up": "Handle appointment follow-up",
         "supervision": "Provide supervision",
     }
+    for respite in respite_handoffs:
+        sender_profile = respite_profiles.get(str(respite.from_caregiver_id))
+        recipient_profile = respite_profiles.get(str(respite.to_caregiver_id))
+        incoming_respite = bool(current_profile and respite.to_caregiver_id == current_profile.id)
+        outgoing_respite = bool(current_profile and respite.from_caregiver_id == current_profile.id)
+        respite_status = str(getattr(respite.acceptance_status, "value", respite.acceptance_status))
+        recipient_session_id = str(recipient_profile.session_caregiver_id) if recipient_profile and recipient_profile.session_caregiver_id else None
+        recipient_access_active = bool(recipient_session_id and recipient_session_id in coverage_active_access_ids)
+        effective_time = as_utc(respite.effective_time)
+        duration_hours = int(respite.planned_duration_hours or 0)
+        respite_expired = bool(
+            effective_time is not None
+            and duration_hours > 0
+            and effective_time + timedelta(hours=duration_hours) < now
+        )
+        if incoming_respite and respite_status in {"rejected", "failed"}:
+            continue
+        if respite_status == "unconfirmed":
+            if incoming_respite:
+                respite_state = "awaiting_acceptance" if not respite_expired else "awaiting_review"
+                respite_why = (
+                    f"{sender_profile.name if sender_profile and sender_profile.name else 'A care-team member'} requested {respite.support_scope.replace('_', ' ')} support for {duration_hours} hours. Accept or decline explicitly; the support is not arranged until accepted."
+                    if not respite_expired else
+                    "This respite request's planned time window has passed. It can no longer be accepted; review whether replacement support is needed."
+                )
+            else:
+                respite_state = "waiting_for_another_person" if recipient_access_active else "blocked_by_dependency"
+                respite_why = (
+                    f"You requested {respite.support_scope.replace('_', ' ')} respite support from {recipient_profile.name if recipient_profile and recipient_profile.name else 'another caregiver'}. Their explicit acceptance is still outstanding."
+                    if recipient_access_active else
+                    "The requested caregiver no longer has active care-record access. Review the request and choose an authorised caregiver."
+                )
+        elif respite_status == "accepted":
+            if incoming_respite:
+                if respite_expired:
+                    respite_state = "awaiting_review"
+                    respite_why = "The accepted respite window has passed. Report whether support was delivered or record non-delivery; acceptance alone does not prove it occurred."
+                elif effective_time is not None:
+                    respite_state = due_state(effective_time)
+                    respite_why = "You accepted this temporary respite commitment. Record completion or non-delivery after the planned start; acceptance alone does not prove support occurred."
+                else:
+                    respite_state = "blocked_by_missing_information"
+                    respite_why = "The planned respite start time is missing. Review the request before relying on the commitment."
+            else:
+                respite_state = "waiting_for_another_person"
+                respite_why = f"{recipient_profile.name if recipient_profile and recipient_profile.name else 'The receiving caregiver'} accepted the respite request. Their completion or non-delivery report is still outstanding."
+        elif respite_status == "rejected":
+            respite_state = "awaiting_review"
+            respite_why = f"{recipient_profile.name if recipient_profile and recipient_profile.name else 'The receiving caregiver'} declined the respite request. Review and arrange alternative support if it is still needed."
+        elif respite_status == "failed":
+            respite_state = "awaiting_review"
+            respite_why = f"{recipient_profile.name if recipient_profile and recipient_profile.name else 'The receiving caregiver'} reported that the respite support was not delivered. Review the reported reason and decide on follow-up."
+        else:
+            continue
+        can_accept_respite = bool(
+            incoming_respite and respite_status == "unconfirmed"
+            and not respite_expired and can_manage_handoffs
+        )
+        can_decline_respite = bool(
+            incoming_respite and respite_status == "unconfirmed" and can_manage_handoffs
+        )
+        can_complete_respite = bool(
+            incoming_respite and respite_status == "accepted"
+            and effective_time is not None
+            and effective_time <= now + timedelta(minutes=5)
+            and can_manage_handoffs
+        )
+        can_report_respite_not_delivered = bool(
+            incoming_respite and respite_status == "accepted"
+            and effective_time is not None and effective_time <= now
+            and not respite.is_completed and can_manage_handoffs
+        )
+        items.append({
+            "id": str(respite.id),
+            "source": "respite_handoff",
+            "source_id": str(respite.id),
+            "title": "Respite support — " + str(respite.support_scope or "other").replace("_", " "),
+            "description": f"{duration_hours} planned hours",
+            "why": respite_why,
+            "workflow_status": respite_status,
+            "attention_state": respite_state,
+            "assigned_caregiver_id": recipient_session_id,
+            "assigned_caregiver_name": recipient_profile.name if recipient_profile else None,
+            "assigned_caregiver_access_active": recipient_access_active,
+            "can_accept": can_accept_respite,
+            "can_decline": can_decline_respite,
+            "can_complete_respite": can_complete_respite,
+            "can_report_respite_not_delivered": can_report_respite_not_delivered,
+            "ownership_status": (
+                "pending_acceptance" if incoming_respite and respite_status == "unconfirmed"
+                else "waiting_for_acceptance" if outgoing_respite and respite_status == "unconfirmed"
+                else "assigned" if respite_status == "accepted"
+                else "unassigned"
+            ),
+            "dependency_blocked": respite_state == "blocked_by_dependency",
+            "blocking_reason": respite_why if respite_state == "blocked_by_dependency" else None,
+            "owner_role": "caregiver",
+            "owner_label": recipient_profile.name if recipient_profile and recipient_profile.name else "Respite recipient",
+            "from_caregiver_name": sender_profile.name if sender_profile else None,
+            "to_caregiver_name": recipient_profile.name if recipient_profile else None,
+            "due_at": effective_time.isoformat() if effective_time else None,
+            "review_at": as_utc(respite.created_at).isoformat() if respite.created_at else None,
+            "priority": None,
+            "missing_information": ["A planned respite start time is required."] if effective_time is None else [],
+            "source_type": "respite_handoff",
+            "source_record_id": str(respite.id),
+            "created_at": as_utc(respite.created_at).isoformat() if respite.created_at else None,
+            "updated_at": as_utc(respite.updated_by_caregiver_id and respite.created_at or respite.created_at).isoformat() if respite.created_at else None,
+            "version": None,
+            "completion_rule": "The receiving caregiver must report what support was delivered, or separately report non-delivery. Neither status is independently verified by SolenOS.",
+            "review_path": "/workspace/settings#caregiver-adaptation-title",
+            "handoff_direction": "incoming" if incoming_respite else "outgoing",
+            "planned_duration_hours": duration_hours,
+            "support_scope": respite.support_scope,
+            "is_expired": respite_expired,
+        })
+
     for coverage_event, coverage_appointment in coverage_rows:
         assigned_id = str(coverage_event.assigned_caregiver_id)
         actor_id = str(coverage_event.actor_caregiver_id or "")
@@ -2739,7 +2891,7 @@ def get_attention_queue(
 
     items.sort(key=sort_key)
     page = items[offset:offset + limit]
-    total = total_loops + total_queue_reminders + total_appointments + total_daily_care_reviews + total_document_reviews + total_companion_reviews + total_appointment_outcome_reviews + total_coverage_items + total_transfers + total_handoffs
+    total = total_loops + total_queue_reminders + total_appointments + total_daily_care_reviews + total_document_reviews + total_companion_reviews + total_appointment_outcome_reviews + total_coverage_items + total_respite_handoffs + total_transfers + total_handoffs
 
     return {
         "items": page,
@@ -2766,6 +2918,7 @@ def get_attention_queue(
             "companion_proposal_reviews": {"status": "available" if can_review_companion_proposals else "restricted", "count": total_companion_reviews if can_review_companion_proposals else None, "limitation": "Pending Companion observations require caregiver review and are never treated as accepted LCR facts." if can_review_companion_proposals else "This caregiver does not have conversation-review permission; Companion proposals are not exposed in this queue."},
             "appointment_outcome_reviews": {"status": "available" if can_review_appointment_outcomes else "restricted", "count": total_appointment_outcome_reviews if can_review_appointment_outcomes else None, "limitation": "Pending appointment outcome proposals require source-revision review; stale proposals remain visible but cannot be accepted until regenerated." if can_review_appointment_outcomes else "This caregiver does not have add-evidence permission; appointment outcome proposals are not exposed in this queue."},
             "appointment_coverage": {"status": "available", "count": total_coverage_items, "basis": "latest persisted coverage event per appointment, caregiver and coverage role; declined or withdrawn coverage remains visible for reassignment"},
+            "respite_handoffs": {"status": "available", "count": total_respite_handoffs, "basis": "persisted respite request, acceptance, rejection, non-delivery and completion lifecycle"},
         },
         "generated_at": now.isoformat(),
         "display_timezone": caregiver_timezone,
