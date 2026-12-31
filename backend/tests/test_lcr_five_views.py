@@ -25,11 +25,18 @@ def test_five_views_keep_reported_assertions_distinct_from_established_informati
             "status": "accepted", "epistemic_state": "verified",
             "dependency_currentness": "current",
         },
+        {
+            "id": "assertion-3", "source_collection": "assertions",
+            "title": "Old report", "description": "Historical information.",
+            "status": "historical_event", "epistemic_state": "reported",
+            "dependency_currentness": "current",
+        },
     ])
     known = result["views"]["what_we_know"]["items"]
     by_id = {row["id"]: row for row in known}
     assert by_id["assertion-1"]["knowledge_state"] == "reported_not_independently_verified"
     assert by_id["assertion-2"]["knowledge_state"] == "established"
+    assert "assertion-3" not in by_id
     assert result["views"]["what_we_know"]["count"] == 2
 
 
