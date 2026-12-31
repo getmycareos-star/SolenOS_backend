@@ -18,6 +18,7 @@ from app.models.caregiver_access import CaregiverAccessGrant, CaregiverInvitatio
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverHandoff
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
 from app.models.reminder import CareReminder
+from app.models.action import Action
 from app.models.privacy_delivery import AuditLogEvent
 from app.core.caregiver_enums import ResponsibilityAcceptanceStatus, ResponsibilityStatus, HandoffAcceptanceStatus
 from app.services.caregiver_profile_identity import ensure_caregiver_profile_for_session
@@ -1052,6 +1053,62 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
             },
             evidence=[{"type": "caregiver_responsibility_transfer", "transfer_id": transfer.id}],
             actor=session_caregiver_id,
+        ))
+    elif transfer.related_record_type == "care_reminder":
+        linked_reminder = db.query(CareReminder).filter(
+            CareReminder.id == transfer.related_record_id,
+            CareReminder.person_id == person_id,
+        ).with_for_update().first()
+        from_profile = db.query(CaregiverProfile).filter(
+            CaregiverProfile.id == transfer.from_caregiver_profile_id,
+            CaregiverProfile.person_id == person_id,
+        ).first()
+        if (
+            linked_reminder is None
+            or linked_reminder.status != "open"
+            or from_profile is None
+            or not from_profile.session_caregiver_id
+            or str(linked_reminder.assigned_to_caregiver_id or linked_reminder.created_by_caregiver_id)
+                != str(from_profile.session_caregiver_id)
+        ):
+            transfer.status = "stale"
+            transfer.stale_at = now
+            transfer.stale_reason = "The reminder was completed, cancelled, or reassigned before acceptance."
+            db.add(_audit_event(
+                session_caregiver_id, person_id, "caregiver.responsibility_transfer.stale",
+                "caregiver_responsibility_transfer", transfer.id, {"reason": transfer.stale_reason},
+            ))
+            db.commit()
+            raise HTTPException(status_code=409, detail="The reminder changed before this assignment could be accepted.")
+        previous_owner_id = str(linked_reminder.assigned_to_caregiver_id or linked_reminder.created_by_caregiver_id)
+        if linked_reminder.action_id:
+            linked_action = db.query(Action).filter(
+                Action.id == linked_reminder.action_id,
+                Action.person_id == person_id,
+            ).with_for_update().first()
+            if linked_action is None or linked_action.status in {"completed", "cancelled"}:
+                raise HTTPException(status_code=409, detail="The linked care action is no longer active; no assignment was transferred.")
+            linked_action.responsible_caregiver_id = session_caregiver_id
+            db.add(AuditLogEvent(
+                actor_id=session_caregiver_id, subject_id=person_id, person_id=person_id,
+                caregiver_id=session_caregiver_id, action="care.action.responsibility_reassigned",
+                target_type="registered_action", target_id=linked_action.id,
+                occurred_at=now, outcome="success", policy_version="registered-action-responsibility-v1",
+                record_metadata={
+                    "previous_responsible_caregiver_id": linked_action.created_by_caregiver_id,
+                    "responsible_caregiver_id": session_caregiver_id,
+                    "linked_reminder_id": linked_reminder.id,
+                    "transfer_id": transfer.id,
+                },
+            ))
+        from app.api.reminders import _resolve_previous_assignee_notifications, _assignment_audit
+        _resolve_previous_assignee_notifications(db, linked_reminder.id, previous_owner_id)
+        linked_reminder.assigned_to_caregiver_id = session_caregiver_id
+        linked_reminder.delivery_generation = (linked_reminder.delivery_generation or 0) + 1
+        linked_reminder.notification_deferred_until = None
+        db.add(_assignment_audit(
+            person_id, session_caregiver_id, linked_reminder.id,
+            previous_owner_id, session_caregiver_id,
         ))
     source.status = ResponsibilityStatus.HISTORICAL
     source.effective_end = now
