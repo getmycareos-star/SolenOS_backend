@@ -176,6 +176,21 @@ def test_what_changed_includes_recorded_state_revisions_with_record_time_warning
     assert "does not establish when" in changed[0]["interpretation_limit"]
 
 
+def test_confirmed_empty_projection_is_not_marked_incomplete():
+    result = _build(
+        [],
+        retrieval_status="empty",
+        history_coverage="complete",
+        source_coverage={
+            "assertions": {"status": "empty", "has_more": False},
+            "events": {"status": "empty", "has_more": False},
+        },
+    )
+    assert result["coverage"]["incomplete"] is False
+    assert result["views"]["what_we_know"]["items"] == []
+    assert result["views"]["what_happened"]["items"] == []
+
+
 def test_five_views_disclose_bounded_and_failed_source_coverage():
     result = _build(
         [{"id": "a1", "source_collection": "assertions", "status": "reported"}],
