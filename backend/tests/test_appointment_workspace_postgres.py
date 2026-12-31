@@ -1356,6 +1356,19 @@ def test_booking_lifecycle_requires_provider_evidence_and_is_idempotent(monkeypa
                 assert revision.actor_type == "caregiver"
                 assert revision.actor_id == caregiver_id
 
+            invalid_transition = client.patch(
+                f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
+                headers=headers,
+                json={
+                    "status": "booking_requested",
+                    "expected_revision": confirmed.json()["revision"],
+                    "reason": "This transition must not erase an existing provider confirmation.",
+                    "idempotency_key": "booking-invalid-transition-" + uuid.uuid4().hex[:16],
+                },
+            )
+            assert invalid_transition.status_code == 409, invalid_transition.text
+            assert invalid_transition.json()["detail"]["code"] == "invalid_appointment_booking_transition"
+
             cancelled = client.patch(
                 f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
                 headers=headers,
@@ -1369,6 +1382,20 @@ def test_booking_lifecycle_requires_provider_evidence_and_is_idempotent(monkeypa
             assert cancelled.status_code == 200, cancelled.text
             assert cancelled.json()["booking_status"] == "cancelled"
             assert cancelled.json()["booking_confirmation_evidence_id"] is None
+
+            invalid_timezone = client.patch(
+                f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
+                headers=headers,
+                json={
+                    "status": "rescheduled",
+                    "expected_revision": cancelled.json()["revision"],
+                    "reason": "Invalid timezone must not be persisted.",
+                    "scheduled_at": "2027-02-05T10:00:00+00:00",
+                    "scheduled_at_timezone": "Mars/Olympus",
+                    "idempotency_key": "booking-invalid-timezone-" + uuid.uuid4().hex[:16],
+                },
+            )
+            assert invalid_timezone.status_code == 422, invalid_timezone.text
 
             rescheduled = client.patch(
                 f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
