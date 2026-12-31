@@ -1260,7 +1260,12 @@ def load_current_cide_decision_context(
                 (CareDependencyReassessment.dependent_type == "__all_consumers__")
                 & (CareDependencyReassessment.dependent_id == "*"),
             ),
-        ).all()
+        ).limit(50001).all()
+        if len(dependency_review_rows) > 50000:
+            return {
+                "status": "unavailable", "decisions": [],
+                "interpretation_limit": "Dependency review history exceeded its safe scan bound; derived care decisions are withheld.",
+            }
         reviewed_reassessment_ids = reviewed_reassessment_ancestor_ids(dependency_review_rows)
         review_required_decision_ids = {
             str(item.dependent_id)
