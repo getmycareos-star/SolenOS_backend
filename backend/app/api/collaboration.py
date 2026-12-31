@@ -14,6 +14,8 @@ import threading
 import urllib.error
 import urllib.request
 import uuid
+import zipfile
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any, Literal, Optional
@@ -1556,6 +1558,95 @@ def _ensure_document_intake_job(db: Session, person_id: str, caregiver_id: str, 
     return job
 
 
+def _validate_document_container(mime_type: str, data: bytes) -> None:
+    """Validate structured document containers before preserving or queueing them.
+
+    Extension and multipart MIME values are hints only. This checks the
+    actual payload for formats whose parsers can otherwise be handed malformed
+    or resource-amplifying containers. It is not antivirus scanning.
+    """
+    if mime_type == "application/pdf":
+        try:
+            reader = PdfReader(io.BytesIO(data), strict=True)
+            if reader.is_encrypted:
+                raise HTTPException(status_code=415, detail="Password-protected PDFs are not supported.")
+            page_count = len(reader.pages)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="The PDF structure could not be read safely.") from exc
+        if page_count < 1 or page_count > MAX_PDF_PAGES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"PDF files must contain between 1 and {MAX_PDF_PAGES} pages.",
+            )
+        return
+
+    if mime_type == "application/json":
+        try:
+            json.loads(data.decode("utf-8-sig"))
+        except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+            raise HTTPException(status_code=422, detail="The file is not valid JSON.") from exc
+        return
+
+    if mime_type in {"application/xml", "text/xml"}:
+        lowered = data.lower()
+        if b"<!doctype" in lowered or b"<!entity" in lowered:
+            raise HTTPException(status_code=415, detail="XML documents containing DTD or entity declarations are not supported.")
+        try:
+            ET.fromstring(data.decode("utf-8-sig"))
+        except (UnicodeDecodeError, ET.ParseError, RecursionError) as exc:
+            raise HTTPException(status_code=422, detail="The file is not well-formed XML.") from exc
+        return
+
+    if mime_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        max_entries = 2000
+        max_uncompressed_bytes = 50 * 1024 * 1024
+        max_entry_bytes = 20 * 1024 * 1024
+        max_compression_ratio = 100
+        try:
+            with zipfile.ZipFile(io.BytesIO(data), "r") as archive:
+                entries = archive.infolist()
+                if not entries or len(entries) > max_entries:
+                    raise HTTPException(status_code=413, detail="The Word document contains an unsupported number of archive entries.")
+                total_uncompressed = 0
+                names = set()
+                for entry in entries:
+                    name = entry.filename.replace("\\\\", "/")
+                    parts = name.split("/")
+                    if name.startswith("/") or any(part in {".", ".."} for part in parts):
+                        raise HTTPException(status_code=422, detail="The Word document contains an unsafe archive path.")
+                    if name in names:
+                        raise HTTPException(status_code=422, detail="The Word document contains duplicate archive entries.")
+                    names.add(name)
+                    if entry.flag_bits & 0x1:
+                        raise HTTPException(status_code=415, detail="Encrypted Word document containers are not supported.")
+                    if entry.file_size > max_entry_bytes:
+                        raise HTTPException(status_code=413, detail="A Word document component exceeds the supported size.")
+                    total_uncompressed += entry.file_size
+                    if total_uncompressed > max_uncompressed_bytes:
+                        raise HTTPException(status_code=413, detail="The Word document expands beyond the supported size.")
+                    if entry.file_size and (
+                        entry.compress_size <= 0
+                        or entry.file_size / entry.compress_size > max_compression_ratio
+                    ):
+                        raise HTTPException(status_code=413, detail="The Word document has an unsafe compression ratio.")
+                required = {"[Content_Types].xml", "word/document.xml"}
+                if not required.issubset(names):
+                    raise HTTPException(status_code=422, detail="The file is not a complete Word document.")
+                for name in names:
+                    if name.lower().endswith((".xml", ".rels")):
+                        payload = archive.read(name)
+                        lowered = payload.lower()
+                        if b"<!doctype" in lowered or b"<!entity" in lowered:
+                            raise HTTPException(status_code=415, detail="Word document XML with DTD or entity declarations is not supported.")
+                        ET.fromstring(payload)
+        except HTTPException:
+            raise
+        except (zipfile.BadZipFile, RuntimeError, KeyError, ET.ParseError, OSError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="The Word document container is invalid or could not be read safely.") from exc
+
+
 @router.post("/upload", status_code=201)
 async def upload_evidence(
     request: Request,
@@ -1648,6 +1739,8 @@ async def upload_evidence(
             data.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
             raise HTTPException(status_code=415, detail="Text uploads must use UTF-8 encoding") from exc
+
+    _validate_document_container(mime_type, data)
 
     # Scan controls are client-reported processing metadata, not proof that a human
     # reviewed the image or that OCR is accurate. Preserve the original bytes below.
