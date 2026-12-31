@@ -1905,7 +1905,7 @@ def get_attention_queue(
         })
 
     def sort_key(item):
-        due = item.get("review_at") if item.get("workflow_status") == "deferred" else item["due_at"]
+        due = (item.get("review_at") or item["due_at"]) if item.get("workflow_status") == "deferred" else item["due_at"]
         created = item["created_at"] or ""
         # Administrative ordering only: persisted deadlines/state and explicit
         # priority already persisted by the Open Loop lifecycle. This is not a clinical urgency calculation.
