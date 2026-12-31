@@ -3699,12 +3699,12 @@ def update_appointment_lifecycle_endpoint(
                 db.add(status_evidence)
                 db.flush()
                 booking_status_evidence_id = str(status_evidence.id)
-                appointment.evidence_ids = list(dict.fromkeys([
-                    *(str(value) for value in (appointment.evidence_ids or []) if value),
-                    booking_status_evidence_id,
-                ]))
             else:
                 booking_status_evidence_id = str(existing_status_evidence.id)
+            appointment.evidence_ids = list(dict.fromkeys([
+                *(str(value) for value in (appointment.evidence_ids or []) if value),
+                booking_status_evidence_id,
+            ]))
         appointment.status = proposed_status
         # Keep the explicit provider-booking state coherent with the legacy
         # appointment lifecycle. A cancelled or rescheduled visit invalidates
