@@ -15,6 +15,7 @@ class CareReminderCreate(BaseModel):
 class CareReminderAssign(BaseModel):
     assigned_to_caregiver_id: str = Field(min_length=1, max_length=160)
     expected_version: int = Field(ge=1)
+    idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=160)
 
 
 class CareReminderComplete(BaseModel):
