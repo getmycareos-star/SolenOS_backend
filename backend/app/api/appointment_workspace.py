@@ -2594,6 +2594,34 @@ def change_appointment_booking_status(
             "message": str(exc),
         }) from exc
 
+    booking_action_payload = {
+        "appointment_id": appointment_id,
+        "previous_booking_status": current_status,
+        "new_booking_status": payload.status,
+        "expected_revision": payload.expected_revision,
+        "request_fingerprint": request_fingerprint,
+        "scheduled_at": payload.scheduled_at.isoformat() if payload.scheduled_at else None,
+        "scheduled_date": payload.scheduled_date.isoformat() if payload.scheduled_date else None,
+        "scheduled_at_timezone": payload.scheduled_at_timezone,
+        "confirmation_method": payload.evidence.confirmation_method if payload.evidence else None,
+        "provider_reference_present": bool(payload.evidence and payload.evidence.provider_reference),
+    }
+    booking_operation = (
+        "appointment.cancel" if payload.status == "cancelled" else "appointment.update"
+    )
+    booking_operation_key = (
+        "appointment-booking-status:" + appointment_id + ":" + request_fingerprint[:20]
+    )
+    record_caregiver_authored_operation(
+        db, person_id=person_id, caregiver_id=caregiver_id,
+        channel="appointments", intent="update_appointment_lifecycle",
+        operation=booking_operation,
+        source_text="Caregiver explicitly recorded an appointment booking-state change.",
+        payload=booking_action_payload,
+        idempotency_key=booking_operation_key,
+        context_status="retrieved_complete", execute_now=False,
+    )
+
     now = datetime.now(timezone.utc)
     # The PostgreSQL appointment revision trigger derives actor attribution
     # from transaction-local settings. Never accept this identity from payload.
@@ -2693,6 +2721,24 @@ def change_appointment_booking_status(
     try:
         db.flush()
         db.refresh(appointment)
+        governed_booking = record_caregiver_authored_operation(
+            db, person_id=person_id, caregiver_id=caregiver_id,
+            channel="appointments", intent="update_appointment_lifecycle",
+            operation=booking_operation,
+            source_text="Caregiver explicitly recorded an appointment booking-state change.",
+            payload=booking_action_payload,
+            idempotency_key=booking_operation_key,
+            result={
+                "appointment_id": appointment_id,
+                "booking_status": appointment.booking_status,
+                "booking_status_evidence_id": status_evidence_id,
+            },
+            context_status="retrieved_complete", execute_now=True,
+        )
+        if not governed_booking.get("execution") or governed_booking["execution"].status != "verified":
+            db.rollback()
+            raise HTTPException(status_code=503, detail="CUAF could not verify the appointment booking-state change.")
+
         db.add(CuafAuditEvent(
             person_id=person_id,
             caregiver_id=caregiver_id,
