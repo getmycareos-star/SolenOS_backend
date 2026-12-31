@@ -2329,7 +2329,36 @@ def test_unified_attention_queue_includes_incoming_responsibility_transfer_witho
     assert item["assigned_caregiver_name"] == "Receiving caregiver"
     assert item["transfer_direction"] == "incoming"
     assert item["review_path"] == "/workspace/settings"
+    assert item["can_accept"] is True
+    assert item["can_decline"] is True
+    assert item["can_complete_transfer"] is False
     assert body["sources"]["responsibility_transfers"]["count"] == 1
+
+    # Acceptance is not the end of the handover lifecycle. It must remain
+    # visible to the receiving caregiver until the separate completion step.
+    db = TestSessionLocal()
+    try:
+        accepted = db.query(CaregiverResponsibilityTransfer).filter(
+            CaregiverResponsibilityTransfer.id == transfer_id,
+        ).one()
+        accepted.status = "accepted"
+        accepted.accepted_at = datetime.now(timezone.utc)
+        accepted.accepted_by_caregiver_id = created_session["caregiver"]["id"]
+        db.commit()
+    finally:
+        db.close()
+
+    accepted_response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert accepted_response.status_code == 200, accepted_response.text
+    accepted_body = accepted_response.json()
+    accepted_item = next(row for row in accepted_body["items"] if row["source"] == "responsibility_transfer")
+    assert accepted_item["id"] == transfer_id
+    assert accepted_item["workflow_status"] == "accepted"
+    assert accepted_item["attention_state"] == "in_progress"
+    assert accepted_item["can_accept"] is False
+    assert accepted_item["can_decline"] is False
+    assert accepted_item["can_complete_transfer"] is True
+    assert accepted_body["sources"]["responsibility_transfers"]["count"] == 1
 
 
 def test_unified_attention_queue_includes_only_current_caregivers_pending_incoming_handoffs():
