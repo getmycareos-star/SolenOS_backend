@@ -122,6 +122,27 @@ def current_loop_version(client, headers, loop_id):
     return response.json()["loop"]["version"]
 
 
+
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "current_version", "expected"),
+    [
+        ({"related_record_version": 1}, 1, False),
+        ({"related_record_version": 1}, 2, True),
+        ({"related_record_version": "2"}, 2, False),
+        ({"related_record_version": "not-a-version"}, 2, True),
+        ({"related_record_version": None}, 2, False),
+        ({}, 2, False),
+        (None, 2, False),
+    ],
+)
+def test_responsibility_transfer_related_record_version_validation_fails_closed(
+    snapshot, current_version, expected,
+):
+    assert open_loop_api._related_record_version_is_stale(snapshot, current_version) is expected
+
+
 def test_open_loop_persists_and_lists_only_within_server_issued_session():
     client = TestClient(app)
     first, first_headers = session(client, "First care recipient")
