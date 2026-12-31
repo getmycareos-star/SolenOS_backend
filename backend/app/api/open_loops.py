@@ -1685,6 +1685,14 @@ def get_attention_queue(
             if "complete_assigned_reminders" in (row.permissions or [])
         }
 
+    recoverable_assignee_ids = {
+        str(row[0]) for row in db.query(CaregiverProfile.session_caregiver_id).filter(
+            CaregiverProfile.person_id == person_id,
+            CaregiverProfile.session_caregiver_id.in_(sorted(assigned_ids) or ["__none__"]),
+            CaregiverProfile.session_caregiver_id.is_not(None),
+        ).all()
+    }
+
     current_profile = db.query(CaregiverProfile).filter(
         CaregiverProfile.person_id == person_id,
         CaregiverProfile.session_caregiver_id == caregiver_id,
@@ -1783,6 +1791,7 @@ def get_attention_queue(
                     or (
                         str(loop.assigned_caregiver_id) != str(caregiver_id)
                         and str(loop.assigned_caregiver_id) not in caregiver_names
+                        and str(loop.assigned_caregiver_id) in recoverable_assignee_ids
                     )
                 )
             ),
