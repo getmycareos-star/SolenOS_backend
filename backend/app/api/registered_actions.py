@@ -235,9 +235,6 @@ def _require_active_responsible_caregiver(db: Session, person_id: str, caregiver
             status_code=403,
             detail="The responsible caregiver must have active full-record access",
         )
-    require_caregiver_permission(
-        db, person_id, caregiver_id, "manage_responsibilities"
-    )
 
 
 @router.post("/registered-actions/{person_id}/approve", response_model=RegisteredActionRead, status_code=201)
@@ -249,6 +246,9 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
     requested_responsible_caregiver_id = payload.responsible_caregiver_id or caregiver_id
     if requested_responsible_caregiver_id != caregiver_id:
         require_caregiver_permission(db, scoped_person_id, caregiver_id, "manage_responsibilities")
+        require_caregiver_permission(
+            db, scoped_person_id, requested_responsible_caregiver_id, "manage_responsibilities"
+        )
         if not payload.create_reminder:
             raise HTTPException(
                 status_code=422,
