@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from pypdf import PdfReader
+from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, case, func, inspect, or_, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -1580,6 +1581,30 @@ def _validate_document_container(mime_type: str, data: bytes) -> None:
                 status_code=413,
                 detail=f"PDF files must contain between 1 and {MAX_PDF_PAGES} pages.",
             )
+        return
+
+    image_formats = {
+        "image/jpeg": "JPEG",
+        "image/png": "PNG",
+        "image/webp": "WEBP",
+        "image/gif": "GIF",
+        "image/bmp": "BMP",
+        "image/tiff": "TIFF",
+    }
+    expected_image_format = image_formats.get(mime_type)
+    if expected_image_format:
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                if image.format != expected_image_format:
+                    raise HTTPException(status_code=422, detail="The image contents do not match the declared image type.")
+                width, height = image.size
+                if width < 1 or height < 1 or width * height > 40_000_000:
+                    raise HTTPException(status_code=413, detail="The image dimensions exceed the supported upload limit.")
+                image.verify()
+        except HTTPException:
+            raise
+        except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
+            raise HTTPException(status_code=422, detail="The image structure could not be read safely.") from exc
         return
 
     if mime_type == "application/json":
