@@ -522,7 +522,8 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
         json={"status": "reviewed_current", "rationale": "Appointment details were checked against the corrected source and remain current."},
     )
     assert adjudicated.status_code == 200, adjudicated.text
-    assert adjudicated.json()["consumer_currentness_changed"] is True
+    assert adjudicated.json()["dependency_review_barrier_resolved"] is True
+    assert adjudicated.json()["consumer_currentness_changed"] is False
     assert "does not independently verify a medical fact" in adjudicated.json()["interpretation_limit"]
     from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment
     from app.services.assertion_currentness import load_unresolved_dependent_ids
