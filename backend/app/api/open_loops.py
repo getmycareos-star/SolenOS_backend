@@ -1088,13 +1088,14 @@ def get_attention_queue(
     offset: int = Query(default=0, ge=0, le=5000),
     db: Session = Depends(get_db),
 ):
-    """Read-only, persisted cross-source attention projection.
+    """Build a read-only daily projection from persisted care workflows.
 
-    This first projection deliberately integrates the two responsibility
-    stores whose lifecycle contracts are available in this router: Open Loops
-    and Care Reminders. It does not infer responsibilities from AI assessments
-    or notifications, and reports other workflow adapters as not integrated
-    rather than implying complete source coverage.
+    Responsibilities and review work are read from their authoritative
+    records: Open Loops, Care Reminders, appointments, caregiver transfers,
+    handoffs, and persisted daily-care/document extraction reviews. Accepted
+    Companion proposals are counted as LCR assertions, not promoted into
+    tasks. This endpoint never derives responsibility from generated
+    summaries or notification delivery state.
     """
     person_id, caregiver_id = _scope(request, db)
     require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
