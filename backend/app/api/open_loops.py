@@ -2210,7 +2210,7 @@ def get_attention_queue(
         outgoing_respite = bool(current_profile and respite.from_caregiver_id == current_profile.id)
         respite_status = str(getattr(respite.acceptance_status, "value", respite.acceptance_status))
         recipient_session_id = str(recipient_profile.session_caregiver_id) if recipient_profile and recipient_profile.session_caregiver_id else None
-        recipient_access_active = bool(recipient_session_id and recipient_session_id in coverage_active_access_ids)
+        recipient_access_active = bool(recipient_session_id and recipient_session_id in respite_active_access_ids)
         effective_time = as_utc(respite.effective_time)
         duration_hours = int(respite.planned_duration_hours or 0)
         respite_expired = bool(
