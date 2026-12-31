@@ -49,6 +49,12 @@ def _ref(row: dict[str, Any]) -> dict[str, Any]:
         "interpretation_limit": row.get("interpretation_limit"),
         "related_record_type": row.get("related_record_type"),
         "related_record_id": row.get("related_record_id"),
+        "source_label": row.get("source_label"),
+        "reported_by_label": row.get("reported_by_label"),
+        "recorded_by_label": row.get("recorded_by_label"),
+        "reporter_kind": row.get("reporter_kind"),
+        "source_event_id": row.get("source_event_id"),
+        "source_document_id": row.get("source_document_id"),
     }
 
 def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: str,
