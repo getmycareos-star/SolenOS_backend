@@ -896,6 +896,20 @@ def test_postgres_real_care_assertion_correction_recovers_expired_lease_without_
         assert old_projection["information_status"] != "caregiver_reviewed_report"
         assert new_projection["asserted_value"] == payload["corrected_text"]
         assert new_projection["epistemic_state"] == "reported"
+
+        timeline = client.get(
+            "/api/v1/daily-care/intelligence/history?limit=100&offset=0",
+            headers=headers,
+        )
+        assert timeline.status_code == 200, timeline.text
+        timeline_correction = next(
+            item for item in timeline.json()["records"]
+            if item["source_type"] == "correction" and item["source_id"] == correction_id
+        )
+        assert timeline_correction["target_type"] == "care_assertion"
+        assert timeline_correction["target_id"] == assertion_id
+        assert timeline_correction["original_text"] == payload["original_text"]
+        assert timeline_correction["corrected_text"] == payload["corrected_text"]
     finally:
         # The immutable care-state revision and dependency audit ledgers retain
         # their synthetic parent scope by design; no production data is touched.
