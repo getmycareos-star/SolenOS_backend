@@ -1738,14 +1738,20 @@ def get_attention_queue(
             CaregiverAppointmentCoverageEvent.actor_caregiver_id == caregiver_id,
             CaregiverAppointmentCoverageEvent.event_action == "proposed",
         ),
-        CaregiverAppointmentCoverageEvent.event_action.in_(("declined", "withdrawn")),
+        and_(
+            CaregiverAppointmentCoverageEvent.event_action.in_(("declined", "withdrawn")),
+            CaregiverAppointmentCoverageEvent.actor_caregiver_id != caregiver_id,
+        ),
     ))
     total_coverage_items = coverage_relevant_query.count()
+    # Coverage rows are globally sorted after merging with other source types;
+    # fetch the full latest-state set so a source-local order cannot hide a
+    # higher-priority coverage responsibility on a later queue page.
     coverage_rows = coverage_relevant_query.order_by(
         CaregiverAppointmentCoverageEvent.effective_from.asc(),
         CaregiverAppointmentCoverageEvent.recorded_at.asc(),
         CaregiverAppointmentCoverageEvent.id.asc(),
-    ).limit(candidate_count).all()
+    ).all()
     coverage_caregiver_ids = sorted({
         str(value)
         for event, _appointment in coverage_rows
@@ -2203,9 +2209,9 @@ def get_attention_queue(
             coverage_state = "awaiting_review"
             coverage_why = f"{assigned_name or 'The assigned caregiver'} withdrew the coverage commitment to: {role_label.lower()}. Review and arrange replacement coverage."
         coverage_ready_at = (
-            scheduled_at is None or scheduled_at <= now + timedelta(minutes=15)
-        ) and (
-            scheduled_date is None or scheduled_date <= now_local.date()
+            (scheduled_at is not None or scheduled_date is not None)
+            and (scheduled_at is None or scheduled_at <= now + timedelta(minutes=15))
+            and (scheduled_date is None or scheduled_date <= now_local.date())
         )
         can_complete_coverage = bool(
             is_incoming
