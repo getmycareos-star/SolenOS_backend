@@ -1465,6 +1465,7 @@ def get_attention_queue(
 
     total_loops = loop_query.count()
     total_reminders = reminder_query.count()
+    total_queue_reminders = queue_reminder_query.count()
     total_appointments = appointment_query.count()
     total_daily_care_reviews = len(daily_care_analyses)
     total_document_reviews = len(document_analyses) + len(unprocessed_document_evidence)
@@ -1500,12 +1501,12 @@ def get_attention_queue(
         current_reminder_grant
         and "manage_responsibilities" in (current_reminder_grant.permissions or [])
     )
-    can_assign_reminders = bool(
+    can_manage_reminders = bool(
         current_reminder_grant
-        and can_manage_responsibilities
         and "manage_reminders" in (current_reminder_grant.permissions or [])
     )
-    reminders = reminder_query.order_by(
+    can_assign_reminders = bool(can_manage_responsibilities and can_manage_reminders)
+    reminders = queue_reminder_query.order_by(
         reminder_state_order.asc(),
         CareReminder.due_at.asc(),
         CareReminder.created_at.asc(),
@@ -1554,6 +1555,11 @@ def get_attention_queue(
         for value in (
             [loop.assigned_caregiver_id for loop in loops]
             + [reminder.assigned_to_caregiver_id for reminder in reminders]
+            + [
+                linked_reminder.assigned_to_caregiver_id
+                for linked_rows in linked_reminders_by_loop_id.values()
+                for linked_reminder in linked_rows
+            ]
         )
         if value
     }
@@ -1666,6 +1672,15 @@ def get_attention_queue(
             "updated_at": as_utc(loop.updated_at).isoformat() if loop.updated_at else None,
             "version": loop.version,
             "completion_rule": loop.verification_rule,
+            "related_reminders": [{
+                "id": str(linked_reminder.id),
+                "title": linked_reminder.title,
+                "due_at": as_utc(linked_reminder.due_at).isoformat() if linked_reminder.due_at else None,
+                "assigned_caregiver_id": str(linked_reminder.assigned_to_caregiver_id) if linked_reminder.assigned_to_caregiver_id else None,
+                "assigned_caregiver_name": caregiver_names.get(str(linked_reminder.assigned_to_caregiver_id)) if linked_reminder.assigned_to_caregiver_id else None,
+                "version": linked_reminder.version,
+                "can_dismiss": can_manage_reminders,
+            } for linked_reminder in linked_reminders_by_loop_id.get(str(loop.id), [])],
             "review_path": "/workspace/open-loops",
         })
 
@@ -2071,7 +2086,7 @@ def get_attention_queue(
 
     items.sort(key=sort_key)
     page = items[offset:offset + limit]
-    total = total_loops + total_reminders + total_appointments + total_daily_care_reviews + total_document_reviews + total_companion_reviews + total_transfers + total_handoffs
+    total = total_loops + total_queue_reminders + total_appointments + total_daily_care_reviews + total_document_reviews + total_companion_reviews + total_transfers + total_handoffs
     return {
         "items": page,
         "limit": limit,
@@ -2080,7 +2095,7 @@ def get_attention_queue(
         "has_more": offset + len(page) < total,
         "sources": {
             "open_loops": {"status": "available", "count": total_loops},
-            "care_reminders": {"status": "available", "count": total_reminders},
+            "care_reminders": {"status": "available", "count": total_reminders, "represented_via_open_loops": len(linked_reminder_ids)},
             "responsibility_transfers": {
                 "status": "available" if current_profile is not None else "unavailable",
                 "count": total_transfers if current_profile is not None else None,
