@@ -380,6 +380,93 @@ def test_current_care_exposes_five_views_from_the_same_scoped_projection(client)
                 assert item["source_collection"]
 
 
+def test_temporal_reconstruction_separates_event_time_from_record_time(client):
+    test_client, session, _ = client
+    person_id = session["person"]["id"]
+    caregiver_id = session["caregiver"]["id"]
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    event_cutoff = now - timedelta(days=1)
+    record_cutoff = now - timedelta(hours=1)
+    ids = {
+        "known": "dual-time-known-" + uuid.uuid4().hex[:8],
+        "late": "dual-time-late-" + uuid.uuid4().hex[:8],
+        "unanchored": "dual-time-unanchored-" + uuid.uuid4().hex[:8],
+        "future": "dual-time-future-" + uuid.uuid4().hex[:8],
+    }
+    with TestSessionLocal() as db:
+        db.add_all([
+            CareEvent(
+                id=ids["known"], person_id=person_id, event_type="caregiver_observation",
+                status="recorded", title="Known historical event",
+                description="Occurred before both cutoffs and was recorded before the record cutoff.",
+                occurred_at=event_cutoff - timedelta(days=2),
+                occurred_at_precision="exact", occurred_at_timezone="UTC",
+                recorded_at=record_cutoff - timedelta(days=1),
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareEvent(
+                id=ids["late"], person_id=person_id, event_type="caregiver_observation",
+                status="recorded", title="Late-entered historical event",
+                description="Occurred before the event cutoff but was entered after the record cutoff.",
+                occurred_at=event_cutoff - timedelta(days=3),
+                occurred_at_precision="exact", occurred_at_timezone="UTC",
+                recorded_at=record_cutoff + timedelta(minutes=5),
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareEvent(
+                id=ids["unanchored"], person_id=person_id, event_type="caregiver_observation",
+                status="recorded", title="Event with unknown event time",
+                description="Recorded, but no event time was supplied.",
+                occurred_at=None, occurred_at_precision="unknown",
+                recorded_at=record_cutoff - timedelta(minutes=10),
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareEvent(
+                id=ids["future"], person_id=person_id, event_type="caregiver_observation",
+                status="recorded", title="Event after event cutoff",
+                description="Recorded before record cutoff but happened after event cutoff.",
+                occurred_at=event_cutoff + timedelta(days=1),
+                occurred_at_precision="exact", occurred_at_timezone="UTC",
+                recorded_at=record_cutoff - timedelta(minutes=20),
+                created_by_caregiver_id=caregiver_id,
+            ),
+        ])
+        db.commit()
+
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    response = test_client.get(
+        "/api/v1/care-continuity/temporal-reconstruction",
+        headers=headers,
+        params={
+            "event_as_of": event_cutoff.isoformat(),
+            "recorded_as_of": record_cutoff.isoformat(),
+            "limit": 50,
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert {row["id"] for row in body["events"]} == {ids["known"]}
+    assert {row["id"] for row in body["unanchored_events"]} == {ids["unanchored"]}
+    assert body["coverage"]["events_occurred_by_event_cutoff_but_recorded_later"] == 1
+    assert body["coverage"]["complete_for_all_lcr_sources"] is False
+    assert body["events"][0]["occurred_at"] != body["events"][0]["recorded_at"]
+    assert body["temporal_semantics"]["hindsight_exclusion"].startswith("Events recorded after")
+
+
+def test_temporal_reconstruction_rejects_naive_cutoffs(client):
+    test_client, session, _ = client
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    response = test_client.get(
+        "/api/v1/care-continuity/temporal-reconstruction",
+        headers=headers,
+        params={
+            "event_as_of": "2026-12-30T10:00:00",
+            "recorded_as_of": "2026-12-30T11:00:00Z",
+        },
+    )
+    assert response.status_code == 422, response.text
+
+
 def test_appointment_workspace_requires_session(client):
     test_client, _, _ = client
     assert test_client.get("/api/v1/appointment-workspaces").status_code == 401
