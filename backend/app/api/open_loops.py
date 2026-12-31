@@ -2137,6 +2137,8 @@ def get_attention_queue(
                 "The receiving caregiver must explicitly accept or decline."
             ),
             "workflow_status": transfer.status,
+            "can_accept": bool(incoming and not is_stale and can_manage_responsibilities),
+            "can_decline": bool(incoming and not is_stale and can_manage_responsibilities),
             "attention_state": "awaiting_review" if is_stale else (
                 "awaiting_acceptance" if incoming else "waiting_for_another_person"
             ),
