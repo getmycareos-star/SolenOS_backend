@@ -2494,7 +2494,7 @@ def _process_persisted_correction(
 
     try:
         engine = LearningEngine(db)
-        engine.apply_correction(correction_row, commit=False)
+        engine.apply_correction(correction_row, commit=False, reconcile=False)
         _reassess_correction_follow_ups(db, correction_row)
         engine.record_learning_event(
             correction_row.person_id,
