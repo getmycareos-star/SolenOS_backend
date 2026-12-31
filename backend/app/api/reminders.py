@@ -81,6 +81,9 @@ def _require_assignable_caregiver(db: Session, person_id: str, caregiver_id: str
     require_caregiver_permission(
         db, person_id, caregiver_id, "complete_assigned_reminders"
     )
+    require_caregiver_permission(
+        db, person_id, caregiver_id, "manage_responsibilities"
+    )
 
 
 def _resolve_previous_assignee_notifications(db: Session, reminder_id: str, previous_assignee_id: str) -> None:
