@@ -7442,7 +7442,7 @@ def reconstruct_temporal_event_history(
             "event_time": "When the care event is recorded as having occurred.",
             "record_time": "When SolenOS recorded the event in this care record.",
             "hindsight_exclusion": "Events recorded after recorded_as_of are excluded from the reconstructed known-at-that-time event list.",
-            "unanchored_policy": "Events without occurred_at are not assigned an event time and are returned separately.",
+            "unanchored_policy": "Events without an occurred_at value or without a trusted event-time precision are not assigned an event time; any stored unverified timestamp is shown separately.",
         },
         "events": [
             {
@@ -7494,6 +7494,7 @@ def reconstruct_temporal_event_history(
             "late_recorded_scan_limit": 5000,
             "late_recorded_scan_truncated": len(late_recorded_candidates) > 5000,
             "historical_state_reconstruction": "revision_backed_or_explicitly_unavailable",
+            "state_at_record_cutoff": "The latest person-scoped care-event revision at or before the record cutoff is used; records whose prior state cannot be verified are withheld and listed separately.",
             "events_occurred_by_event_cutoff_but_recorded_later": later_recorded_count,
             "source_scope": "person_scoped_care_events",
             "complete_for_all_lcr_sources": False,
