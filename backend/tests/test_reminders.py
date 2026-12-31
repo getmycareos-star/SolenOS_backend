@@ -99,6 +99,124 @@ def test_reminder_create_list_complete_persists_attribution():
     assert listed_completed.json()[0]["id"] == reminder["id"]
 
 
+
+def test_reminder_completion_and_withdrawal_are_version_checked_and_idempotent():
+    from app.models.privacy_delivery import AuditLogEvent
+
+    client = TestClient(app)
+    session = create_session(client, "Lifecycle caregiver")
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    due_at = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+
+    created = client.post(
+        "/api/v1/reminders",
+        headers=headers,
+        json={
+            "person_id": session["person"]["id"],
+            "title": "Verify medication list",
+            "due_at": due_at,
+        },
+    )
+    assert created.status_code == 201, created.text
+    reminder = created.json()
+
+    payload = {
+        "completion_note": "Compared the current list with the clinic instructions.",
+        "expected_version": reminder["version"],
+        "idempotency_key": "queue-complete-reminder-001",
+    }
+    first = client.patch(
+        f"/api/v1/reminders/{reminder['id']}/complete",
+        headers=headers,
+        json=payload,
+    )
+    assert first.status_code == 200, first.text
+    first_body = first.json()
+    assert first_body["status"] == "completed"
+    assert first_body["completed_by_caregiver_id"] == session["caregiver"]["id"]
+    assert first_body["version"] > reminder["version"]
+
+    replay = client.patch(
+        f"/api/v1/reminders/{reminder['id']}/complete",
+        headers=headers,
+        json=payload,
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["version"] == first_body["version"]
+
+    conflicting_replay = client.patch(
+        f"/api/v1/reminders/{reminder['id']}/complete",
+        headers=headers,
+        json={**payload, "completion_note": "A different completion claim."},
+    )
+    assert conflicting_replay.status_code == 409, conflicting_replay.text
+
+    stale = client.patch(
+        f"/api/v1/reminders/{reminder['id']}/complete",
+        headers=headers,
+        json={
+            "completion_note": "Stale second completion.",
+            "expected_version": reminder["version"],
+            "idempotency_key": "queue-complete-reminder-002",
+        },
+    )
+    assert stale.status_code == 409, stale.text
+
+    db = TestSessionLocal()
+    try:
+        completion_events = db.query(AuditLogEvent).filter(
+            AuditLogEvent.person_id == session["person"]["id"],
+            AuditLogEvent.target_type == "care_reminder",
+            AuditLogEvent.target_id == reminder["id"],
+            AuditLogEvent.action == "care.reminder.completed",
+        ).all()
+        assert len(completion_events) == 1
+    finally:
+        db.close()
+
+    cancel_created = client.post(
+        "/api/v1/reminders",
+        headers=headers,
+        json={
+            "person_id": session["person"]["id"],
+            "title": "Check whether the duplicate reminder is still needed",
+            "due_at": due_at,
+        },
+    )
+    assert cancel_created.status_code == 201, cancel_created.text
+    cancel_reminder = cancel_created.json()
+    cancel_payload = {
+        "expected_version": cancel_reminder["version"],
+        "idempotency_key": "queue-withdraw-reminder-001",
+        "reason": "The underlying follow-up was withdrawn after review.",
+    }
+    cancelled = client.patch(
+        f"/api/v1/reminders/{cancel_reminder['id']}/cancel",
+        headers=headers,
+        json=cancel_payload,
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled"
+    cancelled_replay = client.patch(
+        f"/api/v1/reminders/{cancel_reminder['id']}/cancel",
+        headers=headers,
+        json=cancel_payload,
+    )
+    assert cancelled_replay.status_code == 200, cancelled_replay.text
+    assert cancelled_replay.json()["version"] == cancelled.json()["version"]
+
+    stale_cancel = client.patch(
+        f"/api/v1/reminders/{cancel_reminder['id']}/cancel",
+        headers=headers,
+        json={
+            "expected_version": cancel_reminder["version"],
+            "idempotency_key": "queue-withdraw-reminder-002",
+            "reason": "Stale withdrawal attempt.",
+        },
+    )
+    assert stale_cancel.status_code == 409, stale_cancel.text
+
+
 def test_reminder_endpoints_reject_cross_record_access():
     client = TestClient(app)
     first = create_session(client, "Caregiver one")
