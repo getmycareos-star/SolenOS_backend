@@ -65,7 +65,7 @@ def open_loop_due_notification_state(
     loop = db.query(OpenLoopRecord).filter(
         OpenLoopRecord.id == loop_id,
         OpenLoopRecord.person_id == notification.person_id,
-        OpenLoopRecord.caregiver_id == notification.caregiver_id,
+        OpenLoopRecord.assigned_caregiver_id == notification.caregiver_id,
     ).first()
     if loop is None:
         return False, "resolved", "source_unavailable"
@@ -105,8 +105,12 @@ def _create_open_loop_due_notifications(
     ).order_by(OpenLoopRecord.deadline_at.asc(), OpenLoopRecord.id.asc()).all()
     created = updated = 0
     for loop in loops:
+        recipient_caregiver_id = loop.assigned_caregiver_id
+        if not recipient_caregiver_id:
+            # A creator is not implicitly the owner of an open responsibility.
+            continue
         caregiver_exists = db.query(Caregiver.id).filter(
-            Caregiver.id == loop.caregiver_id,
+            Caregiver.id == recipient_caregiver_id,
             Caregiver.person_id == person_id,
         ).first()
         if caregiver_exists is None:
@@ -117,7 +121,7 @@ def _create_open_loop_due_notifications(
             require_caregiver_permission(
                 db,
                 str(person_id),
-                str(loop.caregiver_id),
+                str(recipient_caregiver_id),
                 "complete_assigned_reminders",
             )
         except HTTPException:
@@ -139,7 +143,7 @@ def _create_open_loop_due_notifications(
         priority = "high" if high_priority else "normal"
         existing = db.query(CareNotification).filter(
             CareNotification.person_id == person_id,
-            CareNotification.caregiver_id == loop.caregiver_id,
+            CareNotification.caregiver_id == recipient_caregiver_id,
             CareNotification.category == "open_loop_due",
             CareNotification.source_event_id == source_key,
             CareNotification.status == "active",
@@ -159,7 +163,7 @@ def _create_open_loop_due_notifications(
         created += int(_create_active_notification(db, CareNotification(
             id=notification_id,
             person_id=person_id,
-            caregiver_id=loop.caregiver_id,
+            caregiver_id=recipient_caregiver_id,
             title=title,
             body=body,
             category="open_loop_due",
