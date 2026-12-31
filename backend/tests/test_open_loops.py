@@ -20,6 +20,7 @@ from app.models.capture_analysis import CaptureAnalysis
 from app.models.ai_output_governance import AIOutputLCRProposal
 from app.models.care_continuity import CareDependencyReassessment, CareStateRevision
 from app.models.open_loop import OpenLoopRecord
+from app.models.action import Action
 from app.models.reminder import CareReminder
 from app.models.time_location import Appointment
 from app.models.caregiver_access import CaregiverResponsibilityTransfer, CaregiverAccessGrant
@@ -1957,9 +1958,50 @@ def test_unified_attention_queue_merges_persisted_open_loops_and_reminders_with_
             status="open",
         )
         db.add(reminder)
+        source_evidence = Evidence(
+            person_id=created_session["person"]["id"],
+            type="caregiver_report",
+            source_text="Caregiver approved the action to check the follow-up result.",
+            uploaded_by_caregiver_id=created_session["caregiver"]["id"],
+        )
+        db.add(source_evidence)
+        db.flush()
+        action = Action(
+            person_id=created_session["person"]["id"],
+            source_evidence_id=source_evidence.id,
+            source_passage="Check the follow-up result.",
+            source_authority="caregiver",
+            actor_type="caregiver",
+            actor_id=created_session["caregiver"]["id"],
+            actor_label="Caregiver",
+            subject_type="patient",
+            action_type="call",
+            normalized_action="Check the follow-up result",
+            original_text="Check the follow-up result",
+            modality="recommended",
+            status="approved",
+            suggestion_id="open_loop_records:" + loop["id"],
+            approved_at=now,
+            created_by_caregiver_id=created_session["caregiver"]["id"],
+            responsible_caregiver_id=created_session["caregiver"]["id"],
+        )
+        db.add(action)
+        db.flush()
+        linked_reminder = CareReminder(
+            person_id=created_session["person"]["id"],
+            action_id=action.id,
+            created_by_caregiver_id=created_session["caregiver"]["id"],
+            assigned_to_caregiver_id=created_session["caregiver"]["id"],
+            title="Check the follow-up result",
+            due_at=now + timedelta(days=1),
+            status="open",
+        )
+        db.add(linked_reminder)
         db.commit()
         db.refresh(reminder)
+        db.refresh(linked_reminder)
         reminder_id = reminder.id
+        linked_reminder_id = linked_reminder.id
     finally:
         db.close()
 
@@ -1978,6 +2020,9 @@ def test_unified_attention_queue_merges_persisted_open_loops_and_reminders_with_
     assert loop_item["id"] == loop["id"]
     assert loop_item["attention_state"] == "due_soon"
     assert loop_item["ownership_status"] == "unassigned"
+    assert loop_item["related_reminders"][0]["id"] == linked_reminder_id
+    assert body["sources"]["care_reminders"]["count"] == 2
+    assert body["sources"]["care_reminders"]["represented_via_open_loops"] == 1
     assert body["sources"]["appointments"]["status"] == "available"
     assert body["sources"]["appointments"]["count"] == 0
     assert body["clinical_urgency_assessed"] is False
