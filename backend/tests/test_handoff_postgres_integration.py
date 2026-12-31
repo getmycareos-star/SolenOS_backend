@@ -568,7 +568,7 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
         ).one()
         recipient_grant.permissions = ["view_lcr"]
         recipient_grant.can_manage_members = False
-        recipient_grant.access_scope = "full_record"
+        recipient_grant.access_scope = "documents_only"
         db.commit()
     finally:
         db.close()
