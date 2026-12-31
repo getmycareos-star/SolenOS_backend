@@ -2171,6 +2171,13 @@ def get_attention_queue(
             if source_responsibility is not None
             else "Care responsibility"
         )
+        if transfer.related_record_type == "care_reminder" and transfer.related_record_id:
+            linked_reminder = db.query(CareReminder).filter(
+                CareReminder.id == transfer.related_record_id,
+                CareReminder.person_id == person_id,
+            ).first()
+            if linked_reminder is not None:
+                responsibility_title = linked_reminder.title
         is_stale = bool(transfer.stale_at) or source_responsibility is None or not transfer.source_fingerprint
         target_session_id = str(to_profile.session_caregiver_id) if to_profile and to_profile.session_caregiver_id else None
         target_access_active = bool(target_session_id and db.query(CaregiverAccessGrant.id).filter(
@@ -2238,6 +2245,7 @@ def get_attention_queue(
             "review_path": "/workspace/settings",
             "transfer_direction": "incoming" if incoming else "outgoing",
             "transfer_reason": transfer.reason,
+            "transfer_related_record_type": transfer.related_record_type,
             "transfer_source_current": not is_stale,
         })
 
