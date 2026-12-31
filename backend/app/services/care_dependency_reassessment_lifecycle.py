@@ -175,12 +175,12 @@ def transition_reassessment(
     """Append a successor state; never mutate the current reassessment row."""
     target = str(target_status or "").strip().casefold()
     rationale = str(rationale or "").strip()
-    validate_reassessment_transition(current.outcome_status, target)
     if target == "reviewed_corrected":
         raise ReassessmentTransitionError(
             "correction_requires_owning_workspace",
             "A corrected dependent record must be saved and revision-checked in its owning workspace before this review can be cleared.",
         )
+    validate_reassessment_transition(current.outcome_status, target)
     if target in {"reviewed_current", "reviewed_rejected"}:
         _validate_prerequisite_revision_vector(db, current)
     if len(rationale) < 8:
