@@ -26,7 +26,7 @@ from app.models.time_location import Appointment
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.caregiver_access import CaregiverResponsibilityTransfer, CaregiverAccessGrant
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient, HandoffAcknowledgement
-from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
+from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverAppointmentCoverageEvent
 from app.models.collaboration import EvidenceUpload
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.change import Change
@@ -2807,6 +2807,163 @@ def test_appointment_booking_lifecycle_changes_daily_attention_state():
         assert items[title]["booking_status_reason"] == "Provider or caregiver supplied booking status."
     assert items["Booking was cancelled"]["booking_status"] == "cancelled"
     assert items["Legacy booking status"]["booking_status"] == "unverified_legacy"
+
+
+def test_unified_attention_queue_includes_family_appointment_coverage_lifecycles():
+    client = TestClient(app)
+    created_session, headers = session(client, "Appointment coverage queue")
+    person_id = created_session["person"]["id"]
+    caregiver_id = created_session["caregiver"]["id"]
+    now = datetime.now(timezone.utc)
+    db = TestSessionLocal()
+    try:
+        sender_id = "coverage-proposal-sender"
+        target_id = "coverage-proposal-target"
+        for caregiver_id_value, name in (
+            (sender_id, "Sending caregiver"),
+            (target_id, "Receiving caregiver"),
+        ):
+            db.add(Caregiver(
+                id=caregiver_id_value,
+                person_id=person_id,
+                name=name,
+                relationship="family",
+            ))
+            db.flush()
+            profile = CaregiverProfile(
+                person_id=person_id,
+                session_caregiver_id=caregiver_id_value,
+                name=name,
+                relationship="family",
+            )
+            db.add(profile)
+            db.flush()
+            db.add(CaregiverAccessGrant(
+                person_id=person_id,
+                caregiver_id=caregiver_id_value,
+                caregiver_profile_id=profile.id,
+                role="family",
+                access_scope="full_record",
+                status="active",
+                permissions=["view_lcr", "manage_responsibilities"],
+                granted_by_caregiver_id=caregiver_id,
+            ))
+        appointments = {}
+        for title in ("Coverage attendance", "Coverage transport", "Coverage follow-up", "Coverage preparation", "Coverage completed"):
+            appointment = Appointment(
+                person_id=person_id,
+                title=title,
+                scheduled_at=now + timedelta(days=2),
+                status="scheduled",
+                created_by_caregiver_id=caregiver_id,
+            )
+            db.add(appointment)
+            db.flush()
+            appointments[title] = appointment.id
+        effective = now - timedelta(minutes=1)
+        events = [
+            CaregiverAppointmentCoverageEvent(
+                id="coverage-incoming-proposed",
+                person_id=person_id,
+                appointment_id=appointments["Coverage attendance"],
+                assigned_caregiver_id=caregiver_id,
+                actor_caregiver_id=sender_id,
+                event_action="proposed",
+                coverage_role="attend",
+                effective_from=effective,
+                recorded_at=now - timedelta(seconds=30),
+                timezone="UTC",
+                provenance="test_family_coverage_proposal",
+            ),
+            CaregiverAppointmentCoverageEvent(
+                id="coverage-accepted-proposal",
+                person_id=person_id,
+                appointment_id=appointments["Coverage transport"],
+                assigned_caregiver_id=caregiver_id,
+                actor_caregiver_id=sender_id,
+                event_action="proposed",
+                coverage_role="transport",
+                effective_from=effective,
+                recorded_at=now - timedelta(seconds=40),
+                timezone="UTC",
+                provenance="test_family_coverage_proposal",
+            ),
+            CaregiverAppointmentCoverageEvent(
+                id="coverage-incoming-accepted",
+                person_id=person_id,
+                appointment_id=appointments["Coverage transport"],
+                assigned_caregiver_id=caregiver_id,
+                actor_caregiver_id=caregiver_id,
+                event_action="accepted",
+                coverage_role="transport",
+                effective_from=effective,
+                recorded_at=now - timedelta(seconds=10),
+                timezone="UTC",
+                provenance="test_family_coverage_response",
+            ),
+            CaregiverAppointmentCoverageEvent(
+                id="coverage-outgoing-proposed",
+                person_id=person_id,
+                appointment_id=appointments["Coverage follow-up"],
+                assigned_caregiver_id=target_id,
+                actor_caregiver_id=caregiver_id,
+                event_action="proposed",
+                coverage_role="follow_up",
+                effective_from=effective,
+                timezone="UTC",
+                provenance="test_family_coverage_proposal",
+            ),
+            CaregiverAppointmentCoverageEvent(
+                id="coverage-declined",
+                person_id=person_id,
+                appointment_id=appointments["Coverage preparation"],
+                assigned_caregiver_id=target_id,
+                actor_caregiver_id=target_id,
+                event_action="declined",
+                coverage_role="preparation",
+                effective_from=effective,
+                timezone="UTC",
+                provenance="test_family_coverage_response",
+            ),
+            CaregiverAppointmentCoverageEvent(
+                id="coverage-completed",
+                person_id=person_id,
+                appointment_id=appointments["Coverage completed"],
+                assigned_caregiver_id=caregiver_id,
+                actor_caregiver_id=caregiver_id,
+                event_action="completed",
+                coverage_role="supervision",
+                effective_from=effective,
+                timezone="UTC",
+                provenance="test_family_coverage_completion",
+            ),
+        ]
+        db.add_all(events)
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    coverage = [item for item in body["items"] if item["source"] == "appointment_coverage"]
+    assert len(coverage) == 4
+    incoming = next(item for item in coverage if item["id"] == "coverage-incoming-proposed")
+    assert incoming["attention_state"] == "awaiting_acceptance"
+    assert incoming["can_accept"] is True
+    assert incoming["can_decline"] is True
+    accepted = next(item for item in coverage if item["id"] == "coverage-incoming-accepted")
+    assert accepted["attention_state"] == "due_soon"
+    assert accepted["can_complete_coverage"] is False
+    assert accepted["can_withdraw_coverage"] is True
+    outgoing = next(item for item in coverage if item["id"] == "coverage-outgoing-proposed")
+    assert outgoing["attention_state"] == "waiting_for_another_person"
+    assert outgoing["ownership_status"] == "waiting_for_acceptance"
+    declined = next(item for item in coverage if item["id"] == "coverage-declined")
+    assert declined["attention_state"] == "awaiting_review"
+    assert declined["owner_label"] == "Coverage needs reassignment"
+    assert not any(item["id"] == "coverage-completed" for item in coverage)
+    assert body["sources"]["appointment_coverage"]["count"] == 4
 
 
 def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_reviews():
