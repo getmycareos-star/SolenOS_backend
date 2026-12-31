@@ -58,6 +58,8 @@ class BookingStatusChange(BaseModel):
             raise ValueError("scheduled_at_timezone cannot be blank")
         if self.scheduled_at is not None and self.scheduled_date is not None:
             raise ValueError("provide scheduled_at or scheduled_date, not both")
+        if self.scheduled_at_timezone is not None and self.scheduled_at is None:
+            raise ValueError("scheduled_at_timezone is only valid with scheduled_at")
         if self.status == "rescheduled" and self.scheduled_at is None and self.scheduled_date is None:
             raise ValueError("rescheduled requires a new scheduled_at or scheduled_date")
         return self
