@@ -194,6 +194,23 @@ def test_five_views_disclose_bounded_and_failed_source_coverage():
     assert result["views"]["what_needs_follow_up"]["items"] == []
 
 
+def test_each_view_propagates_has_more_from_its_own_canonical_sources():
+    result = _build(
+        [],
+        source_coverage={
+            "events": {"status": "available", "has_more": True},
+            "care_state_revisions": {"status": "available", "has_more": True},
+            "open_loop_records": {"status": "available", "has_more": True},
+            "assertions": {"status": "available", "has_more": False},
+        },
+    )
+    views = result["views"]
+    assert views["what_happened"]["has_more"] is True
+    assert views["what_changed"]["has_more"] is True
+    assert views["what_needs_follow_up"]["has_more"] is True
+    assert views["what_we_know"]["has_more"] is False
+
+
 def test_five_views_are_read_only_and_keep_canonical_source_references():
     result = _build([{
         "id": "assertion-x", "source_collection": "assertions",
