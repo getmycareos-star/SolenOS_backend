@@ -299,6 +299,58 @@ def test_current_care_projection_requires_session(client):
 def test_current_care_exposes_five_views_from_the_same_scoped_projection(client):
     test_client, session, _ = client
     headers = {"Authorization": f"Bearer {session['access_token']}"}
+    person_id = session["person"]["id"]
+    caregiver_id = session["caregiver"]["id"]
+    suffix = uuid.uuid4().hex[:8]
+    event_id = f"five-view-event-{suffix}"
+    loop_id = f"five-view-loop-{suffix}"
+    with TestSessionLocal() as db:
+        db.add(CareEvent(
+            id=event_id,
+            person_id=person_id,
+            event_type="caregiver_observation",
+            status="recorded",
+            occurred_at=datetime.now(timezone.utc) - timedelta(days=1),
+            title="A recorded care event",
+            description="A caregiver recorded a change in the daily routine.",
+            created_by_caregiver_id=caregiver_id,
+        ))
+        db.add(OpenLoopRecord(
+            id=loop_id,
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            loop_type="unresolved_concern",
+            title="Call the clinic",
+            description="Ask the clinic about the pending result.",
+            status="open",
+            source_type="care_event",
+            source_id=event_id,
+            source_fingerprint=hashlib.sha256(f"{person_id}:{loop_id}".encode()).hexdigest(),
+            evidence=[],
+            uncertainty="unknown",
+            missing_information=[],
+            options=[],
+            response_evidence=[],
+            action_evidence=[],
+            outcome_evidence=[],
+            priority="normal",
+            priority_reasons=[],
+            closure_evidence=[],
+            version=1,
+        ))
+        db.add(CareStateRevision(
+            id=f"five-view-revision-{suffix}",
+            person_id=person_id,
+            target_type="care_events",
+            target_id=event_id,
+            revision_number=1,
+            change_kind="created",
+            before_state=None,
+            after_state=json.dumps({"title": "A recorded care event"}),
+            evidence_ids=[],
+            changed_by_caregiver_id=caregiver_id,
+        ))
+        db.commit()
     response = test_client.get(
         "/api/v1/care-continuity/current-care?limit_per_source=20",
         headers=headers,
@@ -314,6 +366,12 @@ def test_current_care_exposes_five_views_from_the_same_scoped_projection(client)
     }
     assert body["views"]["coverage"]["source_coverage"] == body["source_coverage"]
     assert body["views"]["coverage"]["retrieval_status"] == body["retrieval_status"]
+    happened_ids = {item["id"] for item in body["views"]["views"]["what_happened"]["items"]}
+    changed_ids = {item["id"] for item in body["views"]["views"]["what_changed"]["items"]}
+    follow_up_ids = {item["id"] for item in body["views"]["views"]["what_needs_follow_up"]["items"]}
+    assert event_id in happened_ids
+    assert f"five-view-revision-{suffix}" in changed_ids
+    assert loop_id in follow_up_ids
     for view in body["views"]["views"].values():
         assert isinstance(view["items"], list)
         for item in view["items"]:
