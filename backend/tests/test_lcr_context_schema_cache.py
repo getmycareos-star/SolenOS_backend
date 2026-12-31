@@ -340,8 +340,10 @@ def test_shared_lcr_context_hides_handoffs_and_timeline_items_with_pending_corre
         connection.execute(reassessments.insert(), [
             {"id": "h-review-required", "person_id": "person-a", "dependent_type": "caregiver_handoff",
              "dependent_id": "handoff-reviewed", "outcome_status": "review_required"},
+            {"id": "h-in-progress", "person_id": "person-a", "dependent_type": "caregiver_handoff",
+             "dependent_id": "handoff-reviewed", "outcome_status": "in_progress", "supersedes_id": "h-review-required"},
             {"id": "h-reviewed", "person_id": "person-a", "dependent_type": "caregiver_handoff",
-             "dependent_id": "handoff-reviewed", "outcome_status": "reviewed_current", "supersedes_id": "h-review-required"},
+             "dependent_id": "handoff-reviewed", "outcome_status": "reviewed_current", "supersedes_id": "h-in-progress"},
             {"id": "h-pending", "person_id": "person-a", "dependent_type": "caregiver_handoff",
              "dependent_id": "handoff-pending", "outcome_status": "review_required"},
             {"id": "t-review-required", "person_id": "person-a", "dependent_type": "care_timeline_entry",
