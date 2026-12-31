@@ -949,8 +949,22 @@ def test_reminder_assignment_requires_active_member_and_preserves_actor_history(
     assert created.status_code == 201, created.text
     reminder = created.json()
     assert reminder["created_by_caregiver_id"] == primary["caregiver"]["id"]
-    assert reminder["assigned_to_caregiver_id"] == invited["caregiver_id"]
+    assert reminder["assigned_to_caregiver_id"] is None
+    assert reminder["pending_assignment_transfer_id"]
     assert reminder["version"] == 1
+
+    initial_transfer = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{reminder['pending_assignment_transfer_id']}/accept",
+        headers=invited_headers,
+        json={},
+    )
+    assert initial_transfer.status_code == 200, initial_transfer.text
+    assert initial_transfer.json()["related_record_type"] == "care_reminder"
+
+    current = client.get(f"/api/v1/reminders/{primary['person']['id']}", headers=primary_headers)
+    reminder = next(item for item in current.json() if item["id"] == reminder["id"])
+    assert reminder["assigned_to_caregiver_id"] == invited["caregiver_id"]
+    assert reminder["version"] == 2
 
     reassigned = client.patch(
         f"/api/v1/reminders/{reminder['id']}/assignment",
@@ -962,27 +976,38 @@ def test_reminder_assignment_requires_active_member_and_preserves_actor_history(
         },
     )
     assert reassigned.status_code == 200, reassigned.text
-    assert reassigned.json()["assigned_to_caregiver_id"] == primary["caregiver"]["id"]
-    assert reassigned.json()["version"] == 2
+    assert reassigned.json()["assigned_to_caregiver_id"] == invited["caregiver_id"]
+    assert reassigned.json()["pending_assignment_transfer_id"]
+
+    returned_transfer = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{reassigned.json()['pending_assignment_transfer_id']}/accept",
+        headers=primary_headers,
+        json={},
+    )
+    assert returned_transfer.status_code == 200, returned_transfer.text
+    current = client.get(f"/api/v1/reminders/{primary['person']['id']}", headers=primary_headers)
+    reminder = next(item for item in current.json() if item["id"] == reminder["id"])
+    assert reminder["assigned_to_caregiver_id"] == primary["caregiver"]["id"]
+    assert reminder["version"] == 3
 
     assignment_replay = client.patch(
         f"/api/v1/reminders/{reminder['id']}/assignment",
         headers=invited_headers,
         json={
             "assigned_to_caregiver_id": primary["caregiver"]["id"],
-            "expected_version": reminder["version"],
+            "expected_version": 2,
             "idempotency_key": "reminder-reassign-once-001",
         },
     )
     assert assignment_replay.status_code == 200, assignment_replay.text
-    assert assignment_replay.json()["version"] == 2
+    assert assignment_replay.json()["version"] == 3
 
     conflicting_assignment_replay = client.patch(
         f"/api/v1/reminders/{reminder['id']}/assignment",
         headers=invited_headers,
         json={
             "assigned_to_caregiver_id": invited["caregiver_id"],
-            "expected_version": reminder["version"],
+            "expected_version": 2,
             "idempotency_key": "reminder-reassign-once-001",
         },
     )
@@ -993,7 +1018,7 @@ def test_reminder_assignment_requires_active_member_and_preserves_actor_history(
         headers=primary_headers,
         json={
             "assigned_to_caregiver_id": invited["caregiver_id"],
-            "expected_version": reminder["version"],
+            "expected_version": 1,
         },
     )
     assert stale_replay.status_code == 409, stale_replay.text
@@ -1003,19 +1028,26 @@ def test_reminder_assignment_requires_active_member_and_preserves_actor_history(
         stored = db.query(CareReminder).filter_by(id=reminder["id"]).one()
         assert stored.created_by_caregiver_id == primary["caregiver"]["id"]
         assert stored.assigned_to_caregiver_id == primary["caregiver"]["id"]
-        assert stored.version == 2
+        assert stored.version == 3
         events = db.query(AuditLogEvent).filter(
             AuditLogEvent.target_type == "care_reminder",
             AuditLogEvent.target_id == reminder["id"],
         ).order_by(AuditLogEvent.occurred_at.asc()).all()
-        assert len(events) == 2
-        assert events[0].action == "care.reminder.assigned"
+        assert [event.action for event in events] == [
+            "care.reminder.created_unassigned",
+            "care.reminder.assignment_requested",
+            "care.reminder.assigned",
+            "care.reminder.assignment_requested",
+            "care.reminder.reassigned",
+        ]
         assert events[0].actor_id == primary["caregiver"]["id"]
-        assert events[0].record_metadata["assigned_to_caregiver_id"] == invited["caregiver_id"]
-        assert events[1].action == "care.reminder.reassigned"
-        assert events[1].actor_id == invited["caregiver_id"]
-        assert events[1].record_metadata["previous_assignee_caregiver_id"] == invited["caregiver_id"]
-        assert events[1].record_metadata["assigned_to_caregiver_id"] == primary["caregiver"]["id"]
+        assert events[1].record_metadata["proposed_assignee_id"] == invited["caregiver_id"]
+        assert events[2].actor_id == invited["caregiver_id"]
+        assert events[2].record_metadata["assigned_to_caregiver_id"] == invited["caregiver_id"]
+        assert events[3].record_metadata["proposed_assignee_caregiver_id"] == primary["caregiver"]["id"]
+        assert events[4].actor_id == primary["caregiver"]["id"]
+        assert events[4].record_metadata["previous_assignee_caregiver_id"] == invited["caregiver_id"]
+        assert events[4].record_metadata["assigned_to_caregiver_id"] == primary["caregiver"]["id"]
     finally:
         db.close()
 
