@@ -1363,6 +1363,7 @@ def get_attention_queue(
         CaregiverAccessGrant.access_scope == "full_record",
     ).first()
     can_review_companion_proposals = evaluate_caregiver_grant(companion_review_grant, "view_conversations").allowed
+    can_accept_companion_proposals = can_review_companion_proposals and evaluate_caregiver_grant(companion_review_grant, "add_evidence").allowed
     pending_companion_proposals = (
         db.query(AIOutputLCRProposal).filter(
             AIOutputLCRProposal.person_id == person_id,
@@ -1846,6 +1847,10 @@ def get_attention_queue(
             "assigned_caregiver_id": str(caregiver_id),
             "assigned_caregiver_name": None,
             "ownership_status": "assigned",
+            "can_accept": can_accept_companion_proposals,
+            "can_correct": can_accept_companion_proposals,
+            "can_reject": can_review_companion_proposals,
+            "can_withdraw": can_review_companion_proposals,
             "owner_role": "Caregiver reviewer",
             "owner_label": "You — review required",
             "due_at": None,
