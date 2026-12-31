@@ -615,10 +615,9 @@ def revoke_member_access(caregiver_id: str, request: Request, db: Session = Depe
     ).order_by(CareReminder.created_at.asc(), CareReminder.id.asc()).with_for_update().all()
     pending_reminder_transfers = []
     if caregiver_profile is not None:
-        pending_reminder_transfers = db.query(CaregiverResponsibilityTransfer).filter(
+        pending_recipient_transfers = db.query(CaregiverResponsibilityTransfer).filter(
             CaregiverResponsibilityTransfer.person_id == person_id,
             CaregiverResponsibilityTransfer.to_caregiver_profile_id == caregiver_profile.id,
-            CaregiverResponsibilityTransfer.related_record_type == "care_reminder",
             CaregiverResponsibilityTransfer.status == "pending",
         ).order_by(CaregiverResponsibilityTransfer.created_at.asc(), CaregiverResponsibilityTransfer.id.asc()).with_for_update().all()
 
@@ -654,17 +653,32 @@ def revoke_member_access(caregiver_id: str, request: Request, db: Session = Depe
         }
         for item in reminder_rows
     )
-    for transfer in pending_reminder_transfers:
+    for transfer in pending_recipient_transfers:
         transfer.status = "stale"
         transfer.stale_at = now
-        transfer.stale_reason = "The proposed recipient's care-record access was revoked before accepting this reminder assignment."
-        affected_responsibilities.append({
-            "record_type": "care_reminder",
-            "record_id": str(transfer.related_record_id),
+        transfer.stale_reason = "The proposed recipient's care-record access was revoked before accepting this responsibility transfer."
+        record_type = transfer.related_record_type or "caregiver_responsibility"
+        record_id = transfer.related_record_id or transfer.source_responsibility_id
+        item = {
+            "record_type": record_type,
+            "record_id": str(record_id),
             "status": "awaiting_acceptance_recipient_revoked",
             "transfer_id": str(transfer.id),
             "requires_explicit_reassignment": True,
-        })
+        }
+        if record_type == "care_reminder":
+            linked_reminder = db.query(CareReminder).filter(
+                CareReminder.id == record_id,
+                CareReminder.person_id == person_id,
+            ).first()
+            item["title"] = linked_reminder.title if linked_reminder else "Care reminder"
+        elif record_type == "open_loop":
+            linked_loop = db.query(OpenLoopRecord).filter(
+                OpenLoopRecord.id == record_id,
+                OpenLoopRecord.person_id == person_id,
+            ).first()
+            item["title"] = linked_loop.title if linked_loop else "Care follow-up"
+        affected_responsibilities.append(item)
     db.add(_audit_event(
         actor_id,
         person_id,
