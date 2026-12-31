@@ -3624,6 +3624,15 @@ def update_appointment_lifecycle_endpoint(
             source_id=getattr(request.state, "request_id", None),
         )
         appointment.status = proposed_status
+        # Keep the explicit provider-booking state coherent with the legacy
+        # appointment lifecycle. A cancelled or rescheduled visit invalidates
+        # its previous confirmation; attendance is not retroactive booking proof.
+        if proposed_status == "cancelled":
+            appointment.booking_status = "cancelled"
+            appointment.booking_confirmation_evidence_id = None
+        elif proposed_status == "rescheduled":
+            appointment.booking_status = "rescheduled"
+            appointment.booking_confirmation_evidence_id = None
         appointment.scheduled_at = proposed_scheduled_at
         appointment.scheduled_date = proposed_scheduled_date
         appointment.time_precision = proposed_time_precision
@@ -3720,7 +3729,9 @@ def update_appointment_lifecycle_endpoint(
         "time_precision": appointment.time_precision,
         "scheduled_at_timezone": appointment.scheduled_at_timezone,
         "revision": int(appointment.revision or 1),
-        "external_booking_confirmed": False,
+        "booking_status": appointment.booking_status or "unverified_legacy",
+        "booking_confirmation_evidence_id": appointment.booking_confirmation_evidence_id,
+        "external_booking_confirmed": appointment.booking_status == "confirmed",
         "interpretation_limit": "This is a caregiver-recorded lifecycle state. It does not confirm an external booking.",
     }
 
