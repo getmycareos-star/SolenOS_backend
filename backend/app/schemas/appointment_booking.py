@@ -57,7 +57,7 @@ class BookingStatusChange(BaseModel):
     scheduled_at: datetime | None = None
     scheduled_date: date | None = None
     scheduled_at_timezone: str | None = Field(default=None, max_length=64)
-    idempotency_key: str | None = Field(default=None, min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
     @model_validator(mode="after")
     def validate_payload(self):
