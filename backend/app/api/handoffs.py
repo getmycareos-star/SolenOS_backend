@@ -1138,7 +1138,7 @@ def list_handoff_outbox(request: Request, db: Session = Depends(get_db)):
             if isinstance(handoff.summary_snapshot, dict)
             else "not_assessed"
         )
-        item["requires_review"] = item["source_freshness"] in {"stale", "unavailable"}
+        item["requires_review"] = item["source_freshness"] != "current"
         item["is_expired"] = bool(
             _aware(handoff.expires_at) and _aware(handoff.expires_at) <= now
         )
