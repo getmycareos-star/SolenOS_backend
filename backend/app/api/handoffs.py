@@ -1422,9 +1422,9 @@ def accept_handoff(handoff_id: str, request: Request, db: Session = Depends(get_
 @router.post("/{handoff_id}/acknowledge")
 def acknowledge_handoff(handoff_id: str, payload: HandoffAcknowledge, request: Request, db: Session = Depends(get_db)):
     person_id, caregiver_id = _recipient_scope(request, db)
-    # _scope already enforces active full-record access and view_lcr. A recipient
-    # acknowledges receipt of their own accepted handoff; they do not need the
-    # sender-side manage_handoffs permission to confirm that they received it.
+    # _recipient_scope validates the session and active membership only.
+    # The accepted HandoffRecipient row is the recipient's specific grant;
+    # acknowledgement does not require or imply general LCR access.
     handoff = db.query(HandoffRecord).filter(
         HandoffRecord.id == handoff_id, HandoffRecord.person_id == person_id
     ).first()
