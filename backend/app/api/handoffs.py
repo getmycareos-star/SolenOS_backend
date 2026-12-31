@@ -172,13 +172,14 @@ def _recipient_scope(request: Request, db: Session) -> tuple[str, str]:
     # isolation and audit triggers without granting the view_lcr permission.
     db.info["scal_person_id"] = person_id
     db.info["scal_caregiver_id"] = caregiver_id
-    db.execute(
-        text(
-            "SELECT set_config('app.current_person_id', :person_id, true), "
-            "set_config('app.current_caregiver_id', :caregiver_id, true)"
-        ),
-        {"person_id": person_id, "caregiver_id": caregiver_id},
-    )
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text(
+                "SELECT set_config('app.current_person_id', :person_id, true), "
+                "set_config('app.current_caregiver_id', :caregiver_id, true)"
+            ),
+            {"person_id": person_id, "caregiver_id": caregiver_id},
+        )
     return person_id, caregiver_id
 
 
