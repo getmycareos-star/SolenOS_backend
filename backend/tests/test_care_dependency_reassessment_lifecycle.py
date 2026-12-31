@@ -21,6 +21,15 @@ def test_reviewed_outcome_resolves_the_original_invalidation_through_intermediat
     assert reviewed_reassessment_ancestor_ids(rows) == {"root"}
 
 
+def test_reviewed_chain_resolver_accepts_dictionary_projection_rows():
+    rows = [
+        {"id": "root", "supersedes_id": None, "outcome_status": "review_required"},
+        {"id": "working", "supersedes_id": "root", "outcome_status": "in_progress"},
+        {"id": "final", "supersedes_id": "working", "outcome_status": "reviewed_current"},
+    ]
+    assert reviewed_reassessment_ancestor_ids(rows) == {"root"}
+
+
 def test_reviewed_outcome_does_not_resolve_an_unrelated_consumer():
     rows = [
         SimpleNamespace(id="root-a", supersedes_id=None, outcome_status="review_required"),
