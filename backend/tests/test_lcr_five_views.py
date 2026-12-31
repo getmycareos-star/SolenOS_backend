@@ -90,6 +90,29 @@ def test_five_views_include_longitudinal_assessments_as_changes_not_causal_facts
     assert changed["causal_inference"] == "not_performed"
 
 
+def test_follow_up_view_discloses_items_withheld_by_dependency_review():
+    result = _build(
+        [],
+        source_coverage={
+            "open_loop_records": {
+                "status": "available",
+                "has_more": False,
+                "dependency_review": {
+                    "status": "review_required",
+                    "withheld_record_count": 3,
+                    "checked": True,
+                },
+            },
+        },
+    )
+    assert result["coverage"]["incomplete"] is True
+    followups = result["views"]["what_needs_follow_up"]
+    assert followups["count"] == 1
+    assert followups["items"][0]["kind"] == "follow_ups_withheld_for_source_review"
+    uncertain_kinds = {row["kind"] for row in result["views"]["what_is_uncertain"]["items"]}
+    assert "follow_ups_withheld_for_source_review" in uncertain_kinds
+
+
 def test_longitudinal_change_without_database_id_gets_stable_composite_identity():
     assessment = {
         "subject_type": "person", "subject_id": "person-1",
