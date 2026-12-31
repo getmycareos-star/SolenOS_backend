@@ -2245,7 +2245,7 @@ def get_attention_queue(
                     respite_state = "awaiting_review"
                     respite_why = "The accepted respite window has passed. Report whether support was delivered or record non-delivery; acceptance alone does not prove it occurred."
                 elif effective_time is not None:
-                    respite_state = due_state(effective_time)
+                    respite_state = due_state(effective_time) if effective_time > now else "in_progress"
                     respite_why = "You accepted this temporary respite commitment. Record completion or non-delivery after the planned start; acceptance alone does not prove support occurred."
                 else:
                     respite_state = "blocked_by_missing_information"
