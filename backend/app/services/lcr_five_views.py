@@ -33,7 +33,8 @@ def _ref(row: dict[str, Any]) -> dict[str, Any]:
 
 def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: str,
                          history_coverage: str, longitudinal_attribute_assessments: Any = None,
-                         non_current_claims: Any = None, open_loop_records: Any = None) -> dict[str, Any]:
+                         non_current_claims: Any = None, open_loop_records: Any = None,
+                         event_records: Any = None) -> dict[str, Any]:
     """Create five traceable lenses; never promote reports or infer causation."""
     rows = _rows(items)
     coverage = source_coverage if isinstance(source_coverage, dict) else {}
@@ -69,6 +70,26 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
         if source in _HAPPENED:
             add("what_happened", row, event_time_basis=("occurred_at" if row.get("occurred_at") else
                 "recorded_at_fallback" if row.get("recorded_at") else "time_unknown"))
+
+    # The current-care card intentionally selects only daily captures and
+    # attention-worthy events. The historical view must still expose the full
+    # bounded, person-scoped event source projection.
+    retired_event_states = {"withdrawn", "retracted", "superseded", "deleted", "invalidated"}
+    for event in _rows(event_records):
+        status = str(event.get("status") or "").casefold()
+        if status in retired_event_states:
+            continue
+        event_row = {
+            **event,
+            "source_collection": "events",
+            "source_type": event.get("event_type") or "care_event",
+            "epistemic_state": event.get("epistemic_status") or "caregiver_reported",
+            "occurred_at": event.get("occurred_at"),
+            "recorded_at": event.get("recorded_at") or event.get("created_at"),
+        }
+        add("what_happened", event_row,
+            event_time_basis=("occurred_at" if event.get("occurred_at") else
+                "recorded_at_fallback" if event.get("recorded_at") or event.get("created_at") else "time_unknown"))
 
     # Open responsibilities are canonical OpenLoopRecord rows. They are not
     # duplicated into current-care items, so project them directly from the
