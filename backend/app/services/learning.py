@@ -15,6 +15,10 @@ from app.services.cuaf import record_caregiver_authored_operation
 from app.services.caregiver_permissions import require_caregiver_permission
 
 
+class CorrectionTargetChangedError(ValueError):
+    """A correction was prepared against a source version that is no longer current."""
+
+
 class SavePipelineEvent:
     def __init__(self, step: str, person_id: str, caregiver_id: str | None = None, detail: str = ""):
         self.step = step
@@ -124,6 +128,10 @@ class LearningEngine:
             ).with_for_update().first()
             if original is None:
                 raise ValueError("Correction target event was not found for this care recipient")
+            if str(original.description or "") != str(correction.original_text or ""):
+                raise CorrectionTargetChangedError(
+                    "The original care entry changed after it was opened. Refresh it before correcting."
+                )
             require_caregiver_permission(
                 self.db, person_id, str(correction.caregiver_id), "correct_records",
             )
@@ -217,6 +225,10 @@ class LearningEngine:
             ).with_for_update().first()
             if original is None:
                 raise ValueError("Correction target assertion was not found for this care recipient")
+            if str(original.asserted_value or "") != str(correction.original_text or ""):
+                raise CorrectionTargetChangedError(
+                    "The care detail changed after it was opened. Refresh it before correcting."
+                )
             require_caregiver_permission(
                 self.db, person_id, str(correction.caregiver_id), "correct_records",
             )
@@ -381,6 +393,10 @@ class LearningEngine:
             ).with_for_update().first()
             if insight is None:
                 raise ValueError("Correction target insight was not found for this care recipient")
+            if str(insight.description or "") != str(correction.original_text or ""):
+                raise CorrectionTargetChangedError(
+                    "The saved care summary changed after it was opened. Refresh it before correcting."
+                )
 
             existing_link = self.db.query(CareRecordRelationship).filter(
                 CareRecordRelationship.person_id == person_id,
