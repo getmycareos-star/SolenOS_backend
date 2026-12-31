@@ -7298,10 +7298,12 @@ def reconstruct_temporal_event_history(
     event_cutoff = event_as_of.astimezone(timezone.utc)
     record_cutoff = recorded_as_of.astimezone(timezone.utc)
     retired = {"withdrawn", "retracted", "superseded", "deleted", "invalidated"}
-    candidates = db.query(CareEvent).filter(
+    candidate_scan = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
         CareEvent.recorded_at <= record_cutoff,
-    ).all()
+    ).order_by(CareEvent.recorded_at.desc(), CareEvent.id.asc()).limit(5001).all()
+    candidate_scan_truncated = len(candidate_scan) > 5000
+    candidates = candidate_scan[:5000]
     candidate_ids = [str(row.id) for row in candidates]
     revisions = db.query(CareStateRevision).filter(
         CareStateRevision.person_id == person_id,
@@ -7407,14 +7409,14 @@ def reconstruct_temporal_event_history(
     unanchored = unanchored_all[unanchored_offset:unanchored_offset + limit + 1]
     unanchored_truncated = len(unanchored) > limit
     unanchored = unanchored[:limit]
-    later_recorded_count = sum(
-        1 for row in historically_known
-        if row.get("occurred_at_precision") in {"exact", "approximate", "date"}
-        and _event_time(row) is not None
-        and _event_time(row) <= event_cutoff
-        and row.get("recorded_at") is not None
-        and row["recorded_at"] > record_cutoff
-    )
+    late_recorded_candidates = db.query(CareEvent).filter(
+        CareEvent.person_id == person_id,
+        CareEvent.recorded_at > record_cutoff,
+        CareEvent.occurred_at.is_not(None),
+        CareEvent.occurred_at_precision.in_(("exact", "approximate", "date")),
+        CareEvent.occurred_at <= event_cutoff,
+    ).limit(5001).all()
+    later_recorded_count = len(late_recorded_candidates)
     caregiver_labels = {
         str(row.id): str(row.name)
         for row in db.query(Caregiver.id, Caregiver.name).filter(
@@ -7472,11 +7474,16 @@ def reconstruct_temporal_event_history(
             "returned_event_count": len(events),
             "has_more": truncated,
             "next_offset": offset + len(events) if truncated else None,
+            "candidate_scan_truncated": candidate_scan_truncated,
             "unanchored_event_count": unanchored_count,
             "unanchored_returned_count": len(unanchored),
             "unanchored_has_more": unanchored_truncated,
             "next_unanchored_offset": unanchored_offset + len(unanchored) if unanchored_truncated else None,
             "historical_state_unavailable_count": len(unreconstructed),
+            "candidate_scan_limit": 5000,
+            "candidate_scan_truncated": candidate_scan_truncated,
+            "late_recorded_scan_limit": 5000,
+            "late_recorded_scan_truncated": len(late_recorded_candidates) > 5000,
             "historical_state_reconstruction": "revision_backed_or_explicitly_unavailable",
             "events_occurred_by_event_cutoff_but_recorded_later": later_recorded_count,
             "source_scope": "person_scoped_care_events",
