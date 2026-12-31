@@ -766,10 +766,22 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
         raise HTTPException(status_code=422, detail="A deadline source requires a deadline")
     if payload.loop_type == "deferred_decision" and not payload.deferred_reason:
         raise HTTPException(status_code=422, detail="A deferred decision requires its recorded reason")
-    canonical = json.dumps({"type": payload.loop_type, "title": payload.title.strip().casefold(),
-                            "description": payload.description.strip().casefold(),
-                            "source_type": payload.source_type},
-                           sort_keys=True, separators=(",", ":"))
+    # Responsibility identity must preserve meaningful distinctions. Two
+    # otherwise identical follow-ups with different explicit deadlines,
+    # assigned caregivers, or ownership labels are not duplicates.
+    canonical = json.dumps({
+        "type": payload.loop_type,
+        "title": payload.title.strip().casefold(),
+        "description": payload.description.strip().casefold(),
+        "source_type": payload.source_type,
+        "deadline_at": deadline.isoformat() if deadline else None,
+        "deadline_source": payload.deadline_source,
+        "deadline_timezone": payload.deadline_timezone,
+        "assigned_caregiver_id": payload.assigned_caregiver_id,
+        "owner_role": payload.owner_role.strip().casefold() if payload.owner_role else None,
+        "owner_label": payload.owner_label.strip().casefold() if payload.owner_label else None,
+        "recipient_label": payload.recipient_label.strip().casefold() if payload.recipient_label else None,
+    }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     fingerprint = hashlib.sha256(canonical.encode()).hexdigest()
     request_payload = payload.model_dump(mode="json", exclude={"idempotency_key"})
     request_payload["title"] = payload.title.strip()
@@ -829,6 +841,7 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
             OpenLoopOccurrence.person_id == person_id,
             OpenLoopOccurrence.source_type == payload.source_type,
             OpenLoopOccurrence.source_id == payload.source_id,
+            OpenLoopOccurrence.source_fingerprint == fingerprint,
             OpenLoopRecord.loop_type == payload.loop_type,
         ).first()
         if replay:
