@@ -2088,14 +2088,27 @@ def record_care_dependency_reassessment_review(
         CareDependencyReassessment.id.asc(),
     ).all()
     review_required = [row for row in rows if row.outcome_status == "review_required"]
-    already_reviewed = {
-        str(row.supersedes_id)
-        for row in rows
-        if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"} and row.supersedes_id
-    }
-    pending = [row for row in review_required if str(row.id) not in already_reviewed]
+    reviewed_ancestors = reviewed_reassessment_ancestor_ids(rows)
+    pending = [row for row in review_required if str(row.id) not in reviewed_ancestors]
     if not pending:
         return {"status": "no_pending_reassessment", "reviewed_count": 0}
+    successor_by_parent = {
+        str(row.supersedes_id): row for row in rows if row.supersedes_id
+    }
+
+    def current_leaf(root):
+        leaf = root
+        visited: set[str] = set()
+        while str(leaf.id) in successor_by_parent and str(leaf.id) not in visited:
+            visited.add(str(leaf.id))
+            leaf = successor_by_parent[str(leaf.id)]
+        return leaf
+
+    pending_leaves = [(root, current_leaf(root)) for root in pending]
+    if any(leaf.outcome_status == "no_longer_applicable" for _root, leaf in pending_leaves):
+        raise CareContinuityExecutionError(
+            "A dependent marked no longer applicable must be resolved at its owning record before review can clear the dependency."
+        )
 
     pairs = set()
     for row in pending:
@@ -2157,7 +2170,7 @@ def record_care_dependency_reassessment_review(
                         "A prerequisite changed after this output was invalidated; regenerate it before review"
                     )
 
-    for row in pending:
+    for row, leaf in pending_leaves:
         reviewed_vector = []
         for item in (row.prerequisite_revision_vector or []):
             if not isinstance(item, dict):
@@ -2190,7 +2203,7 @@ def record_care_dependency_reassessment_review(
             dependency_path=_stable_value(row.dependency_path or []),
             prerequisite_revision_vector=_stable_value(reviewed_vector),
             outcome_status=review_outcome,
-            supersedes_id=row.id,
+            supersedes_id=leaf.id,
             review_rationale=(str(review_rationale).strip()[:2000] if review_rationale else None),
             reason_code={
                 "reviewed_current": "caregiver_reviewed_current_output",
