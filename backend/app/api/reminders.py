@@ -405,25 +405,18 @@ def snooze_reminder(
     if payload.snooze_until.tzinfo is None or payload.snooze_until.utcoffset() is None:
         raise HTTPException(status_code=422, detail="snooze_until must include a timezone offset")
     snooze_until = payload.snooze_until.astimezone(timezone.utc)
-    snooze_fingerprint = hashlib.sha256(
-        f"{reminder.id}:{snooze_until.isoformat()}".encode("utf-8")
-    ).hexdigest()
-    if payload.idempotency_key:
-        prior_events = db.query(AuditLogEvent).filter(
-            AuditLogEvent.person_id == person_id,
-            AuditLogEvent.target_type == "care_reminder",
-            AuditLogEvent.target_id == reminder.id,
-            AuditLogEvent.action == "care.reminder.snoozed",
-        ).order_by(AuditLogEvent.occurred_at.desc()).all()
-        prior = next((
-            event for event in prior_events
-            if isinstance(event.record_metadata, dict)
-            and event.record_metadata.get("idempotency_key") == payload.idempotency_key
-        ), None)
-        if prior is not None:
-            if (prior.record_metadata or {}).get("snooze_fingerprint") != snooze_fingerprint:
-                raise HTTPException(status_code=409, detail="This idempotency key was already used for a different deferral time.")
-            return _reminder_response(db, reminder)
+    snooze_fingerprint = _reminder_request_fingerprint("snooze", {
+        "snooze_until": snooze_until.isoformat(),
+        "expected_version": payload.expected_version,
+    })
+    if _reminder_idempotency_replay(
+        db, person_id, reminder.id, payload.idempotency_key,
+        "care.reminder.snoozed", snooze_fingerprint,
+    ):
+        db.refresh(reminder)
+        return _reminder_response(db, reminder)
+    if payload.expected_version is not None and reminder.version != payload.expected_version:
+        raise HTTPException(status_code=409, detail="This reminder changed since it was loaded. Refresh before deferring it.")
     if reminder.status != "open":
         raise HTTPException(status_code=409, detail="Only an open reminder can be snoozed")
     now = datetime.now(timezone.utc)
@@ -448,6 +441,7 @@ def snooze_reminder(
             "snooze_count": reminder.snooze_count,
             "idempotency_key": payload.idempotency_key,
             "snooze_fingerprint": snooze_fingerprint,
+            "request_fingerprint": snooze_fingerprint,
         },
     ))
     _commit_reminder_update(db)
