@@ -1355,7 +1355,17 @@ def get_attention_queue(
                 if latest_decision in {"accept", "reject"}:
                     continue
                 review_status = str(candidate.get("review_status") or "pending_review")
-                if review_status in {"pending_review", "corrected_pending_approval"}:
+                if review_status == "deferred_by_caregiver":
+                    deferred_until = candidate.get("deferred_until")
+                    try:
+                        deferred_at = datetime.fromisoformat(str(deferred_until).replace("Z", "+00:00"))
+                        if deferred_at.tzinfo is None or deferred_at.utcoffset() is None:
+                            deferred_at = deferred_at.replace(tzinfo=timezone.utc)
+                    except (TypeError, ValueError):
+                        deferred_at = now
+                    if deferred_at.astimezone(timezone.utc) <= now:
+                        pending_candidates.append((index, candidate))
+                elif review_status in {"pending_review", "corrected_pending_approval"}:
                     pending_candidates.append((index, candidate))
             overflow = bool(intelligence.get("candidate_overflow"))
             unreadable_pages = intelligence.get("unreadable_page_numbers")
