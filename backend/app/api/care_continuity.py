@@ -7325,6 +7325,8 @@ def reconstruct_temporal_event_history(
         revision = latest_revision.get(str(event.id))
         snapshot: dict[str, Any] | None = None
         if revision is not None:
+            if str(revision.change_kind or "").casefold() == "deleted":
+                continue
             try:
                 parsed = json.loads(revision.after_state) if isinstance(revision.after_state, str) else revision.after_state
                 snapshot = parsed if isinstance(parsed, dict) else None
