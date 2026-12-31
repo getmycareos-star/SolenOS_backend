@@ -1780,7 +1780,10 @@ def get_attention_queue(
                 can_manage_responsibilities
                 and (
                     not loop.assigned_caregiver_id
-                    or str(loop.assigned_caregiver_id) not in caregiver_responsibility_permissions
+                    or (
+                        str(loop.assigned_caregiver_id) != str(caregiver_id)
+                        and str(loop.assigned_caregiver_id) not in caregiver_names
+                    )
                 )
             ),
             "assigned_caregiver_name": caregiver_names.get(str(loop.assigned_caregiver_id)) if loop.assigned_caregiver_id else None,
