@@ -22,6 +22,7 @@ from app.main import app
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care import CareEvent, Caregiver, Correction, Person
+from app.models.care_continuity import CareAssertion, CareRecordRelationship
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DATABASE_URL"),
@@ -686,4 +687,170 @@ def test_postgres_real_care_event_correction_recovery_preserves_one_append_only_
     finally:
         # Care-state revisions are append-only and may reference this person;
         # retain the uniquely scoped parent rows rather than deleting history.
+        engine.dispose()
+
+
+def test_postgres_real_care_assertion_correction_recovers_expired_lease_without_duplicate_domain_writes():
+    """Run the real correction domain and coordinator, then recover an expired lease."""
+    from app.main import process_pending_corrections_once
+
+    database_url = os.environ["DATABASE_URL"]
+    if database_url.startswith("postgresql+psycopg://"):
+        database_url = database_url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+    engine = create_engine(database_url, pool_pre_ping=True)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+    suffix = uuid.uuid4().hex[:8]
+    person_id = f"real-correction-person-{suffix}"
+    caregiver_id = f"real-correction-caregiver-{suffix}"
+    assertion_id = f"real-correction-assertion-{suffix}"
+    raw_token = f"real-correction-token-{uuid.uuid4().hex}"
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    idempotency_key = f"real-assertion-correction-{suffix}"
+
+    try:
+        with Session() as db:
+            db.add(Person(id=person_id, name="Real correction integration person"))
+            db.flush()
+            db.add(Caregiver(
+                id=caregiver_id,
+                name="Real correction integration caregiver",
+                relationship="family",
+                person_id=person_id,
+            ))
+            db.flush()
+            db.add(CaregiverAccessGrant(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                role="family",
+                access_scope="full_record",
+                status="active",
+                permissions=["view_lcr", "add_evidence", "correct_records"],
+            ))
+            db.add(CareAssertion(
+                id=assertion_id,
+                person_id=person_id,
+                subject_type="symptom",
+                subject_id="sleep",
+                field="symptom_reported_state",
+                assertion_kind="time_bound_observation",
+                asserted_value="sleep was poor every night",
+                source_label="Caregiver report",
+                source_text="Caregiver reported poor sleep each night.",
+                evidence_ids=[],
+                assertion_status="accepted",
+                epistemic_state="reported",
+                created_by_caregiver_id=caregiver_id,
+                updated_by_caregiver_id=caregiver_id,
+            ))
+            db.add(AnonymousSession(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                token_hash=token_hash,
+                expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+            ))
+            db.commit()
+
+        client = TestClient(app)
+        headers = {"Authorization": f"Bearer {raw_token}"}
+        payload = {
+            "person_id": person_id,
+            "caregiver_id": caregiver_id,
+            "target_type": "care_assertion",
+            "target_id": assertion_id,
+            "original_text": "sleep was poor every night",
+            "corrected_text": "sleep was disrupted only on Tuesday",
+            "reason": "The original report overstated the frequency.",
+            "idempotency_key": idempotency_key,
+        }
+        response = client.post("/api/v1/corrections", headers=headers, json=payload)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["processing_status"] == "completed", body
+        correction_id = body["id"]
+
+        with Session() as db:
+            original = db.query(CareAssertion).filter_by(
+                id=assertion_id, person_id=person_id,
+            ).one()
+            assert original.assertion_status == "superseded"
+            replacement_links = db.query(CareRecordRelationship).filter_by(
+                person_id=person_id,
+                source_type="correction",
+                source_id=correction_id,
+                relationship_type="corrects",
+                target_type="care_assertion",
+            ).all()
+            assert len(replacement_links) == 1
+            replacement_id = replacement_links[0].target_id
+            replacement = db.query(CareAssertion).filter_by(
+                id=replacement_id, person_id=person_id,
+            ).one()
+            assert replacement.asserted_value == payload["corrected_text"]
+            assert replacement.assertion_status == "reported"
+            assert replacement.epistemic_state == "reported"
+            assert replacement.evidence_ids == []
+            assert db.query(CareRecordRelationship).filter_by(
+                person_id=person_id,
+                source_type="care_assertion",
+                source_id=assertion_id,
+                relationship_type="superseded_by",
+                target_type="care_assertion",
+                target_id=replacement_id,
+            ).count() == 1
+            assert db.query(Correction).filter_by(
+                id=correction_id, person_id=person_id,
+            ).count() == 1
+
+            # Simulate a worker process dying after it claimed the correction.
+            # The durable receipt is now eligible for recovery after its lease.
+            persisted = db.query(Correction).filter_by(
+                id=correction_id, person_id=person_id,
+            ).with_for_update().one()
+            persisted.processing_status = "processing"
+            persisted.processing_started_at = datetime.now(timezone.utc) - timedelta(minutes=11)
+            persisted.next_retry_at = None
+            db.commit()
+
+        recovery = process_pending_corrections_once(batch_size=100)
+        assert recovery["examined"] >= 1, recovery
+        assert recovery["completed"] >= 1, recovery
+
+        with Session() as db:
+            original = db.query(CareAssertion).filter_by(
+                id=assertion_id, person_id=person_id,
+            ).one()
+            replacement = db.query(CareAssertion).filter_by(
+                id=replacement_id, person_id=person_id,
+            ).one()
+            assert original.assertion_status == "superseded"
+            assert replacement.asserted_value == payload["corrected_text"]
+            assert db.query(CareAssertion).filter(
+                CareAssertion.person_id == person_id,
+                CareAssertion.subject_type == "symptom",
+                CareAssertion.subject_id == "sleep",
+            ).count() == 2
+            assert db.query(CareRecordRelationship).filter_by(
+                person_id=person_id,
+                source_type="correction",
+                source_id=correction_id,
+                relationship_type="corrects",
+                target_type="care_assertion",
+            ).count() == 1
+            assert db.query(CareRecordRelationship).filter_by(
+                person_id=person_id,
+                source_type="care_assertion",
+                source_id=assertion_id,
+                relationship_type="superseded_by",
+                target_type="care_assertion",
+                target_id=replacement_id,
+            ).count() == 1
+            persisted = db.query(Correction).filter_by(
+                id=correction_id, person_id=person_id,
+            ).one()
+            assert persisted.processing_status == "completed"
+            assert persisted.processing_attempts == 2
+    finally:
+        # The immutable care-state revision and dependency audit ledgers retain
+        # their synthetic parent scope by design; no production data is touched.
         engine.dispose()
