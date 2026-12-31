@@ -182,6 +182,11 @@ def transition_reassessment(
     """Append a successor state; never mutate the current reassessment row."""
     target = str(target_status or "").strip().casefold()
     rationale = str(rationale or "").strip()
+    if target == "no_longer_applicable":
+        raise ReassessmentTransitionError(
+            "dependent_record_resolution_required",
+            "Mark the dependent record no longer applicable in its owning workspace. A queue-only state change cannot close or clear the dependent record.",
+        )
     if target == "reviewed_corrected":
         raise ReassessmentTransitionError(
             "correction_requires_owning_workspace",
