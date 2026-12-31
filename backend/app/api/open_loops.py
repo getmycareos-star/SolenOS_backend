@@ -1647,7 +1647,8 @@ def get_attention_queue(
             due_display = due.isoformat()
         elif scheduled_date is not None:
             appointment_state = (
-                "awaiting_review" if scheduled_date < now_local.date()
+                "overdue" if appointment.status == "overdue" and scheduled_date < now_local.date()
+                else "awaiting_review" if scheduled_date < now_local.date()
                 else "due_today" if scheduled_date == now_local.date()
                 else "due_soon" if scheduled_date <= now_local.date() + timedelta(days=7)
                 else "in_progress"
