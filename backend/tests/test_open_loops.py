@@ -2914,10 +2914,12 @@ def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_
     assert current_item["attention_state"] == "awaiting_review"
     assert current_item["source_is_current"] is True
     assert current_item["source_text_matches"] is True
+    assert current_item["can_review"] is True
     assert current_item["source_id"] == workspace_id
     assert current_item["source_quote"] == "The provider discussed the latest follow-up plan."
     assert stale_item["attention_state"] == "blocked_by_dependency"
     assert stale_item["source_is_current"] is False
+    assert stale_item["can_review"] is False
     assert "changed after this proposal was generated" in stale_item["why"]
     assert body["sources"]["appointment_outcome_reviews"]["status"] == "available"
     assert body["sources"]["appointment_outcome_reviews"]["count"] == 2
