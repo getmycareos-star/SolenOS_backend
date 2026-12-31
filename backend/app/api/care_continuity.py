@@ -7319,7 +7319,11 @@ def list_current_dependency_reassessments(
                 "dependency_path": row.dependency_path or [],
                 "prerequisite_revision_vector": row.prerequisite_revision_vector or [],
                 "status": row.outcome_status,
-                "status_semantics": "reassessment_workflow_state_only",
+                "status_semantics": (
+                    "reviewed_dependency_outcome"
+                    if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
+                    else "reassessment_workflow_state_only"
+                ),
                 "review_rationale": row.review_rationale,
                 "reason_code": row.reason_code,
                 "created_at": row.created_at.isoformat() if row.created_at else None,
