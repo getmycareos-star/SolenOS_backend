@@ -7290,8 +7290,10 @@ def reconstruct_temporal_event_history(
         ~func.lower(CareEvent.status).in_(retired),
     )
     known_by_record_cutoff = base.filter(CareEvent.recorded_at <= record_cutoff)
+    trustworthy_event_time = CareEvent.occurred_at_precision.in_(("exact", "approximate", "date"))
     occurred_by_event_cutoff = known_by_record_cutoff.filter(
         CareEvent.occurred_at.is_not(None),
+        trustworthy_event_time,
         CareEvent.occurred_at <= event_cutoff,
     )
     occurred_count = occurred_by_event_cutoff.count()
@@ -7302,13 +7304,20 @@ def reconstruct_temporal_event_history(
     ).limit(limit + 1).all()
     truncated = len(events) > limit
     events = events[:limit]
-    unanchored_query = known_by_record_cutoff.filter(CareEvent.occurred_at.is_(None))
+    unanchored_query = known_by_record_cutoff.filter(
+        or_(
+            CareEvent.occurred_at.is_(None),
+            CareEvent.occurred_at_precision.is_(None),
+            CareEvent.occurred_at_precision.in_(("unknown", "legacy_unverified")),
+        )
+    )
     unanchored_count = unanchored_query.count()
     unanchored = unanchored_query.order_by(
         CareEvent.recorded_at.desc(), CareEvent.id.asc(),
     ).limit(min(limit, 100)).all()
     later_recorded_count = base.filter(
         CareEvent.occurred_at.is_not(None),
+        trustworthy_event_time,
         CareEvent.occurred_at <= event_cutoff,
         CareEvent.recorded_at > record_cutoff,
     ).count()
@@ -7355,6 +7364,7 @@ def reconstruct_temporal_event_history(
                 "title": row.title,
                 "description": row.description,
                 "occurred_at": None,
+                "unverified_occurred_at": row.occurred_at.isoformat() if row.occurred_at else None,
                 "occurred_at_precision": row.occurred_at_precision,
                 "recorded_at": row.recorded_at.isoformat() if row.recorded_at else None,
                 "time_provenance": row.time_provenance,
