@@ -28,6 +28,7 @@ from app.models.care_continuity import CareAssertion, EvidenceObservation, Evide
 from app.models.change import Baseline, Change, Pattern, Situation
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion
 from app.services.assertion_currentness import load_current_assertion_ids
+from app.services.care_dependency_reassessment_lifecycle import reviewed_reassessment_ancestor_ids
 
 logger = logging.getLogger(__name__)
 
@@ -1260,12 +1261,7 @@ def load_current_cide_decision_context(
                 & (CareDependencyReassessment.dependent_id == "*"),
             ),
         ).all()
-        reviewed_reassessment_ids = {
-            str(item.supersedes_id)
-            for item in dependency_review_rows
-            if item.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
-            and item.supersedes_id
-        }
+        reviewed_reassessment_ids = reviewed_reassessment_ancestor_ids(dependency_review_rows)
         review_required_decision_ids = {
             str(item.dependent_id)
             for item in dependency_review_rows
