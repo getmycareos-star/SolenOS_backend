@@ -2461,18 +2461,20 @@ def build_lcr_context(
                 (missing_required if spec["required"] else missing_optional).append(source_name)
                 continue
             try:
-                reassessment_rows = db.query(
-                    CareDependencyReassessment.id,
-                    CareDependencyReassessment.dependent_type,
-                    CareDependencyReassessment.dependent_id,
-                    CareDependencyReassessment.supersedes_id,
-                    CareDependencyReassessment.outcome_status,
-                ).filter(
-                    CareDependencyReassessment.person_id == str(person_id),
-                ).order_by(
-                    CareDependencyReassessment.created_at.asc(),
-                    CareDependencyReassessment.id.asc(),
-                ).limit(50001).all()
+                with db.begin_nested():
+                    reassessment_rows = db.query(
+                        CareDependencyReassessment.id,
+                        CareDependencyReassessment.dependent_type,
+                        CareDependencyReassessment.dependent_id,
+                        CareDependencyReassessment.supersedes_id,
+                        CareDependencyReassessment.outcome_status,
+                    ).filter(
+                        CareDependencyReassessment.person_id == str(person_id),
+                        CareDependencyReassessment.dependent_type.in_((dependency_type, "__all_consumers__")),
+                    ).order_by(
+                        CareDependencyReassessment.created_at.asc(),
+                        CareDependencyReassessment.id.asc(),
+                    ).limit(50001).all()
                 if len(reassessment_rows) > 50000:
                     raise SQLAlchemyError("dependency_review_scope_exceeded")
                 reviewed_ancestor_ids = reviewed_reassessment_ancestor_ids(reassessment_rows)
