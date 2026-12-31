@@ -130,6 +130,7 @@ def deliver_due_reminders(db=None, now=None):
             session.query(CareReminder)
             .filter(
                 CareReminder.status == "open",
+                CareReminder.assigned_to_caregiver_id.is_not(None),
                 CareReminder.due_at <= current,
                 or_(
                     CareReminder.notification_deferred_until.is_(None),
