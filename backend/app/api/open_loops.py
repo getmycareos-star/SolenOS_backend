@@ -2126,6 +2126,14 @@ def get_attention_queue(
             else "Care responsibility"
         )
         is_stale = bool(transfer.stale_at) or source_responsibility is None or not transfer.source_fingerprint
+        target_session_id = str(to_profile.session_caregiver_id) if to_profile and to_profile.session_caregiver_id else None
+        target_access_active = bool(target_session_id and db.query(CaregiverAccessGrant.id).filter(
+            CaregiverAccessGrant.person_id == person_id,
+            CaregiverAccessGrant.caregiver_id == target_session_id,
+            CaregiverAccessGrant.status == "active",
+            CaregiverAccessGrant.revoked_at.is_(None),
+            CaregiverAccessGrant.access_scope == "full_record",
+        ).first())
         items.append({
             "id": str(transfer.id),
             "source": "responsibility_transfer",
@@ -2137,10 +2145,12 @@ def get_attention_queue(
                 "The receiving caregiver must explicitly accept or decline."
             ),
             "workflow_status": transfer.status,
-            "can_accept": bool(incoming and not is_stale and can_manage_responsibilities),
-            "can_decline": bool(incoming and not is_stale and can_manage_responsibilities),
+            "can_accept": bool(incoming and not is_stale and target_access_active and can_manage_responsibilities),
+            "can_decline": bool(incoming and not is_stale and target_access_active and can_manage_responsibilities),
+            "recipient_access_active": target_access_active,
             "attention_state": "awaiting_review" if is_stale else (
-                "awaiting_acceptance" if incoming else "waiting_for_another_person"
+                "blocked_by_dependency" if outgoing and not target_access_active
+                else "awaiting_acceptance" if incoming else "waiting_for_another_person"
             ),
             "assigned_caregiver_id": (
                 str(to_profile.session_caregiver_id)
@@ -2159,7 +2169,10 @@ def get_attention_queue(
             "dependency_blocked": False,
             "blocking_reason": (
                 transfer.stale_reason or "This transfer needs review because its original responsibility may have changed."
-            ) if is_stale else None,
+            ) if is_stale else (
+                "The receiving caregiver no longer has active full-record access. Restore access or create a new transfer after reviewing the assignment."
+                if outgoing and not target_access_active else None
+            ),
             "source_type": "caregiver_responsibility_transfer",
             "source_record_id": str(transfer.source_responsibility_id),
             "created_at": as_utc(transfer.created_at).isoformat() if transfer.created_at else None,
