@@ -2474,7 +2474,7 @@ def build_lcr_context(
                     CareDependencyReassessment.id.asc(),
                 ).limit(50001).all()
                 if len(reassessment_rows) > 50000:
-                    raise RuntimeError("dependency_review_scope_exceeded")
+                    raise SQLAlchemyError("dependency_review_scope_exceeded")
                 reviewed_ancestor_ids = reviewed_reassessment_ancestor_ids(reassessment_rows)
                 pending_dependent_ids = {
                     str(row.dependent_id)
