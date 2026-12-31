@@ -149,6 +149,26 @@ def test_longitudinal_change_without_database_id_gets_stable_composite_identity(
     assert first_item["supporting_record_ids"] == ["event-1", "event-2"]
 
 
+def test_what_changed_includes_recorded_state_revisions_with_record_time_warning():
+    result = _build(
+        [],
+        state_revisions=[{
+            "id": "revision-9", "target_type": "care_assertion",
+            "target_id": "assertion-1", "revision_number": 9,
+            "change_kind": "updated", "changed_at": "2026-12-05T10:00:00Z",
+            "before_state": '{"asserted_value":"old report"}',
+            "after_state": '{"asserted_value":"new report"}',
+            "evidence_ids": ["evidence-1"],
+        }],
+    )
+    changed = result["views"]["what_changed"]["items"]
+    assert len(changed) == 1
+    assert changed[0]["id"] == "revision-9"
+    assert changed[0]["before_state"] == {"asserted_value": "old report"}
+    assert changed[0]["after_state"] == {"asserted_value": "new report"}
+    assert "does not establish when" in changed[0]["interpretation_limit"]
+
+
 def test_five_views_disclose_bounded_and_failed_source_coverage():
     result = _build(
         [{"id": "a1", "source_collection": "assertions", "status": "reported"}],
