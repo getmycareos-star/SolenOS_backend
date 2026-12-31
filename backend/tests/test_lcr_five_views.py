@@ -57,6 +57,42 @@ def test_five_views_separate_history_uncertainty_and_follow_up_without_merging()
     assert [row["id"] for row in views["what_needs_follow_up"]["items"]] == ["loop-1"]
 
 
+def test_five_views_use_full_scoped_sources_beyond_attention_cards():
+    result = _build(
+        [],
+        source_records={
+            "assertions": {"items": [{
+                "id": "assertion-all", "title": "Current medication report",
+                "status": "reported", "epistemic_state": "reported",
+            }]},
+            "conflicts": {"items": [{
+                "id": "conflict-all", "title": "Two different accounts",
+                "status": "open", "epistemic_state": "conflicting",
+            }]},
+            "follow_up_links": {"items": [{
+                "id": "followup-link-all", "title": "Ask the clinic",
+                "status": "open", "epistemic_state": "reported",
+            }]},
+            "decision_outcomes": {"items": [{
+                "id": "outcome-all", "title": "Decision outcome recorded",
+                "status": "recorded", "epistemic_state": "reported",
+            }]},
+            # Raw events are intentionally excluded here and must be supplied
+            # through event_records so corrected events cannot leak back in.
+            "events": {"items": [{
+                "id": "event-should-not-leak", "title": "Retired event",
+                "status": "superseded",
+            }]},
+        },
+        event_records=[],
+    )
+    views = result["views"]
+    assert [item["id"] for item in views["what_we_know"]["items"]] == ["assertion-all"]
+    assert [item["id"] for item in views["what_is_uncertain"]["items"]] == ["conflict-all"]
+    assert [item["id"] for item in views["what_needs_follow_up"]["items"]] == ["followup-link-all"]
+    assert [item["id"] for item in views["what_happened"]["items"]] == ["outcome-all"]
+
+
 def test_happened_view_includes_full_event_source_but_excludes_retired_events():
     result = _build(
         [{"id": "daily-1", "source_collection": "events", "title": "Daily care",
