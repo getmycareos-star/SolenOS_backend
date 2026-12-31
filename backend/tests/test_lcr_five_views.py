@@ -50,6 +50,29 @@ def test_five_views_separate_history_uncertainty_and_follow_up_without_merging()
     assert [row["id"] for row in views["what_needs_follow_up"]["items"]] == ["loop-1"]
 
 
+def test_follow_up_view_includes_canonical_open_loops_and_excludes_closed_ones():
+    result = _build(
+        [],
+        open_loop_records=[
+            {
+                "id": "loop-open", "title": "Call the clinic", "description": "Ask for the test result.",
+                "status": "open", "owner_label": "Family caregiver",
+                "deadline_at": None, "dependency_review_required": True,
+                "dependency_blocked": False, "priority": "high",
+            },
+            {
+                "id": "loop-closed", "title": "Old completed task", "description": "Already done.",
+                "status": "completed",
+            },
+        ],
+    )
+    followups = result["views"]["what_needs_follow_up"]["items"]
+    assert [item["id"] for item in followups] == ["loop-open"]
+    assert followups[0]["owner_label"] == "Family caregiver"
+    assert followups[0]["deadline_at"] is None
+    assert followups[0]["follow_up_trust_state"] == "source_review_required"
+
+
 def test_five_views_include_longitudinal_assessments_as_changes_not_causal_facts():
     result = _build(
         [],
