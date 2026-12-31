@@ -1191,7 +1191,7 @@ def get_attention_queue(
             Evidence.person_id == person_id,
             Evidence.id.in_(evidence_ids or ["__none__"]),
             document_evidence_predicate(Evidence),
-            Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+            Evidence.evidence_status.is_(None) | ~Evidence.evidence_status.in_(RETIRED_EVIDENCE_STATUSES),
         ).all()
     }
     daily_events_by_id = {
@@ -1223,7 +1223,7 @@ def get_attention_queue(
     ).filter(
         Evidence.person_id == person_id,
         document_evidence_predicate(Evidence),
-        Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+        Evidence.evidence_status.is_(None) | ~Evidence.evidence_status.in_(RETIRED_EVIDENCE_STATUSES),
         ~Evidence.id.in_(all_document_analysis_evidence_ids or ["__none__"]),
     ).order_by(Evidence.uploaded_at.desc(), Evidence.id.asc()).all()
     for analysis in capture_analyses:
@@ -2314,7 +2314,7 @@ def record_response(loop_id: str, payload: EvidenceAction, request: Request, db:
             row.id for row in db.query(Evidence).filter(
                 Evidence.person_id == person_id,
                 Evidence.id.in_(evidence_ids),
-                Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+                Evidence.evidence_status.is_(None) | ~Evidence.evidence_status.in_(RETIRED_EVIDENCE_STATUSES),
             ).all()
         }
         if verified_ids != evidence_ids:
