@@ -2063,6 +2063,47 @@ def test_unified_attention_queue_merges_persisted_open_loops_and_reminders_with_
     assert body["clinical_urgency_assessed"] is False
 
 
+
+def test_unassigned_open_loop_can_be_assigned_only_with_current_version():
+    client = TestClient(app)
+    created_session, headers = session(client, "Assignment queue recipient")
+    loop = create_loop(client, headers, "follow_up")
+
+    queue = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert queue.status_code == 200, queue.text
+    item = next(row for row in queue.json()["items"] if row["source"] == "open_loop" and row["id"] == loop["id"])
+    assert item["ownership_status"] == "unassigned"
+    assert item["can_assign"] is True
+    assert item["can_delegate"] is False
+
+    missing_version = client.patch(
+        f"/api/v1/open-loops/{loop['id']}",
+        headers=headers,
+        json={
+            "assigned_caregiver_id": created_session["caregiver"]["id"],
+            "reason": "Explicitly assigning an unowned responsibility.",
+        },
+    )
+    assert missing_version.status_code == 409, missing_version.text
+
+    assigned = client.patch(
+        f"/api/v1/open-loops/{loop['id']}",
+        headers=headers,
+        json={
+            "assigned_caregiver_id": created_session["caregiver"]["id"],
+            "expected_version": loop["version"],
+            "idempotency_key": "assign-unowned-loop-001",
+            "reason": "Explicitly assigning an unowned responsibility.",
+        },
+    )
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["assigned_caregiver_id"] == created_session["caregiver"]["id"]
+
+    members = client.get("/api/v1/caregiver-access/assignable-members", headers=headers)
+    assert members.status_code == 200, members.text
+    assert any(member["caregiver_id"] == created_session["caregiver"]["id"] and member["is_current"] is True for member in members.json())
+
+
 def test_unified_attention_queue_uses_merged_pagination_and_care_record_scope():
     client = TestClient(app)
     first, first_headers = session(client, "Queue pagination first recipient")
