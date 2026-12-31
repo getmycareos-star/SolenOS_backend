@@ -388,6 +388,7 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
     correction_id = f"dep-correction-{suffix}"
     reassessment_id = f"dep-reassessment-{suffix}"
     reviewed_root_id = f"dep-reviewed-root-{suffix}"
+    global_barrier_id = f"dep-global-barrier-{suffix}"
     with TestSessionLocal() as db:
         db.add(Correction(
             id=correction_id, person_id=person_id,
@@ -431,6 +432,21 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
                 reason_code="prerequisite_corrected",
                 created_by_caregiver_id=caregiver_id,
             ),
+            CareDependencyReassessment(
+                id=global_barrier_id, person_id=person_id,
+                correction_id=correction_id,
+                changed_record_type="care_event",
+                changed_record_id=f"dep-event-{suffix}",
+                dependent_type="__all_consumers__",
+                dependent_id="*",
+                consumer_kind="global",
+                dependency_path=[],
+                prerequisite_revision_vector=[],
+                outcome_status="review_required",
+                review_rationale="Dependency enumeration was incomplete.",
+                reason_code="dependency_graph_incomplete",
+                created_by_caregiver_id=caregiver_id,
+            ),
         ])
         db.commit()
 
@@ -442,6 +458,14 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
     assert listed.status_code == 200, listed.text
     row = next(item for item in listed.json()["items"] if item["id"] == reassessment_id)
     assert row["status"] == "review_required"
+    global_row = next(item for item in listed.json()["items"] if item["id"] == global_barrier_id)
+    assert global_row["system_reconciliation_required"] is True
+    blocked_global = test_client.post(
+        f"/api/v1/care-continuity/dependency-reassessments/{global_barrier_id}/transition",
+        headers=headers,
+        json={"status": "in_progress", "rationale": "Try to clear global barrier."},
+    )
+    assert blocked_global.status_code == 409, blocked_global.text
     transitioned = test_client.post(
         f"/api/v1/care-continuity/dependency-reassessments/{reassessment_id}/transition",
         headers=headers,
