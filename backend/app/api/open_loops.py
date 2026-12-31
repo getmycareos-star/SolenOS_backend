@@ -1429,10 +1429,7 @@ def get_attention_queue(
     ).first()
     can_manage_responsibilities = bool(
         current_reminder_grant
-        and (
-            current_reminder_grant.can_manage_members
-            or "manage_responsibilities" in (current_reminder_grant.permissions or [])
-        )
+        and "manage_responsibilities" in (current_reminder_grant.permissions or [])
     )
     can_assign_reminders = bool(
         current_reminder_grant
