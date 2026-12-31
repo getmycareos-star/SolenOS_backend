@@ -7370,7 +7370,6 @@ def transition_current_dependency_reassessment(
         db.commit()
         db.refresh(successor)
     except ReassessmentTransitionError as exc:
-        db.rollback()
         status_code = 409 if exc.code in {"transition_not_allowed", "transition_race"} else 422
         raise HTTPException(status_code=status_code, detail={
             "code": exc.code, "message": str(exc),
