@@ -232,6 +232,7 @@ def test_reminder_endpoints_reject_cross_record_access():
             "person_id": first["person"]["id"],
             "title": "Follow up",
             "due_at": due_at,
+            "assigned_to_caregiver_id": session["caregiver"]["id"],
         },
     )
     assert created.status_code == 201, created.text
@@ -426,6 +427,7 @@ def test_due_reminder_batch_does_not_starve_older_delivered_rows():
             CareReminder(
                 person_id=session["person"]["id"],
                 created_by_caregiver_id=session["caregiver"]["id"],
+                assigned_to_caregiver_id=session["caregiver"]["id"],
                 title=f"Follow up {index}",
                 due_at=due_at,
                 status="open",
@@ -458,6 +460,7 @@ def test_quiet_hours_defer_due_reminder_then_release_it_without_changing_due_tim
         reminder = CareReminder(
             person_id=session["person"]["id"],
             created_by_caregiver_id=session["caregiver"]["id"],
+            assigned_to_caregiver_id=session["caregiver"]["id"],
             title="Check care plan",
             due_at=original_due,
             status="open",
@@ -713,6 +716,7 @@ def test_disabled_reminder_batch_does_not_starve_enabled_caregiver():
             CareReminder(
                 person_id=disabled["person"]["id"],
                 created_by_caregiver_id=disabled["caregiver"]["id"],
+                assigned_to_caregiver_id=disabled["caregiver"]["id"],
                 title=f"Disabled {index}",
                 due_at=due_at,
                 status="open",
@@ -722,6 +726,7 @@ def test_disabled_reminder_batch_does_not_starve_enabled_caregiver():
         enabled_reminder = CareReminder(
             person_id=enabled["person"]["id"],
             created_by_caregiver_id=enabled["caregiver"]["id"],
+            assigned_to_caregiver_id=enabled["caregiver"]["id"],
             title="Enabled reminder",
             due_at=due_at + timedelta(seconds=1),
             status="open",
@@ -763,6 +768,7 @@ def test_timezone_preference_change_releases_stale_quiet_hours_deferral():
     reminder = CareReminder(
         person_id=session["person"]["id"],
         created_by_caregiver_id=session["caregiver"]["id"],
+        assigned_to_caregiver_id=session["caregiver"]["id"],
         title="Timezone change follow-up",
         due_at=datetime(2026, 1, 15, 16, 0, tzinfo=timezone.utc),
         status="open",
