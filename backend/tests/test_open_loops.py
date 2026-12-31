@@ -2243,7 +2243,8 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     try:
         appointment = Appointment(
             person_id=created_session["person"]["id"],
-            title="Neurology follow-up",\n            booking_status="confirmed",
+            title="Neurology follow-up",
+            booking_status="confirmed",
             scheduled_at=now + timedelta(days=2),
             status="scheduled",
             created_by_caregiver_id=created_session["caregiver"]["id"],
@@ -2258,21 +2259,24 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
         )
         past_unresolved = Appointment(
             person_id=created_session["person"]["id"],
-            title="Past visit still marked scheduled",\n            booking_status="confirmed",
+            title="Past visit still marked scheduled",
+            booking_status="confirmed",
             scheduled_at=now - timedelta(hours=2),
             status="scheduled",
             created_by_caregiver_id=created_session["caregiver"]["id"],
         )
         explicitly_overdue = Appointment(
             person_id=created_session["person"]["id"],
-            title="Appointment marked overdue",\n            booking_status="confirmed",
+            title="Appointment marked overdue",
+            booking_status="confirmed",
             scheduled_at=now - timedelta(days=1),
             status="overdue",
             created_by_caregiver_id=created_session["caregiver"]["id"],
         )
         date_only = Appointment(
             person_id=created_session["person"]["id"],
-            title="Date-only appointment",\n            booking_status="confirmed",
+            title="Date-only appointment",
+            booking_status="confirmed",
             scheduled_at=None,
             scheduled_date=(now + timedelta(days=4)).date(),
             status="scheduled",
@@ -2352,7 +2356,6 @@ def test_appointment_booking_lifecycle_changes_daily_attention_state():
             db.add(record)
             records.append(record)
         db.commit()
-        record_ids = {title: record.id for title, record in zip([x[0] for x in statuses], records)}
     finally:
         db.close()
 
