@@ -2169,9 +2169,13 @@ def get_attention_queue(
             "source_id": str(transfer.id),
             "title": responsibility_title,
             "description": transfer.reason,
-            "why": transfer.reason or (
-                "A caregiver has proposed transferring this responsibility. "
-                "The receiving caregiver must explicitly accept or decline."
+            "why": (
+                "You accepted this responsibility transfer. Record completion of the handover so the sender can see that the operational transition is finished."
+                if incoming and transfer.status == "accepted"
+                else transfer.reason or (
+                    "A caregiver has proposed transferring this responsibility. "
+                    "The receiving caregiver must explicitly accept or decline."
+                )
             ),
             "workflow_status": transfer.status,
             "can_accept": bool(incoming and not is_stale and target_access_active and can_manage_responsibilities),
@@ -2189,7 +2193,10 @@ def get_attention_queue(
                 if to_profile and to_profile.session_caregiver_id else None
             ),
             "assigned_caregiver_name": to_profile.name if to_profile else None,
-            "ownership_status": "pending_acceptance" if incoming else "waiting_for_acceptance",
+            "ownership_status": (
+                "assigned" if transfer.status == "accepted"
+                else "pending_acceptance" if incoming else "waiting_for_acceptance"
+            ),
             "owner_role": None,
             "owner_label": to_profile.name if to_profile else None,
             "from_caregiver_name": from_profile.name if from_profile else "Previous caregiver",
