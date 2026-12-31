@@ -3008,7 +3008,9 @@ def test_unified_attention_queue_includes_family_appointment_coverage_lifecycles
     after_completion = client.get("/api/v1/open-loops/attention-queue", headers=headers)
     assert after_completion.status_code == 200, after_completion.text
     assert not any(
-        item["source"] == "appointment_coverage" and item["id"] == "coverage-incoming-proposed"
+        item["source"] == "appointment_coverage"
+        and item["appointment_id"] == appointments["Coverage attendance"]
+        and item["coverage_role"] == "attend"
         for item in after_completion.json()["items"]
     )
 
