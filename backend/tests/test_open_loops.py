@@ -1976,7 +1976,8 @@ def test_unified_attention_queue_merges_persisted_open_loops_and_reminders_with_
     assert loop_item["id"] == loop["id"]
     assert loop_item["attention_state"] == "due_soon"
     assert loop_item["ownership_status"] == "unassigned"
-    assert body["sources"]["appointments"]["status"] == "not_integrated"
+    assert body["sources"]["appointments"]["status"] == "available"
+    assert body["sources"]["appointments"]["count"] == 0
     assert body["clinical_urgency_assessed"] is False
 
 
