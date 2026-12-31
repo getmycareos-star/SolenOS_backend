@@ -7497,6 +7497,7 @@ def reconstruct_temporal_event_history(
                 "occurred_at_timezone": snapshot.get("occurred_at_timezone", event.occurred_at_timezone),
                 "recorded_at": event.recorded_at,
                 "time_provenance": snapshot.get("time_provenance", event.time_provenance),
+                "evidence_ids": list(snapshot.get("evidence_ids", event.evidence_ids) or []),
                 "created_by_caregiver_id": event.created_by_caregiver_id,
             }
             historically_known.append(values)
@@ -7523,6 +7524,7 @@ def reconstruct_temporal_event_history(
             "occurred_at_precision": event.occurred_at_precision,
             "occurred_at_timezone": event.occurred_at_timezone,
             "recorded_at": event.recorded_at, "time_provenance": event.time_provenance,
+            "evidence_ids": list(event.evidence_ids or []),
             "created_by_caregiver_id": event.created_by_caregiver_id,
         })
 
@@ -7601,6 +7603,7 @@ def reconstruct_temporal_event_history(
                 "occurred_at_timezone": row.occurred_at_timezone,
                 "recorded_at": row.recorded_at.isoformat() if row.recorded_at else None,
                 "time_provenance": row.time_provenance,
+                "evidence_ids": list(row.evidence_ids or []),
                 "recorded_by_label": caregiver_labels.get(str(row.created_by_caregiver_id), "Caregiver not identified"),
             }
             for row in events
@@ -7617,6 +7620,7 @@ def reconstruct_temporal_event_history(
                 "occurred_at_precision": row.get("occurred_at_precision"),
                 "recorded_at": row.get("recorded_at").isoformat() if row.get("recorded_at") else None,
                 "time_provenance": row.get("time_provenance"),
+                "evidence_ids": list(row.get("evidence_ids") or []),
                 "recorded_by_label": caregiver_labels.get(
                     str(row.get("created_by_caregiver_id") or ""),
                     "Caregiver not identified",
