@@ -2536,7 +2536,7 @@ def change_appointment_booking_status(
     request_fingerprint = _request_fingerprint(fingerprint_payload)
     evidence_key = None
     if payload.idempotency_key:
-        evidence_key = "appointment-booking:" + appointment_id + ":" + payload.idempotency_key
+        evidence_key = "appointment-booking:" + appointment_id + ":" + hashlib.sha256(payload.idempotency_key.encode("utf-8")).hexdigest()[:32]
         prior_evidence = db.query(Evidence).filter(
             Evidence.person_id == person_id,
             Evidence.ingestion_key == evidence_key,
