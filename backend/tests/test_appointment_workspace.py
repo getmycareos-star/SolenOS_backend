@@ -396,6 +396,7 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
         "future": "dual-time-future-" + uuid.uuid4().hex[:8],
         "withdrawn": "dual-time-withdrawn-" + uuid.uuid4().hex[:8],
         "unreconstructable": "dual-time-unreconstructable-" + uuid.uuid4().hex[:8],
+        "updated_after_cutoff": "dual-time-updated-after-" + uuid.uuid4().hex[:8],
     }
     with TestSessionLocal() as db:
         db.add_all([
@@ -462,6 +463,16 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
                 created_by_caregiver_id=caregiver_id,
             ),
             CareEvent(
+                id=ids["updated_after_cutoff"], person_id=person_id, event_type="caregiver_observation",
+                status="recorded", title="Current post-cutoff title",
+                description="This event was edited after the historical record cutoff.",
+                occurred_at=event_cutoff - timedelta(days=7),
+                occurred_at_precision="exact", occurred_at_timezone="UTC",
+                recorded_at=record_cutoff - timedelta(days=5),
+                updated_at=record_cutoff + timedelta(minutes=2),
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareEvent(
                 id=ids["future"], person_id=person_id, event_type="caregiver_observation",
                 status="recorded", title="Event after event cutoff",
                 description="Recorded before record cutoff but happened after event cutoff.",
@@ -516,7 +527,9 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
     assert withdrawn_row["status"] == "recorded"
     assert withdrawn_row["title"] == "Original historical title"
     assert {row["id"] for row in body["unanchored_events"]} == {ids["unanchored"], ids["legacy"]}
-    assert ids["unreconstructable"] in {row["id"] for row in body["historical_state_unavailable"]}
+    unavailable_ids = {row["id"] for row in body["historical_state_unavailable"]}
+    assert ids["unreconstructable"] in unavailable_ids
+    assert ids["updated_after_cutoff"] in unavailable_ids
     legacy_row = next(row for row in body["unanchored_events"] if row["id"] == ids["legacy"])
     assert legacy_row["occurred_at"] is None
     assert legacy_row["unverified_occurred_at"] is not None
