@@ -2218,7 +2218,7 @@ def test_unassigned_open_loop_assignment_requires_recipient_acceptance():
         headers=primary_headers,
     )
     assert before_acceptance.status_code == 200, before_acceptance.text
-    assert before_acceptance.json()["assigned_caregiver_id"] is None
+    assert before_acceptance.json()["loop"]["assigned_caregiver_id"] is None
 
     accepted_transfer = client.post(
         f"/api/v1/caregiver-access/responsibility-transfers/{transfer_id}/accept",
@@ -2231,7 +2231,7 @@ def test_unassigned_open_loop_assignment_requires_recipient_acceptance():
         headers=primary_headers,
     )
     assert after_acceptance.status_code == 200, after_acceptance.text
-    assert after_acceptance.json()["assigned_caregiver_id"] == accepted.json()["caregiver_id"]
+    assert after_acceptance.json()["loop"]["assigned_caregiver_id"] == accepted.json()["caregiver_id"]
 
     db = TestSessionLocal()
     try:
