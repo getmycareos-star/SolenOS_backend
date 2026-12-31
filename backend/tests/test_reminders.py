@@ -952,11 +952,35 @@ def test_reminder_assignment_requires_active_member_and_preserves_actor_history(
         json={
             "assigned_to_caregiver_id": primary["caregiver"]["id"],
             "expected_version": reminder["version"],
+            "idempotency_key": "reminder-reassign-once-001",
         },
     )
     assert reassigned.status_code == 200, reassigned.text
     assert reassigned.json()["assigned_to_caregiver_id"] == primary["caregiver"]["id"]
     assert reassigned.json()["version"] == 2
+
+    assignment_replay = client.patch(
+        f"/api/v1/reminders/{reminder['id']}/assignment",
+        headers=invited_headers,
+        json={
+            "assigned_to_caregiver_id": primary["caregiver"]["id"],
+            "expected_version": reminder["version"],
+            "idempotency_key": "reminder-reassign-once-001",
+        },
+    )
+    assert assignment_replay.status_code == 200, assignment_replay.text
+    assert assignment_replay.json()["version"] == 2
+
+    conflicting_assignment_replay = client.patch(
+        f"/api/v1/reminders/{reminder['id']}/assignment",
+        headers=invited_headers,
+        json={
+            "assigned_to_caregiver_id": invited["caregiver_id"],
+            "expected_version": reminder["version"],
+            "idempotency_key": "reminder-reassign-once-001",
+        },
+    )
+    assert conflicting_assignment_replay.status_code == 409, conflicting_assignment_replay.text
 
     stale_replay = client.patch(
         f"/api/v1/reminders/{reminder['id']}/assignment",
