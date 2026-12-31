@@ -3655,6 +3655,56 @@ def update_appointment_lifecycle_endpoint(
             source_type="caregiver_api",
             source_id=getattr(request.state, "request_id", None),
         )
+        booking_status_evidence_id = None
+        if changed and target_booking_status is not None:
+            # The legacy lifecycle endpoint also changes booking_status. Keep
+            # its evidence semantics identical to the dedicated booking route:
+            # caregiver report only, actor derived from the authenticated session.
+            evidence_key = (
+                "appointment-booking-lifecycle:"
+                + str(appointment.id) + ":"
+                + caregiver_id + ":"
+                + action_fingerprint[:32]
+            )
+            existing_status_evidence = db.query(EvidenceModel).filter(
+                EvidenceModel.person_id == appointment.person_id,
+                EvidenceModel.ingestion_key == evidence_key,
+            ).first()
+            if existing_status_evidence is None:
+                now = utc_now()
+                status_evidence = EvidenceModel(
+                    id=str(uuid.uuid4()),
+                    person_id=appointment.person_id,
+                    type="note",
+                    evidence_kind="caregiver_report",
+                    epistemic_status="caregiver_reported",
+                    source_text=(
+                        f"Caregiver recorded appointment booking status as '{target_booking_status}'. "
+                        f"Reason: {payload.change_reason or 'not recorded'}. "
+                        "This report does not establish provider confirmation."
+                    ),
+                    uploaded_by_caregiver_id=caregiver_id,
+                    reported_by_caregiver_id=caregiver_id,
+                    collected_by_caregiver_id=caregiver_id,
+                    reported_by_label="Caregiver",
+                    source_type="appointment_booking_status_report",
+                    origin_channel="appointment_lifecycle",
+                    collection_method="caregiver_status_entry",
+                    collected_at=now,
+                    reported_at=now,
+                    time_provenance="server_recorded_at",
+                    ingestion_key=evidence_key,
+                    ingestion_request_sha256=action_fingerprint,
+                )
+                db.add(status_evidence)
+                db.flush()
+                booking_status_evidence_id = str(status_evidence.id)
+                appointment.evidence_ids = list(dict.fromkeys([
+                    *(str(value) for value in (appointment.evidence_ids or []) if value),
+                    booking_status_evidence_id,
+                ]))
+            else:
+                booking_status_evidence_id = str(existing_status_evidence.id)
         appointment.status = proposed_status
         # Keep the explicit provider-booking state coherent with the legacy
         # appointment lifecycle. A cancelled or rescheduled visit invalidates
