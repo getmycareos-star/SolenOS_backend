@@ -22,7 +22,7 @@ from app.main import app
 from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care import CareEvent, Caregiver, Correction, Person
-from app.models.care_continuity import CareAssertion, CareRecordRelationship
+from app.models.care_continuity import CareAssertion, CareRecordRelationship, CareContinuityExecutionReceipt
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DATABASE_URL"),
@@ -801,6 +801,14 @@ def test_postgres_real_care_assertion_correction_recovers_expired_lease_without_
             assert db.query(Correction).filter_by(
                 id=correction_id, person_id=person_id,
             ).count() == 1
+            execution_receipts = db.query(CareContinuityExecutionReceipt).filter_by(
+                person_id=person_id,
+            ).all()
+            assert len(execution_receipts) == 1, [
+                (item.workflow, item.status, item.source_refs)
+                for item in execution_receipts
+            ]
+            assert execution_receipts[0].workflow == "care_record_correction"
 
             # Simulate a worker process dying after it claimed the correction.
             # The durable receipt is now eligible for recovery after its lease.
