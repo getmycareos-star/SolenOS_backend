@@ -1042,6 +1042,18 @@ def list_handoff_outbox(request: Request, db: Session = Depends(get_db)):
             recipient_id: acknowledged_at
             for recipient_id, acknowledged_at in acknowledgement_rows
         }
+        open_rows = db.query(
+            HandoffAccessLog.recipient_id,
+            HandoffAccessLog.occurred_at,
+        ).filter(
+            HandoffAccessLog.handoff_id == handoff.id,
+            HandoffAccessLog.recipient_id.is_not(None),
+            HandoffAccessLog.action.in_(["handoff.open", "handoff.read"]),
+            HandoffAccessLog.decision == "allowed",
+        ).order_by(HandoffAccessLog.occurred_at.asc()).all()
+        opens_by_recipient: dict[str, list[datetime]] = {}
+        for recipient_id, opened_at in open_rows:
+            opens_by_recipient.setdefault(str(recipient_id), []).append(opened_at)
         item["recipients"] = [
             {
                 "caregiver_id": recipient.recipient_id,
@@ -1052,6 +1064,15 @@ def list_handoff_outbox(request: Request, db: Session = Depends(get_db)):
                 "accepted_at": recipient.accepted_at,
                 "acknowledged": recipient.recipient_id in acknowledgements_by_recipient,
                 "acknowledged_at": acknowledgements_by_recipient.get(recipient.recipient_id),
+                "opened_at": (
+                    opens_by_recipient[recipient.recipient_id][0]
+                    if opens_by_recipient.get(recipient.recipient_id) else None
+                ),
+                "last_opened_at": (
+                    opens_by_recipient[recipient.recipient_id][-1]
+                    if opens_by_recipient.get(recipient.recipient_id) else None
+                ),
+                "open_count": len(opens_by_recipient.get(recipient.recipient_id, [])),
                 "revoked_at": recipient.revoked_at,
             }
             for recipient, caregiver in recipient_rows
@@ -1109,7 +1130,21 @@ def get_handoff(handoff_id: str, request: Request, db: Session = Depends(get_db)
         _audit(db, request, person_id, caregiver_id, handoff.id, "handoff.read", "denied", reason_code="expired_or_revoked")
         db.commit()
         raise HTTPException(status_code=404, detail="Handoff not found")
-    _audit(db, request, person_id, caregiver_id, handoff.id, "handoff.read", "allowed")
+    if is_owner:
+        access_action = "handoff.read"
+    else:
+        prior_open = db.query(HandoffAccessLog.id).filter(
+            HandoffAccessLog.handoff_id == handoff.id,
+            HandoffAccessLog.recipient_id == caregiver_id,
+            HandoffAccessLog.action.in_(["handoff.open", "handoff.read"]),
+            HandoffAccessLog.decision == "allowed",
+        ).first()
+        access_action = "handoff.read" if prior_open else "handoff.open"
+    _audit(
+        db, request, person_id, caregiver_id, handoff.id,
+        access_action, "allowed",
+        recipient_id=caregiver_id if not is_owner else None,
+    )
     db.commit()
     return _view(db, handoff)
 
