@@ -455,6 +455,18 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
     assert body["temporal_semantics"]["hindsight_exclusion"].startswith("Events recorded after")
 
 
+def test_temporal_reconstruction_requires_session(client):
+    test_client, _, _ = client
+    response = test_client.get(
+        "/api/v1/care-continuity/temporal-reconstruction",
+        params={
+            "event_as_of": "2026-12-30T10:00:00Z",
+            "recorded_as_of": "2026-12-30T11:00:00Z",
+        },
+    )
+    assert response.status_code == 401, response.text
+
+
 def test_temporal_reconstruction_rejects_naive_cutoffs(client):
     test_client, session, _ = client
     headers = {"Authorization": f"Bearer {session['access_token']}"}
