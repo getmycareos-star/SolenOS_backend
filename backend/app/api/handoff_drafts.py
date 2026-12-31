@@ -3334,6 +3334,29 @@ def prepare_handoff_draft(
                 recorded_time = next((row.get(k) for k in spec.get("recorded_time_fields", spec["time_fields"]) if row.get(k) is not None), None)
                 due_time = next((row.get(k) for k in spec.get("due_time_fields", ()) if row.get(k) is not None), None)
                 text = _display_text(row, spec["text_fields"])
+                if table_name == "appointments":
+                    booking_status = str(row.get("booking_status") or "unverified_legacy")
+                    booking_labels = {
+                        "unverified_legacy": "Booking status is not verified in the care record.",
+                        "not_booked": "Caregiver recorded that this appointment is not booked.",
+                        "booking_requested": "A booking request was recorded; provider confirmation is not recorded.",
+                        "confirmed": (
+                            "Provider booking confirmation was reported by the caregiver; "
+                            "SolenOS has not independently verified the provider's booking."
+                        ),
+                        "cancelled": "Caregiver recorded that the booking was cancelled.",
+                        "rescheduled": (
+                            "The appointment was rescheduled in the care record; "
+                            "provider confirmation of the new schedule is not recorded."
+                        ),
+                    }
+                    text = (text + "\\n" if text else "") + booking_labels.get(
+                        booking_status,
+                        "Booking status is not recognized and requires caregiver review.",
+                    )
+                    confirmation_ref = row.get("booking_confirmation_evidence_id")
+                    if booking_status == "confirmed" and confirmation_ref:
+                        text += f" Confirmation source evidence reference: {confirmation_ref}."
                 details = {}
                 for key in spec.get("detail_fields", ()):
                     raw_detail = row.get(key)
@@ -3838,6 +3861,8 @@ def prepare_handoff_draft(
             "scheduled_date": selected_appointment.scheduled_date.isoformat() if selected_appointment.scheduled_date else None,
             "time_precision": selected_appointment.time_precision,
             "scheduled_at_timezone": selected_appointment.scheduled_at_timezone,
+            "booking_status": selected_appointment.booking_status or "unverified_legacy",
+            "booking_confirmation_evidence_id": selected_appointment.booking_confirmation_evidence_id,
             "provider": selected_appointment.provider,
             "healthcare_org": selected_appointment.healthcare_org,
             "status": selected_appointment.status,
