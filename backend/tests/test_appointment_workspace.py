@@ -539,6 +539,8 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
     assert body["events"][0]["recorded_by_label"] == "Family caregiver"
     assert "created_by_caregiver_id" not in body["events"][0]
     assert body["temporal_semantics"]["hindsight_exclusion"].startswith("Events recorded after")
+    assert "trusted event-time precision" in body["temporal_semantics"]["unanchored_policy"]
+    assert "latest person-scoped care-event revision" in body["temporal_semantics"]["state_at_record_cutoff"]
 
     first_page = test_client.get(
         "/api/v1/care-continuity/temporal-reconstruction",
