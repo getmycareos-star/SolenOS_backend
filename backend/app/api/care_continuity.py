@@ -7282,7 +7282,7 @@ def list_current_dependency_reassessments(
     require_caregiver_permission(db, person_id, caregiver_id, "manage_responsibilities")
     if status is not None and status not in {
         "pending", "in_progress", "completed", "review_required", "failed",
-        "no_longer_applicable",
+        "no_longer_applicable", "reviewed_current", "reviewed_rejected", "reviewed_corrected",
     }:
         raise HTTPException(status_code=422, detail="Unknown reassessment status.")
     superseded_ids = select(CareDependencyReassessment.supersedes_id).where(
@@ -7382,10 +7382,15 @@ def transition_current_dependency_reassessment(
         "rationale": successor.review_rationale,
         "created_at": successor.created_at.isoformat() if successor.created_at else None,
         "append_only": True,
-        "consumer_currentness_changed": False,
+        "consumer_currentness_changed": successor.outcome_status in {
+            "reviewed_current", "reviewed_rejected", "reviewed_corrected",
+        },
         "interpretation_limit": (
-            "Completing this review task does not automatically restore a dependent record's currentness. "
-            "The dependent consumer must be revalidated through its authoritative reconciliation workflow."
+            "A reviewed_current, reviewed_rejected or reviewed_corrected outcome resolves this correction's review barrier through the recorded supersession chain. "
+            "It does not independently verify a medical fact or override other unresolved dependencies."
+            if successor.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
+            else "Completing workflow work without a reviewed outcome does not restore a dependent record's currentness. "
+                 "The dependent consumer remains subject to its authoritative reconciliation workflow."
         ),
     }
 
