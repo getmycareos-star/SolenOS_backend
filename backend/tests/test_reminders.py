@@ -1068,6 +1068,13 @@ def test_reminder_assignment_rejects_inactive_or_foreign_caregiver():
         },
     )
     assert created.status_code == 201, created.text
+    assert created.json()["assigned_to_caregiver_id"] is None
+    completion_without_owner = client.patch(
+        f"/api/v1/reminders/{created.json()['id']}/complete",
+        headers=headers,
+        json={"completion_note": "Attempted without accepted ownership."},
+    )
+    assert completion_without_owner.status_code == 409, completion_without_owner.text
     rejected = client.patch(
         f"/api/v1/reminders/{created.json()['id']}/assignment",
         headers=headers,
