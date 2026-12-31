@@ -6,7 +6,7 @@ event. AI proposal acceptance and an appointment row are never confirmation.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -22,14 +22,13 @@ BookingStatus = Literal[
 
 
 class BookingEvidence(BaseModel):
-    """Attributable evidence for a caregiver-reported booking event."""
+    """Provider confirmation details; caregiver identity is derived by the backend."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     confirmation_method: Literal[
         "phone", "in_person", "provider_message", "provider_portal", "other"
     ]
-    confirmed_by_caregiver_id: str = Field(min_length=1, max_length=36)
     provider_contact_name: str | None = Field(default=None, max_length=240)
     provider_contact_role: str | None = Field(default=None, max_length=160)
     provider_reference: str | None = Field(default=None, max_length=240)
@@ -45,16 +44,15 @@ class BookingEvidence(BaseModel):
 
 
 class BookingStatusChange(BaseModel):
-    """Requested state change; persistence and authorization remain server-owned."""
+    """Requested state change; actor identity, persistence and authorization are server-owned."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     status: BookingStatus
-    actor_caregiver_id: str = Field(min_length=1, max_length=36)
     reason: str | None = Field(default=None, max_length=2000)
     evidence: BookingEvidence | None = None
     scheduled_at: datetime | None = None
-    scheduled_date: str | None = Field(default=None, max_length=10)
+    scheduled_date: date | None = None
 
     @model_validator(mode="after")
     def validate_status_evidence(self):
