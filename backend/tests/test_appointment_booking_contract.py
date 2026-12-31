@@ -50,7 +50,7 @@ def test_confirmed_cannot_transition_directly_from_not_booked():
 
 def test_rescheduled_requires_new_date_or_time():
     with pytest.raises(ValidationError):
-        BookingStatusChange(status="rescheduled", actor_caregiver_id="caregiver-1")
+        BookingStatusChange(status="rescheduled")
 
 
 def test_rescheduled_accepts_explicit_new_time():
@@ -65,7 +65,7 @@ def test_confirmation_evidence_cannot_be_attached_to_non_confirmed_state():
     with pytest.raises(ValidationError):
         BookingStatusChange(
             status="booking_requested",
-                evidence=_evidence(),
+            evidence=_evidence(),
         )
 
 
