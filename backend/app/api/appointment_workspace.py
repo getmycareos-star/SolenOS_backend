@@ -9,6 +9,7 @@ import logging
 import re
 import uuid
 from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any, Optional
 
 from pydantic import BaseModel, Field
@@ -2557,7 +2558,7 @@ def change_appointment_booking_status(
     request_fingerprint = _request_fingerprint(fingerprint_payload)
     evidence_key = None
     if payload.idempotency_key:
-        evidence_key = "appointment-booking:" + appointment_id + ":" + hashlib.sha256(payload.idempotency_key.encode("utf-8")).hexdigest()[:32]
+        evidence_key = "appointment-booking:" + appointment_id + ":" + caregiver_id + ":" + hashlib.sha256(payload.idempotency_key.encode("utf-8")).hexdigest()[:32]
         prior_evidence = db.query(Evidence).filter(
             Evidence.person_id == person_id,
             Evidence.ingestion_key == evidence_key,
@@ -2605,6 +2606,21 @@ def change_appointment_booking_status(
             "message": str(exc),
         }) from exc
 
+    timezone_name = payload.scheduled_at_timezone or appointment.scheduled_at_timezone
+    if payload.scheduled_at is not None:
+        if not timezone_name:
+            raise HTTPException(
+                status_code=422,
+                detail="An exact rescheduled appointment time requires the clinic's IANA time zone.",
+            )
+        try:
+            ZoneInfo(timezone_name)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise HTTPException(
+                status_code=422,
+                detail="The appointment time zone must be a valid IANA time zone.",
+            )
+
     booking_action_payload = {
         "appointment_id": appointment_id,
         "previous_booking_status": current_status,
@@ -2621,7 +2637,7 @@ def change_appointment_booking_status(
         "appointment.cancel" if payload.status == "cancelled" else "appointment.update"
     )
     booking_operation_key = (
-        "appointment-booking-status:" + appointment_id + ":" + request_fingerprint[:20]
+        "appointment-booking-status:" + appointment_id + ":" + caregiver_id + ":" + request_fingerprint[:20]
     )
     record_caregiver_authored_operation(
         db, person_id=person_id, caregiver_id=caregiver_id,
@@ -2714,12 +2730,6 @@ def change_appointment_booking_status(
         appointment.booking_confirmation_evidence_id = None
 
     if payload.scheduled_at is not None:
-        timezone_name = payload.scheduled_at_timezone or appointment.scheduled_at_timezone
-        if not timezone_name:
-            raise HTTPException(
-                status_code=422,
-                detail="An exact rescheduled appointment time requires the clinic's IANA time zone.",
-            )
         appointment.scheduled_at = payload.scheduled_at
         appointment.scheduled_date = None
         appointment.scheduled_at_timezone = timezone_name
