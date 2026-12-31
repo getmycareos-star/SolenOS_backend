@@ -613,6 +613,14 @@ def revoke_member_access(caregiver_id: str, request: Request, db: Session = Depe
         CareReminder.assigned_to_caregiver_id == caregiver_id,
         CareReminder.status == "open",
     ).order_by(CareReminder.created_at.asc(), CareReminder.id.asc()).with_for_update().all()
+    pending_reminder_transfers = []
+    if caregiver_profile is not None:
+        pending_reminder_transfers = db.query(CaregiverResponsibilityTransfer).filter(
+            CaregiverResponsibilityTransfer.person_id == person_id,
+            CaregiverResponsibilityTransfer.to_caregiver_profile_id == caregiver_profile.id,
+            CaregiverResponsibilityTransfer.related_record_type == "care_reminder",
+            CaregiverResponsibilityTransfer.status == "pending",
+        ).order_by(CaregiverResponsibilityTransfer.created_at.asc(), CaregiverResponsibilityTransfer.id.asc()).with_for_update().all()
 
     affected_responsibilities = [
         {
@@ -646,6 +654,17 @@ def revoke_member_access(caregiver_id: str, request: Request, db: Session = Depe
         }
         for item in reminder_rows
     )
+    for transfer in pending_reminder_transfers:
+        transfer.status = "stale"
+        transfer.stale_at = now
+        transfer.stale_reason = "The proposed recipient's care-record access was revoked before accepting this reminder assignment."
+        affected_responsibilities.append({
+            "record_type": "care_reminder",
+            "record_id": str(transfer.related_record_id),
+            "status": "awaiting_acceptance_recipient_revoked",
+            "transfer_id": str(transfer.id),
+            "requires_explicit_reassignment": True,
+        })
     db.add(_audit_event(
         actor_id,
         person_id,
@@ -1110,7 +1129,9 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
                 target_type="registered_action", target_id=linked_action.id,
                 occurred_at=now, outcome="success", policy_version="registered-action-responsibility-v1",
                 record_metadata={
-                    "previous_responsible_caregiver_id": linked_action.created_by_caregiver_id,
+                    "previous_responsible_caregiver_id": (
+                        linked_action.responsible_caregiver_id or linked_action.created_by_caregiver_id
+                    ),
                     "responsible_caregiver_id": session_caregiver_id,
                     "linked_reminder_id": linked_reminder.id,
                     "transfer_id": transfer.id,
