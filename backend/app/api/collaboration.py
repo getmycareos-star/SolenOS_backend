@@ -2065,6 +2065,15 @@ async def upload_evidence(
                 "text_extraction_status": "server_extraction_pending",
                 "client_supplied_document_text_ignored": client_text_submitted,
             },
+            "upload_validation": {
+                "format_validation": "passed",
+                "size_limit_checked": True,
+                "binary_signature_checked_when_available": True,
+                "structured_container_validation": "passed_when_applicable",
+                "malware_scan": "not_performed",
+                "human_review": "not_established",
+                "review_required_before_extracted_facts_are_accepted": True,
+            },
             "capture": {
                 "method": capture_method,
                 "captured_at": capture_timestamp_value,
