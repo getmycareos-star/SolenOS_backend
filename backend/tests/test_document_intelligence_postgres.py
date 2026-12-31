@@ -922,6 +922,69 @@ def test_postgres_authenticated_http_document_review_correction_and_lcr(monkeypa
         with Session() as db:
             assert db.query(CareAssertion).filter_by(person_id=person_id).count() == 0
 
+        deferred = client.post(
+            f"/api/v1/documents/intelligence/{analysis_id}/review",
+            headers=auth,
+            json={
+                "candidate_index": 1,
+                "decision": "defer",
+                "expected_source_quote": quote_correct,
+                "expected_subject": caregiver_label,
+                "expected_observation": quote_correct,
+                "expected_review_status": "corrected_pending_approval",
+                "defer_until": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+                "rationale": "Caregiver will return to this detail tomorrow.",
+            },
+        )
+        assert deferred.status_code == 200, deferred.text
+        assert deferred.json()["written_to_lcr"] is False
+        assert deferred.json()["candidate"]["review_status"] == "deferred_by_caregiver"
+        with Session() as db:
+            assert db.query(CareAssertion).filter_by(person_id=person_id).count() == 0
+
+        resumed = client.post(
+            f"/api/v1/documents/intelligence/{analysis_id}/review",
+            headers=auth,
+            json={
+                "candidate_index": 1,
+                "decision": "resume",
+                "expected_source_quote": quote_correct,
+                "expected_subject": caregiver_label,
+                "expected_observation": quote_correct,
+                "expected_review_status": "deferred_by_caregiver",
+            },
+        )
+        assert resumed.status_code == 200, resumed.text
+        assert resumed.json()["candidate"]["review_status"] == "corrected_pending_approval"
+        assert resumed.json()["written_to_lcr"] is False
+
+        clarification = client.post(
+            f"/api/v1/documents/intelligence/{analysis_id}/review",
+            headers=auth,
+            json={
+                "candidate_index": 1,
+                "decision": "clarify",
+                "expected_source_quote": quote_correct,
+                "expected_subject": caregiver_label,
+                "expected_observation": quote_correct,
+                "expected_review_status": "corrected_pending_approval",
+                "rationale": "Can another caregiver confirm whether this report refers to the current meal routine?",
+            },
+        )
+        assert clarification.status_code == 200, clarification.text
+        assert clarification.json()["written_to_lcr"] is False
+        assert clarification.json()["clarification_question_id"]
+        assert clarification.json()["candidate"]["review_status"] == "corrected_pending_approval"
+        with Session() as db:
+            from app.models.uncertainty import OpenQuestion
+            question = db.query(OpenQuestion).filter_by(
+                id=clarification.json()["clarification_question_id"],
+                person_id=person_id,
+            ).one()
+            assert question.status == "open"
+            assert evidence_id in question.evidence_ids
+            assert db.query(CareAssertion).filter_by(person_id=person_id).count() == 0
+
         # A review rendered before the caregiver correction must not be
         # accepted after the candidate enters corrected_pending_approval.
         stale_review_state = client.post(
@@ -1123,13 +1186,15 @@ def test_postgres_authenticated_http_document_review_correction_and_lcr(monkeypa
         assert history.status_code == 200, history.text
         # Rejection, correction and acceptance are three distinct caregiver
         # decisions. The correction must remain in the append-only history.
-        assert history.json()["count"] == 3
+        assert history.json()["count"] == 6
         history_items = history.json()["items"]
-        assert [item["decision"] for item in history_items] == ["reject", "correct", "accept"]
+        assert [item["decision"] for item in history_items] == [
+            "reject", "correct", "defer", "resume", "clarify", "accept",
+        ]
         correction_event = history_items[1]
         assert correction_event["after"]["subject"] == caregiver_label
         assert correction_event["after"]["review_status"] == "corrected_pending_approval"
-        accepted_event = history_items[2]
+        accepted_event = history_items[5]
         assert accepted_event["before"]["observation"] == quote_correct
         assert accepted_event["after"]["observation"] == quote_correct
         assert accepted_event["after"]["review_status"] == "accepted_by_caregiver"
