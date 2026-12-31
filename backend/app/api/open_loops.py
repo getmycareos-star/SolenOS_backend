@@ -1663,12 +1663,12 @@ def get_attention_queue(
         incoming_transfer_query = db.query(CaregiverResponsibilityTransfer).filter(
             CaregiverResponsibilityTransfer.person_id == person_id,
             CaregiverResponsibilityTransfer.to_caregiver_profile_id == current_profile.id,
-            CaregiverResponsibilityTransfer.status == "pending",
+            CaregiverResponsibilityTransfer.status.in_(("pending", "accepted")),
         )
         outgoing_transfer_query = db.query(CaregiverResponsibilityTransfer).filter(
             CaregiverResponsibilityTransfer.person_id == person_id,
             CaregiverResponsibilityTransfer.from_caregiver_profile_id == current_profile.id,
-            CaregiverResponsibilityTransfer.status == "pending",
+            CaregiverResponsibilityTransfer.status.in_(("pending", "accepted")),
         )
         incoming_transfer_count = incoming_transfer_query.count()
         outgoing_transfer_count = outgoing_transfer_query.count()
@@ -2175,11 +2175,14 @@ def get_attention_queue(
             ),
             "workflow_status": transfer.status,
             "can_accept": bool(incoming and not is_stale and target_access_active and can_manage_responsibilities),
-            "can_decline": bool(incoming and not is_stale and target_access_active and can_manage_responsibilities),
+            "can_decline": bool(incoming and transfer.status == "pending" and not is_stale and target_access_active and can_manage_responsibilities),
+            "can_complete_transfer": bool(incoming and transfer.status == "accepted" and transfer.accepted_by_caregiver_id == caregiver_id and transfer.completed_at is None and not is_stale and target_access_active and can_manage_responsibilities),
             "recipient_access_active": target_access_active,
             "attention_state": "awaiting_review" if is_stale else (
                 "blocked_by_dependency" if outgoing and not target_access_active
-                else "awaiting_acceptance" if incoming else "waiting_for_another_person"
+                else "awaiting_acceptance" if incoming and transfer.status == "pending"
+                else "in_progress" if incoming and transfer.status == "accepted"
+                else "waiting_for_another_person"
             ),
             "assigned_caregiver_id": (
                 str(to_profile.session_caregiver_id)
@@ -2207,7 +2210,7 @@ def get_attention_queue(
             "created_at": as_utc(transfer.created_at).isoformat() if transfer.created_at else None,
             "updated_at": as_utc(transfer.accepted_at or transfer.rejected_at or transfer.created_at).isoformat() if (transfer.accepted_at or transfer.rejected_at or transfer.created_at) else None,
             "version": None,
-            "completion_rule": "The receiving caregiver must explicitly accept or decline the transfer in caregiver settings.",
+            "completion_rule": "Acceptance records the ownership change. The receiving caregiver must separately document completion of the handover; this does not complete the underlying care action.",
             "review_path": "/workspace/settings",
             "transfer_direction": "incoming" if incoming else "outgoing",
             "transfer_reason": transfer.reason,
