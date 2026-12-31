@@ -132,6 +132,11 @@ def _validate_prerequisite_revision_vector(
                 "A prerequisite revision number is malformed.",
             ) from None
         key = (table_name, record_id)
+        if key in captured and captured[key] != captured_number:
+            raise ReassessmentTransitionError(
+                "prerequisite_revision_unavailable",
+                "The saved prerequisite revision vector contains conflicting versions for one source.",
+            )
         pairs.add(key)
         captured[key] = captured_number
 
