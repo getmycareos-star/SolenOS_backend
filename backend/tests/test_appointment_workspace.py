@@ -593,6 +593,12 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
     assert completed.json()["status"] == "completed"
     assert completed.json()["consumer_currentness_changed"] is False
     assert "does not automatically restore" in completed.json()["interpretation_limit"]
+    from app.services.care_continuity_execution import has_unresolved_care_dependency_reassessment
+    with TestSessionLocal() as db:
+        assert has_unresolved_care_dependency_reassessment(
+            db, person_id=person_id, dependent_type="open_loop_record",
+            dependent_id=f"dep-loop-{suffix}",
+        ) is True
     terminal = test_client.post(
         f"/api/v1/care-continuity/dependency-reassessments/{completed.json()['id']}/transition",
         headers=headers,
