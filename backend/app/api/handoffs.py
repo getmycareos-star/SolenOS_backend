@@ -1331,16 +1331,16 @@ def read_handoff_summary(handoff_id: str, request: Request, db: Session = Depend
             HandoffAccessLog.action.in_(["handoff.open", "handoff.read", "handoff.summary.read"]),
             HandoffAccessLog.decision == "allowed",
         ).first()
-        if prior_open is None:
-            _audit(
-                db, request, person_id, caregiver_id, handoff.id,
-                "handoff.open", "allowed", recipient_id=caregiver_id,
-            )
-    _audit(
-        db, request, person_id, caregiver_id, handoff.id,
-        "handoff.summary.read", "allowed",
-        recipient_id=caregiver_id if not is_owner else None,
-    )
+        _audit(
+            db, request, person_id, caregiver_id, handoff.id,
+            "handoff.read" if prior_open else "handoff.open",
+            "allowed", recipient_id=caregiver_id,
+        )
+    else:
+        _audit(
+            db, request, person_id, caregiver_id, handoff.id,
+            "handoff.summary.read", "allowed",
+        )
     db.commit()
     return {
         "handoff_id": handoff.id,
