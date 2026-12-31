@@ -129,7 +129,7 @@ from app.schemas.temporal import (
     TemporalViewAtPoint,
     SubjectTemporalView,
 )
-from app.services.learning import LearningEngine, SavePipelineEvent
+from app.services.learning import LearningEngine, SavePipelineEvent, CorrectionTargetChangedError
 from app.services.improvement_learning import stage_consented_feedback
 from app.services.time_intelligence import (
     parse_natural_language_time,
@@ -2455,6 +2455,11 @@ def _process_persisted_correction(
         raise HTTPException(status_code=404, detail="Correction not found")
     if correction_row.processing_status == "completed":
         return correction_row
+    if (
+        correction_row.processing_status == "failed"
+        and correction_row.processing_error == "target_changed_since_review"
+    ):
+        return correction_row
 
     now = datetime.now(timezone.utc)
     lease_started = correction_row.processing_started_at
@@ -2545,6 +2550,38 @@ def _process_persisted_correction(
         })
         correction_row.care_continuity_execution = execution
         db.commit()
+    except CorrectionTargetChangedError as exc:
+        db.rollback()
+        logger.info(
+            "Correction %s was blocked because its source changed before application",
+            correction_id,
+        )
+        correction_row = (
+            db.query(CorrectionModel)
+            .filter(
+                CorrectionModel.id == correction_id,
+                CorrectionModel.person_id == person_id,
+            )
+            .with_for_update()
+            .first()
+        )
+        if correction_row is None:
+            raise HTTPException(status_code=404, detail="Correction not found") from exc
+        correction_row.processing_status = "failed"
+        correction_row.processing_started_at = None
+        correction_row.next_retry_at = None
+        correction_row.processing_error = "target_changed_since_review"
+        correction_row.care_continuity_execution = {
+            "workflow": "care_record_correction",
+            "status": "failed",
+            "stages": {
+                "correction": "committed",
+                "reconciliation": "blocked_source_changed",
+            },
+            "retry_required": False,
+            "failure_code": "target_changed_since_review",
+        }
+        db.commit()
     except Exception as exc:
         db.rollback()
         logger.exception("Correction %s remains pending after reconciliation failure", correction_id)
@@ -2600,6 +2637,16 @@ def create_correction(correction: CorrectionCreate, request: Request, db: Sessio
     ).first()
     if target is None:
         raise HTTPException(status_code=404, detail="The correction target was not found in this care record")
+    current_source_text = (
+        getattr(target, "description", None)
+        if correction.target_type in {"care_event", "insight"}
+        else getattr(target, "asserted_value", None)
+    )
+    if str(correction.original_text) != str(current_source_text or ""):
+        raise HTTPException(
+            status_code=409,
+            detail="This care information changed after it was opened. Refresh the latest version before correcting it.",
+        )
 
     request_sha256 = _correction_request_fingerprint(correction)
     idempotency_key = correction.idempotency_key or f"legacy-{request_sha256}"
@@ -2652,7 +2699,13 @@ def create_correction(correction: CorrectionCreate, request: Request, db: Sessio
             detail="The correction receipt could not be saved. Retry safely.",
         ) from exc
 
-    return _process_persisted_correction(db, correction.person_id, db_correction.id)
+    processed = _process_persisted_correction(db, correction.person_id, db_correction.id)
+    if processed.processing_error == "target_changed_since_review":
+        raise HTTPException(
+            status_code=409,
+            detail="This care information changed before the correction could be applied. Refresh it and submit a new correction.",
+        )
+    return processed
 
 
 @router.post("/corrections/{person_id}/{correction_id}/retry", response_model=CorrectionSchema)
@@ -2672,6 +2725,11 @@ def retry_correction(
     ).first()
     if correction_row is None:
         raise HTTPException(status_code=404, detail="Correction not found")
+    if correction_row.processing_error == "target_changed_since_review":
+        raise HTTPException(
+            status_code=409,
+            detail="This correction was prepared against an older version. Refresh the care information and create a new correction.",
+        )
     session = _require_session_scope(request, db, person_id, correction_row.caregiver_id)
     require_caregiver_permission(db, person_id, session.caregiver_id, "correct_records")
     return _process_persisted_correction(db, person_id, correction_id, force=True)
