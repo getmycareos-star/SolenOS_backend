@@ -7354,9 +7354,15 @@ def reconstruct_temporal_event_history(
             }
             historically_known.append(values)
             continue
+        updated_at_utc = (
+            event.updated_at.astimezone(timezone.utc)
+            if event.updated_at is not None and event.updated_at.tzinfo is not None
+            else event.updated_at.replace(tzinfo=timezone.utc)
+            if event.updated_at is not None
+            else None
+        )
         if str(event.status or "").casefold() in retired or (
-            event.updated_at is not None
-            and event.updated_at.replace(tzinfo=timezone.utc) > record_cutoff
+            updated_at_utc is not None and updated_at_utc > record_cutoff
         ):
             unreconstructed.append({
                 "id": str(event.id), "title": event.title,
@@ -7469,6 +7475,7 @@ def reconstruct_temporal_event_history(
         ],
         "historical_state_unavailable": unreconstructed[:limit],
         "historical_state_unavailable_count": len(unreconstructed),
+        "historical_state_unavailable_has_more": len(unreconstructed) > limit,
         "coverage": {
             "event_count_before_limit": occurred_count,
             "returned_event_count": len(events),
