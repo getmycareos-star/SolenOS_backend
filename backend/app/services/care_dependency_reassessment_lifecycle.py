@@ -17,19 +17,19 @@ REASSESSMENT_STATES = frozenset({
 
 _ALLOWED_TRANSITIONS = {
     "pending": frozenset({
-        "in_progress", "review_required", "failed", "no_longer_applicable",
+        "in_progress", "review_required", "failed",
         "reviewed_current", "reviewed_rejected",
     }),
     "in_progress": frozenset({
-        "pending", "completed", "review_required", "failed", "no_longer_applicable",
+        "pending", "completed", "review_required", "failed",
         "reviewed_current", "reviewed_rejected",
     }),
     "failed": frozenset({
-        "pending", "in_progress", "review_required", "no_longer_applicable",
+        "pending", "in_progress", "review_required",
         "reviewed_current", "reviewed_rejected",
     }),
     "review_required": frozenset({
-        "in_progress", "no_longer_applicable",
+        "in_progress",
         "reviewed_current", "reviewed_rejected",
     }),
     "completed": frozenset({"reviewed_current", "reviewed_rejected"}),
