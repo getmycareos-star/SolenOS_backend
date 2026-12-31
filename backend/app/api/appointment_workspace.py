@@ -2523,7 +2523,7 @@ def change_appointment_booking_status(
     The appointment revision trigger captures the before/after state atomically.
     """
     person_id, caregiver_id = _scope(request, db)
-    _require_appointment_permission(request, db, person_id, caregiver_id, "add_evidence", read_only=False)
+    _require_appointment_permission(request, db, person_id, caregiver_id, "correct_records", read_only=False)
     session_token = require_request_session_token(request)
     session_token_hash = hashlib.sha256(session_token.encode("utf-8")).hexdigest()
     authenticated_session_id = db.query(AnonymousSession.id).filter(
