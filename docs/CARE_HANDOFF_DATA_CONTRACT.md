@@ -39,6 +39,8 @@ Each action should have an owner, due time or condition, status, source, and out
 
 - Resolve person/caregiver scope from the server-issued session; never trust a browser-supplied person ID as authority.
 - Enforce recipient identity, role, purpose, consent/authorization basis, scope, expiry and revocation on the server.
+- A recipient needs an active caregiver membership and a handoff-specific `HandoffRecipient` grant; they do not need full-record access. Inbox, invitation review, acceptance, acknowledgement and reading the immutable handoff snapshot must not grant or require general LCR access. The sender's create/outbox/revoke operations remain under the sender's full-record and `manage_handoffs` permissions.
+- The recipient's handoff grant is bounded by the selected snapshot scope and handoff expiry. Revocation blocks further access without revoking unrelated caregiver membership or deleting the historical audit record.
 - Use least-privilege disclosure. Original documents require separately authorized byte storage/access.
 - Audit prepare, review, create, send, read, receipt, clarification, accept/decline, revoke and action completion as distinct events.
 - Audit logs should be content-minimizing; do not copy sensitive care text into metadata.
