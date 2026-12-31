@@ -113,8 +113,7 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
                                "epistemic_status_not_established")
             add("what_we_know", row, knowledge_state=knowledge_state)
         if source in _HAPPENED:
-            add("what_happened", row, event_time_basis=("occurred_at" if row.get("occurred_at") else
-                "recorded_at_fallback" if row.get("recorded_at") else "time_unknown"))
+            add("what_happened", row, event_time_basis=("occurred_at" if row.get("occurred_at") else "event_time_unknown"))
 
     # The current-care card intentionally selects only daily captures and
     # attention-worthy events. The historical view must still expose the full
@@ -133,8 +132,7 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
             "recorded_at": event.get("recorded_at") or event.get("created_at"),
         }
         add("what_happened", event_row,
-            event_time_basis=("occurred_at" if event.get("occurred_at") else
-                "recorded_at_fallback" if event.get("recorded_at") or event.get("created_at") else "time_unknown"))
+            event_time_basis=("occurred_at" if event.get("occurred_at") else "event_time_unknown"))
 
     # Open responsibilities are canonical OpenLoopRecord rows. They are not
     # duplicated into current-care items, so project them directly from the
