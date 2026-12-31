@@ -194,6 +194,25 @@ def test_five_views_disclose_bounded_and_failed_source_coverage():
     assert result["views"]["what_needs_follow_up"]["items"] == []
 
 
+def test_what_changed_includes_persisted_delta_assessments_without_claiming_causation():
+    result = _build(
+        [],
+        change_analyses=[{
+            "id": "delta-1", "source": "daily_care_change",
+            "event_date": "2026-12-04T10:00:00Z",
+            "created_at": "2026-12-04T11:00:00Z",
+            "delta_json": '{"summary":"A caregiver-reported change was recorded."}',
+            "evidence_ids": ["evidence-1"],
+        }],
+    )
+    changed = result["views"]["what_changed"]["items"]
+    assert len(changed) == 1
+    assert changed[0]["id"] == "delta-1"
+    assert changed[0]["description"] == "A caregiver-reported change was recorded."
+    assert changed[0]["epistemic_state"] == "derived_assessment"
+    assert "does not establish causation" in changed[0]["interpretation_limit"]
+
+
 def test_each_view_propagates_has_more_from_its_own_canonical_sources():
     result = _build(
         [],
