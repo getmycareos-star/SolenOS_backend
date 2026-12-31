@@ -691,7 +691,7 @@ def test_postgres_real_care_event_correction_recovery_preserves_one_append_only_
         engine.dispose()
 
 
-def test_postgres_real_care_assertion_correction_recovers_expired_lease_without_duplicate_domain_writes():
+def test_postgres_real_care_assertion_correction_recovers_expired_lease_without_duplicate_domain_writes(monkeypatch):
     """Run the real correction domain and coordinator, then recover an expired lease."""
     from app.main import process_pending_corrections_once
 
@@ -973,6 +973,48 @@ def test_postgres_real_care_assertion_correction_recovers_expired_lease_without_
         assert timeline_correction["target_id"] == assertion_id
         assert timeline_correction["original_text"] == payload["original_text"]
         assert timeline_correction["corrected_text"] == payload["corrected_text"]
+
+        # Exercise the real authenticated Companion HTTP route after recovery.
+        # Only model inference is deterministic/fake; retrieval, authorization,
+        # context assembly, source selection and response persistence are real.
+        from app.api import collaboration
+        captured_prompts = []
+
+        def deterministic_companion_reply(
+            request_id, model, messages, options, retrieval_duration_ms,
+            audit_context=None,
+        ):
+            captured_prompts.append(messages)
+            return "The saved report says sleep was disrupted only on Tuesday."
+
+        monkeypatch.setattr(
+            collaboration,
+            "_run_companion_inference_with_metrics",
+            deterministic_companion_reply,
+        )
+        monkeypatch.setattr(
+            collaboration,
+            "_ollama_url",
+            lambda: ("http://ollama.test", "qwen-test"),
+        )
+        companion_response = client.post(
+            "/api/v1/conversation/message",
+            headers=headers,
+            json={
+                "person_id": person_id,
+                "text": "What does the Care Record say about sleep?",
+                "client_turn_id": str(uuid.uuid4()),
+            },
+        )
+        assert companion_response.status_code == 200, companion_response.text
+        companion_body = companion_response.json()
+        assert replacement_id in companion_body.get("source_assertion_ids", [])
+        assert companion_body["written_to_lcr"] is False
+        assert captured_prompts
+        prompt_text = "\\n".join(
+            str(message.get("content", "")) for message in captured_prompts[-1]
+        )
+        assert payload["corrected_text"] in prompt_text
     finally:
         # The immutable care-state revision and dependency audit ledgers retain
         # their synthetic parent scope by design; no production data is touched.
