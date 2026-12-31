@@ -31,6 +31,7 @@ from app.models.ai_output_governance import AIOutputLCRProposal
 from app.core.evidence_status import RETIRED_EVIDENCE_STATUSES, blocked_by_latest_source_reviews
 from app.models.care_continuity import EvidenceReviewRecord
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurrence, OpenLoopDependency
+from app.models.action import Action
 from app.models.reminder import CareReminder
 from app.models.time_location import Appointment
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient, HandoffAcknowledgement
@@ -1166,6 +1167,27 @@ def get_attention_queue(
         CareReminder.person_id == person_id,
         CareReminder.status == "open",
     )
+    # A reminder created for a caregiver-approved registered action is a
+    # notification schedule for the same Open Loop responsibility, not a
+    # second responsibility. Link it by the exact persisted suggestion ID;
+    # never deduplicate by matching titles or similar wording.
+    active_loop_ids_for_linking = [str(row[0]) for row in loop_query.with_entities(OpenLoopRecord.id).all()]
+    linked_suggestion_ids = ["open_loop_records:" + loop_id for loop_id in active_loop_ids_for_linking]
+    linked_reminder_rows = (
+        db.query(CareReminder, Action.suggestion_id).join(Action, Action.id == CareReminder.action_id).filter(
+            CareReminder.person_id == person_id,
+            CareReminder.status == "open",
+            Action.person_id == person_id,
+            Action.suggestion_id.in_(linked_suggestion_ids or ["__none__"]),
+        ).all()
+    )
+    linked_reminders_by_loop_id = {}
+    for linked_reminder, suggestion_id in linked_reminder_rows:
+        prefix, separator, linked_loop_id = str(suggestion_id or "").partition(":")
+        if prefix == "open_loop_records" and separator and linked_loop_id:
+            linked_reminders_by_loop_id.setdefault(linked_loop_id, []).append(linked_reminder)
+    linked_reminder_ids = [str(reminder.id) for reminder, _suggestion_id in linked_reminder_rows]
+    queue_reminder_query = reminder_query.filter(~CareReminder.id.in_(linked_reminder_ids)) if linked_reminder_ids else reminder_query
     # Canonical appointments are included only while their persisted lifecycle
     # still says scheduled/upcoming/today/rescheduled. A completed or cancelled
     # appointment is never resurrected by this projection.
