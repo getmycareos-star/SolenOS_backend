@@ -2178,7 +2178,7 @@ def get_attention_queue(
                 )
             ),
             "workflow_status": transfer.status,
-            "can_accept": bool(incoming and not is_stale and target_access_active and can_manage_responsibilities),
+            "can_accept": bool(incoming and transfer.status == "pending" and not is_stale and target_access_active and can_manage_responsibilities),
             "can_decline": bool(incoming and transfer.status == "pending" and not is_stale and target_access_active and can_manage_responsibilities),
             "can_complete_transfer": bool(incoming and transfer.status == "accepted" and transfer.accepted_by_caregiver_id == caregiver_id and transfer.completed_at is None and not is_stale and target_access_active and can_manage_responsibilities),
             "recipient_access_active": target_access_active,
