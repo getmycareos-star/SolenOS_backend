@@ -46,8 +46,8 @@ Simplification means reducing active paths and maintenance burden, not deleting 
 ## 5. Deferred — do not implement during MVP validation
 
 - Universal Appointment Generation / Management Protocol expansion.
-- External provider booking, availability checks, EHR/clinical integrations or automated calls.
-- Professional accounts, credential verification, professional dashboards and professional handoff permissions.
+- External healthcare integrations (EHR/clinical systems, provider APIs, external booking and automated calls).
+- Professional accounts, credential verification, professional dashboards and professional-specific access workflows.
 - Universal Care Handoff Engine, arbitrary reporting-window orchestration and complex recipient receipt/acknowledgement state machines.
 - Advanced delegation, caregiver workload scoring, capacity prediction and workload analytics.
 - Autonomous dependency orchestration, broad invalidation graphs and cross-domain event choreography beyond correctness required by current workflows.
