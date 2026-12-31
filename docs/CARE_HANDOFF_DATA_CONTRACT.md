@@ -21,6 +21,8 @@ Each material item should carry:
 
 Missing metadata stays missing. The system must not fabricate a source, author, date, or certainty label.
 
+For appointment sources, preserve the legacy appointment/attendance status separately from `booking_status`. Booking status values are `unverified_legacy`, `not_booked`, `booking_requested`, `confirmed`, `cancelled`, and `rescheduled`. A `confirmed` booking means the caregiver reported provider confirmation and must retain the linked evidence reference; it is not independent verification by SolenOS. A booking request, proposal acceptance, saved date, or elapsed appointment date is not confirmation or attendance. Cancellation and rescheduling invalidate the prior confirmation and must be visible in the handoff source snapshot. Never paraphrase a caregiver-reported confirmation as a verified provider event.
+
 ## Recipient-specific templates
 
 The family audience is plain-language and limited to practical continuity, routines/preferences, verified health/medication information, next actions, safety contacts/instructions, coordination and receipt.
