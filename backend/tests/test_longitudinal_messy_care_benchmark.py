@@ -1656,21 +1656,53 @@ def test_correction_rejects_stale_assertion_value_without_mutating_source():
             reason="This correction was prepared from an older displayed version.",
             caregiver_id=caregiver.id,
         )
-        db.add_all([original, stale_correction])
+        retired = CareAssertion(
+            id="assertion-already-retired",
+            person_id=person.id,
+            subject_type="symptom",
+            subject_id="sleep",
+            field="symptom_reported_state",
+            assertion_kind="time_bound_observation",
+            asserted_value="earlier sleep report",
+            source_label="Earlier caregiver report",
+            source_text="This assertion has already been superseded.",
+            evidence_ids=[],
+            assertion_status="superseded",
+            epistemic_state="reported",
+            created_by_caregiver_id=caregiver.id,
+        )
+        retired_correction = Correction(
+            id="correction-target-retired-assertion",
+            person_id=person.id,
+            target_type="care_assertion",
+            target_id=retired.id,
+            original_text="earlier sleep report",
+            corrected_text="a second replacement value",
+            reason="Attempt to correct a superseded assertion.",
+            caregiver_id=caregiver.id,
+        )
+        db.add_all([original, stale_correction, retired, retired_correction])
         db.flush()
 
         with pytest.raises(CorrectionTargetChangedError):
             LearningEngine(db).apply_correction(stale_correction, commit=False)
+        with pytest.raises(CorrectionTargetChangedError):
+            LearningEngine(db).apply_correction(retired_correction, commit=False)
 
         db.refresh(original)
+        db.refresh(retired)
         assert original.assertion_status == "reported"
         assert original.asserted_value == "sleep improved after Tuesday"
-        assert db.query(CareRecordRelationship).filter_by(
-            person_id=person.id,
-            source_type="correction",
-            source_id=stale_correction.id,
-            relationship_type="corrects",
-            target_type="care_assertion",
+        assert retired.assertion_status == "superseded"
+        assert retired.asserted_value == "earlier sleep report"
+        assert db.query(CareRecordRelationship).filter(
+            CareRecordRelationship.person_id == person.id,
+            CareRecordRelationship.source_type == "correction",
+            CareRecordRelationship.source_id.in_([
+                stale_correction.id, retired_correction.id,
+            ]),
+            CareRecordRelationship.relationship_type == "corrects",
+            CareRecordRelationship.target_type == "care_assertion",
         ).count() == 0
 
 
