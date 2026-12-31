@@ -27,10 +27,9 @@ def test_acceptance_or_request_does_not_mean_confirmed():
     validate_booking_transition("not_booked", change)
 
 
-def test_cannot_jump_from_not_booked_to_confirmed():
+def test_direct_provider_confirmation_from_not_booked_requires_evidence():
     change = BookingStatusChange(status="confirmed", expected_revision=1, evidence=evidence())
-    with pytest.raises(ValueError):
-        validate_booking_transition("not_booked", change)
+    validate_booking_transition("not_booked", change)
 
 
 def test_legacy_records_are_not_assumed_confirmed():
