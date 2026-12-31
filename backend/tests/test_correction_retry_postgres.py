@@ -807,6 +807,27 @@ def test_postgres_real_care_assertion_correction_recovers_expired_lease_without_
             "reason": "The original report overstated the frequency.",
             "idempotency_key": idempotency_key,
         }
+        stale_response = client.post(
+            "/api/v1/corrections",
+            headers=headers,
+            json={
+                **payload,
+                "original_text": "sleep was poor most nights",
+                "idempotency_key": f"{idempotency_key}-stale",
+            },
+        )
+        assert stale_response.status_code == 409, stale_response.text
+        with Session() as db:
+            assert db.query(Correction).filter_by(
+                person_id=person_id,
+                idempotency_key=f"{idempotency_key}-stale",
+            ).count() == 0
+            unchanged_assertion = db.query(CareAssertion).filter_by(
+                id=assertion_id, person_id=person_id,
+            ).one()
+            assert unchanged_assertion.assertion_status == "accepted"
+            assert unchanged_assertion.asserted_value == payload["original_text"]
+
         response = client.post("/api/v1/corrections", headers=headers, json=payload)
         assert response.status_code == 200, response.text
         body = response.json()
