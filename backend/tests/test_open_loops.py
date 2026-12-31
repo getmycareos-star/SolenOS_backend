@@ -23,6 +23,7 @@ from app.models.open_loop import OpenLoopRecord
 from app.models.action import Action
 from app.models.reminder import CareReminder
 from app.models.time_location import Appointment
+from app.models.appointment_workspace import AppointmentWorkspaceRecord
 from app.models.caregiver_access import CaregiverResponsibilityTransfer, CaregiverAccessGrant
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient, HandoffAcknowledgement
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
@@ -2813,6 +2814,78 @@ def test_appointment_booking_lifecycle_changes_daily_attention_state():
         assert items[title]["booking_status_reason"] == "Provider or caregiver supplied booking status."
     assert items["Booking was cancelled"]["booking_status"] == "cancelled"
     assert items["Legacy booking status"]["booking_status"] == "unverified_legacy"
+
+
+def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_reviews():
+    client = TestClient(app)
+    created_session, headers = session(client, "Appointment outcome queue")
+    person_id = created_session["person"]["id"]
+    caregiver_id = created_session["caregiver"]["id"]
+    db = TestSessionLocal()
+    try:
+        workspace = AppointmentWorkspaceRecord(
+            person_id=person_id,
+            created_by_caregiver_id=caregiver_id,
+            status="after",
+            version_number=3,
+            payload={"caregiverReport": "The provider discussed the follow-up plan."},
+        )
+        db.add(workspace)
+        db.flush()
+        current = AIOutputLCRProposal(
+            id="appointment-outcome-current-proposal",
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            proposal_type="appointment_workspace_outcome",
+            proposed_change_json={
+                "source_record_id": workspace.id,
+                "source_record_version": 3,
+                "candidate_index": 0,
+                "label": "Caregiver report",
+                "source_quote": "The provider discussed the follow-up plan.",
+            },
+            candidate_index=0,
+            proposal_version=1,
+            status="pending_authorization",
+        )
+        stale = AIOutputLCRProposal(
+            id="appointment-outcome-stale-proposal",
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            proposal_type="appointment_workspace_outcome",
+            proposed_change_json={
+                "source_record_id": workspace.id,
+                "source_record_version": 2,
+                "candidate_index": 1,
+                "label": "Pending result",
+                "source_quote": "A result is still pending.",
+            },
+            candidate_index=1,
+            proposal_version=1,
+            status="pending_authorization",
+        )
+        db.add_all([current, stale])
+        db.commit()
+        workspace_id = workspace.id
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    outcome_items = [item for item in body["items"] if item["source"] == "appointment_outcome_review"]
+    assert len(outcome_items) == 2
+    current_item = next(item for item in outcome_items if item["id"] == "appointment-outcome-current-proposal")
+    stale_item = next(item for item in outcome_items if item["id"] == "appointment-outcome-stale-proposal")
+    assert current_item["attention_state"] == "awaiting_review"
+    assert current_item["source_is_current"] is True
+    assert current_item["source_id"] == workspace_id
+    assert current_item["source_quote"] == "The provider discussed the follow-up plan."
+    assert stale_item["attention_state"] == "blocked_by_dependency"
+    assert stale_item["source_is_current"] is False
+    assert "changed after this proposal was generated" in stale_item["why"]
+    assert body["sources"]["appointment_outcome_reviews"]["status"] == "available"
+    assert body["sources"]["appointment_outcome_reviews"]["count"] == 2
 
 
 def test_unified_attention_queue_includes_only_latest_pending_daily_care_review():
