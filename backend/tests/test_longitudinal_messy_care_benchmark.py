@@ -1624,6 +1624,55 @@ def test_correction_supersedes_assertion_and_preserves_append_only_history():
         ).count() == 1
 
 
+def test_correction_rejects_stale_assertion_value_without_mutating_source():
+    from app.models.care import Correction
+    from app.models.care_continuity import CareAssertion, CareRecordRelationship
+    from app.services.learning import LearningEngine, CorrectionTargetChangedError
+
+    with TestingSessionLocal() as db:
+        person, caregiver = make_person(db, "stale-assertion-correction")
+        original = CareAssertion(
+            id="assertion-stale-correction-source",
+            person_id=person.id,
+            subject_type="symptom",
+            subject_id="sleep",
+            field="symptom_reported_state",
+            assertion_kind="time_bound_observation",
+            asserted_value="sleep improved after Tuesday",
+            source_label="Caregiver report",
+            source_text="The latest caregiver report describes improved sleep.",
+            evidence_ids=[],
+            assertion_status="reported",
+            epistemic_state="reported",
+            created_by_caregiver_id=caregiver.id,
+        )
+        stale_correction = Correction(
+            id="correction-stale-assertion-source",
+            person_id=person.id,
+            target_type="care_assertion",
+            target_id=original.id,
+            original_text="sleep was poor every night",
+            corrected_text="sleep was disrupted only on Tuesday",
+            reason="This correction was prepared from an older displayed version.",
+            caregiver_id=caregiver.id,
+        )
+        db.add_all([original, stale_correction])
+        db.flush()
+
+        with pytest.raises(CorrectionTargetChangedError):
+            LearningEngine(db).apply_correction(stale_correction, commit=False)
+
+        db.refresh(original)
+        assert original.assertion_status == "reported"
+        assert original.asserted_value == "sleep improved after Tuesday"
+        assert db.query(CareRecordRelationship).filter_by(
+            person_id=person.id,
+            source_type="correction",
+            source_id=stale_correction.id,
+            relationship_type="corrects",
+            target_type="care_assertion",
+        ).count() == 0
+
 
 def test_scenario_03_multi_person_medication_conflict_preserves_source_history():
     """Scenario 03: separate family reports and administration evidence never pick a medication winner."""
