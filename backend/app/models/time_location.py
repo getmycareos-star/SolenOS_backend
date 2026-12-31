@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, Text, Boolean, ForeignKey, Float, Integer, JSON, UniqueConstraint, Index, text, FetchedValue, Date
+from sqlalchemy import Column, String, DateTime, Text, Boolean, ForeignKey, Float, Integer, JSON, UniqueConstraint, Index, CheckConstraint, text, FetchedValue, Date
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 import uuid
@@ -23,6 +23,12 @@ class CareWindow(Base):
 
 class Appointment(Base):
     __tablename__ = "appointments"
+    __table_args__ = (
+        CheckConstraint(
+            "booking_status IN ('unverified_legacy','not_booked','booking_requested','confirmed','cancelled','rescheduled')",
+            name="ck_appointments_booking_status",
+        ),
+    )
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     person_id = Column(String, ForeignKey("persons.id"), nullable=False, index=True)
     title = Column(String, nullable=False)
