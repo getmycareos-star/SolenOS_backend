@@ -1660,15 +1660,22 @@ def get_attention_queue(
     transfers = []
     total_transfers = 0
     if current_profile is not None:
+        active_transfer_state = or_(
+            CaregiverResponsibilityTransfer.status == "pending",
+            and_(
+                CaregiverResponsibilityTransfer.status == "accepted",
+                CaregiverResponsibilityTransfer.completed_at.is_(None),
+            ),
+        )
         incoming_transfer_query = db.query(CaregiverResponsibilityTransfer).filter(
             CaregiverResponsibilityTransfer.person_id == person_id,
             CaregiverResponsibilityTransfer.to_caregiver_profile_id == current_profile.id,
-            CaregiverResponsibilityTransfer.status.in_(("pending", "accepted")),
+            active_transfer_state,
         )
         outgoing_transfer_query = db.query(CaregiverResponsibilityTransfer).filter(
             CaregiverResponsibilityTransfer.person_id == person_id,
             CaregiverResponsibilityTransfer.from_caregiver_profile_id == current_profile.id,
-            CaregiverResponsibilityTransfer.status.in_(("pending", "accepted")),
+            active_transfer_state,
         )
         incoming_transfer_count = incoming_transfer_query.count()
         outgoing_transfer_count = outgoing_transfer_query.count()
