@@ -1733,13 +1733,20 @@ def get_attention_queue(
     for appointment in appointments:
         due = as_utc(appointment.scheduled_at)
         scheduled_date = appointment.scheduled_date
-        if due is not None:
+        booking_status = str(appointment.booking_status or "unverified_legacy")
+        # Booking lifecycle is independent from the legacy appointment status.
+        # A booking request is waiting on the provider; an unbooked, cancelled,
+        # rescheduled, or legacy-unverified booking needs caregiver review.
+        if booking_status == "booking_requested":
+            appointment_state = "waiting_for_another_person"
+        elif booking_status in {"not_booked", "cancelled", "rescheduled", "unverified_legacy"}:
+            appointment_state = "awaiting_review"
+        elif due is not None:
             appointment_state = (
                 "overdue" if appointment.status == "overdue" and due <= now
                 else "awaiting_review" if due <= now
                 else due_state(due)
             )
-            due_display = due.isoformat()
         elif scheduled_date is not None:
             appointment_state = (
                 "overdue" if appointment.status == "overdue" and scheduled_date < now_local.date()
@@ -1748,21 +1755,33 @@ def get_attention_queue(
                 else "due_soon" if scheduled_date <= now_local.date() + timedelta(days=7)
                 else "in_progress"
             )
-            due_display = None
         elif appointment.status == "date_unknown":
             appointment_state = "blocked_by_missing_information"
-            due_display = None
         else:
             appointment_state = "in_progress"
-            due_display = None
+        due_display = due.isoformat() if due else None
+        if booking_status == "booking_requested":
+            booking_why = "A booking request has been recorded. The provider response is still outstanding; this is not a missed caregiver task."
+        elif booking_status == "not_booked":
+            booking_why = "The appointment is not booked yet. Review the provider contact and booking instructions in the appointment workflow."
+        elif booking_status == "cancelled":
+            booking_why = "The booking was cancelled. Review whether the appointment should be rescheduled or closed."
+        elif booking_status == "rescheduled":
+            booking_why = "The appointment was rescheduled. Review the updated date and booking details before relying on them."
+        elif booking_status == "unverified_legacy":
+            booking_why = "The saved appointment predates verified booking status. Confirm its booking state before relying on the schedule."
+        elif appointment.status == "date_unknown":
+            booking_why = "The appointment is recorded without a confirmed date or time. Confirm the schedule in the appointment workflow."
+        else:
+            booking_why = "The provider booking is confirmed. Review preparation and record or correct the outcome after the visit."
         items.append({
             "id": str(appointment.id),
             "source": "appointment",
             "source_id": str(appointment.id),
             "title": appointment.title,
             "description": appointment.preparation_notes,
-            "why": ("The appointment is recorded without a confirmed date or time. Confirm the schedule in the appointment workflow." if appointment.status == "date_unknown" else "This appointment is still recorded as scheduled. Review preparation, and record or correct its outcome after the visit."),
-            "workflow_status": appointment.status,
+            "why": booking_why,
+            "workflow_status": appointment.status,\n            "booking_status": booking_status,\n            "booking_status_reason": appointment.booking_status_reason,
             "attention_state": appointment_state,
             "assigned_caregiver_id": None,
             "assigned_caregiver_name": None,
