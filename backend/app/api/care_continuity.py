@@ -7297,45 +7297,124 @@ def reconstruct_temporal_event_history(
         )
     event_cutoff = event_as_of.astimezone(timezone.utc)
     record_cutoff = recorded_as_of.astimezone(timezone.utc)
-    retired = ("withdrawn", "retracted", "superseded", "deleted", "invalidated")
-    base = db.query(CareEvent).filter(
+    retired = {"withdrawn", "retracted", "superseded", "deleted", "invalidated"}
+    candidates = db.query(CareEvent).filter(
         CareEvent.person_id == person_id,
-        ~func.lower(CareEvent.status).in_(retired),
-    )
-    known_by_record_cutoff = base.filter(CareEvent.recorded_at <= record_cutoff)
-    trustworthy_event_time = CareEvent.occurred_at_precision.in_(("exact", "approximate", "date"))
-    occurred_by_event_cutoff = known_by_record_cutoff.filter(
-        CareEvent.occurred_at.is_not(None),
-        trustworthy_event_time,
-        CareEvent.occurred_at <= event_cutoff,
-    )
-    occurred_count = occurred_by_event_cutoff.count()
-    events = occurred_by_event_cutoff.order_by(
-        CareEvent.occurred_at.desc(),
-        CareEvent.recorded_at.desc(),
-        CareEvent.id.asc(),
-    ).offset(offset).limit(limit + 1).all()
+        CareEvent.recorded_at <= record_cutoff,
+    ).all()
+    candidate_ids = [str(row.id) for row in candidates]
+    revisions = db.query(CareStateRevision).filter(
+        CareStateRevision.person_id == person_id,
+        CareStateRevision.target_type == "care_events",
+        CareStateRevision.target_id.in_(candidate_ids) if candidate_ids else False,
+        CareStateRevision.changed_at <= record_cutoff,
+    ).order_by(
+        CareStateRevision.changed_at.desc(),
+        CareStateRevision.revision_number.desc(),
+        CareStateRevision.id.desc(),
+    ).all() if candidate_ids else []
+    latest_revision: dict[str, CareStateRevision] = {}
+    for revision in revisions:
+        latest_revision.setdefault(str(revision.target_id), revision)
+
+    historically_known: list[dict[str, Any]] = []
+    unreconstructed: list[dict[str, Any]] = []
+    for event in candidates:
+        revision = latest_revision.get(str(event.id))
+        snapshot: dict[str, Any] | None = None
+        if revision is not None:
+            try:
+                parsed = json.loads(revision.after_state) if isinstance(revision.after_state, str) else revision.after_state
+                snapshot = parsed if isinstance(parsed, dict) else None
+            except (TypeError, ValueError):
+                snapshot = None
+            if snapshot is None:
+                unreconstructed.append({
+                    "id": str(event.id), "title": event.title,
+                    "reason": "The latest state revision before the record cutoff could not be read.",
+                })
+                continue
+            historical_status = str(snapshot.get("status") or revision.change_kind or "").casefold()
+            if revision.change_kind == "deleted" or historical_status in retired:
+                continue
+            values = {
+                "id": str(event.id),
+                "event_type": snapshot.get("event_type", event.event_type),
+                "status": snapshot.get("status", revision.change_kind),
+                "title": snapshot.get("title", event.title),
+                "description": snapshot.get("description", event.description),
+                "occurred_at": snapshot.get("occurred_at", event.occurred_at),
+                "occurred_at_precision": snapshot.get("occurred_at_precision", event.occurred_at_precision),
+                "occurred_at_timezone": snapshot.get("occurred_at_timezone", event.occurred_at_timezone),
+                "recorded_at": event.recorded_at,
+                "time_provenance": snapshot.get("time_provenance", event.time_provenance),
+                "created_by_caregiver_id": event.created_by_caregiver_id,
+            }
+            historically_known.append(values)
+            continue
+        if str(event.status or "").casefold() in retired or (
+            event.updated_at is not None
+            and event.updated_at.replace(tzinfo=timezone.utc) > record_cutoff
+        ):
+            unreconstructed.append({
+                "id": str(event.id), "title": event.title,
+                "reason": "The event changed after the record cutoff, but no usable state revision exists for reconstruction.",
+            })
+            continue
+        historically_known.append({
+            "id": str(event.id), "event_type": event.event_type, "status": event.status,
+            "title": event.title, "description": event.description,
+            "occurred_at": event.occurred_at,
+            "occurred_at_precision": event.occurred_at_precision,
+            "occurred_at_timezone": event.occurred_at_timezone,
+            "recorded_at": event.recorded_at, "time_provenance": event.time_provenance,
+            "created_by_caregiver_id": event.created_by_caregiver_id,
+        })
+
+    def _event_time(row: dict[str, Any]) -> datetime | None:
+        value = row.get("occurred_at")
+        if isinstance(value, str):
+            try:
+                value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+        if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+            return None
+        return value.astimezone(timezone.utc)
+
+    trustworthy = [
+        row for row in historically_known
+        if row.get("occurred_at_precision") in {"exact", "approximate", "date"}
+        and _event_time(row) is not None
+        and _event_time(row) <= event_cutoff
+    ]
+    trustworthy.sort(key=lambda row: (_event_time(row), row.get("recorded_at") or datetime.min.replace(tzinfo=timezone.utc), str(row["id"])), reverse=True)
+    occurred_count = len(trustworthy)
+    events = trustworthy[offset:offset + limit + 1]
     truncated = len(events) > limit
     events = events[:limit]
-    unanchored_query = known_by_record_cutoff.filter(
-        or_(
-            CareEvent.occurred_at.is_(None),
-            CareEvent.occurred_at_precision.is_(None),
-            CareEvent.occurred_at_precision.in_(("unknown", "legacy_unverified")),
-        )
+    unanchored_all = [
+        row for row in historically_known
+        if row.get("occurred_at") is None
+        or row.get("occurred_at_precision") not in {"exact", "approximate", "date"}
+        or _event_time(row) is None
+    ]
+    unanchored_all.sort(
+        key=lambda row: (row.get("recorded_at") or datetime.min.replace(tzinfo=timezone.utc), str(row["id"])),
+        reverse=True,
     )
-    unanchored_count = unanchored_query.count()
-    unanchored = unanchored_query.order_by(
-        CareEvent.recorded_at.desc(), CareEvent.id.asc(),
-    ).offset(unanchored_offset).limit(limit + 1).all()
+    unanchored_count = len(unanchored_all)
+    unanchored = unanchored_all[unanchored_offset:unanchored_offset + limit + 1]
     unanchored_truncated = len(unanchored) > limit
     unanchored = unanchored[:limit]
-    later_recorded_count = base.filter(
-        CareEvent.occurred_at.is_not(None),
-        trustworthy_event_time,
-        CareEvent.occurred_at <= event_cutoff,
-        CareEvent.recorded_at > record_cutoff,
-    ).count()
+    later_recorded_count = sum(
+        1 for row in historically_known
+        if row.get("occurred_at_precision") in {"exact", "approximate", "date"}
+        and _event_time(row) is not None
+        and _event_time(row) <= event_cutoff
+        and row.get("recorded_at") is not None
+        and row["recorded_at"] > record_cutoff
+    )
     caregiver_labels = {
         str(row.id): str(row.name)
         for row in db.query(Caregiver.id, Caregiver.name).filter(
@@ -7373,19 +7452,21 @@ def reconstruct_temporal_event_history(
         ],
         "unanchored_events": [
             {
-                "id": row.id,
-                "event_type": row.event_type,
-                "status": row.status,
-                "title": row.title,
-                "description": row.description,
+                "id": row["id"],
+                "event_type": row.get("event_type"),
+                "status": row.get("status"),
+                "title": row.get("title"),
+                "description": row.get("description"),
                 "occurred_at": None,
-                "unverified_occurred_at": row.occurred_at.isoformat() if row.occurred_at else None,
-                "occurred_at_precision": row.occurred_at_precision,
-                "recorded_at": row.recorded_at.isoformat() if row.recorded_at else None,
-                "time_provenance": row.time_provenance,
+                "unverified_occurred_at": row.get("occurred_at").isoformat() if isinstance(row.get("occurred_at"), datetime) else row.get("occurred_at"),
+                "occurred_at_precision": row.get("occurred_at_precision"),
+                "recorded_at": row.get("recorded_at").isoformat() if row.get("recorded_at") else None,
+                "time_provenance": row.get("time_provenance"),
             }
             for row in unanchored
         ],
+        "historical_state_unavailable": unreconstructed[:limit],
+        "historical_state_unavailable_count": len(unreconstructed),
         "coverage": {
             "event_count_before_limit": occurred_count,
             "returned_event_count": len(events),
@@ -7395,6 +7476,8 @@ def reconstruct_temporal_event_history(
             "unanchored_returned_count": len(unanchored),
             "unanchored_has_more": unanchored_truncated,
             "next_unanchored_offset": unanchored_offset + len(unanchored) if unanchored_truncated else None,
+            "historical_state_unavailable_count": len(unreconstructed),
+            "historical_state_reconstruction": "revision_backed_or_explicitly_unavailable",
             "events_occurred_by_event_cutoff_but_recorded_later": later_recorded_count,
             "source_scope": "person_scoped_care_events",
             "complete_for_all_lcr_sources": False,
