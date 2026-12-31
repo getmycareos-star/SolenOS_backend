@@ -1781,21 +1781,25 @@ def get_attention_queue(
         current_reminder_grant
         and evaluate_caregiver_grant(current_reminder_grant, "manage_handoffs").allowed
     )
+    respite_current_profile = db.query(CaregiverProfile).filter(
+        CaregiverProfile.person_id == person_id,
+        CaregiverProfile.session_caregiver_id == caregiver_id,
+    ).first()
     respite_handoffs = (
         db.query(CaregiverHandoff).filter(
             CaregiverHandoff.person_id == person_id,
             CaregiverHandoff.handoff_kind == "respite",
             CaregiverHandoff.is_completed.is_(False),
             or_(
-                CaregiverHandoff.from_caregiver_id == current_profile.id,
-                CaregiverHandoff.to_caregiver_id == current_profile.id,
+                CaregiverHandoff.from_caregiver_id == respite_current_profile.id,
+                CaregiverHandoff.to_caregiver_id == respite_current_profile.id,
             ),
         ).order_by(
             CaregiverHandoff.effective_time.asc().nullslast(),
             CaregiverHandoff.created_at.asc(),
             CaregiverHandoff.id.asc(),
         ).all()
-        if current_profile is not None else []
+        if respite_current_profile is not None else []
     )
     respite_profile_ids = sorted({
         profile_id
@@ -2206,8 +2210,8 @@ def get_attention_queue(
     for respite in respite_handoffs:
         sender_profile = respite_profiles.get(str(respite.from_caregiver_id))
         recipient_profile = respite_profiles.get(str(respite.to_caregiver_id))
-        incoming_respite = bool(current_profile and respite.to_caregiver_id == current_profile.id)
-        outgoing_respite = bool(current_profile and respite.from_caregiver_id == current_profile.id)
+        incoming_respite = bool(respite_current_profile and respite.to_caregiver_id == respite_current_profile.id)
+        outgoing_respite = bool(respite_current_profile and respite.from_caregiver_id == respite_current_profile.id)
         respite_status = str(getattr(respite.acceptance_status, "value", respite.acceptance_status))
         recipient_session_id = str(recipient_profile.session_caregiver_id) if recipient_profile and recipient_profile.session_caregiver_id else None
         recipient_access_active = bool(recipient_session_id and recipient_session_id in respite_active_access_ids)
