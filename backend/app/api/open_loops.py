@@ -1626,15 +1626,21 @@ def get_attention_queue(
     appointment_workspace_ids = sorted({
         key[0] for key in latest_appointment_outcome_proposals
     })
-    appointment_workspace_versions = {
-        str(row.id): int(row.version_number or 0)
-        for row in db.query(
-            AppointmentWorkspaceRecord.id,
-            AppointmentWorkspaceRecord.version_number,
-        ).filter(
+    from app.api.appointment_workspace import _record_out as appointment_workspace_record_out
+    appointment_workspace_records = {
+        str(row.id): row
+        for row in db.query(AppointmentWorkspaceRecord).filter(
             AppointmentWorkspaceRecord.person_id == person_id,
             AppointmentWorkspaceRecord.id.in_(appointment_workspace_ids or ["__none__"]),
         ).all()
+    }
+    appointment_workspace_versions = {
+        record_id: int(row.version_number or 0)
+        for record_id, row in appointment_workspace_records.items()
+    }
+    appointment_workspace_freshness = {
+        record_id: appointment_workspace_record_out(row, db).get("source_freshness", {})
+        for record_id, row in appointment_workspace_records.items()
     }
     reminders = queue_reminder_query.order_by(
         reminder_state_order.asc(),
@@ -2037,19 +2043,34 @@ def get_attention_queue(
         source_record_id = str(proposed.get("source_record_id") or "")
         source_record_version = proposed.get("source_record_version")
         current_workspace_version = appointment_workspace_versions.get(source_record_id)
+        source_freshness = appointment_workspace_freshness.get(source_record_id, {})
+        freshness_status = str(source_freshness.get("status") or "unknown")
+        try:
+            proposal_source_version = int(source_record_version) if source_record_version is not None else None
+        except (TypeError, ValueError):
+            proposal_source_version = None
         source_is_current = (
             current_workspace_version is not None
-            and source_record_version is not None
-            and int(source_record_version) == current_workspace_version
+            and proposal_source_version is not None
+            and proposal_source_version == current_workspace_version
+            and freshness_status == "current"
         )
         if current_workspace_version is None:
             state = "blocked_by_missing_information"
             why = "The original appointment workspace could not be found. The proposal remains pending and must not be accepted without its source."
             missing = ["The original appointment workspace is unavailable."]
-        elif not source_is_current:
+        elif proposal_source_version != current_workspace_version:
             state = "blocked_by_dependency"
             why = "The appointment workspace changed after this proposal was generated. Review the current appointment and generate a new outcome review before accepting or correcting this proposal."
             missing = ["A current appointment workspace revision is required."]
+        elif freshness_status != "current":
+            state = "blocked_by_dependency"
+            why = (
+                "The appointment workspace is marked stale because the linked appointment or care record changed after it was saved. Review the source and regenerate its outcome proposals."
+                if freshness_status == "stale"
+                else "The appointment workspace could not be confirmed current. Review its source and dependency status before accepting or correcting this proposal."
+            )
+            missing = ["Current appointment and care-record source freshness has not been confirmed."]
         else:
             state = "awaiting_review"
             why = "This is a caregiver-reported appointment outcome candidate. Review the original appointment note and confirm your understanding before accepting or correcting it. Acceptance creates a caregiver-reviewed assertion, not a clinically verified fact."
