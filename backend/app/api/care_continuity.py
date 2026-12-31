@@ -4751,6 +4751,10 @@ def current_care_projection(
         ),
         non_current_claims=non_current_claims,
         open_loop_records=(sources.get("open_loop_records") or {}).get("items") or [],
+        event_records=[
+            row for row in ((sources.get("events") or {}).get("items") or [])
+            if str(row.get("id") or "") not in completed_corrected_event_ids
+        ],
     )
     return {
         "person_id": person_id,
