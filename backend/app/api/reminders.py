@@ -499,7 +499,7 @@ def complete_reminder(
     )
     if reminder is None:
         raise HTTPException(status_code=404, detail="Reminder not found")
-    if reminder.assigned_to_caregiver_id is None:
+    if reminder.status == "open" and reminder.assigned_to_caregiver_id is None:
         raise HTTPException(
             status_code=409,
             detail="This reminder has no accepted owner. Assign it to a caregiver and wait for explicit acceptance before completing it.",
