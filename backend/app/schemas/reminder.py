@@ -19,6 +19,14 @@ class CareReminderAssign(BaseModel):
 
 class CareReminderComplete(BaseModel):
     completion_note: Optional[str] = Field(default=None, max_length=2000)
+    expected_version: Optional[int] = Field(default=None, ge=1)
+    idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=160)
+
+
+class CareReminderCancel(BaseModel):
+    expected_version: Optional[int] = Field(default=None, ge=1)
+    idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    reason: Optional[str] = Field(default=None, max_length=2000)
 
 
 class CareReminderSnooze(BaseModel):
