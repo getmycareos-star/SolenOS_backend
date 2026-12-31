@@ -7382,9 +7382,10 @@ def transition_current_dependency_reassessment(
         "rationale": successor.review_rationale,
         "created_at": successor.created_at.isoformat() if successor.created_at else None,
         "append_only": True,
-        "consumer_currentness_changed": successor.outcome_status in {
+        "dependency_review_barrier_resolved": successor.outcome_status in {
             "reviewed_current", "reviewed_rejected", "reviewed_corrected",
         },
+        "consumer_currentness_changed": False,
         "interpretation_limit": (
             "A reviewed_current, reviewed_rejected or reviewed_corrected outcome resolves this correction's review barrier through the recorded supersession chain. "
             "It does not independently verify a medical fact or override other unresolved dependencies."
