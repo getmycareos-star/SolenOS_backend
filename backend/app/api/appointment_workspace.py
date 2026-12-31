@@ -50,6 +50,7 @@ from app.api.task_context_expectations import (
     _responsibility_deviations,
 )
 from app.schemas.appointment_workspace import AppointmentWorkspaceCreate, AppointmentWorkspaceUpdate
+from app.schemas.appointment_booking import BookingStatusChange, validate_booking_transition
 from app.schemas.care_continuity import CareAssertionCreate
 from app.services.care_continuity import (
     create_assertion,
@@ -2492,6 +2493,170 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             "Caregiver reports remain reports; no diagnosis, cause, medication instruction, or clinician finding is inferred.",
             "Missing or unavailable sources are not evidence that the information does not exist.",
         ],
+    }
+
+
+@router.patch("/appointments/{appointment_id}/booking-status")
+def change_appointment_booking_status(
+    appointment_id: str,
+    payload: BookingStatusChange,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Persist an evidence-backed booking lifecycle transition for one appointment.
+
+    This endpoint never books with a provider. It records caregiver-reported
+    actions and requires source evidence before a booking can become confirmed.
+    The appointment revision trigger captures the before/after state atomically.
+    """
+    person_id, caregiver_id = _scope(request, db)
+    _require_appointment_permission(request, db, person_id, caregiver_id, "add_evidence", read_only=False)
+
+    appointment = db.query(Appointment).filter(
+        Appointment.id == appointment_id,
+        Appointment.person_id == person_id,
+    ).with_for_update().first()
+    if appointment is None:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+
+    current_revision = int(appointment.revision or 1)
+    if payload.expected_revision != current_revision:
+        raise HTTPException(status_code=409, detail={
+            "code": "appointment_revision_conflict",
+            "expected_revision": payload.expected_revision,
+            "current_revision": current_revision,
+            "message": "This appointment changed elsewhere. Reload it before recording a booking update.",
+        })
+
+    current_status = str(appointment.booking_status or "unverified_legacy")
+    try:
+        validate_booking_transition(current_status, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={
+            "code": "invalid_appointment_booking_transition",
+            "current_status": current_status,
+            "requested_status": payload.status,
+            "message": str(exc),
+        }) from exc
+
+    fingerprint_payload = {
+        "appointment_id": appointment_id,
+        "expected_revision": payload.expected_revision,
+        "status": payload.status,
+        "reason": payload.reason,
+        "evidence": payload.evidence.model_dump(mode="json") if payload.evidence else None,
+        "scheduled_at": payload.scheduled_at.isoformat() if payload.scheduled_at else None,
+        "scheduled_date": payload.scheduled_date.isoformat() if payload.scheduled_date else None,
+    }
+    request_fingerprint = _request_fingerprint(fingerprint_payload)
+    evidence_key = None
+    if payload.idempotency_key:
+        evidence_key = "appointment-booking:" + appointment_id + ":" + payload.idempotency_key
+        prior_evidence = db.query(Evidence).filter(
+            Evidence.person_id == person_id,
+            Evidence.ingestion_key == evidence_key,
+        ).first()
+        if prior_evidence is not None:
+            if prior_evidence.ingestion_request_sha256 != request_fingerprint:
+                raise HTTPException(status_code=409, detail="This idempotency key was already used for different booking information")
+            return {
+                "appointment_id": appointment_id,
+                "booking_status": appointment.booking_status,
+                "booking_confirmation_evidence_id": appointment.booking_confirmation_evidence_id,
+                "revision": int(appointment.revision or 1),
+                "idempotent_replay": True,
+            }
+
+    now = datetime.now(timezone.utc)
+    confirmation_evidence_id = None
+    if payload.status == "confirmed":
+        evidence = payload.evidence
+        evidence_text = (
+            "Caregiver-reported provider booking confirmation. "
+            f"Confirmation method: {evidence.confirmation_method}. "
+            f"Provider contact: {evidence.provider_contact_name or 'not recorded'}. "
+            f"Provider role: {evidence.provider_contact_role or 'not recorded'}. "
+            f"Provider reference: {evidence.provider_reference or 'not recorded'}. "
+            f"Caregiver notes: {evidence.confirmation_notes or 'not recorded'}."
+        )
+        evidence = Evidence(
+            person_id=person_id,
+            type="note",
+            evidence_kind="caregiver_report",
+            epistemic_status="caregiver_reported",
+            source_text=evidence_text,
+            uploaded_by_caregiver_id=caregiver_id,
+            reported_by_caregiver_id=caregiver_id,
+            collected_by_caregiver_id=caregiver_id,
+            reported_by_label="Caregiver",
+            source_type="appointment_booking_confirmation",
+            origin_channel="appointment_workspace",
+            collection_method=evidence.confirmation_method,
+            occurred_at=evidence.confirmed_at,
+            time_provenance="caregiver_reported",
+            original_source_reference=evidence.provider_reference,
+            ingestion_key=evidence_key or ("appointment-booking:" + appointment_id + ":" + str(uuid.uuid4())),
+            ingestion_request_sha256=request_fingerprint,
+        )
+        db.add(evidence)
+        db.flush()
+        confirmation_evidence_id = str(evidence.id)
+        appointment.booking_confirmation_evidence_id = confirmation_evidence_id
+        appointment.evidence_ids = list(dict.fromkeys([
+            *(str(item) for item in (appointment.evidence_ids or []) if item),
+            confirmation_evidence_id,
+        ]))
+    elif payload.status in {"not_booked", "booking_requested", "cancelled", "rescheduled", "unverified_legacy"}:
+        if payload.status != "confirmed":
+            appointment.booking_confirmation_evidence_id = None
+
+    if payload.scheduled_at is not None:
+        appointment.scheduled_at = payload.scheduled_at
+        appointment.scheduled_date = None
+    elif payload.scheduled_date is not None:
+        appointment.scheduled_date = payload.scheduled_date
+        appointment.scheduled_at = None
+    appointment.booking_status = payload.status
+    appointment.booking_status_reason = payload.reason
+    appointment.booking_status_changed_at = now
+
+    try:
+        db.flush()
+        db.refresh(appointment)
+        db.add(CuafAuditEvent(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            event_type="appointments.booking_status_changed",
+            outcome="saved",
+            policy_version=CUAF_POLICY_VERSION,
+            details={
+                "appointment_id": appointment_id,
+                "from_status": current_status,
+                "to_status": payload.status,
+                "revision": int(appointment.revision or current_revision),
+                "confirmation_evidence_id": confirmation_evidence_id,
+                "reason": payload.reason,
+                "actor_identity_source": "authenticated_session",
+            },
+        ))
+        db.commit()
+        db.refresh(appointment)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="The booking update conflicted with another saved operation. Reload the appointment.") from exc
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Appointment booking status update failed")
+        raise HTTPException(status_code=503, detail="The booking update could not be saved. No confirmation should be assumed.") from exc
+
+    return {
+        "appointment_id": appointment_id,
+        "booking_status": appointment.booking_status,
+        "booking_confirmation_evidence_id": appointment.booking_confirmation_evidence_id,
+        "scheduled_at": _iso(appointment.scheduled_at),
+        "scheduled_date": _iso(appointment.scheduled_date),
+        "revision": int(appointment.revision or current_revision),
+        "idempotent_replay": False,
     }
 
 
