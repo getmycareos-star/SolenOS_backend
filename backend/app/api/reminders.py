@@ -164,6 +164,7 @@ def _reminder_idempotency_replay(
     idempotency_key: str | None,
     action: str,
     fingerprint: str,
+    legacy_fingerprint: str | None = None,
 ) -> bool:
     if not idempotency_key:
         return False
@@ -176,7 +177,13 @@ def _reminder_idempotency_replay(
         metadata = event.record_metadata if isinstance(event.record_metadata, dict) else {}
         if metadata.get("idempotency_key") != idempotency_key:
             continue
-        if event.action != action or metadata.get("request_fingerprint") != fingerprint:
+        if event.action != action:
+            raise HTTPException(status_code=409, detail="This idempotency key was already used for a different reminder action.")
+        saved_fingerprint = metadata.get("request_fingerprint")
+        if saved_fingerprint is not None:
+            if saved_fingerprint != fingerprint:
+                raise HTTPException(status_code=409, detail="This idempotency key was already used for a different reminder action.")
+        elif legacy_fingerprint is None or metadata.get("snooze_fingerprint") != legacy_fingerprint:
             raise HTTPException(status_code=409, detail="This idempotency key was already used for a different reminder action.")
         return True
     return False
@@ -409,9 +416,13 @@ def snooze_reminder(
         "snooze_until": snooze_until.isoformat(),
         "expected_version": payload.expected_version,
     })
+    legacy_snooze_fingerprint = (
+        hashlib.sha256(f"{reminder.id}:{snooze_until.isoformat()}".encode("utf-8")).hexdigest()
+        if payload.expected_version is None else None
+    )
     if _reminder_idempotency_replay(
         db, person_id, reminder.id, payload.idempotency_key,
-        "care.reminder.snoozed", snooze_fingerprint,
+        "care.reminder.snoozed", snooze_fingerprint, legacy_snooze_fingerprint,
     ):
         db.refresh(reminder)
         return _reminder_response(db, reminder)
