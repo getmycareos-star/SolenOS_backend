@@ -83,7 +83,7 @@ _ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "not_booked": frozenset({"booking_requested", "confirmed", "cancelled", "rescheduled"}),
     "booking_requested": frozenset({"not_booked", "confirmed", "cancelled", "rescheduled"}),
     "confirmed": frozenset({"cancelled", "rescheduled"}),
-    "rescheduled": frozenset({"booking_requested", "confirmed", "cancelled", "rescheduled"}),
+    "rescheduled": frozenset({"not_booked", "booking_requested", "confirmed", "cancelled", "rescheduled"}),
     "cancelled": frozenset({"not_booked", "booking_requested", "rescheduled"}),
 }
 
