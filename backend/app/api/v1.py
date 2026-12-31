@@ -2658,8 +2658,18 @@ def create_correction(correction: CorrectionCreate, request: Request, db: Sessio
     if existing is not None:
         if existing.request_sha256 != request_sha256:
             raise HTTPException(status_code=409, detail="This correction idempotency key was already used for different content")
+        if existing.processing_error == "target_changed_since_review":
+            raise HTTPException(
+                status_code=409,
+                detail="This correction was prepared against an older version. Refresh the care information and create a new correction.",
+            )
         if existing.processing_status != "completed":
             existing = _process_persisted_correction(db, correction.person_id, existing.id)
+        if existing.processing_error == "target_changed_since_review":
+            raise HTTPException(
+                status_code=409,
+                detail="This care information changed before the correction could be applied. Refresh it and submit a new correction.",
+            )
         return existing
 
     db_correction = CorrectionModel(
@@ -2690,6 +2700,11 @@ def create_correction(correction: CorrectionCreate, request: Request, db: Sessio
             raise HTTPException(status_code=503, detail="The correction could not be saved. Retry safely.")
         if existing.request_sha256 != request_sha256:
             raise HTTPException(status_code=409, detail="This correction idempotency key was already used for different content")
+        if existing.processing_error == "target_changed_since_review":
+            raise HTTPException(
+                status_code=409,
+                detail="This correction was prepared against an older version. Refresh the care information and create a new correction.",
+            )
         return existing
     except Exception as exc:
         db.rollback()
