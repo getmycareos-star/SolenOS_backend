@@ -49,7 +49,7 @@ def seed_task_context_contract(
             and ref.get("type") and ref.get("id")
             and (str(ref.get("type")), str(ref.get("id"))) not in existing_keys
         ]
-        owner_changed = existing.owner_caregiver_id is None and owner_caregiver_id is not None
+        owner_changed = owner_caregiver_id is not None and existing.owner_caregiver_id != owner_caregiver_id
         is_replaceable_default = (
             replace_system_default_expectations
             and len(existing.expectations or []) == 1
