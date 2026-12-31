@@ -391,6 +391,7 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
         "known": "dual-time-known-" + uuid.uuid4().hex[:8],
         "late": "dual-time-late-" + uuid.uuid4().hex[:8],
         "unanchored": "dual-time-unanchored-" + uuid.uuid4().hex[:8],
+        "legacy": "dual-time-legacy-" + uuid.uuid4().hex[:8],
         "future": "dual-time-future-" + uuid.uuid4().hex[:8],
     }
     with TestSessionLocal() as db:
@@ -422,6 +423,15 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
                 created_by_caregiver_id=caregiver_id,
             ),
             CareEvent(
+                id=ids["legacy"], person_id=person_id, event_type="caregiver_observation",
+                status="recorded", title="Legacy timestamp not verified",
+                description="A stored timestamp exists but its event-time precision is unverified.",
+                occurred_at=event_cutoff - timedelta(days=4),
+                occurred_at_precision="legacy_unverified", occurred_at_timezone=None,
+                recorded_at=record_cutoff - timedelta(minutes=15),
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareEvent(
                 id=ids["future"], person_id=person_id, event_type="caregiver_observation",
                 status="recorded", title="Event after event cutoff",
                 description="Recorded before record cutoff but happened after event cutoff.",
@@ -446,7 +456,10 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
     assert response.status_code == 200, response.text
     body = response.json()
     assert {row["id"] for row in body["events"]} == {ids["known"]}
-    assert {row["id"] for row in body["unanchored_events"]} == {ids["unanchored"]}
+    assert {row["id"] for row in body["unanchored_events"]} == {ids["unanchored"], ids["legacy"]}
+    legacy_row = next(row for row in body["unanchored_events"] if row["id"] == ids["legacy"])
+    assert legacy_row["occurred_at"] is None
+    assert legacy_row["unverified_occurred_at"] is not None
     assert body["coverage"]["events_occurred_by_event_cutoff_but_recorded_later"] == 1
     assert body["coverage"]["complete_for_all_lcr_sources"] is False
     assert body["events"][0]["occurred_at"] != body["events"][0]["recorded_at"]
