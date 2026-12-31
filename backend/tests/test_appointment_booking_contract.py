@@ -17,6 +17,14 @@ def test_confirmed_requires_provider_evidence():
         BookingStatusChange(status="confirmed", expected_revision=1)
 
 
+def test_provider_confirmation_requires_attributable_detail():
+    with pytest.raises(ValidationError):
+        BookingEvidence(
+            confirmation_method="phone",
+            confirmed_at=datetime(2026, 12, 31, 9, 0, tzinfo=timezone.utc),
+        )
+
+
 def test_confirmed_is_allowed_from_booking_requested_with_evidence():
     change = BookingStatusChange(status="confirmed", expected_revision=2, evidence=evidence())
     validate_booking_transition("booking_requested", change)
