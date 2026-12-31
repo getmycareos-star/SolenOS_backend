@@ -1178,7 +1178,6 @@ def get_attention_queue(
     # The event itself remains the source of truth; raw AI text is never an obligation.
     capture_analyses = db.query(CaptureAnalysis).filter(
         CaptureAnalysis.person_id == person_id,
-        CaptureAnalysis.extraction_status.in_(("available", "partial", "pending", "queued", "processing", "running", "failed", "unavailable")),
     ).order_by(CaptureAnalysis.created_at.desc(), CaptureAnalysis.id.desc()).all()
     evidence_ids = sorted({
         str(row.source_evidence_id) for row in capture_analyses if row.source_evidence_id
@@ -1320,6 +1319,13 @@ def get_attention_queue(
                 analysis, source_event, [], "blocked_by_missing_information",
                 ["The care update could not be fully processed."],
                 "Review the original caregiver report. Incomplete extraction must not be treated as accepted care information.",
+            ))
+            continue
+        if extraction_state != "available":
+            daily_care_analyses.append((
+                analysis, source_event, [], "blocked_by_missing_information",
+                ["A recognised, reviewable extraction state is not available."],
+                "The latest saved extraction has an unsupported processing state. Review the original caregiver report before relying on any extracted information.",
             ))
             continue
         candidates = analysis.candidates if isinstance(analysis.candidates, dict) else {}
