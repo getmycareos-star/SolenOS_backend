@@ -17,6 +17,8 @@ from app.models.caregiver_account import CaregiverAccount
 from app.models.caregiver_access import CaregiverAccessGrant, CaregiverInvitation, CaregiverResponsibilityTransfer, CaregiverPrimaryTransfer
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverHandoff
 from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
+from app.models.open_loop_intelligence import OpenLoopIntelligence
+from app.services.task_context_engine import seed_task_context_contract
 from app.models.reminder import CareReminder
 from app.models.action import Action
 from app.models.privacy_delivery import AuditLogEvent
@@ -1107,6 +1109,21 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
         linked_open_loop.owner_label = profile.name
         linked_open_loop.updated_at = now
         linked_open_loop.version = int(linked_open_loop.version or 0) + 1
+        existing_context = db.query(OpenLoopIntelligence).filter(
+            OpenLoopIntelligence.person_id == person_id,
+            OpenLoopIntelligence.loop_id == linked_open_loop.id,
+        ).with_for_update().first()
+        if existing_context is not None:
+            seed_task_context_contract(
+                db,
+                loop=linked_open_loop,
+                caregiver_id=session_caregiver_id,
+                context_refs=[],
+                expectations=list(existing_context.expectations or []),
+                context_note=existing_context.context_note or "",
+                change_reason="Receiving caregiver explicitly accepted ownership of this open responsibility.",
+                owner_caregiver_id=profile.session_caregiver_id,
+            )
         db.add(OpenLoopEvent(
             loop_id=linked_open_loop.id,
             person_id=person_id,
