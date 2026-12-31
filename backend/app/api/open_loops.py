@@ -1810,6 +1810,21 @@ def get_attention_queue(
             CaregiverProfile.id.in_(respite_profile_ids or ["__none__"]),
         ).all()
     }
+    respite_session_ids = sorted({
+        str(profile.session_caregiver_id)
+        for profile in respite_profiles.values()
+        if profile.session_caregiver_id
+    })
+    respite_active_access_ids = {
+        str(grant.caregiver_id)
+        for grant in db.query(CaregiverAccessGrant).filter(
+            CaregiverAccessGrant.person_id == person_id,
+            CaregiverAccessGrant.caregiver_id.in_(respite_session_ids or ["__none__"]),
+            CaregiverAccessGrant.status == "active",
+            CaregiverAccessGrant.revoked_at.is_(None),
+        ).all()
+        if evaluate_caregiver_grant(grant, "view_lcr").allowed
+    }
 
     def as_utc(value):
         if value is None:
@@ -2295,7 +2310,7 @@ def get_attention_queue(
             "source_type": "respite_handoff",
             "source_record_id": str(respite.id),
             "created_at": as_utc(respite.created_at).isoformat() if respite.created_at else None,
-            "updated_at": as_utc(respite.updated_by_caregiver_id and respite.created_at or respite.created_at).isoformat() if respite.created_at else None,
+            "updated_at": as_utc(respite.created_at).isoformat() if respite.created_at else None,
             "version": None,
             "completion_rule": "The receiving caregiver must report what support was delivered, or separately report non-delivery. Neither status is independently verified by SolenOS.",
             "review_path": "/workspace/settings#caregiver-adaptation-title",
