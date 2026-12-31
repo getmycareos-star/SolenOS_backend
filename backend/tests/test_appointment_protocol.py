@@ -222,6 +222,14 @@ def test_existing_appointment_create_rejects_date_unknown_with_timestamp():
         )
 
 
+def test_lifecycle_schema_rejects_reschedule_without_replacement_date():
+    with pytest.raises(ValidationError):
+        AppointmentLifecycleUpdate(
+            expected_revision=1,
+            status="rescheduled",
+        )
+
+
 def test_existing_appointment_lifecycle_update_rejects_naive_datetime():
     with pytest.raises(ValidationError):
         AppointmentLifecycleUpdate(
