@@ -450,6 +450,14 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
     assert transitioned.status_code == 200, transitioned.text
     successor_id = transitioned.json()["id"]
     assert transitioned.json()["supersedes_id"] == reassessment_id
+    current_queue = test_client.get(
+        "/api/v1/care-continuity/dependency-reassessments",
+        headers=headers,
+    )
+    assert current_queue.status_code == 200, current_queue.text
+    current_ids = {item["id"] for item in current_queue.json()["items"]}
+    assert reassessment_id not in current_ids
+    assert successor_id in current_ids
     with TestSessionLocal() as db:
         original = db.query(CareDependencyReassessment).filter(
             CareDependencyReassessment.id == reassessment_id,
