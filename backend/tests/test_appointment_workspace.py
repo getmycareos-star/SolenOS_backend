@@ -788,6 +788,7 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
     legacy_row = next(row for row in body["unanchored_events"] if row["id"] == ids["legacy"])
     assert legacy_row["occurred_at"] is None
     assert legacy_row["unverified_occurred_at"] is not None
+    assert legacy_row["recorded_by_label"] == "Family caregiver"
     assert body["coverage"]["events_occurred_by_event_cutoff_but_recorded_later"] == 1
     assert body["coverage"]["complete_for_all_lcr_sources"] is False
     assert body["coverage"]["revision_scan_limit"] == 25000
