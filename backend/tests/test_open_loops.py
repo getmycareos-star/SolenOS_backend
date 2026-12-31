@@ -559,6 +559,53 @@ def test_recurring_identical_issue_preserves_separate_occurrences():
     assert len(occurrences.json()) == 2
 
 
+
+def test_repeated_source_link_preserves_new_evidence_without_duplicate_responsibility():
+    client = TestClient(app)
+    _, headers = session(client, "Source evidence update recipient")
+    payload = {
+        "loop_type": "follow_up",
+        "title": "Check the care update with the provider",
+        "description": "The provider response still needs to be recorded.",
+        "source_type": "daily_care_event",
+        "source_id": "daily-event-source-001",
+        "evidence": [{"kind": "caregiver_report", "text": "First saved report."}],
+    }
+    first = client.post("/api/v1/open-loops", headers=headers, json=payload)
+    assert first.status_code == 201, first.text
+
+    updated = client.post(
+        "/api/v1/open-loops",
+        headers=headers,
+        json={
+            **payload,
+            "evidence": [
+                {"kind": "caregiver_report", "text": "First saved report."},
+                {"kind": "caregiver_report", "text": "Additional source detail."},
+            ],
+        },
+    )
+    assert updated.status_code == 201, updated.text
+    assert updated.json()["id"] == first.json()["id"]
+    assert updated.json()["evidence_updated"] is True
+    assert updated.json()["version"] > first.json()["version"]
+
+    occurrences = client.get(
+        f"/api/v1/open-loops/{first.json()['id']}/occurrences",
+        headers=headers,
+    )
+    assert occurrences.status_code == 200, occurrences.text
+    assert len(occurrences.json()) == 1
+    assert len(occurrences.json()[0]["evidence"]) == 2
+
+    detail = client.get(f"/api/v1/open-loops/{first.json()['id']}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert any(
+        item.get("text") == "Additional source detail."
+        for item in detail.json()["loop"]["evidence"]
+    )
+
+
 def test_similar_followups_with_different_explicit_deadlines_remain_distinct():
     client = TestClient(app)
     _, headers = session(client, "Distinct responsibility recipient")
