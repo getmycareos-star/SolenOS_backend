@@ -1,0 +1,131 @@
+"""PostgreSQL integration coverage for the unified daily attention projection."""
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requires migrated PostgreSQL DATABASE_URL")
+
+from app.main import app
+from app.models.care import Caregiver
+from app.models.caregiver_access import CaregiverAccessGrant
+from app.models.caregiver_intelligence import CaregiverAppointmentCoverageEvent
+from app.models.ai_output_governance import AIOutputLCRProposal
+from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
+from app.models.time_location import Appointment
+
+engine = create_engine(DATABASE_URL, pool_pre_ping=True) if DATABASE_URL else None
+Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False) if engine else None
+
+
+def test_postgres_daily_queue_merges_appointment_coverage_and_outcome_review():
+    suffix = uuid.uuid4().hex[:12]
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": f"Daily queue PostgreSQL {suffix}", "caregiver_name": "Primary caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    person_id = created.json()["person"]["id"]
+    caregiver_id = created.json()["caregiver"]["id"]
+    headers = {"Authorization": f"Bearer {created.json()['access_token']}"}
+    now = datetime.now(timezone.utc)
+
+    sender_id = f"coverage-sender-{suffix}"
+    appointment_id = f"queue-appointment-{suffix}"
+    workspace_id = f"queue-workspace-{suffix}"
+    coverage_event_id = f"queue-coverage-{suffix}"
+    proposal_id = f"queue-outcome-{suffix}"
+    workspace_payload = {"caregiverReport": "The provider discussed the next follow-up step."}
+
+    with Session() as db:
+        db.add(Caregiver(
+            id=sender_id,
+            person_id=person_id,
+            name="Family member who requested coverage",
+            relationship="family",
+        ))
+        db.flush()
+        db.add(Appointment(
+            id=appointment_id,
+            person_id=person_id,
+            title="Follow-up appointment",
+            scheduled_at=now + timedelta(days=2),
+            status="scheduled",
+            created_by_caregiver_id=caregiver_id,
+        ))
+        db.flush()
+        db.add(CaregiverAppointmentCoverageEvent(
+            id=coverage_event_id,
+            person_id=person_id,
+            appointment_id=appointment_id,
+            assigned_caregiver_id=caregiver_id,
+            actor_caregiver_id=sender_id,
+            event_action="proposed",
+            coverage_role="attend",
+            effective_from=now - timedelta(minutes=1),
+            recorded_at=now - timedelta(seconds=30),
+            timezone="UTC",
+            provenance="postgres_daily_queue_integration_test",
+        ))
+        workspace = AppointmentWorkspaceRecord(
+            id=workspace_id,
+            person_id=person_id,
+            created_by_caregiver_id=caregiver_id,
+            status="after",
+            version_number=1,
+            payload=workspace_payload,
+        )
+        db.add(workspace)
+        db.flush()
+        db.add(AppointmentWorkspaceRevision(
+            record_id=workspace_id,
+            person_id=person_id,
+            revision_number=1,
+            payload=workspace_payload,
+            change_reason="PostgreSQL daily queue integration fixture",
+            changed_by_caregiver_id=caregiver_id,
+            idempotency_key=f"queue-workspace-revision-{suffix}",
+        ))
+        db.add(AIOutputLCRProposal(
+            id=proposal_id,
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            proposal_type="appointment_workspace_outcome",
+            proposed_change_json={
+                "source_record_id": workspace_id,
+                "source_record_version": 1,
+                "candidate_index": 0,
+                "source_pointer": {"field_name": "caregiverReport"},
+                "label": "Caregiver report",
+                "source_quote": workspace_payload["caregiverReport"],
+            },
+            candidate_index=0,
+            proposal_version=1,
+            status="pending_authorization",
+        ))
+        db.commit()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    coverage = next(item for item in body["items"] if item["source"] == "appointment_coverage")
+    outcome = next(item for item in body["items"] if item["source"] == "appointment_outcome_review")
+    assert coverage["id"] == coverage_event_id
+    assert coverage["attention_state"] == "awaiting_acceptance"
+    assert coverage["can_accept"] is True
+    assert outcome["id"] == proposal_id
+    assert outcome["attention_state"] == "awaiting_review"
+    assert outcome["source_text_matches"] is True
+    assert body["sources"]["appointment_coverage"]["count"] == 1
+    assert body["sources"]["appointment_outcome_reviews"]["count"] == 1
+
+    first_page = client.get("/api/v1/open-loops/attention-queue?limit=1", headers=headers)
+    assert first_page.status_code == 200, first_page.text
+    assert len(first_page.json()["items"]) == 1
+    assert first_page.json()["has_more"] is True
