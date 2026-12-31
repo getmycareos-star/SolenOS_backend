@@ -7314,7 +7314,9 @@ def reconstruct_temporal_event_history(
         CareStateRevision.changed_at.desc(),
         CareStateRevision.revision_number.desc(),
         CareStateRevision.id.desc(),
-    ).all() if candidate_ids else []
+    ).limit(25001).all() if candidate_ids else []
+    revision_scan_truncated = len(revisions) > 25000
+    revisions = revisions[:25000]
     latest_revision: dict[str, CareStateRevision] = {}
     for revision in revisions:
         latest_revision.setdefault(str(revision.target_id), revision)
@@ -7491,6 +7493,8 @@ def reconstruct_temporal_event_history(
             "historical_state_unavailable_count": len(unreconstructed),
             "candidate_scan_limit": 5000,
             "candidate_scan_truncated": candidate_scan_truncated,
+            "revision_scan_limit": 25000,
+            "revision_scan_truncated": revision_scan_truncated,
             "late_recorded_scan_limit": 5000,
             "late_recorded_scan_truncated": len(late_recorded_candidates) > 5000,
             "historical_state_reconstruction": "revision_backed_or_explicitly_unavailable",
