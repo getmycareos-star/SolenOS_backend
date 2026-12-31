@@ -2685,6 +2685,7 @@ def test_appointment_booking_lifecycle_changes_daily_attention_state():
     assert items["Provider has booking request"]["ownership_status"] == "named_owner"
     assert items["Provider has booking request"]["owner_role"] == "external_provider"
     assert items["Provider has booking request"]["owner_label"] == "Provider (name not recorded)"
+    assert items["Provider has booking request"]["can_update_booking"] is True
     assert "provider response is still outstanding" in items["Provider has booking request"]["why"]
     for title in ["Needs caregiver booking", "Booking was cancelled", "Appointment was rescheduled", "Legacy booking status"]:
         assert items[title]["attention_state"] == "awaiting_review"
