@@ -2594,6 +2594,7 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
     source_fingerprint = hashlib.sha256(json.dumps(
         source_snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
     ).encode("utf-8")).hexdigest()
+    source_snapshot["related_record_version"] = int(loop.version or 1)
     transfer = CaregiverResponsibilityTransfer(
         person_id=person_id,
         source_responsibility_id=source.id,
