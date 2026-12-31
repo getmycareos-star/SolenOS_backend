@@ -661,12 +661,12 @@ def revoke_member_access(caregiver_id: str, request: Request, db: Session = Depe
         transfer.stale_reason = "The proposed recipient's care-record access was revoked before accepting this responsibility transfer."
         record_type = transfer.related_record_type or "caregiver_responsibility"
         record_id = transfer.related_record_id or transfer.source_responsibility_id
+        requires_new_owner = True
         item = {
             "record_type": record_type,
             "record_id": str(record_id),
             "status": "awaiting_acceptance_recipient_revoked",
             "transfer_id": str(transfer.id),
-            "requires_explicit_reassignment": True,
         }
         if record_type == "care_reminder":
             linked_reminder = db.query(CareReminder).filter(
@@ -674,12 +674,23 @@ def revoke_member_access(caregiver_id: str, request: Request, db: Session = Depe
                 CareReminder.person_id == person_id,
             ).first()
             item["title"] = linked_reminder.title if linked_reminder else "Care reminder"
+            requires_new_owner = linked_reminder is None or linked_reminder.assigned_to_caregiver_id is None
         elif record_type == "open_loop":
             linked_loop = db.query(OpenLoopRecord).filter(
                 OpenLoopRecord.id == record_id,
                 OpenLoopRecord.person_id == person_id,
             ).first()
             item["title"] = linked_loop.title if linked_loop else "Care follow-up"
+            requires_new_owner = linked_loop is None or linked_loop.assigned_caregiver_id is None
+        else:
+            source = db.query(CaregiverResponsibility).filter(
+                CaregiverResponsibility.id == transfer.source_responsibility_id,
+                CaregiverResponsibility.person_id == person_id,
+            ).first()
+            source_status = getattr(source.status, "value", source.status) if source else None
+            requires_new_owner = source is None or source_status in {"unassigned", "gap", "ambiguous", "conflicting"}
+        item["requires_explicit_reassignment"] = requires_new_owner
+        item["ownership_retained"] = not requires_new_owner
         affected_responsibilities.append(item)
     db.add(_audit_event(
         actor_id,
