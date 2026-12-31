@@ -48,6 +48,8 @@ def _appointment_context(appointment: Appointment) -> dict:
         "provider_name": getattr(appointment, "provider", None),
         "facility_name": getattr(appointment, "healthcare_org", None),
         "status": appointment.status,
+        "booking_status": getattr(appointment, "booking_status", None) or "unverified_legacy",
+        "booking_confirmation_evidence_id": getattr(appointment, "booking_confirmation_evidence_id", None),
     }
 
 
