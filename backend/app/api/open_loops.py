@@ -1415,7 +1415,7 @@ def get_attention_queue(
     total_reminders = reminder_query.count()
     total_appointments = appointment_query.count()
     total_daily_care_reviews = len(daily_care_analyses)
-    total_document_reviews = len(document_analyses)
+    total_document_reviews = len(document_analyses) + len(unprocessed_document_evidence)
     total_incoming_handoffs = len(incoming_handoffs)
     total_outgoing_handoffs = len(outgoing_handoffs)
     total_handoffs = total_incoming_handoffs + total_outgoing_handoffs
@@ -1768,6 +1768,38 @@ def get_attention_queue(
             "pending_candidate_count": pending_candidate_count,
         })
 
+    for evidence in unprocessed_document_evidence:
+        uploaded_at = as_utc(evidence.uploaded_at)
+        items.append({
+            "id": "unprocessed-document:" + str(evidence.id),
+            "source": "document_review",
+            "source_id": str(evidence.id),
+            "title": "Review a saved document",
+            "description": "The original document is saved, but no extraction or review record has been started.",
+            "why": "Open the Documents workflow to start source-verified extraction or review the original file. No extracted facts are assumed.",
+            "workflow_status": "not_started",
+            "attention_state": "awaiting_review",
+            "assigned_caregiver_id": None,
+            "assigned_caregiver_name": None,
+            "ownership_status": "unassigned",
+            "dependency_blocked": False,
+            "blocking_reason": None,
+            "owner_role": None,
+            "owner_label": None,
+            "due_at": None,
+            "review_at": uploaded_at.isoformat() if uploaded_at else None,
+            "priority": None,
+            "missing_information": [],
+            "source_type": "document_upload_without_extraction",
+            "source_record_id": str(evidence.id),
+            "created_at": uploaded_at.isoformat() if uploaded_at else None,
+            "updated_at": None,
+            "version": None,
+            "completion_rule": "Start extraction and review the original document; do not treat an unreviewed upload as an accepted care fact.",
+            "review_path": "/workspace/documents",
+            "pending_candidate_count": 0,
+        })
+
     for handoff, recipient in incoming_handoffs:
         sender = db.query(Caregiver.preferred_name, Caregiver.name).filter(
             Caregiver.id == handoff.created_by,
@@ -1969,7 +2001,7 @@ def get_attention_queue(
             },
             "daily_care": {"status": "partially_available", "count": total_daily_care_reviews, "basis": "latest persisted analysis per active daily-care event with review, processing, or extraction-recovery work", "limitation": "Other actionable follow-ups must be persisted as Open Loops; ordinary care updates are not promoted to tasks."},
             "appointments": {"status": "available", "count": total_appointments, "basis": "scheduled timestamps, date-only appointments, and date-unknown records; no time is inferred"},
-            "documents": {"status": "partially_available", "count": total_document_reviews, "basis": "latest persisted document analysis per evidence record with review, processing, or extraction-recovery work", "limitation": "Uploads still processing, failed extraction, and unreadable documents are not yet projected as queue work."},
+            "documents": {"status": "available", "count": total_document_reviews, "basis": "active uploaded document evidence without extraction plus latest persisted extraction/review state per evidence record"},
             "handoffs": {"status": "available", "count": total_handoffs, "incoming_count": total_incoming_handoffs, "outgoing_count": total_outgoing_handoffs},
             "accepted_companion_proposals": {"status": "covered_via_lcr", "count": accepted_companion_count, "limitation": "Accepted observations are persisted LCR assertions, not automatically actionable responsibilities. Any resulting follow-up must be represented by an Open Loop."},
         },
