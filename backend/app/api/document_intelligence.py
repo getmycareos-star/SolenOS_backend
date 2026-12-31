@@ -2391,11 +2391,18 @@ def review_document_candidate(
             defer_until = defer_until.astimezone(timezone.utc)
             if defer_until <= now or defer_until > now.replace(microsecond=0) + __import__("datetime").timedelta(days=30):
                 raise HTTPException(status_code=422, detail="Choose a review date within the next 30 days.")
+            candidate["deferred_from_review_status"] = status
             candidate["review_status"] = "deferred_by_caregiver"
             candidate["deferred_until"] = defer_until.isoformat()
             candidate["defer_reason"] = (payload.rationale or "").strip() or None
         else:
-            candidate["review_status"] = "pending_review"
+            prior_review_status = candidate.get("deferred_from_review_status")
+            candidate["review_status"] = (
+                prior_review_status
+                if prior_review_status in {"pending_review", "corrected_pending_approval"}
+                else "pending_review"
+            )
+            candidate.pop("deferred_from_review_status", None)
             candidate.pop("deferred_until", None)
             candidate.pop("defer_reason", None)
         reviewed_at = now.isoformat()
