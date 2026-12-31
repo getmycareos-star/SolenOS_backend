@@ -1672,10 +1672,10 @@ def get_attention_queue(
             ),
             "workflow_status": loop.status,
             "outcome_status": loop.outcome_status,
-            "can_close": bool(
-                loop.outcome_status == "outcome_verified"
-                or (loop.loop_type in {"professional_input", "awaiting_response"} and loop.response_evidence)
-            ),
+            # Queue closure is exposed only after the source workflow has
+            # persisted its verified outcome state. Reported responses remain
+            # review work until their evidence gate is satisfied.
+            "can_close": loop.outcome_status == "outcome_verified",
             "attention_state": state,
             "assigned_caregiver_id": str(loop.assigned_caregiver_id) if loop.assigned_caregiver_id else None,
             "can_delegate": bool(can_manage_responsibilities and loop.assigned_caregiver_id and str(loop.assigned_caregiver_id) == str(caregiver_id)),
