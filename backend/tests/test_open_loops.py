@@ -2309,9 +2309,47 @@ def test_attention_queue_flags_revoked_open_loop_assignee_and_allows_reassignmen
     finally:
         db.close()
 
+    limited_id = "active-caregiver-without-management"
+    limited_loop = create_loop(client, headers, "follow_up", title="Responsibility assigned to limited-access member")
+    db = TestSessionLocal()
+    try:
+        db.add(Caregiver(
+            id=limited_id,
+            person_id=created_session["person"]["id"],
+            name="Limited-access caregiver",
+            relationship="family",
+        ))
+        db.flush()
+        limited_profile = CaregiverProfile(
+            person_id=created_session["person"]["id"],
+            session_caregiver_id=limited_id,
+            name="Limited-access caregiver",
+            relationship="family",
+        )
+        db.add(limited_profile)
+        db.flush()
+        db.add(CaregiverAccessGrant(
+            person_id=created_session["person"]["id"],
+            caregiver_id=limited_id,
+            caregiver_profile_id=limited_profile.id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            permissions=["view_lcr"],
+            granted_by_caregiver_id=created_session["caregiver"]["id"],
+        ))
+        limited_record = db.query(OpenLoopRecord).filter(OpenLoopRecord.id == limited_loop["id"]).one()
+        limited_record.assigned_caregiver_id = limited_id
+        db.commit()
+    finally:
+        db.close()
+
     response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
     assert response.status_code == 200, response.text
     item = next(row for row in response.json()["items"] if row["source"] == "open_loop" and row["id"] == loop["id"])
+    limited_item = next(row for row in response.json()["items"] if row["source"] == "open_loop" and row["id"] == limited_loop["id"])
+    assert limited_item["assignment_blocked"] is True
+    assert limited_item["can_assign"] is False
     assert item["ownership_status"] == "assigned"
     assert item["assigned_caregiver_id"] == revoked_id
     assert item["assigned_caregiver_name"] is None
