@@ -23,6 +23,7 @@ from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.care import CareEvent, Caregiver, Correction, Person
 from app.models.care_continuity import CareAssertion, CareRecordRelationship, CareContinuityExecutionReceipt
+from app.models.open_loop import OpenLoopRecord, OpenLoopEvent
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DATABASE_URL"),
@@ -743,6 +744,49 @@ def test_postgres_real_care_assertion_correction_recovers_expired_lease_without_
                 created_by_caregiver_id=caregiver_id,
                 updated_by_caregiver_id=caregiver_id,
             ))
+            follow_up_id = f"real-correction-follow-up-{suffix}"
+            db.add(OpenLoopRecord(
+                id=follow_up_id,
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                loop_type="unresolved_concern",
+                title="Check the reported sleep pattern",
+                description="A follow-up created from the original sleep report.",
+                status="open",
+                dependency_review_required=False,
+                dependency_blocked=False,
+                outcome_status="outcome_unknown",
+                source_type="care_assertion",
+                source_id=assertion_id,
+                source_fingerprint=hashlib.sha256(
+                    f"{person_id}:{assertion_id}:sleep-follow-up".encode("utf-8")
+                ).hexdigest(),
+                evidence=[{"kind": "caregiver_report", "text": "Check the sleep report."}],
+                uncertainty="unknown",
+                missing_information=[],
+                options=[],
+                request_text="Check whether the sleep report is accurate.",
+                response_evidence=[],
+                action_evidence=[],
+                outcome_evidence=[],
+                priority="normal",
+                priority_reasons=[],
+                closure_evidence=[],
+                version=1,
+            ))
+            db.flush()
+            # This is an explicit typed dependency, not a text/similarity guess:
+            # the follow-up consumes the assertion that is about to be corrected.
+            db.add(CareRecordRelationship(
+                person_id=person_id,
+                source_type="open_loop_record",
+                source_id=follow_up_id,
+                relationship_type="depends_on",
+                target_type="care_assertion",
+                target_id=assertion_id,
+                provenance="Follow-up was created from this caregiver-reported sleep information.",
+                created_by_caregiver_id=caregiver_id,
+            ))
             db.add(AnonymousSession(
                 person_id=person_id,
                 caregiver_id=caregiver_id,
@@ -797,6 +841,16 @@ def test_postgres_real_care_assertion_correction_recovers_expired_lease_without_
                 relationship_type="superseded_by",
                 target_type="care_assertion",
                 target_id=replacement_id,
+            ).count() == 1
+            invalidated_follow_up = db.query(OpenLoopRecord).filter_by(
+                id=follow_up_id, person_id=person_id,
+            ).one()
+            assert invalidated_follow_up.status == "open"
+            assert invalidated_follow_up.dependency_review_required is True
+            assert db.query(OpenLoopEvent).filter_by(
+                loop_id=follow_up_id,
+                person_id=person_id,
+                event_type="source_dependency_corrected",
             ).count() == 1
             assert db.query(Correction).filter_by(
                 id=correction_id, person_id=person_id,
@@ -896,6 +950,15 @@ def test_postgres_real_care_assertion_correction_recovers_expired_lease_without_
         assert old_projection["information_status"] != "caregiver_reviewed_report"
         assert new_projection["asserted_value"] == payload["corrected_text"]
         assert new_projection["epistemic_state"] == "reported"
+
+        follow_up_response = client.get(
+            f"/api/v1/open-loops/{follow_up_id}",
+            headers=headers,
+        )
+        assert follow_up_response.status_code == 200, follow_up_response.text
+        follow_up_projection = follow_up_response.json()["loop"]
+        assert follow_up_projection["status"] == "open"
+        assert follow_up_projection["dependency_review_required"] is True
 
         timeline = client.get(
             "/api/v1/daily-care/intelligence/history?limit=100&offset=0",
