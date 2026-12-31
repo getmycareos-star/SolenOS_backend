@@ -1048,7 +1048,7 @@ def list_handoff_outbox(request: Request, db: Session = Depends(get_db)):
         ).filter(
             HandoffAccessLog.handoff_id == handoff.id,
             HandoffAccessLog.recipient_id.is_not(None),
-            HandoffAccessLog.action.in_(["handoff.open", "handoff.read"]),
+            HandoffAccessLog.action.in_(["handoff.open", "handoff.read", "handoff.summary.read"]),
             HandoffAccessLog.decision == "allowed",
         ).order_by(HandoffAccessLog.occurred_at.asc()).all()
         opens_by_recipient: dict[str, list[datetime]] = {}
@@ -1136,7 +1136,7 @@ def get_handoff(handoff_id: str, request: Request, db: Session = Depends(get_db)
         prior_open = db.query(HandoffAccessLog.id).filter(
             HandoffAccessLog.handoff_id == handoff.id,
             HandoffAccessLog.recipient_id == caregiver_id,
-            HandoffAccessLog.action.in_(["handoff.open", "handoff.read"]),
+            HandoffAccessLog.action.in_(["handoff.open", "handoff.read", "handoff.summary.read"]),
             HandoffAccessLog.decision == "allowed",
         ).first()
         access_action = "handoff.read" if prior_open else "handoff.open"
@@ -1294,8 +1294,22 @@ def read_handoff_summary(handoff_id: str, request: Request, db: Session = Depend
             status_code=409,
             detail="This handoff summary is stale or its sources cannot be revalidated. A current caregiver-reviewed summary is required.",
         )
+    if not is_owner:
+        prior_open = db.query(HandoffAccessLog.id).filter(
+            HandoffAccessLog.handoff_id == handoff.id,
+            HandoffAccessLog.recipient_id == caregiver_id,
+            HandoffAccessLog.action.in_(["handoff.open", "handoff.read", "handoff.summary.read"]),
+            HandoffAccessLog.decision == "allowed",
+        ).first()
+        if prior_open is None:
+            _audit(
+                db, request, person_id, caregiver_id, handoff.id,
+                "handoff.open", "allowed", recipient_id=caregiver_id,
+            )
     _audit(
-        db, request, person_id, caregiver_id, handoff.id, "handoff.summary.read", "allowed",
+        db, request, person_id, caregiver_id, handoff.id,
+        "handoff.summary.read", "allowed",
+        recipient_id=caregiver_id if not is_owner else None,
     )
     db.commit()
     return {
