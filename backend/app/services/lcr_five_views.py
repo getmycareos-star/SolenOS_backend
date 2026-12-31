@@ -1,0 +1,127 @@
+"""Five deterministic navigation views over one authoritative LCR projection."""
+from __future__ import annotations
+from typing import Any
+
+_RETIRED = {"withdrawn", "retracted", "superseded", "deleted", "rejected"}
+_UNSURE = {"reconciliations", "conflicts", "uncertainties", "information_gaps", "missing_information", "open_questions"}
+_FOLLOW_UP = {"follow_up_links", "follow_up_outcomes", "open_loop_records"}
+_HAPPENED = {"events", "decision_outcomes", "action_outcomes", "follow_up_outcomes"}
+_ESTABLISHED = {"verified", "confirmed", "established", "independently_verified"}
+
+def _rows(value: Any) -> list[dict[str, Any]]:
+    return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+def _ref(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(row.get("id") or ""),
+        "source_collection": str(row.get("source_collection") or ""),
+        "source_type": row.get("source_type"),
+        "title": row.get("title") or row.get("kind") or "Care record",
+        "description": row.get("description") or "",
+        "status": row.get("status") or "status_unknown",
+        "epistemic_state": row.get("epistemic_state") or row.get("epistemic_status") or "not_specified",
+        "information_status": row.get("information_status"),
+        "dependency_currentness": row.get("dependency_currentness"),
+        "occurred_at": row.get("occurred_at"),
+        "reported_at": row.get("reported_at"),
+        "recorded_at": row.get("recorded_at"),
+        "evidence_ids": list(row.get("evidence_ids") or []),
+        "interpretation_limit": row.get("interpretation_limit"),
+        "related_record_type": row.get("related_record_type"),
+        "related_record_id": row.get("related_record_id"),
+    }
+
+def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: str,
+                         history_coverage: str, longitudinal_attribute_assessments: Any = None,
+                         non_current_claims: Any = None) -> dict[str, Any]:
+    """Create five traceable lenses; never promote reports or infer causation."""
+    rows = _rows(items)
+    coverage = source_coverage if isinstance(source_coverage, dict) else {}
+    non_current = non_current_claims if isinstance(non_current_claims, dict) else {}
+    views: dict[str, list[dict[str, Any]]] = {
+        "what_we_know": [], "what_happened": [], "what_changed": [],
+        "what_is_uncertain": [], "what_needs_follow_up": [],
+    }
+    seen = {name: set() for name in views}
+
+    def add(name: str, row: dict[str, Any], **extra: Any) -> None:
+        key = (str(row.get("source_collection") or ""), str(row.get("id") or ""))
+        if not key[1] or key in seen[name]:
+            return
+        seen[name].add(key)
+        views[name].append({**_ref(row), **extra})
+
+    for row in rows:
+        source = str(row.get("source_collection") or "")
+        status = str(row.get("status") or "").casefold()
+        epistemic = str(row.get("epistemic_state") or row.get("epistemic_status") or "not_specified").casefold()
+        currentness = str(row.get("dependency_currentness") or "current").casefold()
+        information_status = str(row.get("information_status") or "").casefold()
+        if source in _UNSURE or status in {"conflicting", "unknown", "needs_clarification"}:
+            add("what_is_uncertain", row, uncertainty_kind=source or status)
+        elif source in _FOLLOW_UP or row.get("kind") in {"Follow-up", "Open care responsibility"}:
+            add("what_needs_follow_up", row, follow_up_status=status)
+        elif status not in _RETIRED and currentness == "current" and not information_status.startswith("blocked"):
+            knowledge_state = ("established" if epistemic in _ESTABLISHED else
+                               "reported_not_independently_verified" if epistemic in {"reported", "caregiver_reported", "caregiver_report", "unverified"} else
+                               "epistemic_status_not_established")
+            add("what_we_know", row, knowledge_state=knowledge_state)
+        if source in _HAPPENED:
+            add("what_happened", row, event_time_basis=("occurred_at" if row.get("occurred_at") else
+                "recorded_at_fallback" if row.get("recorded_at") else "time_unknown"))
+
+    for row in _rows(longitudinal_attribute_assessments):
+        identity = str(row.get("id") or row.get("assessment_id") or "")
+        if not identity:
+            continue
+        views["what_changed"].append({
+            "id": identity, "source_collection": "longitudinal_attribute_assessments",
+            "source_type": row.get("source_type") or "longitudinal_assessment",
+            "title": row.get("attribute") or row.get("field") or "Longitudinal change assessment",
+            "description": row.get("summary") or row.get("interpretation") or "",
+            "status": row.get("status") or "assessment_status_unknown",
+            "epistemic_state": "derived_assessment",
+            "occurred_at": row.get("window_end") or row.get("latest_observed_at"),
+            "recorded_at": row.get("created_at"),
+            "evidence_ids": list(row.get("evidence_ids") or []),
+            "interpretation_limit": row.get("interpretation_limit") or row.get("limitations"),
+            "assessment": row,
+        })
+
+    incomplete = (retrieval_status != "available" or history_coverage not in {"complete", "complete_history"}
+        or any(isinstance(v, dict) and (v.get("has_more") is True or
+            v.get("status") not in {"available", "empty", "not_authorized"}) for v in coverage.values()))
+    notices = []
+    for kind in ("blocked", "unknown"):
+        count = int(non_current.get(kind, 0) or 0)
+        if count:
+            notices.append({"kind": "blocked_claims" if kind == "blocked" else "unknown_currentness",
+                "count": count, "interpretation_limit": "These claims are withheld because their currentness is not established."})
+    if incomplete:
+        notices.append({"kind": "incomplete_retrieval_coverage", "count": 1,
+            "interpretation_limit": "Bounded, missing, or failed sources cannot establish absence."})
+
+    return {
+        "contract_version": "lcr-five-views.v1",
+        "projection_source": "authoritative_current_care_projection",
+        "read_only": True,
+        "views": {
+            "what_we_know": {"items": views["what_we_know"][:200], "count": len(views["what_we_know"]),
+                "has_more": len(views["what_we_know"]) > 200,
+                "notice": "Established information is distinguished from caregiver-reported information; reports are not silently upgraded."},
+            "what_happened": {"items": views["what_happened"][:200], "count": len(views["what_happened"]),
+                "has_more": len(views["what_happened"]) > 200, "ordering": "event_time_then_record_time; missing event time remains explicit"},
+            "what_changed": {"items": views["what_changed"][:100], "count": len(views["what_changed"]),
+                "has_more": len(views["what_changed"]) > 100, "causal_inference": "not_performed",
+                "notice": "Longitudinal assessments are derived comparisons, not causal conclusions."},
+            "what_is_uncertain": {"items": views["what_is_uncertain"][:200] + notices,
+                "count": len(views["what_is_uncertain"]) + len(notices),
+                "has_more": len(views["what_is_uncertain"]) > 200,
+                "notice": "Conflicts, missing information, unknown currentness, and incomplete retrieval remain visible."},
+            "what_needs_follow_up": {"items": views["what_needs_follow_up"][:200],
+                "count": len(views["what_needs_follow_up"]), "has_more": len(views["what_needs_follow_up"]) > 200,
+                "notice": "Only persisted follow-ups are listed. No task, owner, or due date is invented."},
+        },
+        "coverage": {"retrieval_status": retrieval_status, "history_coverage": history_coverage,
+            "incomplete": incomplete, "source_coverage": coverage},
+    }
