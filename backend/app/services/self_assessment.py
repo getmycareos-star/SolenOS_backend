@@ -11,6 +11,8 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+from app.services.care_dependency_reassessment_lifecycle import reviewed_reassessment_ancestor_ids
+
 ENGINE_VERSION = "solenos-self-assessment.v2"
 REGISTRY_VERSION = "1.0.0"
 STATUSES = {"unknown", "insufficient_evidence", "partial", "operational", "degraded", "blocked"}
@@ -599,14 +601,7 @@ def _correction_downstream_converged(receipt: Any, reassessments: list[Any]) -> 
     if stages.get("dependent_reassessment") != "review_required":
         return False
 
-    reviewed_ids = {
-        str(getattr(row, "supersedes_id", ""))
-        for row in correction_rows
-        if getattr(row, "outcome_status", None) in {
-            "reviewed_current", "reviewed_rejected", "reviewed_corrected",
-        }
-        and getattr(row, "supersedes_id", None)
-    }
+    reviewed_ids = reviewed_reassessment_ancestor_ids(correction_rows)
     return all(str(row.id) in reviewed_ids for row in review_required)
 
 
