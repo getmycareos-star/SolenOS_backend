@@ -584,9 +584,76 @@ def revoke_member_access(caregiver_id: str, request: Request, db: Session = Depe
         AnonymousSession.caregiver_id == caregiver_id,
         AnonymousSession.revoked_at.is_(None),
     ).update({AnonymousSession.revoked_at: now}, synchronize_session=False)
-    db.add(_audit_event(actor_id, person_id, "caregiver.access.revoked", "caregiver_access_grant", grant.id, {"caregiver_id": caregiver_id, "sessions_revoked": True}))
+    # Revocation removes access, not historical ownership. Capture every still-active
+    # responsibility before committing so the administrator can explicitly reassign
+    # it. Never transfer or close these records as a side effect of access removal.
+    caregiver_profile = db.query(CaregiverProfile).filter(
+        CaregiverProfile.person_id == person_id,
+        CaregiverProfile.session_caregiver_id == caregiver_id,
+    ).first()
+    responsibility_rows = []
+    if caregiver_profile is not None:
+        responsibility_rows = db.query(CaregiverResponsibility).filter(
+            CaregiverResponsibility.person_id == person_id,
+            CaregiverResponsibility.caregiver_id == caregiver_profile.id,
+            CaregiverResponsibility.status.in_((
+                ResponsibilityStatus.ACTIVE,
+                ResponsibilityStatus.JOINT,
+                ResponsibilityStatus.TEMPORARY,
+            )),
+        ).order_by(CaregiverResponsibility.effective_start.asc(), CaregiverResponsibility.id.asc()).all()
+    open_loop_rows = db.query(OpenLoopRecord).filter(
+        OpenLoopRecord.person_id == person_id,
+        OpenLoopRecord.assigned_caregiver_id == caregiver_id,
+        OpenLoopRecord.status.notin_(("closed", "cancelled", "canceled", "withdrawn")),
+    ).order_by(OpenLoopRecord.created_at.asc(), OpenLoopRecord.id.asc()).all()
+
+    affected_responsibilities = [
+        {
+            "record_type": "caregiver_responsibility",
+            "record_id": str(item.id),
+            "responsibility_type": item.responsibility_type,
+            "scope": item.scope,
+            "status": getattr(item.status, "value", item.status),
+            "acceptance_status": getattr(item.acceptance_status, "value", item.acceptance_status),
+            "requires_explicit_reassignment": True,
+        }
+        for item in responsibility_rows
+    ]
+    affected_responsibilities.extend(
+        {
+            "record_type": "open_loop",
+            "record_id": str(item.id),
+            "title": item.title,
+            "status": item.status,
+            "requires_explicit_reassignment": True,
+        }
+        for item in open_loop_rows
+    )
+    db.add(_audit_event(
+        actor_id,
+        person_id,
+        "caregiver.access.revoked",
+        "caregiver_access_grant",
+        grant.id,
+        {
+            "caregiver_id": caregiver_id,
+            "sessions_revoked": True,
+            "responsibilities_requiring_reassignment": len(affected_responsibilities),
+            "responsibility_ids": [item["record_id"] for item in affected_responsibilities],
+            "ownership_transferred": False,
+            "responsibilities_completed": False,
+        },
+    ))
     db.commit()
-    return {"revoked": True, "caregiver_id": caregiver_id, "sessions_revoked": True}
+    return {
+        "revoked": True,
+        "caregiver_id": caregiver_id,
+        "sessions_revoked": True,
+        "responsibilities_requiring_reassignment": affected_responsibilities,
+        "reassignment_required": bool(affected_responsibilities),
+        "ownership_transferred": False,
+    }
 
 
 class ResponsibilityReconfirmation(BaseModel):
