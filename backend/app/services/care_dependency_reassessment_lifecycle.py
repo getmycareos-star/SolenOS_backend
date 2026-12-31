@@ -25,6 +25,38 @@ _ALLOWED_TRANSITIONS = {
 }
 
 
+def reviewed_reassessment_ancestor_ids(rows) -> set[str]:
+    """Return every review_required ancestor resolved by a reviewed_* leaf.
+
+    Reassessment workflow transitions may contain pending/in_progress/
+    completed states between the original invalidation and the final reviewed
+    outcome. Currentness consumers must follow the full supersession chain,
+    not just inspect the reviewed row's immediate parent.
+    """
+    materialized = list(rows or [])
+    by_id: dict[str, object] = {}
+    for row in materialized:
+        row_id = str(getattr(row, "id", "") or "")
+        if row_id:
+            by_id[row_id] = row
+    resolved: set[str] = set()
+    terminal_review_statuses = {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
+    for row in materialized:
+        if str(getattr(row, "outcome_status", "") or "") not in terminal_review_statuses:
+            continue
+        cursor = str(getattr(row, "supersedes_id", "") or "")
+        visited: set[str] = set()
+        while cursor and cursor not in visited:
+            visited.add(cursor)
+            ancestor = by_id.get(cursor)
+            if ancestor is None:
+                break
+            if str(getattr(ancestor, "outcome_status", "") or "") == "review_required":
+                resolved.add(cursor)
+            cursor = str(getattr(ancestor, "supersedes_id", "") or "")
+    return resolved
+
+
 class ReassessmentTransitionError(ValueError):
     def __init__(self, code: str, message: str):
         super().__init__(message)
