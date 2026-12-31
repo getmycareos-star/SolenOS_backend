@@ -5191,3 +5191,72 @@ def test_appointment_preparation_dependency_gate_covers_every_shared_lcr_source(
     assert set(_LCR_SOURCE_DEPENDENCY_TYPES).issubset(APPOINTMENT_DEPENDENCY_GATED_LCR_SOURCES)
     assert {"decisions", "decision_outcomes"}.issubset(APPOINTMENT_DEPENDENCY_GATED_LCR_SOURCES)
 
+
+
+def test_booking_status_api_records_confirmation_evidence_and_idempotent_replay(client):
+    test_client, owner, other = client
+    appointment_id = str(uuid.uuid4())
+    with TestSessionLocal() as db:
+        appointment = Appointment(
+            id=appointment_id,
+            person_id=owner["person"]["id"],
+            title="Synthetic booking confirmation test",
+            created_by_caregiver_id=owner["caregiver"]["id"],
+        )
+        db.add(appointment)
+        db.commit()
+
+    headers = {"Authorization": "Bearer " + owner["access_token"]}
+    payload = {
+        "status": "confirmed",
+        "expected_revision": 1,
+        "reason": "Caregiver recorded the provider's confirmation.",
+        "idempotency_key": "booking-confirm-" + uuid.uuid4().hex[:20],
+        "evidence": {
+            "confirmation_method": "phone",
+            "provider_contact_name": "Synthetic clinic receptionist",
+            "provider_contact_role": "Reception",
+            "provider_reference": "SYNTHETIC-BOOKING-REF",
+            "confirmation_notes": "The clinic confirmed the appointment date and time.",
+            "confirmed_at": datetime.now(timezone.utc).isoformat(),
+        },
+    }
+    first = test_client.patch(
+        f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json=payload,
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["booking_status"] == "confirmed"
+    evidence_id = first.json()["booking_confirmation_evidence_id"]
+    assert evidence_id
+
+    replay = test_client.patch(
+        f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
+        headers=headers,
+        json=payload,
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["idempotent_replay"] is True
+    assert replay.json()["booking_confirmation_evidence_id"] == evidence_id
+
+    with TestSessionLocal() as db:
+        saved = db.query(Appointment).filter_by(
+            id=appointment_id, person_id=owner["person"]["id"],
+        ).one()
+        evidence = db.query(Evidence).filter_by(
+            id=evidence_id, person_id=owner["person"]["id"],
+        ).one()
+        assert saved.booking_status == "confirmed"
+        assert saved.booking_confirmation_evidence_id == evidence.id
+        assert evidence.evidence_kind == "caregiver_report"
+        assert evidence.source_type == "appointment_booking_confirmation"
+        assert evidence.reported_by_caregiver_id == owner["caregiver"]["id"]
+
+    other_headers = {"Authorization": "Bearer " + other["access_token"]}
+    cross_person = test_client.patch(
+        f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
+        headers=other_headers,
+        json={**payload, "expected_revision": 1, "idempotency_key": "other-caregiver-" + uuid.uuid4().hex[:12]},
+    )
+    assert cross_person.status_code == 404
