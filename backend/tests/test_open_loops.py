@@ -2331,6 +2331,81 @@ def test_attention_queue_flags_revoked_open_loop_assignee_and_allows_reassignmen
     )
     assert revoked_target.status_code == 404, revoked_target.text
 
+    # Recovery delegation must not clear the stale assignment first. The
+    # existing owner remains recorded until the replacement explicitly accepts.
+    replacement_id = "replacement-after-revoked-assignee"
+    replacement_token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    db = TestSessionLocal()
+    try:
+        replacement = Caregiver(
+            id=replacement_id,
+            person_id=created_session["person"]["id"],
+            name="Replacement caregiver",
+            relationship="family",
+        )
+        db.add(replacement)
+        db.flush()
+        replacement_profile = CaregiverProfile(
+            person_id=created_session["person"]["id"],
+            session_caregiver_id=replacement_id,
+            name="Replacement caregiver",
+            relationship="family",
+        )
+        db.add(replacement_profile)
+        db.flush()
+        db.add(CaregiverAccessGrant(
+            person_id=created_session["person"]["id"],
+            caregiver_id=replacement_id,
+            caregiver_profile_id=replacement_profile.id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            permissions=["view_lcr", "manage_responsibilities"],
+            granted_by_caregiver_id=created_session["caregiver"]["id"],
+        ))
+        db.add(AnonymousSession(
+            person_id=created_session["person"]["id"],
+            caregiver_id=replacement_id,
+            token_hash=hashlib.sha256(replacement_token.encode("utf-8")).hexdigest(),
+            expires_at=now + timedelta(days=7),
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    delegated = client.post(
+        f"/api/v1/open-loops/{loop['id']}/delegate",
+        headers=headers,
+        json={
+            "to_caregiver_id": replacement_id,
+            "reason": "The previous assignee no longer has active access; request an explicit replacement owner.",
+            "expected_version": item["version"],
+            "idempotency_key": "recover-revoked-open-loop-assignment-001",
+        },
+    )
+    assert delegated.status_code == 201, delegated.text
+    assert delegated.json()["status"] == "pending"
+    db = TestSessionLocal()
+    try:
+        unchanged = db.query(OpenLoopRecord).filter(OpenLoopRecord.id == loop["id"]).one()
+        assert unchanged.assigned_caregiver_id == revoked_id
+    finally:
+        db.close()
+
+    accepted = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{delegated.json()['id']}/accept",
+        headers={"Authorization": f"Bearer {replacement_token}"},
+        json={},
+    )
+    assert accepted.status_code == 200, accepted.text
+    db = TestSessionLocal()
+    try:
+        reassigned = db.query(OpenLoopRecord).filter(OpenLoopRecord.id == loop["id"]).one()
+        assert reassigned.assigned_caregiver_id == replacement_id
+    finally:
+        db.close()
+
 
 def test_unified_attention_queue_uses_merged_pagination_and_care_record_scope():
     client = TestClient(app)
