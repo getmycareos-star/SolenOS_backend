@@ -7263,6 +7263,8 @@ def reconstruct_temporal_event_history(
     event_as_of: datetime = Query(..., description="Include events that occurred on or before this instant"),
     recorded_as_of: datetime = Query(..., description="Include only events recorded by this instant"),
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    unanchored_offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
     """Reconstruct event history using separate event-time and record-time cutoffs.
@@ -7301,7 +7303,7 @@ def reconstruct_temporal_event_history(
         CareEvent.occurred_at.desc(),
         CareEvent.recorded_at.desc(),
         CareEvent.id.asc(),
-    ).limit(limit + 1).all()
+    ).offset(offset).limit(limit + 1).all()
     truncated = len(events) > limit
     events = events[:limit]
     unanchored_query = known_by_record_cutoff.filter(
@@ -7314,7 +7316,9 @@ def reconstruct_temporal_event_history(
     unanchored_count = unanchored_query.count()
     unanchored = unanchored_query.order_by(
         CareEvent.recorded_at.desc(), CareEvent.id.asc(),
-    ).limit(min(limit, 100)).all()
+    ).offset(unanchored_offset).limit(limit + 1).all()
+    unanchored_truncated = len(unanchored) > limit
+    unanchored = unanchored[:limit]
     later_recorded_count = base.filter(
         CareEvent.occurred_at.is_not(None),
         trustworthy_event_time,
@@ -7375,9 +7379,11 @@ def reconstruct_temporal_event_history(
             "event_count_before_limit": occurred_count,
             "returned_event_count": len(events),
             "has_more": truncated,
+            "next_offset": offset + len(events) if truncated else None,
             "unanchored_event_count": unanchored_count,
             "unanchored_returned_count": len(unanchored),
-            "unanchored_has_more": unanchored_count > len(unanchored),
+            "unanchored_has_more": unanchored_truncated,
+            "next_unanchored_offset": unanchored_offset + len(unanchored) if unanchored_truncated else None,
             "events_occurred_by_event_cutoff_but_recorded_later": later_recorded_count,
             "source_scope": "person_scoped_care_events",
             "complete_for_all_lcr_sources": False,
