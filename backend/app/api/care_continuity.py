@@ -7312,6 +7312,9 @@ def list_current_dependency_reassessments(
                 "changed_record_id": row.changed_record_id,
                 "dependent_type": row.dependent_type,
                 "dependent_id": row.dependent_id,
+                "system_reconciliation_required": (
+                    row.dependent_type == "__all_consumers__" or str(row.dependent_id) == "*"
+                ),
                 "consumer_kind": row.consumer_kind,
                 "dependency_path": row.dependency_path or [],
                 "prerequisite_revision_vector": row.prerequisite_revision_vector or [],
@@ -7350,6 +7353,11 @@ def transition_current_dependency_reassessment(
     ).with_for_update().first()
     if current is None:
         raise HTTPException(status_code=404, detail="Reassessment not found.")
+    if current.dependent_type == "__all_consumers__" or str(current.dependent_id) == "*":
+        raise HTTPException(
+            status_code=409,
+            detail="A person-wide dependency barrier can only be cleared by complete system dependency re-enumeration.",
+        )
     already_superseded = db.query(CareDependencyReassessment.id).filter(
         CareDependencyReassessment.person_id == person_id,
         CareDependencyReassessment.supersedes_id == current.id,
