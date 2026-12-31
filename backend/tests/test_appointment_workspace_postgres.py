@@ -1251,3 +1251,101 @@ def test_postgres_appointment_brief_preserves_multiple_older_person_voice_entrie
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
+
+
+def test_booking_lifecycle_requires_provider_evidence_and_is_idempotent(monkeypatch):
+    """Exercise the API against disposable PostgreSQL and its revision trigger."""
+    from datetime import datetime, timezone
+    from app.models.care import Evidence
+
+    database_url = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+    engine = create_engine(database_url, pool_pre_ping=True)
+    test_session_local = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+    def override_db():
+        db = test_session_local()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_db
+    monkeypatch.setattr(main_module, "SessionLocal", test_session_local)
+    try:
+        with TestClient(app) as client:
+            owner = client.post("/api/v1/sessions/anonymous", json={
+                "caregiver_name": "Synthetic booking lifecycle owner",
+            })
+            assert owner.status_code == 201, owner.text
+            person_id = owner.json()["person"]["id"]
+            caregiver_id = owner.json()["caregiver"]["id"]
+            headers = {"Authorization": "Bearer " + owner.json()["access_token"]}
+
+            appointment_id = str(uuid.uuid4())
+            with test_session_local() as db:
+                appointment = Appointment(
+                    id=appointment_id, person_id=person_id,
+                    title="Synthetic provider follow-up",
+                    created_by_caregiver_id=caregiver_id,
+                )
+                db.add(appointment)
+                db.commit()
+                db.refresh(appointment)
+                initial_revision = int(appointment.revision or 1)
+
+            requested = client.patch(
+                f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
+                headers=headers,
+                json={
+                    "status": "booking_requested",
+                    "expected_revision": initial_revision,
+                    "reason": "Caregiver is contacting the provider.",
+                    "idempotency_key": "booking-request-" + uuid.uuid4().hex[:16],
+                },
+            )
+            assert requested.status_code == 200, requested.text
+            assert requested.json()["booking_status"] == "booking_requested"
+            assert requested.json()["booking_confirmation_evidence_id"] is None
+
+            confirmed_payload = {
+                "status": "confirmed",
+                "expected_revision": requested.json()["revision"],
+                "reason": "Provider confirmed directly with the caregiver.",
+                "idempotency_key": "booking-confirm-" + uuid.uuid4().hex[:16],
+                "evidence": {
+                    "confirmation_method": "phone",
+                    "provider_contact_name": "Clinic reception",
+                    "provider_contact_role": "Reception",
+                    "provider_reference": "SYNTHETIC-REF-001",
+                    "confirmation_notes": "Synthetic confirmation for integration testing.",
+                    "confirmed_at": datetime.now(timezone.utc).isoformat(),
+                },
+            }
+            confirmed = client.patch(
+                f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
+                headers=headers, json=confirmed_payload,
+            )
+            assert confirmed.status_code == 200, confirmed.text
+            assert confirmed.json()["booking_status"] == "confirmed"
+            evidence_id = confirmed.json()["booking_confirmation_evidence_id"]
+            assert evidence_id
+
+            replay = client.patch(
+                f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
+                headers=headers, json=confirmed_payload,
+            )
+            assert replay.status_code == 200, replay.text
+            assert replay.json()["idempotent_replay"] is True
+            assert replay.json()["booking_confirmation_evidence_id"] == evidence_id
+
+            with test_session_local() as db:
+                saved = db.query(Appointment).filter_by(id=appointment_id, person_id=person_id).one()
+                evidence = db.query(Evidence).filter_by(id=evidence_id, person_id=person_id).one()
+                assert saved.booking_status == "confirmed"
+                assert saved.booking_confirmation_evidence_id == evidence.id
+                assert evidence.reported_by_caregiver_id == caregiver_id
+                assert evidence.evidence_kind == "caregiver_report"
+                assert "Synthetic confirmation" in evidence.source_text
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
