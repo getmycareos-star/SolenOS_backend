@@ -2202,12 +2202,19 @@ def get_attention_queue(
             else:
                 coverage_state = "blocked_by_missing_information"
                 coverage_why = "The appointment schedule is missing. Review it before relying on this coverage assignment."
-        elif coverage_action == "declined":
+        elif coverage_action in {"declined", "withdrawn"}:
             coverage_state = "awaiting_review"
-            coverage_why = f"{assigned_name or 'The assigned caregiver'} declined to: {role_label.lower()}. Review and arrange replacement coverage."
-        else:
-            coverage_state = "awaiting_review"
-            coverage_why = f"{assigned_name or 'The assigned caregiver'} withdrew the coverage commitment to: {role_label.lower()}. Review and arrange replacement coverage."
+            action_word = "declined" if coverage_action == "declined" else "withdrew"
+            if coverage_appointment.status == "date_unknown":
+                next_step = "The appointment date or time is not confirmed. Review the schedule and decide whether replacement coverage is still needed."
+            elif (
+                (scheduled_at is not None and scheduled_at <= now)
+                or (scheduled_date is not None and scheduled_date < now_local.date())
+            ):
+                next_step = "The appointment date has passed. Review what happened and record any necessary follow-up; do not assume coverage occurred."
+            else:
+                next_step = "Review and arrange replacement coverage before the appointment."
+            coverage_why = f"{assigned_name or 'The assigned caregiver'} {action_word} the coverage commitment to: {role_label.lower()}. {next_step}"
         coverage_ready_at = (
             (scheduled_at is not None or scheduled_date is not None)
             and (scheduled_at is None or scheduled_at <= now + timedelta(minutes=15))
