@@ -235,6 +235,9 @@ def _require_active_responsible_caregiver(db: Session, person_id: str, caregiver
             status_code=403,
             detail="The responsible caregiver must have active full-record access",
         )
+    require_caregiver_permission(
+        db, person_id, caregiver_id, "manage_responsibilities"
+    )
 
 
 @router.post("/registered-actions/{person_id}/approve", response_model=RegisteredActionRead, status_code=201)
