@@ -7617,6 +7617,10 @@ def reconstruct_temporal_event_history(
                 "occurred_at_precision": row.get("occurred_at_precision"),
                 "recorded_at": row.get("recorded_at").isoformat() if row.get("recorded_at") else None,
                 "time_provenance": row.get("time_provenance"),
+                "recorded_by_label": caregiver_labels.get(
+                    str(row.get("created_by_caregiver_id") or ""),
+                    "Caregiver not identified",
+                ),
             }
             for row in unanchored
         ],
