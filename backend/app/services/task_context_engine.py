@@ -25,6 +25,7 @@ def seed_task_context_contract(
     context_note: str,
     change_reason: str,
     owner_caregiver_id: str | None = None,
+    clear_owner: bool = False,
     due_at: datetime | None = None,
     replace_system_default_expectations: bool = False,
 ) -> OpenLoopIntelligence:
@@ -49,7 +50,10 @@ def seed_task_context_contract(
             and ref.get("type") and ref.get("id")
             and (str(ref.get("type")), str(ref.get("id"))) not in existing_keys
         ]
-        owner_changed = owner_caregiver_id is not None and existing.owner_caregiver_id != owner_caregiver_id
+        owner_changed = (
+            (owner_caregiver_id is not None and existing.owner_caregiver_id != owner_caregiver_id)
+            or (clear_owner and existing.owner_caregiver_id is not None)
+        )
         is_replaceable_default = (
             replace_system_default_expectations
             and len(existing.expectations or []) == 1
