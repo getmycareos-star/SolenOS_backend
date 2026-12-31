@@ -126,6 +126,35 @@ def _scope(request: Request, db: Session) -> tuple[str, str]:
     return str(session.person_id), str(session.caregiver_id)
 
 
+def _recipient_scope(request: Request, db: Session) -> tuple[str, str]:
+    """Authenticate a handoff recipient without granting general LCR access.
+
+    The active caregiver membership grant is checked, but its access_scope is
+    deliberately not required to be full_record. HandoffRecipient is the
+    handoff-specific grant; callers must validate that row and its lifecycle.
+    """
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(status_code=401, detail="A valid SolenOS session is required")
+    token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    session = db.query(AnonymousSession).filter(
+        AnonymousSession.token_hash == token_hash,
+        AnonymousSession.revoked_at.is_(None),
+        AnonymousSession.expires_at > datetime.now(timezone.utc),
+    ).first()
+    if session is None:
+        raise HTTPException(status_code=401, detail="Anonymous session is invalid or expired")
+    active_membership = db.query(CaregiverAccessGrant.id).filter(
+        CaregiverAccessGrant.person_id == session.person_id,
+        CaregiverAccessGrant.caregiver_id == session.caregiver_id,
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+    ).first()
+    if active_membership is None:
+        raise HTTPException(status_code=403, detail="Active caregiver membership is required for this handoff")
+    return str(session.person_id), str(session.caregiver_id)
+
+
 def _validate_summary_source_record_ids(db: Session, person_id: str, source_ids: list[str]) -> dict[str, list[str]]:
     """Verify source references resolve to persisted records owned by this care record.
 
@@ -484,11 +513,10 @@ def create_handoff(payload: HandoffCreate, request: Request, db: Session = Depen
             CaregiverAccessGrant.caregiver_id.in_(payload.recipient_caregiver_ids),
             CaregiverAccessGrant.status == "active",
             CaregiverAccessGrant.revoked_at.is_(None),
-            CaregiverAccessGrant.access_scope == "full_record",
         ).all()
     }
     if active_recipient_ids != set(payload.recipient_caregiver_ids):
-        raise HTTPException(status_code=403, detail="Every handoff recipient must have active full care-record access")
+        raise HTTPException(status_code=403, detail="Every handoff recipient must have active caregiver membership")
 
     ineligible_recipients = [
         recipient.id for recipient in recipients
@@ -933,9 +961,8 @@ def list_handoff_recipients(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/inbox")
 def list_handoff_inbox(request: Request, db: Session = Depends(get_db)):
-    # _scope requires active full-record access and view_lcr. The inbox is a
-    # recipient's own incoming shares, not authority to create/manage shares.
-    person_id, caregiver_id = _scope(request, db)
+    # The inbox exposes only handoff-specific invitations, not the LCR.
+    person_id, caregiver_id = _recipient_scope(request, db)
     if not _has_required_consent(db, person_id, caregiver_id):
         db.add(AuditLogEvent(
             id=str(uuid.uuid4()), actor_id=caregiver_id, subject_id=person_id,
@@ -1103,14 +1130,15 @@ def list_handoff_outbox(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/{handoff_id}")
 def get_handoff(handoff_id: str, request: Request, db: Session = Depends(get_db)):
-    person_id, caregiver_id = _scope(request, db)
-    require_caregiver_permission(db, person_id, caregiver_id, "manage_handoffs")
+    person_id, caregiver_id = _recipient_scope(request, db)
     handoff = db.query(HandoffRecord).filter(
         HandoffRecord.id == handoff_id, HandoffRecord.person_id == person_id
     ).first()
     if handoff is None:
         raise HTTPException(status_code=404, detail="Handoff not found")
     is_owner = handoff.created_by == caregiver_id
+    if is_owner:
+        require_caregiver_permission(db, person_id, caregiver_id, "manage_handoffs")
     recipient = db.query(HandoffRecipient).filter(
         HandoffRecipient.handoff_id == handoff.id,
         HandoffRecipient.recipient_id == caregiver_id,
@@ -1232,13 +1260,15 @@ def attach_handoff_summary(
 
 @router.get("/{handoff_id}/summary")
 def read_handoff_summary(handoff_id: str, request: Request, db: Session = Depends(get_db)):
-    person_id, caregiver_id = _scope(request, db)
+    person_id, caregiver_id = _recipient_scope(request, db)
     handoff = db.query(HandoffRecord).filter(
         HandoffRecord.id == handoff_id, HandoffRecord.person_id == person_id
     ).first()
     if handoff is None:
         raise HTTPException(status_code=404, detail="Handoff not found")
     is_owner = handoff.created_by == caregiver_id
+    if is_owner:
+        require_caregiver_permission(db, person_id, caregiver_id, "view_lcr")
     if not is_owner:
         # Pending recipients may review the caregiver-reviewed summary before
         # accepting the handoff; they still cannot read handoff metadata until accepted.
@@ -1322,9 +1352,8 @@ def read_handoff_summary(handoff_id: str, request: Request, db: Session = Depend
 
 @router.post("/{handoff_id}/accept")
 def accept_handoff(handoff_id: str, request: Request, db: Session = Depends(get_db)):
-    # _scope enforces the recipient's active full-record grant and view_lcr.
-    # Accepting an invitation is a recipient action, not sender-side handoff management.
-    person_id, caregiver_id = _scope(request, db)
+    # Accepting is a recipient action, authorised by the invitation itself.
+    person_id, caregiver_id = _recipient_scope(request, db)
     handoff = db.query(HandoffRecord).filter(
         HandoffRecord.id == handoff_id, HandoffRecord.person_id == person_id
     ).first()
@@ -1392,7 +1421,7 @@ def accept_handoff(handoff_id: str, request: Request, db: Session = Depends(get_
 
 @router.post("/{handoff_id}/acknowledge")
 def acknowledge_handoff(handoff_id: str, payload: HandoffAcknowledge, request: Request, db: Session = Depends(get_db)):
-    person_id, caregiver_id = _scope(request, db)
+    person_id, caregiver_id = _recipient_scope(request, db)
     # _scope already enforces active full-record access and view_lcr. A recipient
     # acknowledges receipt of their own accepted handoff; they do not need the
     # sender-side manage_handoffs permission to confirm that they received it.
