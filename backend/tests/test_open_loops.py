@@ -2426,6 +2426,10 @@ def test_unified_attention_queue_includes_pending_companion_proposals_as_review_
     assert item["ownership_status"] == "assigned"
     assert item["description"] == "The caregiver reported reduced appetite yesterday."
     assert item["source_quote"] == "She ate less yesterday."
+    assert item["can_accept"] is True
+    assert item["can_correct"] is True
+    assert item["can_reject"] is True
+    assert item["can_withdraw"] is True
     assert item["review_path"] == "/workspace/companion"
     assert body["sources"]["companion_proposal_reviews"]["status"] == "available"
     assert body["sources"]["companion_proposal_reviews"]["count"] == 1
