@@ -2086,7 +2086,11 @@ def record_care_dependency_reassessment_review(
     ).order_by(
         CareDependencyReassessment.created_at.asc(),
         CareDependencyReassessment.id.asc(),
-    ).all()
+    ).limit(MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS + 1).all()
+    if len(rows) > MAX_CARE_DEPENDENCY_REASSESSMENTS_FOR_FRESHNESS:
+        raise CareContinuityExecutionError(
+            "Dependency reassessment history exceeded its safe review bound; no outcome was written."
+        )
     review_required = [row for row in rows if row.outcome_status == "review_required"]
     reviewed_ancestors = reviewed_reassessment_ancestor_ids(rows)
     pending = [row for row in review_required if str(row.id) not in reviewed_ancestors]
