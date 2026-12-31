@@ -95,7 +95,7 @@ def _explicit_document_event_datetime(candidate: dict, source_quote: str) -> dat
 
 class CandidateReview(BaseModel):
     candidate_index: int = Field(ge=0)
-    decision: Literal["accept", "correct", "reject"]
+    decision: Literal["accept", "correct", "reject", "clarify", "defer", "resume"]
     # Bind a caregiver decision to the exact suggestion they reviewed. The
     # index alone is not stable when a document analysis is refreshed or
     # candidate ordering changes between render and submission.
@@ -103,11 +103,12 @@ class CandidateReview(BaseModel):
     expected_subject: str = Field(max_length=120)
     expected_observation: str = Field(max_length=500)
     expected_candidate_id: str | None = Field(default=None, max_length=128)
-    expected_review_status: Literal["pending_review", "corrected_pending_approval"] = "pending_review"
+    expected_review_status: Literal["pending_review", "corrected_pending_approval", "deferred_by_caregiver"] = "pending_review"
     understanding_confirmed: bool = False
     corrected_subject: str | None = Field(default=None, max_length=120)
     corrected_observation: str | None = Field(default=None, max_length=500)
     rationale: str | None = Field(default=None, max_length=1000)
+    defer_until: datetime | None = None
 
 
 def _identity(request: Request, db: Session) -> tuple[str, str]:
@@ -1079,6 +1080,18 @@ def _intelligence(analysis: CaptureAnalysis) -> dict:
     return intelligence if isinstance(intelligence, dict) else {}
 
 
+def _document_review_defer_due(value: Any) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return True
+    try:
+        due = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if due.tzinfo is None or due.utcoffset() is None:
+        due = due.replace(tzinfo=timezone.utc)
+    return due.astimezone(timezone.utc) <= datetime.now(timezone.utc)
+
+
 def _response(analysis: CaptureAnalysis, upload: EvidenceUpload | None = None) -> dict:
     metadata = _metadata(analysis)
     intelligence = _intelligence(analysis)
@@ -1185,7 +1198,13 @@ def _response(analysis: CaptureAnalysis, upload: EvidenceUpload | None = None) -
         "open_questions": intelligence.get("open_questions", []),
         "interpretation_blocked": not extraction_complete,
         "review_required": extraction_complete and any(
-            isinstance(item, dict) and item.get("review_status") in {"pending_review", "corrected_pending_approval"}
+            isinstance(item, dict) and (
+                item.get("review_status") in {"pending_review", "corrected_pending_approval"}
+                or (
+                    item.get("review_status") == "deferred_by_caregiver"
+                    and _document_review_defer_due(item.get("deferred_until"))
+                )
+            )
             for item in all_observations
         ),
         "written_to_lcr": any(
@@ -2110,7 +2129,7 @@ def review_document_candidate(
     try:
         resolved_source_page = _resolve_candidate_source_page(candidate, analysis.source_text or "")
     except HTTPException:
-        if payload.decision != "reject":
+        if payload.decision not in {"reject", "clarify", "defer", "resume"}:
             raise
         resolved_source_page = None
     candidate["page_number"] = resolved_source_page
@@ -2326,10 +2345,106 @@ def review_document_candidate(
             status_code=409,
             detail="This document suggestion changed after it was displayed. Refresh the document review before deciding.",
         )
-    if status not in {"pending_review", "corrected_pending_approval"}:
+    if payload.decision == "resume":
+        if status != "deferred_by_caregiver":
+            raise HTTPException(status_code=409, detail="Only a deferred document detail can be returned to review.")
+    elif status not in {"pending_review", "corrected_pending_approval"}:
         raise HTTPException(status_code=409, detail="This candidate is not awaiting caregiver review")
 
     original = copy.deepcopy(candidate)
+    if payload.decision in {"clarify", "defer", "resume"}:
+        now = datetime.now(timezone.utc)
+        if payload.decision == "clarify":
+            question_text = (payload.rationale or "").strip()
+            if len(question_text) < 3:
+                raise HTTPException(status_code=422, detail="Write the clarification question before sending it.")
+            question = OpenQuestion(
+                person_id=person_id,
+                question=question_text,
+                subject_type="document_candidate",
+                subject_id=f"{analysis_id}:{payload.candidate_index}",
+                intended_answerer_role="caregiver_or_professional",
+                intended_answerer_label="An authorised caregiver or relevant care professional",
+                necessity="not_assessed",
+                necessity_rationale="A caregiver requested clarification of an extracted document detail. This question does not accept the extracted statement.",
+                status="open",
+                priority=Priority.INFORMATIONAL,
+                evidence_ids=[evidence_id],
+                context=[{
+                    "kind": "document_candidate_clarification",
+                    "analysis_id": analysis_id,
+                    "candidate_index": payload.candidate_index,
+                    "source_quote": candidate.get("source_quote"),
+                    "subject": candidate.get("subject"),
+                    "document_page": resolved_source_page,
+                }],
+                created_by_caregiver_id=caregiver_id,
+            )
+            db.add(question)
+            db.flush()
+            candidate["clarification_question_id"] = str(question.id)
+            candidate["clarification_requested_at"] = now.isoformat()
+        elif payload.decision == "defer":
+            defer_until = payload.defer_until
+            if defer_until is None or defer_until.tzinfo is None or defer_until.utcoffset() is None:
+                raise HTTPException(status_code=422, detail="A timezone-aware review date is required when deferring a document detail.")
+            defer_until = defer_until.astimezone(timezone.utc)
+            if defer_until <= now or defer_until > now.replace(microsecond=0) + __import__("datetime").timedelta(days=30):
+                raise HTTPException(status_code=422, detail="Choose a review date within the next 30 days.")
+            candidate["review_status"] = "deferred_by_caregiver"
+            candidate["deferred_until"] = defer_until.isoformat()
+            candidate["defer_reason"] = (payload.rationale or "").strip() or None
+        else:
+            candidate["review_status"] = "pending_review"
+            candidate.pop("deferred_until", None)
+            candidate.pop("defer_reason", None)
+        reviewed_at = now.isoformat()
+        candidate["reviewed_at"] = reviewed_at
+        candidate["reviewed_by_caregiver_id"] = caregiver_id
+        candidate["review_decision"] = payload.decision
+        history = list(analysis.review_history or [])
+        history.append({
+            "candidate_index": payload.candidate_index,
+            "decision": payload.decision,
+            "reviewed_at": reviewed_at,
+            "reviewed_by_caregiver_id": caregiver_id,
+            "before": original,
+            "after": dict(candidate),
+            "source_evidence_id": evidence_id,
+        })
+        decision_version = db.query(DocumentReviewEvent).filter(
+            DocumentReviewEvent.analysis_id == analysis_id,
+            DocumentReviewEvent.candidate_index == payload.candidate_index,
+        ).count() + 1
+        review_event = DocumentReviewEvent(
+            analysis_id=analysis_id,
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            source_evidence_id=evidence_id,
+            candidate_index=payload.candidate_index,
+            decision_version=decision_version,
+            decision=payload.decision,
+            rationale=payload.rationale,
+            before_state=original,
+            after_state=dict(candidate),
+            resulting_assertion_id=None,
+        )
+        db.add(review_event)
+        analysis.candidates = updated
+        analysis.review_history = history
+        db.add(analysis)
+        db.commit()
+        return {
+            "analysis_id": analysis_id,
+            "candidate": candidate,
+            "review_decision": payload.decision,
+            "review_event_id": review_event.id,
+            "clarification_question_id": candidate.get("clarification_question_id"),
+            "source_record_ref": None,
+            "written_to_lcr": False,
+            "review_required": payload.decision != "defer",
+            "idempotent_replay": False,
+        }
     assertion_id = None
     follow_up_id = None
     document_observed_at = None
