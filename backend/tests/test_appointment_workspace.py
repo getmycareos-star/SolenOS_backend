@@ -449,6 +449,19 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
         json={"status": "in_progress", "rationale": "Attempt stale transition."},
     )
     assert stale.status_code == 409, stale.text
+    needs_review = test_client.post(
+        f"/api/v1/care-continuity/dependency-reassessments/{successor_id}/transition",
+        headers=headers,
+        json={"status": "review_required", "rationale": "The first review found unresolved source questions."},
+    )
+    assert needs_review.status_code == 200, needs_review.text
+    restarted = test_client.post(
+        f"/api/v1/care-continuity/dependency-reassessments/{needs_review.json()['id']}/transition",
+        headers=headers,
+        json={"status": "in_progress", "rationale": "A second review pass has started."},
+    )
+    assert restarted.status_code == 200, restarted.text
+    successor_id = restarted.json()["id"]
     invalid = test_client.post(
         f"/api/v1/care-continuity/dependency-reassessments/{successor_id}/transition",
         headers=headers,
