@@ -2815,7 +2815,14 @@ def test_unified_attention_queue_includes_respite_request_and_completion_lifecyc
     created_session, headers = session(client, "Respite queue")
     person_id = created_session["person"]["id"]
     caregiver_id = created_session["caregiver"]["id"]
-    current_profile_id = created_session["caregiver"]["profile_id"]
+    db = TestSessionLocal()
+    try:
+        current_profile_id = db.query(CaregiverProfile).filter(
+            CaregiverProfile.person_id == person_id,
+            CaregiverProfile.session_caregiver_id == caregiver_id,
+        ).one().id
+    finally:
+        db.close()
     now = datetime.now(timezone.utc)
     sender_id = "respite-request-sender"
     sender_profile_id = "respite-request-sender-profile"
