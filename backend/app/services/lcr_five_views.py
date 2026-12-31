@@ -309,12 +309,12 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
     )
     views["what_needs_follow_up"].sort(
         key=lambda row: (
-            1 if row.get("deadline_at") else 0,
-            temporal_sort_value(row.get("deadline_at"))[1],
-            temporal_sort_value(row.get("recorded_at"))[1],
+            0 if row.get("deadline_at") else 1,
+            temporal_sort_value(row.get("deadline_at"))[1]
+            if row.get("deadline_at") else float("inf"),
+            -temporal_sort_value(row.get("recorded_at"))[1],
             str(row.get("id") or ""),
-        ),
-        reverse=True,
+        )
     )
 
     incomplete = (retrieval_status not in {"available", "empty"} or history_coverage not in {"complete", "complete_history"}
