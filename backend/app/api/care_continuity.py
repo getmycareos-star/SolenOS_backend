@@ -7312,6 +7312,13 @@ def reconstruct_temporal_event_history(
         CareEvent.occurred_at <= event_cutoff,
         CareEvent.recorded_at > record_cutoff,
     ).count()
+    caregiver_labels = {
+        str(row.id): str(row.name)
+        for row in db.query(Caregiver.id, Caregiver.name).filter(
+            Caregiver.person_id == person_id,
+        ).all()
+        if row.id and row.name
+    }
     return {
         "person_id": person_id,
         "projection_type": "dual_time_event_history",
@@ -7336,7 +7343,7 @@ def reconstruct_temporal_event_history(
                 "occurred_at_timezone": row.occurred_at_timezone,
                 "recorded_at": row.recorded_at.isoformat() if row.recorded_at else None,
                 "time_provenance": row.time_provenance,
-                "created_by_caregiver_id": row.created_by_caregiver_id,
+                "recorded_by_label": caregiver_labels.get(str(row.created_by_caregiver_id), "Caregiver not identified"),
             }
             for row in events
         ],
