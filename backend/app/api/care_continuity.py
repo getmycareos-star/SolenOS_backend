@@ -4750,6 +4750,7 @@ def current_care_projection(
             (context.get("historical_understanding") or {}).get("longitudinal_attribute_assessments") or []
         ),
         non_current_claims=non_current_claims,
+        open_loop_records=(sources.get("open_loop_records") or {}).get("items") or [],
     )
     return {
         "person_id": person_id,
