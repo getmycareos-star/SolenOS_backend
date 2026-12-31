@@ -34,6 +34,19 @@ class BookingEvidence(BaseModel):
         return value
 
 
+    @model_validator(mode="after")
+    def require_confirmation_detail(self):
+        if not any((
+            (self.provider_contact_name or "").strip(),
+            (self.provider_reference or "").strip(),
+            (self.confirmation_notes or "").strip(),
+        )):
+            raise ValueError(
+                "provider confirmation requires a contact name, provider reference, or confirmation notes"
+            )
+        return self
+
+
 class BookingStatusChange(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
