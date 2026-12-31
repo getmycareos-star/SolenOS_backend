@@ -135,6 +135,20 @@ class LearningEngine:
             require_caregiver_permission(
                 self.db, person_id, str(correction.caregiver_id), "correct_records",
             )
+            existing_link = self.db.query(CareRecordRelationship).filter(
+                CareRecordRelationship.person_id == person_id,
+                CareRecordRelationship.source_type == "correction",
+                CareRecordRelationship.source_id == correction.id,
+                CareRecordRelationship.relationship_type == "corrects",
+                CareRecordRelationship.target_type == "care_event",
+                CareRecordRelationship.target_id == target_id,
+            ).first()
+            if existing_link is None and str(original.status or "").casefold() in {
+                "superseded", "withdrawn", "retracted", "invalidated", "deleted",
+            }:
+                raise CorrectionTargetChangedError(
+                    "This care entry has already been replaced or withdrawn. Open the latest entry before correcting it."
+                )
             cuaf_event_correction_payload = {
                 "correction_id": str(correction.id),
                 "target_event_id": str(original.id),
@@ -155,20 +169,6 @@ class LearningEngine:
 
             # The correction is an append-only relationship. Never rewrite or
             # delete the original caregiver event.
-            existing_link = self.db.query(CareRecordRelationship).filter(
-                CareRecordRelationship.person_id == person_id,
-                CareRecordRelationship.source_type == "correction",
-                CareRecordRelationship.source_id == correction.id,
-                CareRecordRelationship.relationship_type == "corrects",
-                CareRecordRelationship.target_type == "care_event",
-                CareRecordRelationship.target_id == target_id,
-            ).first()
-            if existing_link is None and str(original.status or "").casefold() in {
-                "superseded", "withdrawn", "retracted", "invalidated", "deleted",
-            }:
-                raise CorrectionTargetChangedError(
-                    "This care entry has already been replaced or withdrawn. Open the latest entry before correcting it."
-                )
             if existing_link is None:
                 self.db.add(CareRecordRelationship(
                     person_id=person_id,
@@ -238,6 +238,19 @@ class LearningEngine:
             require_caregiver_permission(
                 self.db, person_id, str(correction.caregiver_id), "correct_records",
             )
+            existing_link = self.db.query(CareRecordRelationship).filter(
+                CareRecordRelationship.person_id == person_id,
+                CareRecordRelationship.source_type == "correction",
+                CareRecordRelationship.source_id == correction.id,
+                CareRecordRelationship.relationship_type == "corrects",
+                CareRecordRelationship.target_type == "care_assertion",
+            ).first()
+            if existing_link is None and str(original.assertion_status or "").casefold() in {
+                "superseded", "withdrawn", "retracted", "rejected",
+            }:
+                raise CorrectionTargetChangedError(
+                    "This care detail has already been replaced or withdrawn. Open the latest entry before correcting it."
+                )
             cuaf_correction_payload = {
                 "correction_id": str(correction.id),
                 "target_assertion_id": str(original.id),
@@ -268,19 +281,6 @@ class LearningEngine:
             )
 
             # Idempotency: one correction can produce at most one replacement assertion.
-            existing_link = self.db.query(CareRecordRelationship).filter(
-                CareRecordRelationship.person_id == person_id,
-                CareRecordRelationship.source_type == "correction",
-                CareRecordRelationship.source_id == correction.id,
-                CareRecordRelationship.relationship_type == "corrects",
-                CareRecordRelationship.target_type == "care_assertion",
-            ).first()
-            if existing_link is None and str(original.assertion_status or "").casefold() in {
-                "superseded", "withdrawn", "retracted", "rejected",
-            }:
-                raise CorrectionTargetChangedError(
-                    "This care detail has already been replaced or withdrawn. Open the latest entry before correcting it."
-                )
             if existing_link is not None:
                 # A retry must also recover any incomplete downstream work.
                 original.assertion_status = "superseded"
