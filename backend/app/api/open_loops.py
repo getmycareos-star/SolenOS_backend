@@ -759,6 +759,11 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
     _validate_source_evidence_references(db, person_id, payload.evidence)
     _validate_source_record_reference(db, person_id, payload.source_type, payload.source_id)
     _validate_assigned_caregiver(db, person_id, payload.assigned_caregiver_id)
+    if payload.assigned_caregiver_id and str(payload.assigned_caregiver_id) != str(caregiver_id):
+        raise HTTPException(
+            status_code=422,
+            detail="A different caregiver must explicitly accept ownership. Create the follow-up unassigned, then send an assignment request.",
+        )
     deadline = _utc(payload.deadline_at)
     if deadline and not payload.deadline_source:
         raise HTTPException(status_code=422, detail="A deadline requires an explicit source")
@@ -2412,6 +2417,11 @@ def update_loop(loop_id: str, payload: LoopUpdate, request: Request, db: Session
         loop.status = requested_status
     if "assigned_caregiver_id" in changes:
         _validate_assigned_caregiver(db, person_id, changes["assigned_caregiver_id"])
+        if changes["assigned_caregiver_id"] and str(changes["assigned_caregiver_id"]) != str(caregiver_id):
+            raise HTTPException(
+                status_code=409,
+                detail="Direct assignment to another caregiver is not permitted. Use the explicit assignment-acceptance workflow.",
+            )
     if "deadline_at" in changes:
         deadline = _utc(changes["deadline_at"])
         if deadline and not (changes.get("deadline_source") or loop.deadline_source):
@@ -2473,7 +2483,8 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
     _require_expected_version(loop, payload.expected_version)
     if loop.status in TERMINAL_STATES:
         raise HTTPException(status_code=409, detail="A closed or cancelled follow-up cannot be delegated.")
-    if str(loop.assigned_caregiver_id or "") != str(caregiver_id):
+    unassigned_proposal = loop.assigned_caregiver_id is None
+    if not unassigned_proposal and str(loop.assigned_caregiver_id) != str(caregiver_id):
         raise HTTPException(status_code=409, detail="Only the explicitly assigned caregiver can delegate this follow-up.")
     if str(payload.to_caregiver_id) == str(caregiver_id):
         raise HTTPException(status_code=422, detail="Choose another authorised caregiver.")
@@ -2509,13 +2520,19 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
     if pending is not None:
         raise HTTPException(status_code=409, detail="This follow-up already has a delegation awaiting acceptance.")
     now = datetime.now(timezone.utc)
-    source_provenance = f"Delegation source is the explicitly assigned open loop {loop.id}; no completion is implied."
+    source_provenance = (
+        f"Unassigned open-loop assignment proposal {loop.id}; proposer attribution only."
+        if unassigned_proposal
+        else f"Delegation source is the explicitly assigned open loop {loop.id}; no completion is implied."
+    )
+    source_status = ResponsibilityStatus.UNASSIGNED if unassigned_proposal else ResponsibilityStatus.ACTIVE
+    source_assignment = "unassigned_open_loop_proposal" if unassigned_proposal else "open_loop_delegation"
     source = db.query(CaregiverResponsibility).filter(
         CaregiverResponsibility.person_id == person_id,
         CaregiverResponsibility.caregiver_id == current_profile.id,
-        CaregiverResponsibility.assignment_source == "open_loop_delegation",
+        CaregiverResponsibility.assignment_source == source_assignment,
         CaregiverResponsibility.provenance == source_provenance,
-        CaregiverResponsibility.status == ResponsibilityStatus.ACTIVE,
+        CaregiverResponsibility.status == source_status,
     ).with_for_update().first()
     if source is None:
         source = CaregiverResponsibility(
@@ -2524,9 +2541,12 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
             responsibility_type=loop.loop_type,
             scope=f"{loop.title}\\n{loop.description}",
             effective_start=now,
-            status=ResponsibilityStatus.ACTIVE,
-            acceptance_status=ResponsibilityAcceptanceStatus.UNKNOWN,
-            assignment_source="open_loop_delegation",
+            status=source_status,
+            acceptance_status=(
+                ResponsibilityAcceptanceStatus.UNCONFIRMED
+                if unassigned_proposal else ResponsibilityAcceptanceStatus.UNKNOWN
+            ),
+            assignment_source=source_assignment,
             is_joint=False,
             provenance=source_provenance,
         )
