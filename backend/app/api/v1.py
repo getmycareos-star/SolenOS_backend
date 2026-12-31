@@ -3560,6 +3560,11 @@ def update_appointment_lifecycle_endpoint(
                 proposed_scheduled_at = None
                 proposed_scheduled_date = None
 
+        if proposed_status == "rescheduled" and proposed_scheduled_at is None and proposed_scheduled_date is None:
+            raise HTTPException(
+                status_code=422,
+                detail="A rescheduled appointment requires a new calendar date or exact appointment time. Use date unknown when the replacement date has not been established.",
+            )
         proposed_time_precision = (
             "exact" if proposed_scheduled_at is not None
             else "date_only" if proposed_scheduled_date is not None
