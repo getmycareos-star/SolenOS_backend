@@ -2975,7 +2975,7 @@ def test_unified_attention_queue_includes_family_appointment_coverage_lifecycles
     assert after_acceptance.status_code == 200, after_acceptance.text
     accepted_item = next(
         item for item in after_acceptance.json()["items"]
-        if item["source"] == "appointment_coverage" and item["id"] == "coverage-incoming-proposed"
+        if item["source"] == "appointment_coverage" and item["appointment_id"] == appointments["Coverage attendance"] and item["coverage_role"] == "attend"
     )
     assert accepted_item["workflow_status"] == "accepted"
     assert accepted_item["attention_state"] == "due_soon"
@@ -2995,12 +2995,12 @@ def test_unified_attention_queue_includes_family_appointment_coverage_lifecycles
     assert after_appointment_time.status_code == 200, after_appointment_time.text
     ready_item = next(
         item for item in after_appointment_time.json()["items"]
-        if item["source"] == "appointment_coverage" and item["id"] == "coverage-incoming-proposed"
+        if item["source"] == "appointment_coverage" and item["appointment_id"] == appointments["Coverage attendance"] and item["coverage_role"] == "attend"
     )
     assert ready_item["attention_state"] == "awaiting_review"
     assert ready_item["can_complete_coverage"] is True
     completed_response = client.post(
-        f"/api/v1/caregiver/adaptation/appointments/{appointments['Coverage attendance']}/coverage/coverage-incoming-proposed/complete",
+        f"/api/v1/caregiver/adaptation/appointments/{appointments['Coverage attendance']}/coverage/{ready_item['id']}/complete",
         headers=headers,
         json={},
     )
