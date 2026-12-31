@@ -214,10 +214,14 @@ def test_proactive_notifications_require_person_scoped_evidence_and_explicit_que
             "notify-closure-verification-loop", caregiver_one.id, now + timedelta(hours=2),
             status="pending_closure_verification", outcome_status="outcome_reported",
         )
+        unassigned_loop = open_loop(
+            "notify-unassigned-loop", caregiver_one.id, now + timedelta(hours=1),
+        )
+        unassigned_loop.assigned_caregiver_id = None
         db.add_all([
             due_loop, later_loop, outside_window_loop,
             policy_deadline_loop, deferred_loop, stale_overdue_loop,
-            reported_loop, verified_loop, closure_verification_loop,
+            reported_loop, verified_loop, closure_verification_loop, unassigned_loop,
         ])
         db.flush()
 
@@ -246,6 +250,7 @@ def test_proactive_notifications_require_person_scoped_evidence_and_explicit_que
         )
         open_loop_notifications = [item for item in notifications if item.category == "open_loop_due"]
         assert len(open_loop_notifications) == 2
+        assert "notify-unassigned-loop|" not in {item.source_event_id for item in open_loop_notifications}
         assert {item.caregiver_id for item in open_loop_notifications} == {caregiver_one.id, caregiver_two.id}
         assert {item.priority for item in open_loop_notifications} == {"high", "normal"}
         assert all(item.status == "active" for item in notifications)
