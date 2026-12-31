@@ -3652,9 +3652,13 @@ def update_appointment_lifecycle_endpoint(
         if proposed_status == "cancelled":
             appointment.booking_status = "cancelled"
             appointment.booking_confirmation_evidence_id = None
+            appointment.booking_status_reason = payload.change_reason or "Appointment marked cancelled by caregiver."
+            appointment.booking_status_changed_at = utc_now()
         elif proposed_status == "rescheduled":
             appointment.booking_status = "rescheduled"
             appointment.booking_confirmation_evidence_id = None
+            appointment.booking_status_reason = payload.change_reason or "Appointment date or time changed; new provider confirmation not recorded."
+            appointment.booking_status_changed_at = utc_now()
         appointment.scheduled_at = proposed_scheduled_at
         appointment.scheduled_date = proposed_scheduled_date
         appointment.time_precision = proposed_time_precision
