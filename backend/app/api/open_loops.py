@@ -1141,6 +1141,19 @@ def list_loops(request: Request, status: Optional[str] = None, loop_type: Option
     return {"items": items, "limit": limit, "offset": offset, "count": total}
 
 
+def _related_record_version_is_stale(source_snapshot: dict | None, current_version: int | None) -> bool:
+    """Fail closed when a linked responsibility version cannot be compared."""
+    if not isinstance(source_snapshot, dict):
+        return False
+    expected_version = source_snapshot.get("related_record_version")
+    if expected_version is None:
+        return False
+    try:
+        return int(expected_version) != int(current_version or 1)
+    except (TypeError, ValueError, OverflowError):
+        return True
+
+
 @router.get("/attention-queue")
 def get_attention_queue(
     request: Request,
@@ -2207,11 +2220,8 @@ def get_attention_queue(
                 is_stale = True
             else:
                 responsibility_title = linked_reminder.title
-                if related_version is not None:
-                    try:
-                        is_stale = is_stale or int(related_version) != int(linked_reminder.version or 1)
-                    except (TypeError, ValueError, OverflowError):
-                        is_stale = True
+                if _related_record_version_is_stale(transfer.source_snapshot, linked_reminder.version):
+                    is_stale = True
         elif transfer.related_record_type == "open_loop" and transfer.related_record_id:
             linked_loop = db.query(OpenLoopRecord).filter(
                 OpenLoopRecord.id == transfer.related_record_id,
@@ -2221,11 +2231,8 @@ def get_attention_queue(
                 is_stale = True
             else:
                 responsibility_title = linked_loop.title
-                if related_version is not None:
-                    try:
-                        is_stale = is_stale or int(related_version) != int(linked_loop.version or 1)
-                    except (TypeError, ValueError, OverflowError):
-                        is_stale = True
+                if _related_record_version_is_stale(transfer.source_snapshot, linked_loop.version):
+                    is_stale = True
         target_session_id = str(to_profile.session_caregiver_id) if to_profile and to_profile.session_caregiver_id else None
         target_access_active = bool(target_session_id and db.query(CaregiverAccessGrant.id).filter(
             CaregiverAccessGrant.person_id == person_id,
