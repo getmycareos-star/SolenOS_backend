@@ -78,11 +78,11 @@ def transition_reassessment(
         correction_revision_sha256=current.correction_revision_sha256,
         created_by_caregiver_id=caregiver_id,
     )
-    db.add(successor)
     try:
-        db.flush()
+        with db.begin_nested():
+            db.add(successor)
+            db.flush()
     except IntegrityError as exc:
-        db.rollback()
         raise ReassessmentTransitionError(
             "transition_race",
             "This reassessment was already advanced by another caregiver. Refresh its current state.",
