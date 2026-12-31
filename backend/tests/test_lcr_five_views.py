@@ -304,7 +304,7 @@ def test_happened_view_orders_known_event_time_before_unanchored_events():
     )
     items = result["views"]["what_happened"]["items"]
     assert [row["id"] for row in items] == ["late-event", "early-event", "unknown-event"]
-    assert items[-1]["event_time_basis"] == "recorded_at_fallback"
+    assert items[-1]["event_time_basis"] == "event_time_unknown"
 
 
 def test_five_views_are_read_only_and_keep_canonical_source_references():
