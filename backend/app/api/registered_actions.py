@@ -455,11 +455,14 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
             "responsible_caregiver_id": responsible_caregiver_id,
             "proposed_responsible_caregiver_id": (
                 requested_responsible_caregiver_id
-                if requested_responsible_caregiver_id != caregiver_id else None
+                if requested_responsible_caregiver_id and requested_responsible_caregiver_id != caregiver_id
+                else None
             ),
             "ownership_status": (
                 "awaiting_acceptance"
-                if requested_responsible_caregiver_id != caregiver_id else "accepted_by_creator"
+                if requested_responsible_caregiver_id and requested_responsible_caregiver_id != caregiver_id
+                else "accepted_by_creator"
+                if responsible_caregiver_id else "unassigned"
             ),
             "source_evidence_ids": evidence_ids,
         },
