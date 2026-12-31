@@ -2542,6 +2542,7 @@ def change_appointment_booking_status(
         "evidence": payload.evidence.model_dump(mode="json") if payload.evidence else None,
         "scheduled_at": payload.scheduled_at.isoformat() if payload.scheduled_at else None,
         "scheduled_date": payload.scheduled_date.isoformat() if payload.scheduled_date else None,
+        "scheduled_at_timezone": payload.scheduled_at_timezone,
     }
     request_fingerprint = _request_fingerprint(fingerprint_payload)
     evidence_key = None
@@ -2646,11 +2647,19 @@ def change_appointment_booking_status(
             appointment.booking_confirmation_evidence_id = None
 
     if payload.scheduled_at is not None:
+        timezone_name = payload.scheduled_at_timezone or appointment.scheduled_at_timezone
+        if not timezone_name:
+            raise HTTPException(
+                status_code=422,
+                detail="An exact rescheduled appointment time requires the clinic's IANA time zone.",
+            )
         appointment.scheduled_at = payload.scheduled_at
         appointment.scheduled_date = None
+        appointment.scheduled_at_timezone = timezone_name
     elif payload.scheduled_date is not None:
         appointment.scheduled_date = payload.scheduled_date
         appointment.scheduled_at = None
+        appointment.scheduled_at_timezone = None
     appointment.booking_status = payload.status
     appointment.booking_status_reason = payload.reason
     appointment.booking_status_changed_at = now
