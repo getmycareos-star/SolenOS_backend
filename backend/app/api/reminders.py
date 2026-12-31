@@ -194,7 +194,15 @@ def _reminder_request_fingerprint(action: str, values: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _assignment_audit(person_id: str, actor_id: str, reminder_id: str, previous_id: str | None, next_id: str):
+def _assignment_audit(
+    person_id: str,
+    actor_id: str,
+    reminder_id: str,
+    previous_id: str | None,
+    next_id: str,
+    idempotency_key: str | None = None,
+    request_fingerprint: str | None = None,
+):
     return AuditLogEvent(
         actor_id=actor_id,
         subject_id=person_id,
@@ -209,6 +217,8 @@ def _assignment_audit(person_id: str, actor_id: str, reminder_id: str, previous_
         record_metadata={
             "previous_assignee_caregiver_id": previous_id,
             "assigned_to_caregiver_id": next_id,
+            "idempotency_key": idempotency_key,
+            "request_fingerprint": request_fingerprint,
         },
     )
 
@@ -272,6 +282,16 @@ def reassign_reminder(
         raise HTTPException(status_code=404, detail="Reminder not found")
     if reminder.status != "open":
         raise HTTPException(status_code=409, detail="Only an open reminder can be reassigned")
+    fingerprint = _reminder_request_fingerprint("reassign", {
+        "assigned_to_caregiver_id": payload.assigned_to_caregiver_id,
+        "expected_version": payload.expected_version,
+    })
+    if _reminder_idempotency_replay(
+        db, person_id, reminder.id, payload.idempotency_key,
+        "care.reminder.reassigned", fingerprint,
+    ):
+        db.refresh(reminder)
+        return _reminder_response(db, reminder)
     if reminder.version != payload.expected_version:
         raise HTTPException(status_code=409, detail="This reminder changed since it was loaded. Refresh before reassigning.")
     _require_assignable_caregiver(db, person_id, payload.assigned_to_caregiver_id)
@@ -315,7 +335,10 @@ def reassign_reminder(
     # recipient's idempotency key must not suppress the new recipient's alert.
     reminder.delivery_generation = (reminder.delivery_generation or 0) + 1
     reminder.notification_deferred_until = None
-    db.add(_assignment_audit(person_id, actor_id, reminder.id, previous_id, payload.assigned_to_caregiver_id))
+    db.add(_assignment_audit(
+        person_id, actor_id, reminder.id, previous_id, payload.assigned_to_caregiver_id,
+        payload.idempotency_key, fingerprint,
+    ))
     _commit_reminder_update(db)
     db.refresh(reminder)
     return _reminder_response(db, reminder)
