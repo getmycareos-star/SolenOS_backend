@@ -208,6 +208,7 @@ def list_assignable_members(request: Request, db: Session = Depends(get_db)):
     )
     return [{
         "caregiver_id": grant.caregiver_id,
+        "is_current": str(grant.caregiver_id) == str(caregiver_id),
         "name": profile.name if profile and profile.name else "Caregiver",
         "role": grant.role,
         "can_complete_assigned_reminders": caregiver_has_permission(grant, "complete_assigned_reminders"),
