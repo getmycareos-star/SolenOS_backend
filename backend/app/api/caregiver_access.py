@@ -31,6 +31,19 @@ router = APIRouter(prefix="/caregiver-access", tags=["caregiver access"])
 SESSION_TTL_DAYS = 365
 
 
+def _related_record_version_is_stale(source_snapshot: dict | None, current_version: int | None) -> bool:
+    """Fail closed when an assignment proposal's linked record version changed."""
+    if not isinstance(source_snapshot, dict):
+        return False
+    expected_version = source_snapshot.get("related_record_version")
+    if expected_version is None:
+        return False
+    try:
+        return int(expected_version) != int(current_version or 1)
+    except (TypeError, ValueError, OverflowError):
+        return True
+
+
 def _delegable_invitation_permissions(inviter_grant: CaregiverAccessGrant) -> list[str]:
     """Never delegate care-data permissions the inviting caregiver does not hold."""
     permissions = getattr(inviter_grant, "permissions", None)
@@ -1101,11 +1114,7 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
                 and str(linked_open_loop.assigned_caregiver_id or "")
                     != str(from_profile.session_caregiver_id)
             )
-            or (
-                (transfer.source_snapshot or {}).get("related_record_version") is not None
-                and int((transfer.source_snapshot or {}).get("related_record_version"))
-                    != int(linked_open_loop.version or 1)
-            )
+            or _related_record_version_is_stale(transfer.source_snapshot, linked_open_loop.version)
         ):
             transfer.status = "stale"
             transfer.stale_at = now
@@ -1181,11 +1190,7 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
                 and str(linked_reminder.assigned_to_caregiver_id or "")
                     != str(from_profile.session_caregiver_id)
             )
-            or (
-                (transfer.source_snapshot or {}).get("related_record_version") is not None
-                and int((transfer.source_snapshot or {}).get("related_record_version"))
-                    != int(linked_reminder.version or 1)
-            )
+            or _related_record_version_is_stale(transfer.source_snapshot, linked_reminder.version)
         ):
             transfer.status = "stale"
             transfer.stale_at = now
