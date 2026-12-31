@@ -2178,6 +2178,72 @@ def test_unassigned_open_loop_can_be_assigned_only_with_current_version():
 
 
 
+def test_unassigned_open_loop_assignment_requires_recipient_acceptance():
+    client = TestClient(app)
+    primary, primary_headers = session(client, "Unassigned open-loop proposer")
+    invitation = client.post(
+        "/api/v1/caregiver-access/invitations",
+        headers=primary_headers,
+        json={"email": "unassigned-open-loop-recipient@example.test"},
+    )
+    assert invitation.status_code == 201, invitation.text
+    accepted = client.post(
+        "/api/v1/caregiver-access/invitations/accept",
+        json={
+            "token": invitation.json()["invitation_token"],
+            "email": "unassigned-open-loop-recipient@example.test",
+            "password": "unassigned-open-loop-recipient-password",
+            "name": "Open-loop recipient",
+        },
+    )
+    assert accepted.status_code == 201, accepted.text
+    recipient_headers = {"Authorization": f"Bearer {accepted.json()['access_token']}"}
+    loop = create_loop(client, primary_headers, "follow_up")
+    assert loop["assigned_caregiver_id"] is None
+
+    requested = client.post(
+        f"/api/v1/open-loops/{loop['id']}/delegate",
+        headers=primary_headers,
+        json={
+            "to_caregiver_id": accepted.json()["caregiver_id"],
+            "reason": "The receiving caregiver agreed to review this follow-up.",
+            "expected_version": loop["version"],
+            "idempotency_key": "unassigned-open-loop-assignment-acceptance-001",
+        },
+    )
+    assert requested.status_code == 201, requested.text
+    transfer_id = requested.json()["id"]
+    before_acceptance = client.get(
+        f"/api/v1/open-loops/{loop['id']}",
+        headers=primary_headers,
+    )
+    assert before_acceptance.status_code == 200, before_acceptance.text
+    assert before_acceptance.json()["assigned_caregiver_id"] is None
+
+    accepted_transfer = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{transfer_id}/accept",
+        headers=recipient_headers,
+        json={},
+    )
+    assert accepted_transfer.status_code == 200, accepted_transfer.text
+    after_acceptance = client.get(
+        f"/api/v1/open-loops/{loop['id']}",
+        headers=primary_headers,
+    )
+    assert after_acceptance.status_code == 200, after_acceptance.text
+    assert after_acceptance.json()["assigned_caregiver_id"] == accepted.json()["caregiver_id"]
+
+    db = TestSessionLocal()
+    try:
+        context = db.query(OpenLoopIntelligence).filter_by(
+            person_id=primary["person"]["id"],
+            loop_id=loop["id"],
+        ).one()
+        assert context.owner_caregiver_id == accepted.json()["caregiver_id"]
+    finally:
+        db.close()
+
+
 def test_attention_queue_flags_revoked_open_loop_assignee_and_allows_reassignment():
     client = TestClient(app)
     created_session, headers = session(client, "Revoked assignee queue")
