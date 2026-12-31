@@ -2064,6 +2064,32 @@ def test_unified_attention_queue_merges_persisted_open_loops_and_reminders_with_
 
 
 
+
+def test_attention_queue_keeps_reported_but_unverified_outcome_open():
+    client = TestClient(app)
+    _, headers = session(client, "Reported outcome queue")
+    loop = create_loop(client, headers, "follow_up")
+    reported = client.post(
+        f"/api/v1/open-loops/{loop['id']}/outcomes",
+        headers=headers,
+        json={
+            "text": "The clinic called back and said the result is not ready yet.",
+            "expected_version": loop["version"],
+            "idempotency_key": "queue-reported-outcome-001",
+        },
+    )
+    assert reported.status_code == 200, reported.text
+    assert reported.json()["outcome_status"] == "outcome_reported"
+
+    queue = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert queue.status_code == 200, queue.text
+    item = next(row for row in queue.json()["items"] if row["source"] == "open_loop" and row["id"] == loop["id"])
+    assert item["attention_state"] == "awaiting_review"
+    assert item["outcome_status"] == "outcome_reported"
+    assert item["can_close"] is False
+    assert "supporting evidence still needs review" in item["why"]
+
+
 def test_unassigned_open_loop_can_be_assigned_only_with_current_version():
     client = TestClient(app)
     created_session, headers = session(client, "Assignment queue recipient")
