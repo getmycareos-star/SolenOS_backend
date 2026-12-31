@@ -2434,7 +2434,7 @@ def update_loop(loop_id: str, payload: LoopUpdate, request: Request, db: Session
     for field, value in changes.items():
         if field != "deadline_at":
             setattr(loop, field, value)
-    if changes.get("assigned_caregiver_id") == caregiver_id:
+    if "assigned_caregiver_id" in changes:
         existing_context = db.query(OpenLoopIntelligence).filter(
             OpenLoopIntelligence.person_id == person_id,
             OpenLoopIntelligence.loop_id == loop.id,
@@ -2447,8 +2447,13 @@ def update_loop(loop_id: str, payload: LoopUpdate, request: Request, db: Session
                 context_refs=[],
                 expectations=list(existing_context.expectations or []),
                 context_note=existing_context.context_note or "",
-                change_reason="Caregiver explicitly accepted ownership of this open responsibility.",
-                owner_caregiver_id=caregiver_id,
+                change_reason=(
+                    "Caregiver explicitly accepted ownership of this open responsibility."
+                    if changes["assigned_caregiver_id"] == caregiver_id
+                    else "The open responsibility was explicitly returned to the unassigned queue."
+                ),
+                owner_caregiver_id=caregiver_id if changes["assigned_caregiver_id"] == caregiver_id else None,
+                clear_owner=changes["assigned_caregiver_id"] is None,
             )
     if requested_status == "deferred" and not reason and not loop.deferred_reason:
         raise HTTPException(status_code=422, detail="Deferral reason is required")
