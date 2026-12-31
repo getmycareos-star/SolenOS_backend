@@ -2,6 +2,7 @@
 from __future__ import annotations
 from typing import Any
 import json
+from datetime import datetime, timezone
 
 _RETIRED = {"withdrawn", "retracted", "superseded", "deleted", "rejected", "historical_event", "historical_observation", "historical_fact", "unprocessed_capture", "event_correction_pending", "event_currentness_unknown", "observation_currentness_unknown"}
 _UNSURE = {"reconciliations", "conflicts", "uncertainties", "information_gaps", "missing_information", "open_questions"}
@@ -275,6 +276,48 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
             "evidence_ids": list(revision.get("evidence_ids") or []),
             "interpretation_limit": "This timestamp records when the system recorded the state revision. It does not establish when the underlying care event happened.",
         })
+
+    def temporal_sort_value(value: Any) -> tuple[int, float]:
+        if not isinstance(value, str) or not value.strip():
+            return (0, float("-inf"))
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                return (0, float("-inf"))
+            return (1, parsed.astimezone(timezone.utc).timestamp())
+        except (TypeError, ValueError, OverflowError, OSError):
+            return (0, float("-inf"))
+
+    # Stable ordering makes pagination and caregiver review deterministic.
+    # Event chronology never silently falls back to record time as if they
+    # were the same clock; missing event time sorts after anchored events.
+    views["what_we_know"].sort(
+        key=lambda row: temporal_sort_value(row.get("recorded_at")), reverse=True
+    )
+    views["what_happened"].sort(
+        key=lambda row: (
+            temporal_sort_value(row.get("occurred_at"))[0],
+            temporal_sort_value(row.get("occurred_at"))[1],
+            temporal_sort_value(row.get("recorded_at"))[1],
+            str(row.get("id") or ""),
+        ),
+        reverse=True,
+    )
+    views["what_changed"].sort(
+        key=lambda row: temporal_sort_value(row.get("recorded_at")), reverse=True
+    )
+    views["what_is_uncertain"].sort(
+        key=lambda row: temporal_sort_value(row.get("recorded_at")), reverse=True
+    )
+    views["what_needs_follow_up"].sort(
+        key=lambda row: (
+            1 if row.get("deadline_at") else 0,
+            temporal_sort_value(row.get("deadline_at"))[1],
+            temporal_sort_value(row.get("recorded_at"))[1],
+            str(row.get("id") or ""),
+        ),
+        reverse=True,
+    )
 
     incomplete = (retrieval_status not in {"available", "empty"} or history_coverage not in {"complete", "complete_history"}
         or dependency_review_pending
