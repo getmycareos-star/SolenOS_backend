@@ -896,10 +896,19 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
         CaregiverResponsibilityTransfer.id == transfer_id,
         CaregiverResponsibilityTransfer.person_id == person_id,
         CaregiverResponsibilityTransfer.to_caregiver_profile_id == profile.id,
-        CaregiverResponsibilityTransfer.status == "pending",
     ).with_for_update().first()
     if transfer is None:
-        raise HTTPException(status_code=404, detail="Pending responsibility transfer not found.")
+        raise HTTPException(status_code=404, detail="Responsibility transfer not found.")
+    if transfer.status == "accepted" and str(transfer.accepted_by_caregiver_id or "") == str(session_caregiver_id):
+        return {
+            "accepted": True,
+            "transfer_id": transfer.id,
+            "related_record_type": transfer.related_record_type,
+            "related_record_id": transfer.related_record_id,
+            "idempotent_replay": True,
+        }
+    if transfer.status != "pending":
+        raise HTTPException(status_code=409, detail="This responsibility transfer is no longer pending.")
     source = db.query(CaregiverResponsibility).filter(
         CaregiverResponsibility.id == transfer.source_responsibility_id,
         CaregiverResponsibility.person_id == person_id,
@@ -1022,6 +1031,7 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
         "responsibility_type": replacement.responsibility_type,
         "related_record_type": transfer.related_record_type,
         "related_record_id": transfer.related_record_id,
+        "idempotent_replay": False,
     }
 
 
@@ -1038,10 +1048,19 @@ def reject_responsibility_transfer(
         CaregiverResponsibilityTransfer.id == transfer_id,
         CaregiverResponsibilityTransfer.person_id == person_id,
         CaregiverResponsibilityTransfer.to_caregiver_profile_id == profile.id,
-        CaregiverResponsibilityTransfer.status == "pending",
     ).with_for_update().first()
     if transfer is None:
-        raise HTTPException(status_code=404, detail="Pending responsibility transfer not found.")
+        raise HTTPException(status_code=404, detail="Responsibility transfer not found.")
+    if transfer.status == "rejected" and str(transfer.rejected_by_caregiver_id or "") == str(session_caregiver_id):
+        return {
+            "rejected": True,
+            "transfer_id": transfer.id,
+            "rejection_reason": transfer.rejection_reason,
+            "rejected_at": transfer.rejected_at.isoformat() if transfer.rejected_at else None,
+            "idempotent_replay": True,
+        }
+    if transfer.status != "pending":
+        raise HTTPException(status_code=409, detail="This responsibility transfer is no longer pending.")
     now = datetime.now(timezone.utc)
     transfer.status = "rejected"
     transfer.rejection_reason = payload.reason if payload is not None else None
@@ -1058,6 +1077,7 @@ def reject_responsibility_transfer(
         "transfer_id": transfer.id,
         "rejection_reason": transfer.rejection_reason,
         "rejected_at": transfer.rejected_at.isoformat() if transfer.rejected_at else None,
+        "idempotent_replay": False,
     }
 
 
