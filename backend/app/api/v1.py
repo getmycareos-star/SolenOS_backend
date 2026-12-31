@@ -3569,6 +3569,27 @@ def update_appointment_lifecycle_endpoint(
         completed_at_will_change = proposed_status == "completed" and previous_completed_at is None
         resolved_at_will_change = proposed_status == "resolved" and previous_resolved_at is None
         changed = status_or_date_changed or completed_at_will_change or resolved_at_will_change
+        target_booking_status = (
+            "cancelled" if proposed_status == "cancelled"
+            else "rescheduled" if proposed_status == "rescheduled"
+            else None
+        )
+        if target_booking_status is not None and target_booking_status != (appointment.booking_status or "unverified_legacy"):
+            try:
+                validate_booking_status_transition(
+                    appointment.booking_status or "unverified_legacy",
+                    target_booking_status,
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "invalid_appointment_booking_transition",
+                        "current_status": appointment.booking_status or "unverified_legacy",
+                        "requested_status": target_booking_status,
+                        "message": str(exc),
+                    },
+                ) from exc
         if changed:
             if payload.expected_revision is None:
                 raise HTTPException(status_code=428, detail="expected_revision is required; reload the appointment before changing it")
