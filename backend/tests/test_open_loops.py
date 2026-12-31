@@ -2980,6 +2980,12 @@ def test_unified_attention_queue_includes_family_appointment_coverage_lifecycles
     assert accepted_item["workflow_status"] == "accepted"
     assert accepted_item["attention_state"] == "due_soon"
     assert accepted_item["can_complete_coverage"] is False
+    early_completion = client.post(
+        f"/api/v1/caregiver/adaptation/appointments/{appointments['Coverage attendance']}/coverage/{accepted_item['id']}/complete",
+        headers=headers,
+        json={},
+    )
+    assert early_completion.status_code == 409, early_completion.text
 
     db = TestSessionLocal()
     try:
