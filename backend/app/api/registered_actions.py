@@ -255,8 +255,11 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
                 detail="Assigning a registered action to another caregiver requires a linked reminder so the recipient can explicitly accept ownership.",
             )
     _require_active_responsible_caregiver(db, scoped_person_id, requested_responsible_caregiver_id)
-    # Until a different caregiver accepts, the creator remains the recorded owner.
-    responsible_caregiver_id = caregiver_id
+    # A proposed different caregiver does not become owner until acceptance.
+    # The creator is not silently made responsible by creating the action.
+    responsible_caregiver_id = (
+        caregiver_id if requested_responsible_caregiver_id == caregiver_id else None
+    )
     if payload.create_reminder:
         require_caregiver_permission(db, scoped_person_id, caregiver_id, "manage_reminders")
     _require_active_responsible_caregiver(db, scoped_person_id, responsible_caregiver_id)
@@ -427,7 +430,7 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
             ],
         }],
         change_reason="Caregiver explicitly approved a registered action and linked it to the existing care responsibility.",
-        owner_caregiver_id=caregiver_id,
+        owner_caregiver_id=responsible_caregiver_id,
         due_at=action.deadline,
         replace_system_default_expectations=True,
     )
@@ -437,7 +440,10 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
         subject_id=scoped_person_id,
         person_id=scoped_person_id,
         caregiver_id=caregiver_id,
-        action="care.action.responsibility_assigned",
+        action=(
+            "care.action.responsibility_assigned"
+            if responsible_caregiver_id else "care.action.assignment_requested"
+        ),
         target_type="registered_action",
         target_id=action.id,
         occurred_at=now,
@@ -462,7 +468,7 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
             person_id=scoped_person_id,
             action_id=action.id,
             created_by_caregiver_id=caregiver_id,
-            assigned_to_caregiver_id=caregiver_id,
+            assigned_to_caregiver_id=responsible_caregiver_id,
             title=payload.title.strip()[:180],
             note="Reminder linked to caregiver-approved registered action.",
             due_at=payload.reminder_due_at.astimezone(timezone.utc),
@@ -470,11 +476,20 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
         )
         db.add(reminder)
         db.flush()
-        from app.api.reminders import _assignment_audit
-        db.add(_assignment_audit(
-            scoped_person_id, caregiver_id, reminder.id, None, caregiver_id,
-        ))
-        if requested_responsible_caregiver_id != caregiver_id:
+        if responsible_caregiver_id:
+            from app.api.reminders import _assignment_audit
+            db.add(_assignment_audit(
+                scoped_person_id, caregiver_id, reminder.id, None, responsible_caregiver_id,
+            ))
+        else:
+            db.add(AuditLogEvent(
+                actor_id=caregiver_id, subject_id=scoped_person_id, person_id=scoped_person_id,
+                caregiver_id=caregiver_id, action="care.reminder.created_unassigned",
+                target_type="care_reminder", target_id=reminder.id, occurred_at=now,
+                outcome="success", policy_version="care-reminder-ownership-v1",
+                record_metadata={"ownership_status": "unassigned", "linked_action_id": action.id},
+            ))
+        if requested_responsible_caregiver_id and requested_responsible_caregiver_id != caregiver_id:
             from app.api.reminders import _create_reminder_transfer
             transfer = _create_reminder_transfer(
                 db,
