@@ -21,6 +21,21 @@ def test_reviewed_outcome_resolves_the_original_invalidation_through_intermediat
     assert reviewed_reassessment_ancestor_ids(rows) == {"root"}
 
 
+def test_generic_lifecycle_cannot_claim_a_dependent_record_was_corrected_without_owning_workspace_revision():
+    from types import SimpleNamespace
+    from app.services.care_dependency_reassessment_lifecycle import transition_reassessment
+
+    current = SimpleNamespace(outcome_status="in_progress")
+    with pytest.raises(ReassessmentTransitionError) as error:
+        transition_reassessment(
+            None, current,
+            target_status="reviewed_corrected",
+            caregiver_id="caregiver-a",
+            rationale="I corrected the dependent record.",
+        )
+    assert error.value.code == "correction_requires_owning_workspace"
+
+
 def test_reviewed_chain_resolver_accepts_dictionary_projection_rows():
     rows = [
         {"id": "root", "supersedes_id": None, "outcome_status": "review_required"},
