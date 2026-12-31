@@ -555,6 +555,20 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     finally:
         db.close()
 
+    # A recipient can accept a handoff using the handoff-specific grant;
+    # documents-only membership must not imply or require full LCR access.
+    db = SessionLocal()
+    try:
+        recipient_grant = db.query(CaregiverAccessGrant).filter_by(
+            person_id=owner["person"]["id"], caregiver_id=recipient_id,
+        ).one()
+        recipient_grant.permissions = ["view_lcr"]
+        recipient_grant.can_manage_members = False
+        recipient_grant.access_scope = "documents_only"
+        db.commit()
+    finally:
+        db.close()
+
     accepted = client.post(f"/api/v1/handoffs/{handoff_id}/accept", headers=recipient_headers)
     assert accepted.status_code == 200, accepted.text
 
