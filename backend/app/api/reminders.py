@@ -499,7 +499,12 @@ def complete_reminder(
     )
     if reminder is None:
         raise HTTPException(status_code=404, detail="Reminder not found")
-    permission = "complete_assigned_reminders" if (reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id) == caregiver_id else "manage_reminders"
+    if reminder.assigned_to_caregiver_id is None:
+        raise HTTPException(
+            status_code=409,
+            detail="This reminder has no accepted owner. Assign it to a caregiver and wait for explicit acceptance before completing it.",
+        )
+    permission = "complete_assigned_reminders" if reminder.assigned_to_caregiver_id == caregiver_id else "manage_reminders"
     require_caregiver_permission(db, person_id, caregiver_id, permission)
     fingerprint = _reminder_request_fingerprint("complete", {
         "completion_note": payload.completion_note.strip() if payload.completion_note else None,
