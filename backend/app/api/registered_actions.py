@@ -243,8 +243,8 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
     scoped_person_id, caregiver_id = _session_scope(request, db, permission="add_evidence")
     if person_id != scoped_person_id:
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
-    requested_responsible_caregiver_id = payload.responsible_caregiver_id or caregiver_id
-    if requested_responsible_caregiver_id != caregiver_id:
+    requested_responsible_caregiver_id = payload.responsible_caregiver_id
+    if requested_responsible_caregiver_id and requested_responsible_caregiver_id != caregiver_id:
         require_caregiver_permission(db, scoped_person_id, caregiver_id, "manage_responsibilities")
         require_caregiver_permission(
             db, scoped_person_id, requested_responsible_caregiver_id, "manage_responsibilities"
@@ -254,9 +254,8 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
                 status_code=422,
                 detail="Assigning a registered action to another caregiver requires a linked reminder so the recipient can explicitly accept ownership.",
             )
-    _require_active_responsible_caregiver(db, scoped_person_id, requested_responsible_caregiver_id)
-    # A proposed different caregiver does not become owner until acceptance.
-    # The creator is not silently made responsible by creating the action.
+        _require_active_responsible_caregiver(db, scoped_person_id, requested_responsible_caregiver_id)
+    # No selected caregiver means the action remains unassigned.
     responsible_caregiver_id = (
         caregiver_id if requested_responsible_caregiver_id == caregiver_id else None
     )
@@ -442,7 +441,10 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
         caregiver_id=caregiver_id,
         action=(
             "care.action.responsibility_assigned"
-            if responsible_caregiver_id else "care.action.assignment_requested"
+            if responsible_caregiver_id
+            else "care.action.assignment_requested"
+            if requested_responsible_caregiver_id
+            else "care.action.created_unassigned"
         ),
         target_type="registered_action",
         target_id=action.id,
