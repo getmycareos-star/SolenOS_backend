@@ -2555,15 +2555,23 @@ def change_appointment_booking_status(
         if prior_evidence is not None:
             if prior_evidence.ingestion_request_sha256 != request_fingerprint:
                 raise HTTPException(status_code=409, detail="This idempotency key was already used for different booking information")
-            if (
-                appointment.booking_status != "confirmed"
-                or appointment.booking_confirmation_evidence_id != prior_evidence.id
-            ):
+            evidence_is_linked = str(prior_evidence.id) in {
+                str(item) for item in (appointment.evidence_ids or []) if item
+            }
+            confirmation_matches = (
+                payload.status == "confirmed"
+                and appointment.booking_confirmation_evidence_id == prior_evidence.id
+            ) or (
+                payload.status != "confirmed"
+                and appointment.booking_confirmation_evidence_id is None
+            )
+            if appointment.booking_status != payload.status or not evidence_is_linked or not confirmation_matches:
                 raise HTTPException(status_code=409, detail="The original booking operation is no longer the current appointment state")
             return {
                 "appointment_id": appointment_id,
                 "booking_status": appointment.booking_status,
                 "booking_confirmation_evidence_id": appointment.booking_confirmation_evidence_id,
+                "booking_status_evidence_id": prior_evidence.id,
                 "revision": current_revision,
                 "idempotent_replay": True,
             }
@@ -2605,46 +2613,65 @@ def change_appointment_booking_status(
         "audit_source_id": str(getattr(request.state, "request_id", None) or appointment_id),
     })
     confirmation_evidence_id = None
-    if payload.status == "confirmed":
-        evidence = payload.evidence
-        evidence_text = (
+    status_evidence_text = (
+        (
             "Caregiver-reported provider booking confirmation. "
-            f"Confirmation method: {evidence.confirmation_method}. "
-            f"Provider contact: {evidence.provider_contact_name or 'not recorded'}. "
-            f"Provider role: {evidence.provider_contact_role or 'not recorded'}. "
-            f"Provider reference: {evidence.provider_reference or 'not recorded'}. "
-            f"Caregiver notes: {evidence.confirmation_notes or 'not recorded'}."
+            f"Confirmation method: {payload.evidence.confirmation_method}. "
+            f"Provider contact: {payload.evidence.provider_contact_name or 'not recorded'}. "
+            f"Provider role: {payload.evidence.provider_contact_role or 'not recorded'}. "
+            f"Provider reference: {payload.evidence.provider_reference or 'not recorded'}. "
+            f"Caregiver notes: {payload.evidence.confirmation_notes or 'not recorded'}."
         )
-        evidence = Evidence(
-            person_id=person_id,
-            type="note",
-            evidence_kind="caregiver_report",
-            epistemic_status="caregiver_reported",
-            source_text=evidence_text,
-            uploaded_by_caregiver_id=caregiver_id,
-            reported_by_caregiver_id=caregiver_id,
-            collected_by_caregiver_id=caregiver_id,
-            reported_by_label="Caregiver",
-            source_type="appointment_booking_confirmation",
-            origin_channel="appointment_workspace",
-            collection_method=evidence.confirmation_method,
-            occurred_at=evidence.confirmed_at,
-            time_provenance="caregiver_reported",
-            original_source_reference=evidence.provider_reference,
-            ingestion_key=evidence_key or ("appointment-booking:" + appointment_id + ":" + str(uuid.uuid4())),
-            ingestion_request_sha256=request_fingerprint,
+        if payload.status == "confirmed"
+        else (
+            f"Caregiver recorded appointment booking status as '{payload.status}'. "
+            f"Reason: {payload.reason or 'not recorded'}. "
+            "This report does not establish that a provider confirmed an appointment."
         )
-        db.add(evidence)
-        db.flush()
-        confirmation_evidence_id = str(evidence.id)
+    )
+    status_evidence = Evidence(
+        person_id=person_id,
+        type="note",
+        evidence_kind="caregiver_report",
+        epistemic_status="caregiver_reported",
+        source_text=status_evidence_text,
+        uploaded_by_caregiver_id=caregiver_id,
+        reported_by_caregiver_id=caregiver_id,
+        collected_by_caregiver_id=caregiver_id,
+        reported_by_label="Caregiver",
+        source_type=(
+            "appointment_booking_confirmation"
+            if payload.status == "confirmed"
+            else "appointment_booking_status_report"
+        ),
+        origin_channel="appointment_workspace",
+        collection_method=(
+            payload.evidence.confirmation_method if payload.evidence else "caregiver_status_entry"
+        ),
+        occurred_at=payload.evidence.confirmed_at if payload.evidence else None,
+        collected_at=now,
+        reported_at=now,
+        time_provenance=(
+            "caregiver_reported" if payload.evidence else "server_recorded_at"
+        ),
+        original_source_reference=(
+            payload.evidence.provider_reference if payload.evidence else None
+        ),
+        ingestion_key=evidence_key or ("appointment-booking:" + appointment_id + ":" + str(uuid.uuid4())),
+        ingestion_request_sha256=request_fingerprint,
+    )
+    db.add(status_evidence)
+    db.flush()
+    status_evidence_id = str(status_evidence.id)
+    appointment.evidence_ids = list(dict.fromkeys([
+        *(str(item) for item in (appointment.evidence_ids or []) if item),
+        status_evidence_id,
+    ]))
+    if payload.status == "confirmed":
+        confirmation_evidence_id = status_evidence_id
         appointment.booking_confirmation_evidence_id = confirmation_evidence_id
-        appointment.evidence_ids = list(dict.fromkeys([
-            *(str(item) for item in (appointment.evidence_ids or []) if item),
-            confirmation_evidence_id,
-        ]))
-    elif payload.status in {"not_booked", "booking_requested", "cancelled", "rescheduled", "unverified_legacy"}:
-        if payload.status != "confirmed":
-            appointment.booking_confirmation_evidence_id = None
+    else:
+        appointment.booking_confirmation_evidence_id = None
 
     if payload.scheduled_at is not None:
         timezone_name = payload.scheduled_at_timezone or appointment.scheduled_at_timezone
@@ -2679,6 +2706,7 @@ def change_appointment_booking_status(
                 "to_status": payload.status,
                 "revision": int(appointment.revision or current_revision),
                 "confirmation_evidence_id": confirmation_evidence_id,
+                "booking_status_evidence_id": status_evidence_id,
                 "reason": payload.reason,
                 "actor_identity_source": "authenticated_session",
             },
@@ -2697,6 +2725,7 @@ def change_appointment_booking_status(
         "appointment_id": appointment_id,
         "booking_status": appointment.booking_status,
         "booking_confirmation_evidence_id": appointment.booking_confirmation_evidence_id,
+        "booking_status_evidence_id": status_evidence_id,
         "scheduled_at": _iso(appointment.scheduled_at),
         "scheduled_date": _iso(appointment.scheduled_date),
         "revision": int(appointment.revision or current_revision),
