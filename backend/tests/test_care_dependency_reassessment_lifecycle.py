@@ -6,6 +6,31 @@ from app.services.care_dependency_reassessment_lifecycle import (
 )
 
 
+from types import SimpleNamespace
+
+from app.services.care_dependency_reassessment_lifecycle import reviewed_reassessment_ancestor_ids
+
+
+def test_reviewed_outcome_resolves_the_original_invalidation_through_intermediate_states():
+    rows = [
+        SimpleNamespace(id="root", supersedes_id=None, outcome_status="review_required"),
+        SimpleNamespace(id="working", supersedes_id="root", outcome_status="in_progress"),
+        SimpleNamespace(id="completed", supersedes_id="working", outcome_status="completed"),
+        SimpleNamespace(id="final", supersedes_id="completed", outcome_status="reviewed_current"),
+    ]
+    assert reviewed_reassessment_ancestor_ids(rows) == {"root"}
+
+
+def test_reviewed_outcome_does_not_resolve_an_unrelated_consumer():
+    rows = [
+        SimpleNamespace(id="root-a", supersedes_id=None, outcome_status="review_required"),
+        SimpleNamespace(id="working-a", supersedes_id="root-a", outcome_status="in_progress"),
+        SimpleNamespace(id="root-b", supersedes_id=None, outcome_status="review_required"),
+        SimpleNamespace(id="final-a", supersedes_id="working-a", outcome_status="reviewed_rejected"),
+    ]
+    assert reviewed_reassessment_ancestor_ids(rows) == {"root-a"}
+
+
 @pytest.mark.parametrize(
     ("current", "target"),
     [
