@@ -5,6 +5,7 @@ import zipfile
 import pytest
 from fastapi import HTTPException
 from pypdf import PdfWriter
+from PIL import Image
 
 from app.api.collaboration import _validate_document_container
 
@@ -29,6 +30,21 @@ def _pdf(encrypted=False):
     output = io.BytesIO()
     writer.write(output)
     return output.getvalue()
+
+
+def _image(format_name):
+    output = io.BytesIO()
+    Image.new("RGB", (32, 32), "white").save(output, format=format_name)
+    return output.getvalue()
+
+
+def test_upload_validation_accepts_decodable_image_and_rejects_format_mismatch():
+    png = _image("PNG")
+    _validate_document_container("image/png", png)
+    with pytest.raises(HTTPException):
+        _validate_document_container("image/jpeg", png)
+    with pytest.raises(HTTPException):
+        _validate_document_container("image/png", b"\\x89PNG\\r\\n\\x1a\\ntruncated")
 
 
 def test_upload_validation_accepts_well_formed_json_xml_docx_and_pdf():
