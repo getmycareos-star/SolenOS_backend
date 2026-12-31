@@ -2234,6 +2234,10 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     assert unknown_item["attention_state"] == "blocked_by_missing_information"
     assert unknown_item["missing_information"] == ["Appointment date or time has not been confirmed."]
     assert body["sources"]["appointments"]["count"] == 5
+    first_page = client.get("/api/v1/open-loops/attention-queue?limit=1", headers=headers)
+    assert first_page.status_code == 200, first_page.text
+    assert first_page.json()["items"][0]["id"] == overdue_item["id"]
+    assert first_page.json()["has_more"] is True
 
 
 def test_unified_attention_queue_includes_only_latest_pending_daily_care_review():
