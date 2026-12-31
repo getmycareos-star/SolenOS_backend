@@ -65,7 +65,7 @@ class BookingStatusChange(BaseModel):
 
 _ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "unverified_legacy": frozenset({"not_booked", "booking_requested", "confirmed", "cancelled", "rescheduled"}),
-    "not_booked": frozenset({"booking_requested", "cancelled", "rescheduled"}),
+    "not_booked": frozenset({"booking_requested", "confirmed", "cancelled", "rescheduled"}),
     "booking_requested": frozenset({"not_booked", "confirmed", "cancelled", "rescheduled"}),
     "confirmed": frozenset({"cancelled", "rescheduled"}),
     "rescheduled": frozenset({"booking_requested", "confirmed", "cancelled", "rescheduled"}),
