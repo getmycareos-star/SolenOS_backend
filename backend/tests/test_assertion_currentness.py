@@ -109,6 +109,34 @@ def test_pending_event_and_evidence_corrections_block_dependent_assertions():
         assert pending_evidence == {evidence.id}
         assert "currentness-event-assertion" not in current_ids
         assert "currentness-evidence-assertion" not in current_ids
+
+        db.add_all([
+            CareDependencyReassessment(
+                id="currentness-event-in-progress", person_id=person.id,
+                correction_id=event_correction.id, changed_record_type="care_event",
+                changed_record_id=event.id, dependent_type="care_event",
+                dependent_id=event.id, consumer_kind="test",
+                dependency_path=[], prerequisite_revision_vector=[],
+                outcome_status="in_progress", supersedes_id="currentness-event-review",
+            ),
+            CareDependencyReassessment(
+                id="currentness-event-reviewed", person_id=person.id,
+                correction_id=event_correction.id, changed_record_type="care_event",
+                changed_record_id=event.id, dependent_type="care_event",
+                dependent_id=event.id, consumer_kind="test",
+                dependency_path=[], prerequisite_revision_vector=[],
+                outcome_status="reviewed_current", supersedes_id="currentness-event-in-progress",
+            ),
+        ])
+        db.commit()
+        current_ids_after_review, established_after_review = load_current_assertion_ids(db, person.id)
+        pending_events_after_review, event_ledger_after_review = load_unresolved_dependent_ids(
+            db, person.id, "care_event"
+        )
+        assert established_after_review is True
+        assert event_ledger_after_review is True
+        assert pending_events_after_review == set()
+        assert "currentness-event-assertion" in current_ids_after_review
     finally:
         db.close()
         Base.metadata.drop_all(bind=engine)
