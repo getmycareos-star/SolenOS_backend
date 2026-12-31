@@ -1361,6 +1361,13 @@ def test_timezone_preference_change_releases_assigned_reminder_deferral_for_reci
         },
     )
     assert created.status_code == 201, created.text
+    assert created.json()["assigned_to_caregiver_id"] is None
+    accepted_assignment = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{created.json()['pending_assignment_transfer_id']}/accept",
+        headers=assignee_headers,
+        json={},
+    )
+    assert accepted_assignment.status_code == 200, accepted_assignment.text
     reminder_id = created.json()["id"]
     now = datetime(2026, 1, 15, 17, 0, tzinfo=timezone.utc)
 
