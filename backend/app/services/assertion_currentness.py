@@ -239,13 +239,7 @@ def load_unresolved_dependent_ids(
         ).limit(MAX_LINEAGE_ROWS_FOR_CURRENTNESS + 1).all()
         if len(rows) > MAX_LINEAGE_ROWS_FOR_CURRENTNESS:
             return set(), False
-        reviewed_ids = {
-            str(row.supersedes_id)
-            for row in rows
-            if row.outcome_status in {
-                "reviewed_current", "reviewed_rejected", "reviewed_corrected",
-            } and row.supersedes_id
-        }
+        reviewed_ids = reviewed_reassessment_ancestor_ids(rows)
         unresolved = {
             str(row.dependent_id)
             for row in rows
