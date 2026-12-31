@@ -281,6 +281,32 @@ def test_each_view_propagates_has_more_from_its_own_canonical_sources():
     assert views["what_we_know"]["has_more"] is False
 
 
+def test_happened_view_orders_known_event_time_before_unanchored_events():
+    result = _build(
+        [],
+        event_records=[
+            {
+                "id": "late-event", "event_type": "observation", "status": "recorded",
+                "title": "Later event", "occurred_at": "2026-12-20T10:00:00Z",
+                "recorded_at": "2026-12-20T10:05:00Z",
+            },
+            {
+                "id": "unknown-event", "event_type": "observation", "status": "recorded",
+                "title": "Unknown event time", "occurred_at": None,
+                "recorded_at": "2026-12-31T10:00:00Z",
+            },
+            {
+                "id": "early-event", "event_type": "observation", "status": "recorded",
+                "title": "Earlier event", "occurred_at": "2026-12-10T10:00:00Z",
+                "recorded_at": "2026-12-10T10:05:00Z",
+            },
+        ],
+    )
+    items = result["views"]["what_happened"]["items"]
+    assert [row["id"] for row in items] == ["late-event", "early-event", "unknown-event"]
+    assert items[-1]["event_time_basis"] == "recorded_at_fallback"
+
+
 def test_five_views_are_read_only_and_keep_canonical_source_references():
     result = _build([{
         "id": "assertion-x", "source_collection": "assertions",
