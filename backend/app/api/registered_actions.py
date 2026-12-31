@@ -169,6 +169,7 @@ class RegisteredActionRead(BaseModel):
     dependency_reassessment_status: str = "unknown"
     linked_reminder_due_at: Optional[datetime] = None
     linked_reminder_status: Optional[str] = None
+    pending_assignment_transfer_id: Optional[str] = None
 
 
 def _with_linked_reminder(db: Session, action: Action) -> Action:
@@ -183,6 +184,17 @@ def _with_linked_reminder(db: Session, action: Action) -> Action:
     )
     action.linked_reminder_due_at = linked.due_at if linked else None
     action.linked_reminder_status = linked.status if linked else None
+    if linked is not None:
+        from app.models.caregiver_access import CaregiverResponsibilityTransfer
+        pending_transfer = db.query(CaregiverResponsibilityTransfer).filter(
+            CaregiverResponsibilityTransfer.person_id == action.person_id,
+            CaregiverResponsibilityTransfer.related_record_type == "care_reminder",
+            CaregiverResponsibilityTransfer.related_record_id == linked.id,
+            CaregiverResponsibilityTransfer.status == "pending",
+        ).order_by(CaregiverResponsibilityTransfer.created_at.desc()).first()
+        action.pending_assignment_transfer_id = pending_transfer.id if pending_transfer else None
+    else:
+        action.pending_assignment_transfer_id = None
     return action
 
 
@@ -231,9 +243,17 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
     scoped_person_id, caregiver_id = _session_scope(request, db, permission="add_evidence")
     if person_id != scoped_person_id:
         raise HTTPException(status_code=403, detail="This session is not authorised for that care record")
-    responsible_caregiver_id = payload.responsible_caregiver_id or caregiver_id
-    if responsible_caregiver_id != caregiver_id:
+    requested_responsible_caregiver_id = payload.responsible_caregiver_id or caregiver_id
+    if requested_responsible_caregiver_id != caregiver_id:
         require_caregiver_permission(db, scoped_person_id, caregiver_id, "manage_responsibilities")
+        if not payload.create_reminder:
+            raise HTTPException(
+                status_code=422,
+                detail="Assigning a registered action to another caregiver requires a linked reminder so the recipient can explicitly accept ownership.",
+            )
+    _require_active_responsible_caregiver(db, scoped_person_id, requested_responsible_caregiver_id)
+    # Until a different caregiver accepts, the creator remains the recorded owner.
+    responsible_caregiver_id = caregiver_id
     if payload.create_reminder:
         require_caregiver_permission(db, scoped_person_id, caregiver_id, "manage_reminders")
     _require_active_responsible_caregiver(db, scoped_person_id, responsible_caregiver_id)
@@ -404,7 +424,7 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
             ],
         }],
         change_reason="Caregiver explicitly approved a registered action and linked it to the existing care responsibility.",
-        owner_caregiver_id=responsible_caregiver_id,
+        owner_caregiver_id=caregiver_id,
         due_at=action.deadline,
         replace_system_default_expectations=True,
     )
@@ -422,21 +442,58 @@ def approve_follow_up(person_id: str, payload: ApprovedActionCreate, request: Re
         policy_version="registered-action-responsibility-v1",
         record_metadata={
             "responsible_caregiver_id": responsible_caregiver_id,
+            "proposed_responsible_caregiver_id": (
+                requested_responsible_caregiver_id
+                if requested_responsible_caregiver_id != caregiver_id else None
+            ),
+            "ownership_status": (
+                "awaiting_acceptance"
+                if requested_responsible_caregiver_id != caregiver_id else "accepted_by_creator"
+            ),
             "source_evidence_ids": evidence_ids,
         },
     ))
 
     if payload.create_reminder:
-        db.add(CareReminder(
+        reminder = CareReminder(
             person_id=scoped_person_id,
             action_id=action.id,
             created_by_caregiver_id=caregiver_id,
-            assigned_to_caregiver_id=responsible_caregiver_id,
+            assigned_to_caregiver_id=caregiver_id,
             title=payload.title.strip()[:180],
             note="Reminder linked to caregiver-approved registered action.",
             due_at=payload.reminder_due_at.astimezone(timezone.utc),
             status="open",
-        ))
+        )
+        db.add(reminder)
+        db.flush()
+        if requested_responsible_caregiver_id != caregiver_id:
+            from app.api.reminders import _create_reminder_transfer
+            transfer = _create_reminder_transfer(
+                db,
+                person_id=scoped_person_id,
+                actor_id=caregiver_id,
+                reminder=reminder,
+                target_id=requested_responsible_caregiver_id,
+                reason="Registered action assignment proposed; recipient acceptance is required before ownership changes.",
+            )
+            db.add(AuditLogEvent(
+                actor_id=caregiver_id,
+                subject_id=scoped_person_id,
+                person_id=scoped_person_id,
+                caregiver_id=caregiver_id,
+                action="care.reminder.assignment_requested",
+                target_type="care_reminder",
+                target_id=reminder.id,
+                occurred_at=now,
+                outcome="success",
+                policy_version="care-reminder-assignment-acceptance-v1",
+                record_metadata={
+                    "transfer_id": transfer.id,
+                    "proposed_assignee_id": requested_responsible_caregiver_id,
+                    "linked_action_id": action.id,
+                },
+            ))
     try:
         db.commit()
     except IntegrityError:
