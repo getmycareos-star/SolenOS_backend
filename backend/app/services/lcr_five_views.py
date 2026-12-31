@@ -1,6 +1,7 @@
 """Five deterministic navigation views over one authoritative LCR projection."""
 from __future__ import annotations
 from typing import Any
+import json
 
 _RETIRED = {"withdrawn", "retracted", "superseded", "deleted", "rejected", "historical_event", "historical_observation", "historical_fact", "unprocessed_capture", "event_correction_pending", "event_currentness_unknown", "observation_currentness_unknown"}
 _UNSURE = {"reconciliations", "conflicts", "uncertainties", "information_gaps", "missing_information", "open_questions"}
@@ -225,7 +226,6 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
     # Recorded state revisions provide an auditable "what changed" lane.
     # Their timestamp is record time, not necessarily the time the care event
     # occurred. Preserve that distinction in every projected item.
-    import json
     for revision in _rows(state_revisions):
         revision_id = str(revision.get("id") or "")
         if not revision_id:
