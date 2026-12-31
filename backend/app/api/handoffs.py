@@ -152,7 +152,34 @@ def _recipient_scope(request: Request, db: Session) -> tuple[str, str]:
     ).first()
     if active_membership is None:
         raise HTTPException(status_code=403, detail="Active caregiver membership is required for this handoff")
-    return str(session.person_id), str(session.caregiver_id)
+    person_id = str(session.person_id)
+    caregiver_id = str(session.caregiver_id)
+    state_person_id = getattr(request.state, "scoped_person_id", None)
+    state_caregiver_id = getattr(request.state, "scoped_caregiver_id", None)
+    if (
+        (state_person_id and str(state_person_id) != person_id)
+        or (state_caregiver_id and str(state_caregiver_id) != caregiver_id)
+    ):
+        raise HTTPException(status_code=403, detail="The handoff session scope does not match its authenticated identity")
+    bound_person_id = db.info.get("scal_person_id")
+    bound_caregiver_id = db.info.get("scal_caregiver_id")
+    if (
+        (db.info.get("scal_request_bound") or bound_person_id is not None or bound_caregiver_id is not None)
+        and (str(bound_person_id or "") != person_id or str(bound_caregiver_id or "") != caregiver_id)
+    ):
+        raise HTTPException(status_code=403, detail="The handoff session scope does not match the database request identity")
+    # Establish transaction-local person/caregiver identity for database
+    # isolation and audit triggers without granting the view_lcr permission.
+    db.info["scal_person_id"] = person_id
+    db.info["scal_caregiver_id"] = caregiver_id
+    db.execute(
+        text(
+            "SELECT set_config('app.current_person_id', :person_id, true), "
+            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+        ),
+        {"person_id": person_id, "caregiver_id": caregiver_id},
+    )
+    return person_id, caregiver_id
 
 
 def _validate_summary_source_record_ids(db: Session, person_id: str, source_ids: list[str]) -> dict[str, list[str]]:
