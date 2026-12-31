@@ -1714,7 +1714,10 @@ def get_attention_queue(
         )
         outgoing_transfer_query = db.query(CaregiverResponsibilityTransfer).filter(
             CaregiverResponsibilityTransfer.person_id == person_id,
-            CaregiverResponsibilityTransfer.from_caregiver_profile_id == current_profile.id,
+            or_(
+                CaregiverResponsibilityTransfer.from_caregiver_profile_id == current_profile.id,
+                CaregiverResponsibilityTransfer.created_by_caregiver_id == caregiver_id,
+            ),
             active_transfer_state,
         )
         incoming_transfer_count = incoming_transfer_query.count()
@@ -2208,7 +2211,10 @@ def get_attention_queue(
 
     for transfer in transfers:
         incoming = str(transfer.to_caregiver_profile_id) == str(current_profile.id)
-        outgoing = str(transfer.from_caregiver_profile_id) == str(current_profile.id)
+        outgoing = (
+            str(transfer.from_caregiver_profile_id) == str(current_profile.id)
+            or str(transfer.created_by_caregiver_id or "") == str(caregiver_id)
+        )
         source_responsibility = db.query(CaregiverResponsibility).filter(
             CaregiverResponsibility.id == transfer.source_responsibility_id,
             CaregiverResponsibility.person_id == person_id,
