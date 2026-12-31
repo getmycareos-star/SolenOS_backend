@@ -2638,6 +2638,11 @@ def create_correction(correction: CorrectionCreate, request: Request, db: Sessio
     ).first()
     if target is None:
         raise HTTPException(status_code=404, detail="The correction target was not found in this care record")
+    if correction.target_type == "insight" and getattr(target, "is_active", True) is False:
+        raise HTTPException(
+            status_code=409,
+            detail="This saved care summary is no longer current. Open the latest entry before correcting it.",
+        )
     current_source_text = (
         getattr(target, "description", None)
         if correction.target_type in {"care_event", "insight"}
