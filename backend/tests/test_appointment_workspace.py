@@ -389,6 +389,7 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
     reassessment_id = f"dep-reassessment-{suffix}"
     reviewed_root_id = f"dep-reviewed-root-{suffix}"
     global_barrier_id = f"dep-global-barrier-{suffix}"
+    stale_root_id = f"dep-stale-root-{suffix}"
     with TestSessionLocal() as db:
         db.add(Correction(
             id=correction_id, person_id=person_id,
@@ -426,9 +427,36 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
                 dependent_id=f"dep-appointment-{suffix}",
                 consumer_kind="appointment",
                 dependency_path=[],
-                prerequisite_revision_vector=[],
+                prerequisite_revision_vector=[{
+                    "record_type": "care_event",
+                    "record_id": f"dep-event-{suffix}",
+                    "revision_table": "care_events",
+                    "revision_number": 1,
+                    "revision_status": "known",
+                }],
                 outcome_status="review_required",
                 review_rationale="Appointment dependency requires review.",
+                reason_code="prerequisite_corrected",
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareDependencyReassessment(
+                id=stale_root_id, person_id=person_id,
+                correction_id=correction_id,
+                changed_record_type="care_event",
+                changed_record_id=f"dep-event-{suffix}",
+                dependent_type="open_loop_record",
+                dependent_id=f"dep-loop-stale-{suffix}",
+                consumer_kind="follow_up",
+                dependency_path=[],
+                prerequisite_revision_vector=[{
+                    "record_type": "care_event",
+                    "record_id": f"dep-event-{suffix}",
+                    "revision_table": "care_events",
+                    "revision_number": 0,
+                    "revision_status": "known",
+                }],
+                outcome_status="review_required",
+                review_rationale="A stale prerequisite vector must remain blocked.",
                 reason_code="prerequisite_corrected",
                 created_by_caregiver_id=caregiver_id,
             ),
@@ -448,9 +476,21 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
                 created_by_caregiver_id=caregiver_id,
             ),
         ])
+        db.add(CareStateRevision(
+            id=f"dep-prereq-revision-{suffix}",
+            person_id=person_id,
+            target_type="care_events",
+            target_id=f"dep-event-{suffix}",
+            revision_number=1,
+            change_kind="created",
+            before_state=None,
+            after_state=json.dumps({"status": "recorded"}),
+            evidence_ids=[],
+            changed_by_caregiver_id=caregiver_id,
+        ))
         db.commit()
 
-    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    headers = {"Authorization": f"Bearer {session['access_token']}"};
     listed = test_client.get(
         "/api/v1/care-continuity/dependency-reassessments",
         headers=headers,
@@ -466,6 +506,13 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
         json={"status": "in_progress", "rationale": "Try to clear global barrier."},
     )
     assert blocked_global.status_code == 409, blocked_global.text
+    stale_prerequisite = test_client.post(
+        f"/api/v1/care-continuity/dependency-reassessments/{stale_root_id}/transition",
+        headers=headers,
+        json={"status": "reviewed_current", "rationale": "Attempt to confirm stale dependent output."},
+    )
+    assert stale_prerequisite.status_code == 409, stale_prerequisite.text
+    assert "prerequisite changed" in stale_prerequisite.json()["detail"]["message"].lower()
     transitioned = test_client.post(
         f"/api/v1/care-continuity/dependency-reassessments/{reassessment_id}/transition",
         headers=headers,
