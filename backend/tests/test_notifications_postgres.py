@@ -214,6 +214,13 @@ def test_assigned_reminder_quiet_hours_release_uses_recipient_preference():
         )
         assert created.status_code == 201, created.text
         reminder_id = created.json()["id"]
+        assert created.json()["assigned_to_caregiver_id"] is None
+        accepted_assignment = client.post(
+            f"/api/v1/caregiver-access/responsibility-transfers/{created.json()['pending_assignment_transfer_id']}/accept",
+            headers=assignee_headers,
+            json={},
+        )
+        assert accepted_assignment.status_code == 200, accepted_assignment.text
         now = datetime(2026, 1, 15, 17, 0, tzinfo=timezone.utc)
 
         with Session() as db:
