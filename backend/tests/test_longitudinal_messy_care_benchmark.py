@@ -1625,7 +1625,7 @@ def test_correction_supersedes_assertion_and_preserves_append_only_history():
 
 
 def test_correction_rejects_stale_assertion_value_without_mutating_source():
-    from app.models.care import Correction
+    from app.models.care import Correction, Insight
     from app.models.care_continuity import CareAssertion, CareRecordRelationship
     from app.services.learning import LearningEngine, CorrectionTargetChangedError
 
@@ -1681,20 +1681,47 @@ def test_correction_rejects_stale_assertion_value_without_mutating_source():
             reason="Attempt to correct a superseded assertion.",
             caregiver_id=caregiver.id,
         )
-        db.add_all([original, stale_correction, retired, retired_correction])
+        inactive_insight = Insight(
+            id="insight-already-inactive",
+            person_id=person.id,
+            title="Earlier care interpretation",
+            description="An earlier interpretation that was removed from current views.",
+            insight_type="care_pattern",
+            confidence=0.4,
+            evidence_ids=[],
+            is_active=False,
+        )
+        inactive_insight_correction = Correction(
+            id="correction-target-inactive-insight",
+            person_id=person.id,
+            target_type="insight",
+            target_id=inactive_insight.id,
+            original_text=inactive_insight.description,
+            corrected_text="A revised caregiver account.",
+            reason="Attempt to correct an inactive insight.",
+            caregiver_id=caregiver.id,
+        )
+        db.add_all([
+            original, stale_correction, retired, retired_correction,
+            inactive_insight, inactive_insight_correction,
+        ])
         db.flush()
 
         with pytest.raises(CorrectionTargetChangedError):
             LearningEngine(db).apply_correction(stale_correction, commit=False)
         with pytest.raises(CorrectionTargetChangedError):
             LearningEngine(db).apply_correction(retired_correction, commit=False)
+        with pytest.raises(CorrectionTargetChangedError):
+            LearningEngine(db).apply_correction(inactive_insight_correction, commit=False)
 
         db.refresh(original)
         db.refresh(retired)
+        db.refresh(inactive_insight)
         assert original.assertion_status == "reported"
         assert original.asserted_value == "sleep improved after Tuesday"
         assert retired.assertion_status == "superseded"
         assert retired.asserted_value == "earlier sleep report"
+        assert inactive_insight.is_active is False
         assert db.query(CareRecordRelationship).filter(
             CareRecordRelationship.person_id == person.id,
             CareRecordRelationship.source_type == "correction",
