@@ -29,6 +29,7 @@ from app.models.open_loop_intelligence import OpenLoopIntelligence
 from app.models.collaboration import ConversationMessage, ConversationSession
 from app.models.care_continuity import (CareAssertion, CareContinuityExecutionReceipt, CareRecordRelationship, CareStateRevision, CareDependencyReassessment, EvidenceClaimAssessment, EvidenceClaimDependency, CareActionOutcome, EvidenceObservation, CareDeltaRun, EvidenceFreshnessAssessment, EvidenceCompletenessAssessment, EvidenceReviewRecord, EvidenceSourceRelationship)
 from app.models.uncertainty import Contradiction, InformationGap, OpenQuestion, UncertaintyAssessment
+from app.services.care_dependency_reassessment_lifecycle import reviewed_reassessment_ancestor_ids
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffDraft, HandoffDraftRevision, HandoffRecord
 from app.services.care_record_dependency_impact import build_typed_record_dependency_impact
@@ -1880,10 +1881,7 @@ def _persist_correction_dependency_reassessments(
         CareDependencyReassessment.dependent_type == "__all_consumers__",
         CareDependencyReassessment.dependent_id == "*",
     ).order_by(CareDependencyReassessment.created_at.asc(), CareDependencyReassessment.id.asc()).all()
-    barrier_reviewed_ids = {
-        str(row.supersedes_id) for row in barrier_rows
-        if row.outcome_status in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"} and row.supersedes_id
-    }
+    barrier_reviewed_ids = reviewed_reassessment_ancestor_ids(barrier_rows)
     pending_barriers = [
         row for row in barrier_rows
         if row.outcome_status == "review_required" and str(row.id) not in barrier_reviewed_ids
