@@ -73,7 +73,9 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
     for row in _rows(longitudinal_attribute_assessments):
         identity = str(row.get("id") or row.get("assessment_id") or "")
         if not identity:
-            continue
+            identity = "longitudinal:" + ":".join(str(row.get(key) or "unknown") for key in (
+                "subject_type", "subject_id", "attribute", "unit",
+            ))
         views["what_changed"].append({
             "id": identity, "source_collection": "longitudinal_attribute_assessments",
             "source_type": row.get("source_type") or "longitudinal_assessment",
@@ -84,6 +86,7 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
             "occurred_at": row.get("window_end") or row.get("latest_observed_at"),
             "recorded_at": row.get("created_at"),
             "evidence_ids": list(row.get("evidence_ids") or []),
+            "supporting_record_ids": list(row.get("supporting_record_ids") or []),
             "interpretation_limit": row.get("interpretation_limit") or row.get("limitations"),
             "assessment": row,
         })
