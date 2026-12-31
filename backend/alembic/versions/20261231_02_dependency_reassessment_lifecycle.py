@@ -115,7 +115,7 @@ def upgrade() -> None:
                     AND NEW.outcome_status IN ('pending', 'in_progress', 'review_required', 'no_longer_applicable'))
                 OR (prior_outcome_status = 'review_required'
                     AND NEW.outcome_status IN ('in_progress', 'no_longer_applicable'))
-                OR (prior_outcome_status = 'review_required'
+                OR (prior_outcome_status IN ('review_required', 'in_progress')
                     AND NEW.outcome_status IN ('reviewed_current', 'reviewed_rejected', 'reviewed_corrected'));
 
             IF NOT transition_allowed THEN
