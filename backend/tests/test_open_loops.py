@@ -2355,6 +2355,7 @@ def test_unified_attention_queue_includes_incoming_responsibility_transfer_witho
     assert accepted_item["id"] == transfer_id
     assert accepted_item["workflow_status"] == "accepted"
     assert accepted_item["attention_state"] == "in_progress"
+    assert accepted_item["ownership_status"] == "assigned"
     assert accepted_item["can_accept"] is False
     assert accepted_item["can_decline"] is False
     assert accepted_item["can_complete_transfer"] is True
