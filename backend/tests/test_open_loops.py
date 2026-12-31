@@ -2180,6 +2180,13 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
             status="scheduled",
             created_by_caregiver_id=created_session["caregiver"]["id"],
         )
+        explicitly_overdue = Appointment(
+            person_id=created_session["person"]["id"],
+            title="Appointment marked overdue",
+            scheduled_at=now - timedelta(days=1),
+            status="overdue",
+            created_by_caregiver_id=created_session["caregiver"]["id"],
+        )
         date_only = Appointment(
             person_id=created_session["person"]["id"],
             title="Date-only appointment",
@@ -2198,7 +2205,7 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
             time_precision="unknown",
             created_by_caregiver_id=created_session["caregiver"]["id"],
         )
-        db.add_all([appointment, completed, past_unresolved, date_only, date_unknown])
+        db.add_all([appointment, completed, past_unresolved, explicitly_overdue, date_only, date_unknown])
         db.commit()
         appointment_id = appointment.id
     finally:
@@ -2208,7 +2215,7 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     assert response.status_code == 200, response.text
     body = response.json()
     appointment_items = [item for item in body["items"] if item["source"] == "appointment"]
-    assert len(appointment_items) == 4
+    assert len(appointment_items) == 5
     item = next(row for row in appointment_items if row["id"] == appointment_id)
     assert item["id"] == appointment_id
     assert item["attention_state"] == "due_soon"
@@ -2216,6 +2223,8 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     assert "does not mark attendance or completion" in item["completion_rule"]
     past_item = next(item for item in appointment_items if item["title"] == "Past visit still marked scheduled")
     assert past_item["attention_state"] == "awaiting_review"
+    overdue_item = next(item for item in appointment_items if item["title"] == "Appointment marked overdue")
+    assert overdue_item["attention_state"] == "overdue"
     date_only_item = next(item for item in appointment_items if item["title"] == "Date-only appointment")
     assert date_only_item["attention_state"] == "due_soon"
     assert date_only_item["due_at"] is None
@@ -2224,7 +2233,7 @@ def test_unified_attention_queue_includes_scheduled_canonical_appointments_witho
     unknown_item = next(item for item in appointment_items if item["title"] == "Appointment awaiting confirmation")
     assert unknown_item["attention_state"] == "blocked_by_missing_information"
     assert unknown_item["missing_information"] == ["Appointment date or time has not been confirmed."]
-    assert body["sources"]["appointments"]["count"] == 4
+    assert body["sources"]["appointments"]["count"] == 5
 
 
 def test_unified_attention_queue_includes_only_latest_pending_daily_care_review():
