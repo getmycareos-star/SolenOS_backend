@@ -1111,24 +1111,35 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
             CaregiverProfile.id == transfer.from_caregiver_profile_id,
             CaregiverProfile.person_id == person_id,
         ).first()
+        unassigned_proposal = (
+            source.assignment_source == "unassigned_reminder_proposal"
+            and getattr(source.status, "value", source.status) == "unassigned"
+        )
         if (
             linked_reminder is None
             or linked_reminder.status != "open"
             or from_profile is None
             or not from_profile.session_caregiver_id
-            or str(linked_reminder.assigned_to_caregiver_id or linked_reminder.created_by_caregiver_id)
-                != str(from_profile.session_caregiver_id)
+            or (
+                linked_reminder.assigned_to_caregiver_id is not None
+                and unassigned_proposal
+            )
+            or (
+                not unassigned_proposal
+                and str(linked_reminder.assigned_to_caregiver_id or "")
+                    != str(from_profile.session_caregiver_id)
+            )
         ):
             transfer.status = "stale"
             transfer.stale_at = now
-            transfer.stale_reason = "The reminder was completed, cancelled, or reassigned before acceptance."
+            transfer.stale_reason = "The reminder was completed, cancelled, assigned, or otherwise changed before acceptance."
             db.add(_audit_event(
                 session_caregiver_id, person_id, "caregiver.responsibility_transfer.stale",
                 "caregiver_responsibility_transfer", transfer.id, {"reason": transfer.stale_reason},
             ))
             db.commit()
             raise HTTPException(status_code=409, detail="The reminder changed before this assignment could be accepted.")
-        previous_owner_id = str(linked_reminder.assigned_to_caregiver_id or linked_reminder.created_by_caregiver_id)
+        previous_owner_id = str(linked_reminder.assigned_to_caregiver_id) if linked_reminder.assigned_to_caregiver_id else None
         if linked_reminder.action_id:
             linked_action = db.query(Action).filter(
                 Action.id == linked_reminder.action_id,
@@ -1136,15 +1147,20 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
             ).with_for_update().first()
             if linked_action is None or linked_action.status in {"completed", "cancelled"}:
                 raise HTTPException(status_code=409, detail="The linked care action is no longer active; no assignment was transferred.")
-            previous_action_owner = str(
-                linked_action.responsible_caregiver_id or linked_action.created_by_caregiver_id
+            previous_action_owner = (
+                str(linked_action.responsible_caregiver_id)
+                if linked_action.responsible_caregiver_id else None
             )
-            if previous_action_owner != previous_owner_id:
+            if unassigned_proposal:
+                if previous_action_owner is not None:
+                    raise HTTPException(status_code=409, detail="The linked action already has an owner. Review both records before transferring.")
+            elif previous_action_owner != previous_owner_id:
                 raise HTTPException(status_code=409, detail="The linked action and reminder no longer have the same owner. Review both before transferring.")
             linked_action.responsible_caregiver_id = session_caregiver_id
             db.add(AuditLogEvent(
                 actor_id=session_caregiver_id, subject_id=person_id, person_id=person_id,
-                caregiver_id=session_caregiver_id, action="care.action.responsibility_reassigned",
+                caregiver_id=session_caregiver_id,
+                action="care.action.responsibility_assigned" if previous_action_owner is None else "care.action.responsibility_reassigned",
                 target_type="registered_action", target_id=linked_action.id,
                 occurred_at=now, outcome="success", policy_version="registered-action-responsibility-v1",
                 record_metadata={
@@ -1155,7 +1171,8 @@ def accept_responsibility_transfer(transfer_id: str, request: Request, db: Sessi
                 },
             ))
         from app.api.reminders import _resolve_previous_assignee_notifications, _assignment_audit
-        _resolve_previous_assignee_notifications(db, linked_reminder.id, previous_owner_id)
+        if previous_owner_id:
+            _resolve_previous_assignee_notifications(db, linked_reminder.id, previous_owner_id)
         linked_reminder.assigned_to_caregiver_id = session_caregiver_id
         linked_reminder.delivery_generation = (linked_reminder.delivery_generation or 0) + 1
         linked_reminder.notification_deferred_until = None
