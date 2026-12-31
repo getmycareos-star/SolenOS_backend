@@ -881,6 +881,21 @@ def test_postgres_real_care_assertion_correction_recovers_expired_lease_without_
             assert replacement_context["assertion_status"] == "reported"
             assert replacement_context["asserted_value"] == payload["corrected_text"]
             assert replacement_context["epistemic_state"] == "reported"
+
+        # The authenticated Care Record API must expose the same corrected
+        # projection, not just the Companion retrieval helper.
+        current_care = client.get(
+            "/api/v1/care-continuity/current-care?limit_per_source=50&source=assertions",
+            headers=headers,
+        )
+        assert current_care.status_code == 200, current_care.text
+        current_items = current_care.json()["items"]
+        old_projection = next(item for item in current_items if item["id"] == assertion_id)
+        new_projection = next(item for item in current_items if item["id"] == replacement_id)
+        assert old_projection["assertion_status"] == "superseded"
+        assert old_projection["information_status"] != "caregiver_reviewed_report"
+        assert new_projection["asserted_value"] == payload["corrected_text"]
+        assert new_projection["epistemic_state"] == "reported"
     finally:
         # The immutable care-state revision and dependency audit ledgers retain
         # their synthetic parent scope by design; no production data is touched.
