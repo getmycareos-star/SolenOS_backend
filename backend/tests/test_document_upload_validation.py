@@ -44,7 +44,7 @@ def test_upload_validation_accepts_decodable_image_and_rejects_format_mismatch()
     with pytest.raises(HTTPException):
         _validate_document_container("image/jpeg", png)
     with pytest.raises(HTTPException):
-        _validate_document_container("image/png", b"\\x89PNG\\r\\n\\x1a\\ntruncated")
+        _validate_document_container("image/png", b"\x89PNG\r\n\x1a\ntruncated")
 
 
 def test_upload_validation_accepts_well_formed_json_xml_docx_and_pdf():
@@ -64,7 +64,7 @@ def test_upload_validation_accepts_well_formed_json_xml_docx_and_pdf():
         ("application/xml", b"<record>"),
         ("application/xml", b'<!DOCTYPE record [<!ENTITY x "expanded">]><record>&x;</record>'),
         ("application/xml", '<!DOCTYPE record [<!ENTITY x "expanded">]><record>&x;</record>'.encode("utf-16")),
-        ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"PK\\x03\\x04not-a-zip"),
+        ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"PK\x03\x04not-a-zip"),
         (
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             _docx({"word/document.xml": b"<w:document/>"}),
