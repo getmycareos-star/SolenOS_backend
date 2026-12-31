@@ -28,6 +28,7 @@ from app.models.care import Caregiver, Evidence, Person
 from app.models.caregiver_access import CaregiverAccessGrant, CaregiverInvitation, CaregiverResponsibilityTransfer
 from app.models.privacy_delivery import AuditLogEvent
 from app.models.caregiver_intelligence import CaregiverResponsibility, CaregiverHandoff, CaregiverProfile
+from app.models.open_loop import OpenLoopRecord
 from app.core.caregiver_enums import ResponsibilityStatus, ResponsibilityAcceptanceStatus
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True) if DATABASE_URL else None
@@ -322,8 +323,20 @@ def test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_exist
                 provenance="PostgreSQL revocation continuity regression test.",
             )
             db.add(orphaned)
+            open_loop = OpenLoopRecord(
+                person_id=person_id,
+                caregiver_id=invited_caregiver_id,
+                assigned_caregiver_id=invited_caregiver_id,
+                loop_type="follow_up",
+                title="Obtain the updated appointment letter",
+                description="The clinic has not yet supplied the corrected letter.",
+                status="open",
+                source_fingerprint="a" * 64,
+            )
+            db.add(open_loop)
             db.commit()
             orphaned_id = orphaned.id
+            open_loop_id = open_loop.id
 
         revoked = client.delete(
             f"/api/v1/caregiver-access/members/{invited_caregiver_id}",
@@ -337,7 +350,10 @@ def test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_exist
         assert {
             (item["record_type"], item["record_id"])
             for item in revoked_body["responsibilities_requiring_reassignment"]
-        } == {("caregiver_responsibility", orphaned_id)}
+        } == {
+            ("caregiver_responsibility", orphaned_id),
+            ("open_loop", open_loop_id),
+        }
         with Session() as db:
             preserved = db.query(CaregiverResponsibility).filter_by(id=orphaned_id).one()
             assert preserved.caregiver_id == invited_profile.id
