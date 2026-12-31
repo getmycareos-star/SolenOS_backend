@@ -2,6 +2,7 @@
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
@@ -73,6 +74,20 @@ def test_postgres_daily_queue_merges_appointment_coverage_and_outcome_review():
             timezone="UTC",
             provenance="postgres_daily_queue_integration_test",
         ))
+        concurrent_coverage_event_id = f"queue-coverage-race-{suffix}"
+        db.add(CaregiverAppointmentCoverageEvent(
+            id=concurrent_coverage_event_id,
+            person_id=person_id,
+            appointment_id=appointment_id,
+            assigned_caregiver_id=caregiver_id,
+            actor_caregiver_id=sender_id,
+            event_action="proposed",
+            coverage_role="transport",
+            effective_from=now - timedelta(minutes=1),
+            recorded_at=now - timedelta(seconds=20),
+            timezone="UTC",
+            provenance="postgres_daily_queue_concurrency_test",
+        ))
         workspace = AppointmentWorkspaceRecord(
             id=workspace_id,
             person_id=person_id,
@@ -122,10 +137,36 @@ def test_postgres_daily_queue_merges_appointment_coverage_and_outcome_review():
     assert outcome["id"] == proposal_id
     assert outcome["attention_state"] == "awaiting_review"
     assert outcome["source_text_matches"] is True
-    assert body["sources"]["appointment_coverage"]["count"] == 1
+    assert body["sources"]["appointment_coverage"]["count"] == 2
     assert body["sources"]["appointment_outcome_reviews"]["count"] == 1
 
     first_page = client.get("/api/v1/open-loops/attention-queue?limit=1", headers=headers)
     assert first_page.status_code == 200, first_page.text
     assert len(first_page.json()["items"]) == 1
     assert first_page.json()["has_more"] is True
+
+    response_url = (
+        f"/api/v1/caregiver/adaptation/appointments/{appointment_id}/coverage/"
+        f"{concurrent_coverage_event_id}/respond"
+    )
+    def respond(decision: str):
+        return client.post(
+            response_url,
+            headers=headers,
+            json={"decision": decision, "timezone": "UTC"},
+        )
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        concurrent_results = list(executor.map(respond, ("accepted", "declined")))
+    assert sorted(result.status_code for result in concurrent_results) == [201, 409]
+    with Session() as db:
+        race_events = db.query(CaregiverAppointmentCoverageEvent).filter(
+            CaregiverAppointmentCoverageEvent.person_id == person_id,
+            CaregiverAppointmentCoverageEvent.appointment_id == appointment_id,
+            CaregiverAppointmentCoverageEvent.assigned_caregiver_id == caregiver_id,
+            CaregiverAppointmentCoverageEvent.coverage_role == "transport",
+        ).order_by(
+            CaregiverAppointmentCoverageEvent.recorded_at.asc(),
+            CaregiverAppointmentCoverageEvent.id.asc(),
+        ).all()
+        assert len(race_events) == 2
+        assert race_events[-1].event_action in {"accepted", "declined"}
