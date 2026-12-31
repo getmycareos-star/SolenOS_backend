@@ -2520,25 +2520,6 @@ def change_appointment_booking_status(
         raise HTTPException(status_code=404, detail="Appointment not found")
 
     current_revision = int(appointment.revision or 1)
-    if payload.expected_revision != current_revision:
-        raise HTTPException(status_code=409, detail={
-            "code": "appointment_revision_conflict",
-            "expected_revision": payload.expected_revision,
-            "current_revision": current_revision,
-            "message": "This appointment changed elsewhere. Reload it before recording a booking update.",
-        })
-
-    current_status = str(appointment.booking_status or "unverified_legacy")
-    try:
-        validate_booking_transition(current_status, payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail={
-            "code": "invalid_appointment_booking_transition",
-            "current_status": current_status,
-            "requested_status": payload.status,
-            "message": str(exc),
-        }) from exc
-
     fingerprint_payload = {
         "appointment_id": appointment_id,
         "expected_revision": payload.expected_revision,
@@ -2559,13 +2540,37 @@ def change_appointment_booking_status(
         if prior_evidence is not None:
             if prior_evidence.ingestion_request_sha256 != request_fingerprint:
                 raise HTTPException(status_code=409, detail="This idempotency key was already used for different booking information")
+            if (
+                appointment.booking_status != "confirmed"
+                or appointment.booking_confirmation_evidence_id != prior_evidence.id
+            ):
+                raise HTTPException(status_code=409, detail="The original booking operation is no longer the current appointment state")
             return {
                 "appointment_id": appointment_id,
                 "booking_status": appointment.booking_status,
                 "booking_confirmation_evidence_id": appointment.booking_confirmation_evidence_id,
-                "revision": int(appointment.revision or 1),
+                "revision": current_revision,
                 "idempotent_replay": True,
             }
+
+    if payload.expected_revision != current_revision:
+        raise HTTPException(status_code=409, detail={
+            "code": "appointment_revision_conflict",
+            "expected_revision": payload.expected_revision,
+            "current_revision": current_revision,
+            "message": "This appointment changed elsewhere. Reload it before recording a booking update.",
+        })
+
+    current_status = str(appointment.booking_status or "unverified_legacy")
+    try:
+        validate_booking_transition(current_status, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={
+            "code": "invalid_appointment_booking_transition",
+            "current_status": current_status,
+            "requested_status": payload.status,
+            "message": str(exc),
+        }) from exc
 
     now = datetime.now(timezone.utc)
     confirmation_evidence_id = None
