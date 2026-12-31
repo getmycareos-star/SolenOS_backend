@@ -104,23 +104,38 @@ def _resolve_previous_assignee_notifications(db: Session, reminder_id: str, prev
     _cancel_pending_reminder_pushes(db, reminder_id)
 
 
-def _reminder_transfer_source(db: Session, person_id: str, owner_id: str, reminder: CareReminder):
-    profile = ensure_caregiver_profile_for_session(db, person_id=person_id, session_caregiver_id=owner_id)
-    provenance = f"Care reminder {reminder.id}; assignment ownership only, not proof of completion."
+def _reminder_transfer_source(db: Session, person_id: str, owner_id: str | None, reminder: CareReminder):
+    # A reminder without an accepted assignee stays explicitly unassigned.
+    # The creator is retained only as the proposer identity, never as owner.
+    proposer_id = str(owner_id or reminder.created_by_caregiver_id)
+    profile = ensure_caregiver_profile_for_session(
+        db, person_id=person_id, session_caregiver_id=proposer_id
+    )
+    unassigned_proposal = owner_id is None
+    provenance = (
+        f"Unassigned care reminder proposal {reminder.id}; proposer attribution only."
+        if unassigned_proposal
+        else f"Care reminder {reminder.id}; accepted assignment ownership only, not proof of completion."
+    )
+    source_status = ResponsibilityStatus.UNASSIGNED if unassigned_proposal else ResponsibilityStatus.ACTIVE
+    source_assignment = "unassigned_reminder_proposal" if unassigned_proposal else "care_reminder_delegation"
     source = db.query(CaregiverResponsibility).filter(
         CaregiverResponsibility.person_id == person_id,
         CaregiverResponsibility.caregiver_id == profile.id,
-        CaregiverResponsibility.assignment_source == "care_reminder_delegation",
+        CaregiverResponsibility.assignment_source == source_assignment,
         CaregiverResponsibility.provenance == provenance,
-        CaregiverResponsibility.status == ResponsibilityStatus.ACTIVE,
+        CaregiverResponsibility.status == source_status,
     ).with_for_update().first()
     if source is None:
         source = CaregiverResponsibility(
             person_id=person_id, caregiver_id=profile.id, responsibility_type="care_reminder",
             scope=reminder.title + ("\n" + reminder.note if reminder.note else ""),
-            effective_start=datetime.now(timezone.utc), status=ResponsibilityStatus.ACTIVE,
-            acceptance_status=ResponsibilityAcceptanceStatus.EXPLICIT,
-            assignment_source="care_reminder_delegation", is_joint=False, provenance=provenance,
+            effective_start=datetime.now(timezone.utc), status=source_status,
+            acceptance_status=(
+                ResponsibilityAcceptanceStatus.UNCONFIRMED
+                if unassigned_proposal else ResponsibilityAcceptanceStatus.EXPLICIT
+            ),
+            assignment_source=source_assignment, is_joint=False, provenance=provenance,
         )
         db.add(source)
         db.flush()
@@ -141,7 +156,7 @@ def _reminder_transfer_snapshot(source: CaregiverResponsibility) -> dict:
 
 def _create_reminder_transfer(db: Session, *, person_id: str, actor_id: str,
     reminder: CareReminder, target_id: str, reason: str) -> CaregiverResponsibilityTransfer:
-    owner_id = str(reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id)
+    owner_id = str(reminder.assigned_to_caregiver_id) if reminder.assigned_to_caregiver_id else None
     from_profile, source = _reminder_transfer_source(db, person_id, owner_id, reminder)
     target = ensure_caregiver_profile_for_session(
         db, person_id=person_id, session_caregiver_id=target_id
@@ -324,13 +339,14 @@ def create_reminder(payload: CareReminderCreate, request: Request, db: Session =
     if not title:
         raise HTTPException(status_code=422, detail="Reminder title cannot be blank")
 
-    requested_assignee_id = payload.assigned_to_caregiver_id or caregiver_id
-    if requested_assignee_id != caregiver_id:
+    requested_assignee_id = payload.assigned_to_caregiver_id
+    if requested_assignee_id and requested_assignee_id != caregiver_id:
         _require_assignable_caregiver(db, person_id, requested_assignee_id)
+    initial_owner_id = caregiver_id if requested_assignee_id == caregiver_id else None
     reminder = CareReminder(
         person_id=person_id,
         created_by_caregiver_id=caregiver_id,
-        assigned_to_caregiver_id=caregiver_id,
+        assigned_to_caregiver_id=initial_owner_id,
         title=title,
         note=payload.note.strip() if payload.note and payload.note.strip() else None,
         due_at=payload.due_at.astimezone(timezone.utc),
@@ -338,19 +354,28 @@ def create_reminder(payload: CareReminderCreate, request: Request, db: Session =
     )
     db.add(reminder)
     db.flush()
-    db.add(_assignment_audit(person_id, caregiver_id, reminder.id, None, caregiver_id))
-    if requested_assignee_id != caregiver_id:
+    if initial_owner_id:
+        db.add(_assignment_audit(person_id, caregiver_id, reminder.id, None, initial_owner_id))
+    else:
+        db.add(AuditLogEvent(
+            actor_id=caregiver_id, subject_id=person_id, person_id=person_id, caregiver_id=caregiver_id,
+            action="care.reminder.created_unassigned", target_type="care_reminder", target_id=reminder.id,
+            occurred_at=datetime.now(timezone.utc), outcome="success",
+            policy_version="care-reminder-ownership-v1",
+            record_metadata={"ownership_status": "unassigned"},
+        ))
+    if requested_assignee_id and requested_assignee_id != caregiver_id:
         transfer = _create_reminder_transfer(
             db, person_id=person_id, actor_id=caregiver_id, reminder=reminder,
             target_id=requested_assignee_id,
-            reason="Reminder assignment proposed at creation; recipient acceptance is required.",
+            reason="Unassigned reminder proposed to a caregiver; explicit acceptance is required before ownership begins.",
         )
         db.add(AuditLogEvent(
             actor_id=caregiver_id, subject_id=person_id, person_id=person_id, caregiver_id=caregiver_id,
             action="care.reminder.assignment_requested", target_type="care_reminder", target_id=reminder.id,
             occurred_at=datetime.now(timezone.utc), outcome="success",
             policy_version="care-reminder-assignment-acceptance-v1",
-            record_metadata={"transfer_id": transfer.id, "proposed_assignee_id": requested_assignee_id},
+            record_metadata={"transfer_id": transfer.id, "proposed_assignee_id": requested_assignee_id, "previous_owner_id": None},
         ))
     _commit_reminder_update(db)
     db.refresh(reminder)
@@ -387,8 +412,16 @@ def reassign_reminder(
     if reminder.version != payload.expected_version:
         raise HTTPException(status_code=409, detail="This reminder changed since it was loaded. Refresh before reassigning.")
     _require_assignable_caregiver(db, person_id, payload.assigned_to_caregiver_id)
-    previous_id = reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id
+    previous_id = reminder.assigned_to_caregiver_id
     if previous_id == payload.assigned_to_caregiver_id:
+        return _reminder_response(db, reminder)
+    if previous_id is None and payload.assigned_to_caregiver_id == actor_id:
+        reminder.assigned_to_caregiver_id = actor_id
+        reminder.delivery_generation = (reminder.delivery_generation or 0) + 1
+        reminder.notification_deferred_until = None
+        db.add(_assignment_audit(person_id, actor_id, reminder.id, None, actor_id))
+        _commit_reminder_update(db)
+        db.refresh(reminder)
         return _reminder_response(db, reminder)
     transfer = _create_reminder_transfer(
         db, person_id=person_id, actor_id=actor_id, reminder=reminder,
