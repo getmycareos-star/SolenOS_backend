@@ -15,10 +15,11 @@ pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requires migrated Post
 from app.main import app
 from app.models.care import Caregiver
 from app.models.caregiver_access import CaregiverAccessGrant
-from app.models.caregiver_intelligence import CaregiverAppointmentCoverageEvent
+from app.models.caregiver_intelligence import CaregiverAppointmentCoverageEvent, CaregiverProfile, CaregiverHandoff
 from app.models.ai_output_governance import AIOutputLCRProposal
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.time_location import Appointment
+from app.core.caregiver_enums import HandoffAcceptanceStatus
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True) if DATABASE_URL else None
 Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False) if engine else None
@@ -52,6 +53,28 @@ def test_postgres_daily_queue_merges_appointment_coverage_and_outcome_review():
             relationship="family",
         ))
         db.flush()
+        sender_profile = CaregiverProfile(
+            person_id=person_id,
+            session_caregiver_id=sender_id,
+            name="Family member who requested coverage",
+            relationship="family",
+        )
+        db.add(sender_profile)
+        db.flush()
+        current_profile = db.query(CaregiverProfile).filter(
+            CaregiverProfile.person_id == person_id,
+            CaregiverProfile.session_caregiver_id == caregiver_id,
+        ).one()
+        db.add(CaregiverAccessGrant(
+            person_id=person_id,
+            caregiver_id=sender_id,
+            caregiver_profile_id=sender_profile.id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            permissions=["view_lcr", "manage_handoffs"],
+            granted_by_caregiver_id=caregiver_id,
+        ))
         db.add(Appointment(
             id=appointment_id,
             person_id=person_id,
@@ -87,6 +110,23 @@ def test_postgres_daily_queue_merges_appointment_coverage_and_outcome_review():
             recorded_at=now - timedelta(seconds=20),
             timezone="UTC",
             provenance="postgres_daily_queue_concurrency_test",
+        ))
+        db.add(CaregiverHandoff(
+            id=f"queue-respite-{suffix}",
+            person_id=person_id,
+            from_caregiver_id=sender_profile.id,
+            to_caregiver_id=current_profile.id,
+            responsibility_type="respite_support",
+            handoff_kind="respite",
+            support_scope="daily_care",
+            planned_duration_hours=3,
+            scope="Temporary daily-care respite support.",
+            effective_time=now + timedelta(hours=2),
+            context="PostgreSQL daily queue respite request.",
+            timestamp=now,
+            acceptance_status=HandoffAcceptanceStatus.UNCONFIRMED,
+            is_completed=False,
+            provenance="postgres_daily_queue_integration_test",
         ))
         workspace = AppointmentWorkspaceRecord(
             id=workspace_id,
@@ -139,6 +179,10 @@ def test_postgres_daily_queue_merges_appointment_coverage_and_outcome_review():
     assert outcome["source_text_matches"] is True
     assert body["sources"]["appointment_coverage"]["count"] == 2
     assert body["sources"]["appointment_outcome_reviews"]["count"] == 1
+    respite = next(item for item in body["items"] if item["source"] == "respite_handoff")
+    assert respite["attention_state"] == "awaiting_acceptance"
+    assert respite["can_accept"] is True
+    assert body["sources"]["respite_handoffs"]["count"] == 1
 
     first_page = client.get("/api/v1/open-loops/attention-queue?limit=1", headers=headers)
     assert first_page.status_code == 200, first_page.text
