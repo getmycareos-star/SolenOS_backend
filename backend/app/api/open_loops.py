@@ -1591,6 +1591,10 @@ def get_attention_queue(
         and "complete_assigned_reminders" in (current_reminder_grant.permissions or [])
     )
     can_assign_reminders = bool(can_manage_responsibilities and can_manage_reminders)
+    can_update_appointments = bool(
+        current_reminder_grant
+        and evaluate_caregiver_grant(current_reminder_grant, "correct_records").allowed
+    )
     reminders = queue_reminder_query.order_by(
         reminder_state_order.asc(),
         CareReminder.due_at.asc(),
@@ -1942,7 +1946,10 @@ def get_attention_queue(
             "title": appointment.title,
             "description": appointment.preparation_notes,
             "why": booking_why,
-            "workflow_status": appointment.status,\n            "booking_status": booking_status,\n            "booking_status_reason": appointment.booking_status_reason,
+            "workflow_status": appointment.status,
+            "booking_status": booking_status,
+            "booking_status_reason": appointment.booking_status_reason,
+            "can_update_booking": can_update_appointments,
             "attention_state": appointment_state,
             "assigned_caregiver_id": None,
             "assigned_caregiver_name": None,
