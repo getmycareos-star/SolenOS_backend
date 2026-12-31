@@ -1818,12 +1818,14 @@ def get_attention_queue(
             "can_assign": can_assign_reminders,
             "can_complete": (
                 can_complete_assigned_reminders
-                if str(reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id) == str(caregiver_id)
+                if reminder.assigned_to_caregiver_id is not None
+                and str(reminder.assigned_to_caregiver_id) == str(caregiver_id)
                 else can_manage_reminders
             ),
             "can_defer": (
                 can_complete_assigned_reminders
-                if str(reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id) == str(caregiver_id)
+                if reminder.assigned_to_caregiver_id is not None
+                and str(reminder.assigned_to_caregiver_id) == str(caregiver_id)
                 else can_manage_reminders
             ),
             "can_withdraw": can_manage_reminders,
