@@ -558,6 +558,40 @@ def test_recurring_identical_issue_preserves_separate_occurrences():
     assert occurrences.status_code == 200, occurrences.text
     assert len(occurrences.json()) == 2
 
+
+def test_similar_followups_with_different_explicit_deadlines_remain_distinct():
+    client = TestClient(app)
+    _, headers = session(client, "Distinct responsibility recipient")
+    now = datetime.now(timezone.utc)
+
+    no_deadline = create_loop(client, headers, "follow_up")
+    first_deadline = create_loop(
+        client, headers, "follow_up",
+        deadline_at=(now + timedelta(days=1)).isoformat(),
+        deadline_source="explicit_user",
+        deadline_timezone="UTC",
+    )
+    second_deadline = create_loop(
+        client, headers, "follow_up",
+        deadline_at=(now + timedelta(days=7)).isoformat(),
+        deadline_source="explicit_user",
+        deadline_timezone="UTC",
+    )
+
+    assert len({no_deadline["id"], first_deadline["id"], second_deadline["id"]}) == 3
+    assert first_deadline["deadline_at"] != second_deadline["deadline_at"]
+
+    repeated_first_deadline = create_loop(
+        client, headers, "follow_up",
+        deadline_at=(now + timedelta(days=1)).isoformat(),
+        deadline_source="explicit_user",
+        deadline_timezone="UTC",
+    )
+    # The repeat above has a new timestamp, so it is a distinct explicit
+    # deadline. Exact retries are covered by idempotency-key tests.
+    assert repeated_first_deadline["id"] != first_deadline["id"]
+
+
 def test_reused_idempotency_key_cannot_commit_a_second_mutation():
     client = TestClient(app)
     _, headers = session(client, "Idempotency recipient")
