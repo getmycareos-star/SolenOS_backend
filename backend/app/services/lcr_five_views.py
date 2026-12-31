@@ -175,6 +175,13 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
             "assessment": row,
         })
 
+    def source_has_more(*names: str) -> bool:
+        return any(
+            isinstance(coverage.get(name), dict)
+            and coverage[name].get("has_more") is True
+            for name in names
+        )
+
     dependency_review_pending = any(
         isinstance(value, dict)
         and isinstance(value.get("dependency_review"), dict)
@@ -246,16 +253,16 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
         "read_only": True,
         "views": {
             "what_we_know": {"items": views["what_we_know"][:200], "count": len(views["what_we_know"]),
-                "has_more": len(views["what_we_know"]) > 200,
+                "has_more": len(views["what_we_know"]) > 200 or source_has_more("assertions", "facts", "events", "evidence_observations", "caregiver_observations", "caregiver_contexts"),
                 "notice": "Established information is distinguished from caregiver-reported information; reports are not silently upgraded."},
             "what_happened": {"items": views["what_happened"][:200], "count": len(views["what_happened"]),
-                "has_more": len(views["what_happened"]) > 200, "ordering": "event_time_then_record_time; missing event time remains explicit"},
+                "has_more": len(views["what_happened"]) > 200 or source_has_more("events", "decision_outcomes", "action_outcomes", "follow_up_links"), "ordering": "event_time_then_record_time; missing event time remains explicit"},
             "what_changed": {"items": views["what_changed"][:100], "count": len(views["what_changed"]),
-                "has_more": len(views["what_changed"]) > 100, "causal_inference": "not_performed",
+                "has_more": len(views["what_changed"]) > 100 or source_has_more("care_state_revisions", "change_analyses", "baselines"), "causal_inference": "not_performed",
                 "notice": "Longitudinal assessments are derived comparisons, not causal conclusions."},
             "what_is_uncertain": {"items": views["what_is_uncertain"][:200] + notices,
                 "count": len(views["what_is_uncertain"]) + len(notices),
-                "has_more": len(views["what_is_uncertain"]) > 200,
+                "has_more": len(views["what_is_uncertain"]) > 200 or source_has_more("conflicts", "reconciliations", "uncertainties", "information_gaps", "missing_information", "open_questions"),
                 "notice": "Conflicts, missing information, unknown currentness, and incomplete retrieval remain visible."},
             "what_needs_follow_up": {"items": views["what_needs_follow_up"][:200] + (
                     [{"kind": "follow_ups_withheld_for_source_review", "count": withheld_followups,
@@ -263,7 +270,7 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
                     if isinstance(open_loop_review, dict) and open_loop_review.get("status") == "review_required" else []
                 ),
                 "count": len(views["what_needs_follow_up"]) + (1 if isinstance(open_loop_review, dict) and open_loop_review.get("status") == "review_required" else 0),
-                "has_more": len(views["what_needs_follow_up"]) > 200,
+                "has_more": len(views["what_needs_follow_up"]) > 200 or source_has_more("open_loop_records", "follow_up_links", "open_questions"),
                 "notice": "Only persisted follow-ups are listed. No task, owner, or due date is invented."},
         },
         "coverage": {"retrieval_status": retrieval_status, "history_coverage": history_coverage,
