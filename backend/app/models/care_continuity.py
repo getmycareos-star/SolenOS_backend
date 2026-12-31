@@ -95,10 +95,6 @@ class CareDependencyReassessment(Base):
 
     __tablename__ = "care_dependency_reassessments"
     __table_args__ = (
-        UniqueConstraint(
-            "person_id", "correction_id", "dependent_type", "dependent_id", "outcome_status",
-            name="uq_care_dependency_reassessment_consumer_status",
-        ),
         Index(
             "ix_care_dependency_reassessments_person_consumer",
             "person_id", "dependent_type", "dependent_id", "created_at",
