@@ -27,7 +27,8 @@ from app.models.anonymous_session import AnonymousSession
 from app.models.care import Caregiver, Evidence, Person
 from app.models.caregiver_access import CaregiverAccessGrant, CaregiverInvitation, CaregiverResponsibilityTransfer
 from app.models.privacy_delivery import AuditLogEvent
-from app.models.caregiver_intelligence import CaregiverResponsibility, CaregiverHandoff
+from app.models.caregiver_intelligence import CaregiverResponsibility, CaregiverHandoff, CaregiverProfile
+from app.core.caregiver_enums import ResponsibilityStatus, ResponsibilityAcceptanceStatus
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True) if DATABASE_URL else None
 Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False) if engine else None
@@ -302,12 +303,45 @@ def test_postgres_invited_caregiver_is_isolated_and_revocation_invalidates_exist
         )
         assert cross_person.status_code == 403, cross_person.text
 
+        # Revocation must expose the invited caregiver's active responsibility
+        # for explicit reassignment without transferring or completing it.
+        with Session() as db:
+            invited_profile = db.query(CaregiverProfile).filter_by(
+                person_id=person_id,
+                session_caregiver_id=invited_caregiver_id,
+            ).one()
+            orphaned = CaregiverResponsibility(
+                person_id=person_id,
+                caregiver_id=invited_profile.id,
+                responsibility_type="appointment_transport",
+                scope="Take the care recipient to the confirmed clinic appointment.",
+                effective_start=datetime.now(timezone.utc),
+                status=ResponsibilityStatus.ACTIVE,
+                acceptance_status=ResponsibilityAcceptanceStatus.EXPLICIT,
+                assignment_source="caregiver_reconfirmed",
+                provenance="PostgreSQL revocation continuity regression test.",
+            )
+            db.add(orphaned)
+            db.commit()
+            orphaned_id = orphaned.id
+
         revoked = client.delete(
             f"/api/v1/caregiver-access/members/{invited_caregiver_id}",
             headers=primary_headers,
         )
         assert revoked.status_code == 200, revoked.text
-        assert revoked.json()["sessions_revoked"] is True
+        revoked_body = revoked.json()
+        assert revoked_body["sessions_revoked"] is True
+        assert revoked_body["reassignment_required"] is True
+        assert revoked_body["ownership_transferred"] is False
+        assert {
+            (item["record_type"], item["record_id"])
+            for item in revoked_body["responsibilities_requiring_reassignment"]
+        } == {("caregiver_responsibility", orphaned_id)}
+        with Session() as db:
+            preserved = db.query(CaregiverResponsibility).filter_by(id=orphaned_id).one()
+            assert preserved.caregiver_id == invited_profile.id
+            assert preserved.status == ResponsibilityStatus.ACTIVE
 
         stale_session = client.get(
             f"/api/v1/evidence/{person_id}", headers=invited_headers
