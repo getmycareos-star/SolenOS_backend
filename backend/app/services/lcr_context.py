@@ -4136,12 +4136,7 @@ def build_lcr_context(
                         )
                     ).mappings().all()
                 ]
-            reviewed_candidate_review_ids = {
-                str(row.get("supersedes_id"))
-                for row in candidate_review_rows
-                if row.get("outcome_status") in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}
-                and row.get("supersedes_id")
-            }
+            reviewed_candidate_review_ids = reviewed_reassessment_ancestor_ids(candidate_review_rows)
             pending_candidate_ids: set[str] = set()
             reviewed_candidate_outcomes: dict[str, str] = {}
             latest_review_rationale: dict[str, dict[str, Any]] = {}
