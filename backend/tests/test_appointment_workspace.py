@@ -380,6 +380,83 @@ def test_current_care_exposes_five_views_from_the_same_scoped_projection(client)
                 assert item["source_collection"]
 
 
+def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(client):
+    test_client, session, _ = client
+    person_id = session["person"]["id"]
+    caregiver_id = session["caregiver"]["id"]
+    suffix = uuid.uuid4().hex[:8]
+    correction_id = f"dep-correction-{suffix}"
+    reassessment_id = f"dep-reassessment-{suffix}"
+    with TestSessionLocal() as db:
+        db.add(Correction(
+            id=correction_id, person_id=person_id,
+            target_type="care_event", target_id=f"dep-event-{suffix}",
+            original_text="Original care event text",
+            corrected_text="Corrected care event text",
+            reason="Caregiver correction",
+            caregiver_id=caregiver_id,
+            processing_status="completed",
+            processing_attempts=1,
+            processed_at=datetime.now(timezone.utc),
+        ))
+        db.add(CareDependencyReassessment(
+            id=reassessment_id, person_id=person_id,
+            correction_id=correction_id,
+            changed_record_type="care_event",
+            changed_record_id=f"dep-event-{suffix}",
+            dependent_type="open_loop_record",
+            dependent_id=f"dep-loop-{suffix}",
+            consumer_kind="follow_up",
+            dependency_path=[{"record_type": "care_event", "record_id": f"dep-event-{suffix}"}],
+            prerequisite_revision_vector=[],
+            outcome_status="review_required",
+            review_rationale="Source correction requires review.",
+            reason_code="prerequisite_corrected",
+            created_by_caregiver_id=caregiver_id,
+        ))
+        db.commit()
+
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    listed = test_client.get(
+        "/api/v1/care-continuity/dependency-reassessments",
+        headers=headers,
+    )
+    assert listed.status_code == 200, listed.text
+    row = next(item for item in listed.json()["items"] if item["id"] == reassessment_id)
+    assert row["status"] == "review_required"
+    transitioned = test_client.post(
+        f"/api/v1/care-continuity/dependency-reassessments/{reassessment_id}/transition",
+        headers=headers,
+        json={"status": "in_progress", "rationale": "Caregiver began reviewing the dependent follow-up."},
+    )
+    assert transitioned.status_code == 200, transitioned.text
+    successor_id = transitioned.json()["id"]
+    assert transitioned.json()["supersedes_id"] == reassessment_id
+    with TestSessionLocal() as db:
+        original = db.query(CareDependencyReassessment).filter(
+            CareDependencyReassessment.id == reassessment_id,
+        ).one()
+        successor = db.query(CareDependencyReassessment).filter(
+            CareDependencyReassessment.id == successor_id,
+        ).one()
+        assert original.outcome_status == "review_required"
+        assert successor.outcome_status == "in_progress"
+        assert successor.supersedes_id == original.id
+
+    stale = test_client.post(
+        f"/api/v1/care-continuity/dependency-reassessments/{reassessment_id}/transition",
+        headers=headers,
+        json={"status": "in_progress", "rationale": "Attempt stale transition."},
+    )
+    assert stale.status_code == 409, stale.text
+    invalid = test_client.post(
+        f"/api/v1/care-continuity/dependency-reassessments/{successor_id}/transition",
+        headers=headers,
+        json={"status": "completed", "rationale": " "},
+    )
+    assert invalid.status_code == 422, invalid.text
+
+
 def test_temporal_reconstruction_separates_event_time_from_record_time(client):
     test_client, session, _ = client
     person_id = session["person"]["id"]
