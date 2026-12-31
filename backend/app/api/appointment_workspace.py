@@ -2652,22 +2652,25 @@ def change_appointment_booking_status(
     now = datetime.now(timezone.utc)
     # The PostgreSQL appointment revision trigger derives actor attribution
     # from transaction-local settings. Never accept this identity from payload.
-    db.execute(text("""
-        SELECT
-            set_config('app.current_person_id', :person_id, true),
-            set_config('app.current_caregiver_id', :caregiver_id, true),
-            set_config('app.current_session_id', :session_id, true),
-            set_config('app.current_actor_type', 'caregiver', true),
-            set_config('app.audit_reason', :audit_reason, true),
-            set_config('app.audit_source_type', 'caregiver_api', true),
-            set_config('app.audit_source_id', :audit_source_id, true)
-    """), {
-        "person_id": person_id,
-        "caregiver_id": caregiver_id,
-        "session_id": str(authenticated_session_id),
-        "audit_reason": payload.reason or ("caregiver recorded booking status: " + payload.status),
-        "audit_source_id": str(getattr(request.state, "request_id", None) or appointment_id),
-    })
+    if db.get_bind().dialect.name == "postgresql":
+        db.info["scal_person_id"] = person_id
+        db.info["scal_caregiver_id"] = caregiver_id
+        db.execute(text("""
+            SELECT
+                set_config('app.current_person_id', :person_id, true),
+                set_config('app.current_caregiver_id', :caregiver_id, true),
+                set_config('app.current_session_id', :session_id, true),
+                set_config('app.current_actor_type', 'caregiver', true),
+                set_config('app.audit_reason', :audit_reason, true),
+                set_config('app.audit_source_type', 'caregiver_api', true),
+                set_config('app.audit_source_id', :audit_source_id, true)
+        """), {
+            "person_id": person_id,
+            "caregiver_id": caregiver_id,
+            "session_id": str(authenticated_session_id),
+            "audit_reason": payload.reason or ("caregiver recorded booking status: " + payload.status),
+            "audit_source_id": str(getattr(request.state, "request_id", None) or appointment_id),
+        })
     confirmation_evidence_id = None
     status_evidence_text = (
         (
