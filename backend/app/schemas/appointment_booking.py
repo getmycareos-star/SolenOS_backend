@@ -43,6 +43,7 @@ class BookingStatusChange(BaseModel):
     evidence: BookingEvidence | None = None
     scheduled_at: datetime | None = None
     scheduled_date: date | None = None
+    scheduled_at_timezone: str | None = Field(default=None, max_length=64)
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
     @model_validator(mode="after")
@@ -51,8 +52,10 @@ class BookingStatusChange(BaseModel):
             raise ValueError("confirmed requires explicit provider confirmation evidence")
         if self.status != "confirmed" and self.evidence is not None:
             raise ValueError("confirmation evidence is only valid for confirmed")
-        if self.scheduled_at is not None and self.scheduled_at.tzinfo is None:
+        if self.scheduled_at is not None and (self.scheduled_at.tzinfo is None or self.scheduled_at.utcoffset() is None):
             raise ValueError("scheduled_at must include an explicit UTC offset")
+        if self.scheduled_at_timezone is not None and not self.scheduled_at_timezone.strip():
+            raise ValueError("scheduled_at_timezone cannot be blank")
         if self.scheduled_at is not None and self.scheduled_date is not None:
             raise ValueError("provide scheduled_at or scheduled_date, not both")
         if self.status == "rescheduled" and self.scheduled_at is None and self.scheduled_date is None:
