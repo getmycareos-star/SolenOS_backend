@@ -33,7 +33,7 @@ def _ref(row: dict[str, Any]) -> dict[str, Any]:
 
 def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: str,
                          history_coverage: str, longitudinal_attribute_assessments: Any = None,
-                         non_current_claims: Any = None) -> dict[str, Any]:
+                         non_current_claims: Any = None, open_loop_records: Any = None) -> dict[str, Any]:
     """Create five traceable lenses; never promote reports or infer causation."""
     rows = _rows(items)
     coverage = source_coverage if isinstance(source_coverage, dict) else {}
@@ -69,6 +69,41 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
         if source in _HAPPENED:
             add("what_happened", row, event_time_basis=("occurred_at" if row.get("occurred_at") else
                 "recorded_at_fallback" if row.get("recorded_at") else "time_unknown"))
+
+    # Open responsibilities are canonical OpenLoopRecord rows. They are not
+    # duplicated into current-care items, so project them directly from the
+    # already person-scoped source scan rather than silently omitting them.
+    closed_loop_states = {"completed", "closed", "resolved", "cancelled", "canceled", "deleted"}
+    for loop in _rows(open_loop_records):
+        status = str(loop.get("status") or "status_unknown").casefold()
+        if status in closed_loop_states:
+            continue
+        loop_row = {
+            **loop,
+            "source_collection": "open_loop_records",
+            "source_type": loop.get("source_type") or "open_loop_record",
+            "epistemic_state": "caregiver_recorded_responsibility",
+            "occurred_at": loop.get("requested_at") or loop.get("created_at"),
+            "recorded_at": loop.get("created_at"),
+            "related_record_type": loop.get("source_type"),
+            "related_record_id": loop.get("source_id"),
+        }
+        add("what_needs_follow_up", loop_row,
+            follow_up_status=status,
+            owner_role=loop.get("owner_role"),
+            owner_label=loop.get("owner_label"),
+            assigned_caregiver_id=loop.get("assigned_caregiver_id"),
+            deadline_at=loop.get("deadline_at"),
+            deadline_source=loop.get("deadline_source"),
+            priority=loop.get("priority"),
+            dependency_blocked=bool(loop.get("dependency_blocked")),
+            dependency_review_required=bool(loop.get("dependency_review_required")),
+            follow_up_trust_state=(
+                "source_review_required" if loop.get("dependency_review_required")
+                else "blocked" if loop.get("dependency_blocked")
+                else "persisted_open_responsibility"
+            ),
+        )
 
     for row in _rows(longitudinal_attribute_assessments):
         identity = str(row.get("id") or row.get("assessment_id") or "")
