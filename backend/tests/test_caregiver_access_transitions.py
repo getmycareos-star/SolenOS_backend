@@ -5,6 +5,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.main as main_module
+import app.api.caregiver_access as caregiver_access_api
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
 from app.models.caregiver_access import CaregiverAccessGrant, CaregiverInvitation, CaregiverResponsibilityTransfer
@@ -52,6 +53,24 @@ def create_primary(client):
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "current_version", "expected"),
+    [
+        ({"related_record_version": 1}, 1, False),
+        ({"related_record_version": 1}, 2, True),
+        ({"related_record_version": "2"}, 2, False),
+        ({"related_record_version": "malformed"}, 2, True),
+        ({"related_record_version": None}, 2, False),
+        ({}, 2, False),
+        (None, 2, False),
+    ],
+)
+def test_transfer_acceptance_version_guard_fails_closed(snapshot, current_version, expected):
+    assert caregiver_access_api._related_record_version_is_stale(
+        snapshot, current_version
+    ) is expected
 
 
 def test_documents_only_grant_cannot_read_lcr_or_conversations():
