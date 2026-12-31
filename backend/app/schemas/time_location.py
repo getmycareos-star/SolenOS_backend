@@ -147,6 +147,17 @@ class AppointmentLifecycleUpdate(BaseModel):
         return value
 
 
+    @model_validator(mode="after")
+    def require_replacement_date_for_reschedule(self):
+        if self.status == "rescheduled" and not any((
+            self.scheduled_at is not None,
+            self.scheduled_at_local is not None,
+            self.scheduled_date is not None,
+        )):
+            raise ValueError("rescheduled requires a replacement calendar date or exact appointment time")
+        return self
+
+
 class Appointment(AppointmentBase):
     id: str
     created_at: datetime
