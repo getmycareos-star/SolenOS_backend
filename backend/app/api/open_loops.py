@@ -1953,11 +1953,13 @@ def get_attention_queue(
             "attention_state": appointment_state,
             "assigned_caregiver_id": None,
             "assigned_caregiver_name": None,
-            "ownership_status": "unassigned",
+            "ownership_status": "named_owner" if booking_status == "booking_requested" else "unassigned",
             "dependency_blocked": False,
             "blocking_reason": None,
-            "owner_role": None,
-            "owner_label": None,
+            "owner_role": "external_provider" if booking_status == "booking_requested" else None,
+            "owner_label": (
+                appointment.provider or appointment.healthcare_org or "Provider (name not recorded)"
+            ) if booking_status == "booking_requested" else None,
             "provider": appointment.provider,
             "healthcare_org": appointment.healthcare_org,
             "location": appointment.location,
