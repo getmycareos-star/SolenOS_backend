@@ -455,6 +455,19 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
         json={"status": "completed", "rationale": " "},
     )
     assert invalid.status_code == 422, invalid.text
+    completed = test_client.post(
+        f"/api/v1/care-continuity/dependency-reassessments/{successor_id}/transition",
+        headers=headers,
+        json={"status": "completed", "rationale": "Reviewed source and confirmed dependent follow-up."},
+    )
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["status"] == "completed"
+    terminal = test_client.post(
+        f"/api/v1/care-continuity/dependency-reassessments/{completed.json()['id']}/transition",
+        headers=headers,
+        json={"status": "in_progress", "rationale": "Try to reopen completed work."},
+    )
+    assert terminal.status_code == 409, terminal.text
 
 
 def test_temporal_reconstruction_separates_event_time_from_record_time(client):
