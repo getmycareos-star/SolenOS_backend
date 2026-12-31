@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.database import get_db
 from app.main import app
-from app.models.time_location import Appointment
+from app.models.time_location import Appointment, AppointmentRevision
 from app.models.care_continuity import CareRecordRelationship
 import app.main as main_module
 
@@ -1346,6 +1346,15 @@ def test_booking_lifecycle_requires_provider_evidence_and_is_idempotent(monkeypa
                 assert evidence.reported_by_caregiver_id == caregiver_id
                 assert evidence.evidence_kind == "caregiver_report"
                 assert "Synthetic confirmation" in evidence.source_text
+                revision = db.query(AppointmentRevision).filter_by(
+                    appointment_id=appointment_id,
+                    person_id=person_id,
+                ).order_by(AppointmentRevision.revision_number.desc()).first()
+                assert revision is not None
+                assert revision.after_snapshot["booking_status"] == "confirmed"
+                assert revision.after_snapshot["booking_confirmation_evidence_id"] == evidence_id
+                assert revision.actor_type == "caregiver"
+                assert revision.actor_id == caregiver_id
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
