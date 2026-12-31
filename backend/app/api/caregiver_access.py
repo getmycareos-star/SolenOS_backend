@@ -601,12 +601,12 @@ def revoke_member_access(caregiver_id: str, request: Request, db: Session = Depe
                 ResponsibilityStatus.JOINT,
                 ResponsibilityStatus.TEMPORARY,
             )),
-        ).order_by(CaregiverResponsibility.effective_start.asc(), CaregiverResponsibility.id.asc()).all()
+        ).order_by(CaregiverResponsibility.effective_start.asc(), CaregiverResponsibility.id.asc()).with_for_update().all()
     open_loop_rows = db.query(OpenLoopRecord).filter(
         OpenLoopRecord.person_id == person_id,
         OpenLoopRecord.assigned_caregiver_id == caregiver_id,
         OpenLoopRecord.status.notin_(("closed", "cancelled", "canceled", "withdrawn")),
-    ).order_by(OpenLoopRecord.created_at.asc(), OpenLoopRecord.id.asc()).all()
+    ).order_by(OpenLoopRecord.created_at.asc(), OpenLoopRecord.id.asc()).with_for_update().all()
 
     affected_responsibilities = [
         {
@@ -641,6 +641,10 @@ def revoke_member_access(caregiver_id: str, request: Request, db: Session = Depe
             "sessions_revoked": True,
             "responsibilities_requiring_reassignment": len(affected_responsibilities),
             "responsibility_ids": [item["record_id"] for item in affected_responsibilities],
+            "responsibility_refs": [
+                {"record_type": item["record_type"], "record_id": item["record_id"]}
+                for item in affected_responsibilities
+            ],
             "ownership_transferred": False,
             "responsibilities_completed": False,
         },
