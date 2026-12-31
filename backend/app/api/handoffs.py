@@ -1050,7 +1050,7 @@ def list_handoff_inbox(request: Request, db: Session = Depends(get_db)):
             "expires_at": handoff.expires_at.isoformat() if handoff.expires_at else None,
             "has_summary": handoff.summary_snapshot is not None,
             "source_freshness": source_freshness["status"],
-            "requires_review": source_freshness["status"] in {"stale", "unavailable"},
+            "requires_review": source_freshness["status"] != "current",
             "acknowledged": handoff.id in acknowledged_ids,
         })
     db.add(AuditLogEvent(
@@ -1427,10 +1427,14 @@ def accept_handoff(handoff_id: str, request: Request, db: Session = Depends(get_
     source_freshness = _handoff_summary_source_freshness(
         db, person_id, handoff.summary_snapshot if isinstance(handoff.summary_snapshot, dict) else {},
     )
-    if source_freshness["status"] in {"stale", "unavailable"}:
+    if source_freshness["status"] != "current":
         _audit(
             db, request, person_id, caregiver_id, handoff.id, "handoff.accept", "denied",
-            reason_code="source_snapshot_stale" if source_freshness["status"] == "stale" else "source_freshness_unavailable",
+            reason_code=(
+                "source_snapshot_stale" if source_freshness["status"] == "stale"
+                else "source_freshness_unavailable" if source_freshness["status"] == "unavailable"
+                else "source_freshness_not_verified"
+            ),
         )
         db.commit()
         raise HTTPException(
