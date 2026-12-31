@@ -2598,8 +2598,19 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
     if loop.status in TERMINAL_STATES:
         raise HTTPException(status_code=409, detail="A closed or cancelled follow-up cannot be delegated.")
     unassigned_proposal = loop.assigned_caregiver_id is None
-    if not unassigned_proposal and str(loop.assigned_caregiver_id) != str(caregiver_id):
-        raise HTTPException(status_code=409, detail="Only the explicitly assigned caregiver can delegate this follow-up.")
+    stale_assignment_recovery = False
+    assigned_owner_id = str(loop.assigned_caregiver_id or "")
+    if not unassigned_proposal and assigned_owner_id != str(caregiver_id):
+        active_owner_grant = db.query(CaregiverAccessGrant.id).filter(
+            CaregiverAccessGrant.person_id == person_id,
+            CaregiverAccessGrant.caregiver_id == assigned_owner_id,
+            CaregiverAccessGrant.status == "active",
+            CaregiverAccessGrant.revoked_at.is_(None),
+            CaregiverAccessGrant.access_scope == "full_record",
+        ).first()
+        if active_owner_grant is not None:
+            raise HTTPException(status_code=409, detail="The assigned caregiver still has active full-record access. Ask that caregiver to delegate, or review their access before changing ownership.")
+        stale_assignment_recovery = True
     if str(payload.to_caregiver_id) == str(caregiver_id):
         raise HTTPException(status_code=422, detail="Choose another authorised caregiver.")
 
@@ -2614,6 +2625,14 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
     ).first()
     if current_profile is None or target is None:
         raise HTTPException(status_code=404, detail="The current or receiving caregiver profile was not found.")
+    from_profile = current_profile
+    if stale_assignment_recovery:
+        from_profile = db.query(CaregiverProfile).filter(
+            CaregiverProfile.person_id == person_id,
+            CaregiverProfile.session_caregiver_id == assigned_owner_id,
+        ).first()
+        if from_profile is None:
+            raise HTTPException(status_code=409, detail="The previous caregiver assignment has no recoverable ownership profile. Review the responsibility before reassigning it.")
     target_grant = db.query(CaregiverAccessGrant).filter(
         CaregiverAccessGrant.person_id == person_id,
         CaregiverAccessGrant.caregiver_id == payload.to_caregiver_id,
@@ -2637,13 +2656,22 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
     source_provenance = (
         f"Unassigned open-loop assignment proposal {loop.id}; proposer attribution only."
         if unassigned_proposal
-        else f"Delegation source is the explicitly assigned open loop {loop.id}; no completion is implied."
+        else (
+            f"Recovery delegation from stale caregiver assignment on open loop {loop.id}; "
+            f"requested by caregiver {caregiver_id}; no completion is implied."
+            if stale_assignment_recovery
+            else f"Delegation source is the explicitly assigned open loop {loop.id}; no completion is implied."
+        )
     )
     source_status = ResponsibilityStatus.UNASSIGNED if unassigned_proposal else ResponsibilityStatus.ACTIVE
-    source_assignment = "unassigned_open_loop_proposal" if unassigned_proposal else "open_loop_delegation"
+    source_assignment = (
+        "unassigned_open_loop_proposal" if unassigned_proposal
+        else "open_loop_stale_assignment_recovery" if stale_assignment_recovery
+        else "open_loop_delegation"
+    )
     source = db.query(CaregiverResponsibility).filter(
         CaregiverResponsibility.person_id == person_id,
-        CaregiverResponsibility.caregiver_id == current_profile.id,
+        CaregiverResponsibility.caregiver_id == from_profile.id,
         CaregiverResponsibility.assignment_source == source_assignment,
         CaregiverResponsibility.provenance == source_provenance,
         CaregiverResponsibility.status == source_status,
@@ -2651,7 +2679,7 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
     if source is None:
         source = CaregiverResponsibility(
             person_id=person_id,
-            caregiver_id=current_profile.id,
+            caregiver_id=from_profile.id,
             responsibility_type=loop.loop_type,
             scope=f"{loop.title}\\n{loop.description}",
             effective_start=now,
@@ -2691,7 +2719,7 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
     transfer = CaregiverResponsibilityTransfer(
         person_id=person_id,
         source_responsibility_id=source.id,
-        from_caregiver_profile_id=current_profile.id,
+        from_caregiver_profile_id=from_profile.id,
         to_caregiver_profile_id=target.id,
         created_by_caregiver_id=caregiver_id,
         related_record_type="open_loop",
@@ -2712,7 +2740,8 @@ def delegate_open_loop(loop_id: str, payload: LoopDelegate, request: Request, db
         before_state=before,
         after_state={
             "transfer_id": transfer.id,
-            "from_caregiver_id": caregiver_id,
+            "from_caregiver_id": from_profile.session_caregiver_id,
+            "requested_by_caregiver_id": caregiver_id,
             "to_caregiver_id": payload.to_caregiver_id,
             "status": "pending_acceptance",
             "request_fingerprint": request_fingerprint,
