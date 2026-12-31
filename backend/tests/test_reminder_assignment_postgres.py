@@ -106,7 +106,8 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
     )
     assert approved_action.status_code == 201, approved_action.text
     assert approved_action.json()["created_by_caregiver_id"] == primary_id
-    assert approved_action.json()["responsible_caregiver_id"] == recipient_id
+    assert approved_action.json()["responsible_caregiver_id"] == primary_id
+    assert approved_action.json()["pending_assignment_transfer_id"]
 
     with SessionLocal() as db:
         from app.models.action import Action
@@ -114,21 +115,35 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
         linked = db.query(CareReminder).filter_by(action_id=action.id).one()
         linked_reminder_id = linked.id
         action_id = action.id
-        assert action.responsible_caregiver_id == recipient_id
+        assert action.responsible_caregiver_id == primary_id
         assert linked.created_by_caregiver_id == primary_id
-        assert linked.assigned_to_caregiver_id == recipient_id
+        assert linked.assigned_to_caregiver_id == primary_id
         assignment_audit = db.query(AuditLogEvent).filter_by(
             action="care.action.responsibility_assigned",
             target_type="registered_action",
             target_id=action.id,
         ).one()
         assert assignment_audit.actor_id == primary_id
-        assert assignment_audit.record_metadata["responsible_caregiver_id"] == recipient_id
+        assert assignment_audit.record_metadata["responsible_caregiver_id"] == primary_id
+        assert assignment_audit.record_metadata["proposed_responsible_caregiver_id"] == recipient_id
+
+    initial_action_transfer = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{approved_action.json()['pending_assignment_transfer_id']}/accept",
+        headers=recipient_headers,
+        json={},
+    )
+    assert initial_action_transfer.status_code == 200, initial_action_transfer.text
+    with SessionLocal() as db:
+        from app.models.action import Action
+        action = db.query(Action).filter_by(id=action_id).one()
+        linked = db.query(CareReminder).filter_by(id=linked_reminder_id).one()
+        assert action.responsible_caregiver_id == recipient_id
+        assert linked.assigned_to_caregiver_id == recipient_id
 
     linked_reassignment = client.patch(
         f"/api/v1/reminders/{linked_reminder_id}/assignment",
         headers=recipient_headers,
-        json={"assigned_to_caregiver_id": primary_id, "expected_version": 1},
+        json={"assigned_to_caregiver_id": primary_id, "expected_version": 2},
     )
     assert linked_reassignment.status_code == 200, linked_reassignment.text
     assert linked_reassignment.json()["assigned_to_caregiver_id"] == recipient_id
