@@ -1558,6 +1558,10 @@ def get_attention_queue(
         current_reminder_grant
         and "manage_reminders" in (current_reminder_grant.permissions or [])
     )
+    can_complete_assigned_reminders = bool(
+        current_reminder_grant
+        and "complete_assigned_reminders" in (current_reminder_grant.permissions or [])
+    )
     can_assign_reminders = bool(can_manage_responsibilities and can_manage_reminders)
     reminders = queue_reminder_query.order_by(
         reminder_state_order.asc(),
@@ -1711,6 +1715,7 @@ def get_attention_queue(
                 else loop.consequence_of_delay or loop.description
             ),
             "workflow_status": loop.status,
+            "can_manage": can_manage_responsibilities,
             "outcome_status": loop.outcome_status,
             # Queue closure is exposed only after the source workflow has
             # persisted its verified outcome state. Reported responses remain
@@ -1772,6 +1777,17 @@ def get_attention_queue(
             # The reminder creator is not implicitly its owner.
             "assigned_caregiver_id": str(reminder.assigned_to_caregiver_id) if reminder.assigned_to_caregiver_id else None,
             "can_assign": can_assign_reminders,
+            "can_complete": (
+                can_complete_assigned_reminders
+                if str(reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id) == str(caregiver_id)
+                else can_manage_reminders
+            ),
+            "can_defer": (
+                can_complete_assigned_reminders
+                if str(reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id) == str(caregiver_id)
+                else can_manage_reminders
+            ),
+            "can_withdraw": can_manage_reminders,
             "assigned_caregiver_name": caregiver_names.get(str(reminder.assigned_to_caregiver_id)) if reminder.assigned_to_caregiver_id else None,
             "assigned_caregiver_access_active": bool(reminder.assigned_to_caregiver_id and str(reminder.assigned_to_caregiver_id) in caregiver_names),
             "assignment_blocked": bool(reminder.assigned_to_caregiver_id and str(reminder.assigned_to_caregiver_id) not in caregiver_names),
