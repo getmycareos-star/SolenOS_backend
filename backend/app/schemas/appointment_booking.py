@@ -64,16 +64,20 @@ class BookingStatusChange(BaseModel):
 
 
 _ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
-    "unverified_legacy": frozenset({"not_booked", "booking_requested", "confirmed", "cancelled"}),
-    "not_booked": frozenset({"booking_requested", "cancelled"}),
+    "unverified_legacy": frozenset({"not_booked", "booking_requested", "confirmed", "cancelled", "rescheduled"}),
+    "not_booked": frozenset({"booking_requested", "cancelled", "rescheduled"}),
     "booking_requested": frozenset({"not_booked", "confirmed", "cancelled", "rescheduled"}),
     "confirmed": frozenset({"cancelled", "rescheduled"}),
     "rescheduled": frozenset({"booking_requested", "confirmed", "cancelled", "rescheduled"}),
-    "cancelled": frozenset({"not_booked", "booking_requested"}),
+    "cancelled": frozenset({"not_booked", "booking_requested", "rescheduled"}),
 }
 
 
-def validate_booking_transition(current: str, change: BookingStatusChange) -> None:
+def validate_booking_status_transition(current: str, requested: str) -> None:
     allowed = _ALLOWED_TRANSITIONS.get(str(current))
-    if allowed is None or change.status not in allowed:
-        raise ValueError(f"invalid appointment booking transition: {current} -> {change.status}")
+    if allowed is None or requested not in allowed:
+        raise ValueError(f"invalid appointment booking transition: {current} -> {requested}")
+
+
+def validate_booking_transition(current: str, change: BookingStatusChange) -> None:
+    validate_booking_status_transition(current, change.status)
