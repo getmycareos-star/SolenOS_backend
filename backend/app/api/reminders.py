@@ -1,4 +1,5 @@
 import hashlib
+import json
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -14,7 +15,7 @@ from app.models.action import Action
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.privacy_delivery import AuditLogEvent
 from app.models.notifications import CareNotification, CarePushDelivery
-from app.schemas.reminder import CareReminderAssign, CareReminderComplete, CareReminderCreate, CareReminderRead, CareReminderSnooze
+from app.schemas.reminder import CareReminderAssign, CareReminderCancel, CareReminderComplete, CareReminderCreate, CareReminderRead, CareReminderSnooze
 from app.services.caregiver_permissions import require_caregiver_permission
 
 router = APIRouter(tags=["care reminders"])
@@ -154,6 +155,36 @@ def _lifecycle_audit(person_id: str, actor_id: str, reminder_id: str, action: st
         policy_version="care-reminder-lifecycle-v1",
         record_metadata=details,
     )
+
+
+def _reminder_idempotency_replay(
+    db: Session,
+    person_id: str,
+    reminder_id: str,
+    idempotency_key: str | None,
+    action: str,
+    fingerprint: str,
+) -> bool:
+    if not idempotency_key:
+        return False
+    events = db.query(AuditLogEvent).filter(
+        AuditLogEvent.person_id == person_id,
+        AuditLogEvent.target_type == "care_reminder",
+        AuditLogEvent.target_id == reminder_id,
+    ).order_by(AuditLogEvent.occurred_at.desc()).all()
+    for event in events:
+        metadata = event.record_metadata if isinstance(event.record_metadata, dict) else {}
+        if metadata.get("idempotency_key") != idempotency_key:
+            continue
+        if event.action != action or metadata.get("request_fingerprint") != fingerprint:
+            raise HTTPException(status_code=409, detail="This idempotency key was already used for a different reminder action.")
+        return True
+    return False
+
+
+def _reminder_request_fingerprint(action: str, values: dict) -> str:
+    canonical = json.dumps({"action": action, **values}, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _assignment_audit(person_id: str, actor_id: str, reminder_id: str, previous_id: str | None, next_id: str):
@@ -318,10 +349,18 @@ def complete_reminder(
         .first()
     )
     if reminder is None:
-        # Do not reveal whether another care record owns this reminder.
         raise HTTPException(status_code=404, detail="Reminder not found")
     permission = "complete_assigned_reminders" if (reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id) == caregiver_id else "manage_reminders"
     require_caregiver_permission(db, person_id, caregiver_id, permission)
+    fingerprint = _reminder_request_fingerprint("complete", {
+        "completion_note": payload.completion_note.strip() if payload.completion_note else None,
+        "expected_version": payload.expected_version,
+    })
+    if _reminder_idempotency_replay(db, person_id, reminder.id, payload.idempotency_key, "care.reminder.completed", fingerprint):
+        db.refresh(reminder)
+        return _reminder_response(db, reminder)
+    if payload.expected_version is not None and reminder.version != payload.expected_version:
+        raise HTTPException(status_code=409, detail="This reminder changed since it was loaded. Refresh before completing it.")
     if reminder.status == "cancelled":
         raise HTTPException(status_code=409, detail="A cancelled reminder cannot be completed")
     if reminder.status == "open":
@@ -331,7 +370,12 @@ def complete_reminder(
         reminder.completed_by_caregiver_id = caregiver_id
         db.add(_lifecycle_audit(
             person_id, caregiver_id, reminder.id, "care.reminder.completed",
-            {"previous_status": "open", "new_status": "completed"},
+            {
+                "previous_status": "open",
+                "new_status": "completed",
+                "idempotency_key": payload.idempotency_key,
+                "request_fingerprint": fingerprint,
+            },
         ))
     if payload.completion_note is not None:
         reminder.completion_note = payload.completion_note.strip() or None
@@ -412,8 +456,14 @@ def snooze_reminder(
 
 
 @router.patch("/reminders/{reminder_id}/cancel", response_model=CareReminderRead)
-def cancel_reminder(reminder_id: str, request: Request, db: Session = Depends(get_db)):
+def cancel_reminder(
+    reminder_id: str,
+    request: Request,
+    payload: CareReminderCancel | None = None,
+    db: Session = Depends(get_db),
+):
     person_id, caregiver_id = _session_scope(request, db)
+    payload = payload or CareReminderCancel()
     reminder = (
         db.query(CareReminder)
         .filter(CareReminder.id == reminder_id, CareReminder.person_id == person_id)
@@ -423,6 +473,15 @@ def cancel_reminder(reminder_id: str, request: Request, db: Session = Depends(ge
     if reminder is None:
         raise HTTPException(status_code=404, detail="Reminder not found")
     require_caregiver_permission(db, person_id, caregiver_id, "manage_reminders")
+    fingerprint = _reminder_request_fingerprint("cancel", {
+        "reason": payload.reason.strip() if payload.reason else None,
+        "expected_version": payload.expected_version,
+    })
+    if _reminder_idempotency_replay(db, person_id, reminder.id, payload.idempotency_key, "care.reminder.cancelled", fingerprint):
+        db.refresh(reminder)
+        return _reminder_response(db, reminder)
+    if payload.expected_version is not None and reminder.version != payload.expected_version:
+        raise HTTPException(status_code=409, detail="This reminder changed since it was loaded. Refresh before withdrawing it.")
     if reminder.status == "completed":
         raise HTTPException(status_code=409, detail="A completed reminder cannot be cancelled")
     if reminder.status == "open":
@@ -432,7 +491,13 @@ def cancel_reminder(reminder_id: str, request: Request, db: Session = Depends(ge
         reminder.cancelled_by_caregiver_id = caregiver_id
         db.add(_lifecycle_audit(
             person_id, caregiver_id, reminder.id, "care.reminder.cancelled",
-            {"previous_status": "open", "new_status": "cancelled"},
+            {
+                "previous_status": "open",
+                "new_status": "cancelled",
+                "reason": payload.reason.strip() if payload.reason else None,
+                "idempotency_key": payload.idempotency_key,
+                "request_fingerprint": fingerprint,
+            },
         ))
     _commit_reminder_update(db)
     db.refresh(reminder)
