@@ -2587,6 +2587,22 @@ def change_appointment_booking_status(
         }) from exc
 
     now = datetime.now(timezone.utc)
+    # The PostgreSQL appointment revision trigger derives actor attribution
+    # from transaction-local settings. Never accept this identity from payload.
+    db.execute(text("""
+        SELECT
+            set_config('app.current_person_id', :person_id, true),
+            set_config('app.current_caregiver_id', :caregiver_id, true),
+            set_config('app.current_actor_type', 'caregiver', true),
+            set_config('app.audit_reason', :audit_reason, true),
+            set_config('app.audit_source_type', 'caregiver_api', true),
+            set_config('app.audit_source_id', :audit_source_id, true)
+    """), {
+        "person_id": person_id,
+        "caregiver_id": caregiver_id,
+        "audit_reason": payload.reason or ("caregiver recorded booking status: " + payload.status),
+        "audit_source_id": str(getattr(request.state, "request_id", None) or appointment_id),
+    })
     confirmation_evidence_id = None
     if payload.status == "confirmed":
         evidence = payload.evidence
