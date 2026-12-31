@@ -2920,7 +2920,7 @@ def test_unified_attention_queue_includes_respite_request_and_completion_lifecyc
     db = TestSessionLocal()
     try:
         handoff = db.query(CaregiverHandoff).filter(CaregiverHandoff.id == incoming_id).one()
-        handoff.effective_time = now - timedelta(hours=1)
+        handoff.effective_time = now - timedelta(hours=5)
         db.commit()
     finally:
         db.close()
