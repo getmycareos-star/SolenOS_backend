@@ -259,7 +259,7 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
             "interpretation_limit": "This timestamp records when the system recorded the state revision. It does not establish when the underlying care event happened.",
         })
 
-    incomplete = (retrieval_status != "available" or history_coverage not in {"complete", "complete_history"}
+    incomplete = (retrieval_status not in {"available", "empty"} or history_coverage not in {"complete", "complete_history"}
         or dependency_review_pending
         or any(isinstance(v, dict) and (v.get("has_more") is True or
             v.get("status") not in {"available", "empty", "not_authorized"}) for v in coverage.values()))
