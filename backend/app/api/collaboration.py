@@ -1615,7 +1615,7 @@ def _validate_document_container(mime_type: str, data: bytes) -> None:
         return
 
     if mime_type in {"application/xml", "text/xml"}:
-        lowered = data.lower()
+        lowered = data.replace(b"\\x00", b"").lower()
         if b"<!doctype" in lowered or b"<!entity" in lowered:
             raise HTTPException(status_code=415, detail="XML documents containing DTD or entity declarations are not supported.")
         try:
@@ -1662,7 +1662,7 @@ def _validate_document_container(mime_type: str, data: bytes) -> None:
                 for name in names:
                     if name.lower().endswith((".xml", ".rels")):
                         payload = archive.read(name)
-                        lowered = payload.lower()
+                        lowered = payload.replace(b"\\x00", b"").lower()
                         if b"<!doctype" in lowered or b"<!entity" in lowered:
                             raise HTTPException(status_code=415, detail="Word document XML with DTD or entity declarations is not supported.")
                         ET.fromstring(payload)
