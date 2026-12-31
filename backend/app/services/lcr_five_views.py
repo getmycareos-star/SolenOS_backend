@@ -34,7 +34,7 @@ def _ref(row: dict[str, Any]) -> dict[str, Any]:
 def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: str,
                          history_coverage: str, longitudinal_attribute_assessments: Any = None,
                          non_current_claims: Any = None, open_loop_records: Any = None,
-                         event_records: Any = None) -> dict[str, Any]:
+                         event_records: Any = None, state_revisions: Any = None) -> dict[str, Any]:
     """Create five traceable lenses; never promote reports or infer causation."""
     rows = _rows(items)
     coverage = source_coverage if isinstance(source_coverage, dict) else {}
@@ -153,6 +153,41 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
         and value["dependency_review"].get("status") == "review_required"
         for value in coverage.values()
     )
+    # Recorded state revisions provide an auditable "what changed" lane.
+    # Their timestamp is record time, not necessarily the time the care event
+    # occurred. Preserve that distinction in every projected item.
+    import json
+    for revision in _rows(state_revisions):
+        revision_id = str(revision.get("id") or "")
+        if not revision_id:
+            continue
+        def decode_snapshot(value: Any) -> Any:
+            if value in (None, ""):
+                return None
+            if isinstance(value, (dict, list)):
+                return value
+            try:
+                return json.loads(str(value))
+            except (TypeError, ValueError):
+                return {"snapshot_status": "unreadable"}
+        views["what_changed"].append({
+            "id": revision_id,
+            "source_collection": "care_state_revisions",
+            "source_type": revision.get("target_type") or "care_state_revision",
+            "title": f"{revision.get('target_type') or 'Care record'} {revision.get('change_kind') or 'changed'}",
+            "description": "A persisted care-record state revision.",
+            "status": revision.get("change_kind") or "changed",
+            "epistemic_state": "recorded_state_revision",
+            "recorded_at": revision.get("changed_at"),
+            "revision_number": revision.get("revision_number"),
+            "target_type": revision.get("target_type"),
+            "target_id": revision.get("target_id"),
+            "before_state": decode_snapshot(revision.get("before_state")),
+            "after_state": decode_snapshot(revision.get("after_state")),
+            "evidence_ids": list(revision.get("evidence_ids") or []),
+            "interpretation_limit": "This timestamp records when the system recorded the state revision. It does not establish when the underlying care event happened.",
+        })
+
     incomplete = (retrieval_status != "available" or history_coverage not in {"complete", "complete_history"}
         or dependency_review_pending
         or any(isinstance(v, dict) and (v.get("has_more") is True or
