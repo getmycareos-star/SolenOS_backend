@@ -106,7 +106,7 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
     )
     assert approved_action.status_code == 201, approved_action.text
     assert approved_action.json()["created_by_caregiver_id"] == primary_id
-    assert approved_action.json()["responsible_caregiver_id"] == primary_id
+    assert approved_action.json()["responsible_caregiver_id"] is None
     assert approved_action.json()["pending_assignment_transfer_id"]
 
     with SessionLocal() as db:
@@ -115,16 +115,16 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
         linked = db.query(CareReminder).filter_by(action_id=action.id).one()
         linked_reminder_id = linked.id
         action_id = action.id
-        assert action.responsible_caregiver_id == primary_id
+        assert action.responsible_caregiver_id is None
         assert linked.created_by_caregiver_id == primary_id
-        assert linked.assigned_to_caregiver_id == primary_id
+        assert linked.assigned_to_caregiver_id is None
         assignment_audit = db.query(AuditLogEvent).filter_by(
-            action="care.action.responsibility_assigned",
+            action="care.action.assignment_requested",
             target_type="registered_action",
             target_id=action.id,
         ).one()
         assert assignment_audit.actor_id == primary_id
-        assert assignment_audit.record_metadata["responsible_caregiver_id"] == primary_id
+        assert assignment_audit.record_metadata["responsible_caregiver_id"] is None
         assert assignment_audit.record_metadata["proposed_responsible_caregiver_id"] == recipient_id
 
     initial_action_transfer = client.post(
@@ -189,12 +189,11 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
     assert created.status_code == 201, created.text
     reminder_id = created.json()["id"]
     assert created.json()["created_by_caregiver_id"] == primary_id
-    assert created.json()["assigned_to_caregiver_id"] == primary_id
+    assert created.json()["assigned_to_caregiver_id"] is None
     assert created.json()["pending_assignment_transfer_id"]
     assert created.json()["version"] == 1
     assert created.json()["notification_delivery_status"] == "not_created"
-    assert len(created.json()["assignment_history"]) == 1
-    assert created.json()["assignment_history"][0]["assigned_to_caregiver_id"] == primary_id
+    assert len(created.json()["assignment_history"]) == 0
     created_transfer_id = created.json()["pending_assignment_transfer_id"]
     accepted_created_transfer = client.post(
         f"/api/v1/caregiver-access/responsibility-transfers/{created_transfer_id}/accept",
@@ -203,6 +202,13 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
     )
     assert accepted_created_transfer.status_code == 200, accepted_created_transfer.text
     assert accepted_created_transfer.json()["related_record_type"] == "care_reminder"
+    with SessionLocal() as db:
+        accepted_reminder = db.query(CareReminder).filter_by(id=reminder_id).one()
+        assert accepted_reminder.assigned_to_caregiver_id == recipient_id
+    accepted_reminder_view = client.get(f"/api/v1/reminders/{person_id}", headers=primary_headers)
+    accepted_reminder_item = next(item for item in accepted_reminder_view.json() if item["id"] == reminder_id)
+    assert len(accepted_reminder_item["assignment_history"]) == 1
+    assert accepted_reminder_item["assignment_history"][0]["assigned_to_caregiver_id"] == recipient_id
 
     # The actual due-reminder worker writes only after the receiving caregiver accepts.
     with SessionLocal() as db:
@@ -243,7 +249,7 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
     accepted_item = next(item for item in accepted_reminders.json() if item["id"] == reminder_id)
     assert accepted_item["assigned_to_caregiver_id"] == primary_id
     assert accepted_item["version"] == 3
-    assert len(accepted_item["assignment_history"]) == 3
+    assert len(accepted_item["assignment_history"]) == 2
     assert accepted_item["assignment_history"][-1]["actor_caregiver_id"] == primary_id
     assert accepted_item["assignment_history"][-1]["assigned_to_caregiver_id"] == primary_id
 
@@ -297,16 +303,16 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
             AuditLogEvent.target_id == reminder_id,
         ).order_by(AuditLogEvent.occurred_at.asc()).all()
         assert [event.action for event in events] == [
-            "care.reminder.assigned",
+            "care.reminder.created_unassigned",
             "care.reminder.assignment_requested",
-            "care.reminder.reassigned",
+            "care.reminder.assigned",
             "care.reminder.assignment_requested",
             "care.reminder.reassigned",
         ]
         assert [event.actor_id for event in events] == [
             primary_id, primary_id, recipient_id, recipient_id, primary_id,
         ]
-        assert events[0].record_metadata["assigned_to_caregiver_id"] == primary_id
+        assert events[0].record_metadata["ownership_status"] == "unassigned"
         assert events[1].record_metadata["proposed_assignee_id"] == recipient_id
         assert events[2].record_metadata["assigned_to_caregiver_id"] == recipient_id
         assert events[3].record_metadata["proposed_assignee_caregiver_id"] == primary_id
