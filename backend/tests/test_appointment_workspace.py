@@ -389,6 +389,7 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
     record_cutoff = now - timedelta(hours=1)
     ids = {
         "known": "dual-time-known-" + uuid.uuid4().hex[:8],
+        "known2": "dual-time-known2-" + uuid.uuid4().hex[:8],
         "late": "dual-time-late-" + uuid.uuid4().hex[:8],
         "unanchored": "dual-time-unanchored-" + uuid.uuid4().hex[:8],
         "legacy": "dual-time-legacy-" + uuid.uuid4().hex[:8],
@@ -403,6 +404,15 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
                 occurred_at=event_cutoff - timedelta(days=2),
                 occurred_at_precision="exact", occurred_at_timezone="UTC",
                 recorded_at=record_cutoff - timedelta(days=1),
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareEvent(
+                id=ids["known2"], person_id=person_id, event_type="caregiver_observation",
+                status="recorded", title="Second known historical event",
+                description="A second event occurred and was recorded before both cutoffs.",
+                occurred_at=event_cutoff - timedelta(days=1, hours=2),
+                occurred_at_precision="exact", occurred_at_timezone="UTC",
+                recorded_at=record_cutoff - timedelta(hours=2),
                 created_by_caregiver_id=caregiver_id,
             ),
             CareEvent(
@@ -455,7 +465,7 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
     )
     assert response.status_code == 200, response.text
     body = response.json()
-    assert {row["id"] for row in body["events"]} == {ids["known"]}
+    assert {row["id"] for row in body["events"]} == {ids["known"], ids["known2"]}
     assert {row["id"] for row in body["unanchored_events"]} == {ids["unanchored"], ids["legacy"]}
     legacy_row = next(row for row in body["unanchored_events"] if row["id"] == ids["legacy"])
     assert legacy_row["occurred_at"] is None
@@ -466,6 +476,34 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
     assert body["events"][0]["recorded_by_label"] == "Family caregiver"
     assert "created_by_caregiver_id" not in body["events"][0]
     assert body["temporal_semantics"]["hindsight_exclusion"].startswith("Events recorded after")
+
+    first_page = test_client.get(
+        "/api/v1/care-continuity/temporal-reconstruction",
+        headers=headers,
+        params={
+            "event_as_of": event_cutoff.isoformat(),
+            "recorded_as_of": record_cutoff.isoformat(),
+            "limit": 1,
+        },
+    )
+    assert first_page.status_code == 200, first_page.text
+    assert first_page.json()["coverage"]["has_more"] is True
+    assert first_page.json()["coverage"]["next_offset"] == 1
+    second_page = test_client.get(
+        "/api/v1/care-continuity/temporal-reconstruction",
+        headers=headers,
+        params={
+            "event_as_of": event_cutoff.isoformat(),
+            "recorded_as_of": record_cutoff.isoformat(),
+            "limit": 1,
+            "offset": 1,
+            "unanchored_offset": 1,
+        },
+    )
+    assert second_page.status_code == 200, second_page.text
+    assert second_page.json()["coverage"]["has_more"] is False
+    assert second_page.json()["coverage"]["unanchored_has_more"] is False
+    assert second_page.json()["events"][0]["id"] != first_page.json()["events"][0]["id"]
 
 
 def test_temporal_reconstruction_requires_session(client):
