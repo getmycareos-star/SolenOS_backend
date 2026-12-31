@@ -45,6 +45,11 @@ def test_reviewed_outcome_does_not_resolve_an_unrelated_consumer():
         ("failed", "in_progress"),
         ("review_required", "in_progress"),
         ("review_required", "no_longer_applicable"),
+        ("review_required", "reviewed_current"),
+        ("in_progress", "reviewed_rejected"),
+        ("completed", "reviewed_corrected"),
+        ("failed", "reviewed_current"),
+        ("pending", "reviewed_rejected"),
     ],
 )
 def test_allowed_reassessment_transitions(current, target):
