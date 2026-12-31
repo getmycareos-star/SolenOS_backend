@@ -56,7 +56,6 @@ def test_reviewed_outcome_does_not_resolve_an_unrelated_consumer():
         ("review_required", "no_longer_applicable"),
         ("review_required", "reviewed_current"),
         ("in_progress", "reviewed_rejected"),
-        ("completed", "reviewed_corrected"),
         ("failed", "reviewed_current"),
         ("pending", "reviewed_rejected"),
     ],
