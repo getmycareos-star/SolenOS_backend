@@ -24,7 +24,7 @@ def test_confirmed_requires_provider_confirmation_evidence():
         BookingStatusChange(status="confirmed")
 
 
-def test_confirmed_accepts_explicit_caregiver_attributed_evidence():
+def test_confirmed_accepts_explicit_provider_confirmation_details():
     change = BookingStatusChange(
         status="confirmed",
         evidence=_evidence(),
@@ -35,7 +35,6 @@ def test_confirmed_accepts_explicit_caregiver_attributed_evidence():
 def test_proposal_acceptance_is_not_a_booking_confirmation():
     change = BookingStatusChange(
         status="booking_requested",
-        actor_caregiver_id="caregiver-1",
     )
     validate_booking_transition("not_booked", change)
 
@@ -43,7 +42,6 @@ def test_proposal_acceptance_is_not_a_booking_confirmation():
 def test_confirmed_cannot_transition_directly_from_not_booked():
     change = BookingStatusChange(
         status="confirmed",
-        actor_caregiver_id="caregiver-1",
         evidence=_evidence(),
     )
     with pytest.raises(ValueError, match="invalid appointment booking transition"):
@@ -58,7 +56,6 @@ def test_rescheduled_requires_new_date_or_time():
 def test_rescheduled_accepts_explicit_new_time():
     change = BookingStatusChange(
         status="rescheduled",
-        actor_caregiver_id="caregiver-1",
         scheduled_at=datetime(2027, 1, 8, 9, 30, tzinfo=timezone.utc),
     )
     validate_booking_transition("confirmed", change)
@@ -68,8 +65,7 @@ def test_confirmation_evidence_cannot_be_attached_to_non_confirmed_state():
     with pytest.raises(ValidationError):
         BookingStatusChange(
             status="booking_requested",
-            actor_caregiver_id="caregiver-1",
-            evidence=_evidence(),
+                evidence=_evidence(),
         )
 
 
@@ -77,7 +73,6 @@ def test_naive_confirmation_timestamp_is_rejected():
     with pytest.raises(ValidationError):
         BookingEvidence(
             confirmation_method="phone",
-            confirmed_by_caregiver_id="caregiver-1",
             confirmed_at=datetime(2026, 12, 30, 10, 0),
         )
 
@@ -85,7 +80,11 @@ def test_naive_confirmation_timestamp_is_rejected():
 def test_cancelled_appointment_can_be_reopened_for_new_booking_attempt():
     change = BookingStatusChange(
         status="booking_requested",
-        actor_caregiver_id="caregiver-1",
         reason="Caregiver is arranging a new appointment.",
     )
     validate_booking_transition("cancelled", change)
+
+
+def test_client_cannot_supply_actor_identity():
+    with pytest.raises(ValidationError):
+        BookingStatusChange(status="booking_requested", actor_caregiver_id="forged-caregiver")
