@@ -12,14 +12,20 @@ from app.models.care_continuity import CareDependencyReassessment
 
 REASSESSMENT_STATES = frozenset({
     "pending", "in_progress", "completed", "review_required", "failed",
-    "no_longer_applicable",
+    "no_longer_applicable", "reviewed_current", "reviewed_rejected", "reviewed_corrected",
 })
 
 _ALLOWED_TRANSITIONS = {
     "pending": frozenset({"in_progress", "review_required", "failed", "no_longer_applicable"}),
-    "in_progress": frozenset({"pending", "completed", "review_required", "failed", "no_longer_applicable"}),
+    "in_progress": frozenset({
+        "pending", "completed", "review_required", "failed", "no_longer_applicable",
+        "reviewed_current", "reviewed_rejected", "reviewed_corrected",
+    }),
     "failed": frozenset({"pending", "in_progress", "review_required", "no_longer_applicable"}),
-    "review_required": frozenset({"in_progress", "no_longer_applicable"}),
+    "review_required": frozenset({
+        "in_progress", "no_longer_applicable",
+        "reviewed_current", "reviewed_rejected", "reviewed_corrected",
+    }),
     "completed": frozenset(),
     "no_longer_applicable": frozenset(),
 }
