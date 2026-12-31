@@ -1445,6 +1445,8 @@ def get_attention_queue(
         CareReminder.id.asc(),
     ).limit(candidate_count).all()
     appointment_state_order = case(
+        (and_(Appointment.status == "overdue", Appointment.scheduled_at.is_not(None), Appointment.scheduled_at <= now), 0),
+        (and_(Appointment.status == "overdue", Appointment.scheduled_date.is_not(None), Appointment.scheduled_date < now_local.date()), 0),
         (Appointment.scheduled_at.is_not(None) & (Appointment.scheduled_at <= now), 3),
         (and_(Appointment.scheduled_at >= local_day_start, Appointment.scheduled_at < local_day_end), 1),
         (Appointment.scheduled_at <= soon_cutoff, 2),
@@ -1461,8 +1463,6 @@ def get_attention_queue(
         Appointment.created_at.asc(),
         Appointment.id.asc(),
     ).limit(candidate_count).all()
-    incoming_handoffs = incoming_handoffs[:candidate_count]
-    outgoing_handoffs = outgoing_handoffs[:candidate_count]
 
     def as_utc(value):
         if value is None:
@@ -1544,9 +1544,13 @@ def get_attention_queue(
             ),
             else_=4,
         )
+        # The final merged ordering puts stale outgoing transfers alongside
+        # incoming review/acceptance work. Fetch the complete pending transfer
+        # set here: source-specific SQL ordering cannot safely emulate the
+        # merged state ordering for a bounded page.
         transfers = (
-            incoming_transfer_query.order_by(*transfer_order).limit(candidate_count).all()
-            + outgoing_transfer_query.order_by(outgoing_state_order.asc(), *transfer_order).limit(candidate_count).all()
+            incoming_transfer_query.order_by(*transfer_order).all()
+            + outgoing_transfer_query.order_by(outgoing_state_order.asc(), *transfer_order).all()
         )
 
     items = []
