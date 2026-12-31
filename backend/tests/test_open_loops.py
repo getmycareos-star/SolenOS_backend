@@ -2154,6 +2154,18 @@ def test_attention_queue_flags_revoked_open_loop_assignee_and_allows_reassignmen
     assert item["assignment_blocked"] is True
     assert item["can_assign"] is True
 
+    revoked_target = client.patch(
+        f"/api/v1/open-loops/{loop['id']}",
+        headers=headers,
+        json={
+            "assigned_caregiver_id": revoked_id,
+            "expected_version": item["version"],
+            "idempotency_key": "reject-revoked-open-loop-assignment",
+            "reason": "This target no longer has active care-record access.",
+        },
+    )
+    assert revoked_target.status_code == 404, revoked_target.text
+
 
 def test_unified_attention_queue_uses_merged_pagination_and_care_record_scope():
     client = TestClient(app)
