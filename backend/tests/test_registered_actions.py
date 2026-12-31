@@ -191,12 +191,12 @@ def test_suggestion_is_not_registered_until_explicit_approval_and_persists():
         stored_action = db.query(Action).filter_by(person_id=session["person"]["id"]).one()
         assert stored_action.extraction_confidence is None
         assert stored_action.risk_tier == "not_assessed"
-        assert stored_action.responsible_caregiver_id == session["caregiver"]["id"]
+        assert stored_action.responsible_caregiver_id is None
         plan = db.query(OpenLoopIntelligence).filter_by(
             person_id=session["person"]["id"], loop_id="open-loop:clinic-follow-up-001"
         ).one_or_none()
         assert plan is not None
-        assert plan.owner_caregiver_id == session["caregiver"]["id"]
+        assert plan.owner_caregiver_id is None
         assert plan.expectations[0]["status"] == "pending"
         assert plan.expectations[0]["id"] == "approved-action-outcome"
         assert plan.expectations[0].get("system_default") is None
