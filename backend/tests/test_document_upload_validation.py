@@ -79,7 +79,7 @@ def test_upload_validation_rejects_word_archive_traversal_paths():
     payload = _docx({
         "[Content_Types].xml": b"<Types/>",
         "word/document.xml": b"<document/>",
-        r"word\\..\\outside.xml": b"<outside/>",
+        r"word\..\outside.xml": b"<outside/>",
     })
     with pytest.raises(HTTPException):
         _validate_document_container(
