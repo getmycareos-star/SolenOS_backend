@@ -7316,6 +7316,7 @@ def list_current_dependency_reassessments(
                 "dependency_path": row.dependency_path or [],
                 "prerequisite_revision_vector": row.prerequisite_revision_vector or [],
                 "status": row.outcome_status,
+                "status_semantics": "reassessment_workflow_state_only",
                 "review_rationale": row.review_rationale,
                 "reason_code": row.reason_code,
                 "created_at": row.created_at.isoformat() if row.created_at else None,
@@ -7381,6 +7382,11 @@ def transition_current_dependency_reassessment(
         "rationale": successor.review_rationale,
         "created_at": successor.created_at.isoformat() if successor.created_at else None,
         "append_only": True,
+        "consumer_currentness_changed": False,
+        "interpretation_limit": (
+            "Completing this review task does not automatically restore a dependent record's currentness. "
+            "The dependent consumer must be revalidated through its authoritative reconciliation workflow."
+        ),
     }
 
 
