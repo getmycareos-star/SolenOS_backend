@@ -13,7 +13,6 @@ from app.schemas.appointment_booking import (
 def _evidence():
     return BookingEvidence(
         confirmation_method="phone",
-        confirmed_by_caregiver_id="caregiver-1",
         provider_contact_name="Clinic reception",
         confirmation_notes="Caregiver reports the clinic confirmed the appointment.",
         confirmed_at=datetime(2026, 12, 30, 10, 0, tzinfo=timezone.utc),
@@ -22,13 +21,12 @@ def _evidence():
 
 def test_confirmed_requires_provider_confirmation_evidence():
     with pytest.raises(ValidationError):
-        BookingStatusChange(status="confirmed", actor_caregiver_id="caregiver-1")
+        BookingStatusChange(status="confirmed")
 
 
 def test_confirmed_accepts_explicit_caregiver_attributed_evidence():
     change = BookingStatusChange(
         status="confirmed",
-        actor_caregiver_id="caregiver-1",
         evidence=_evidence(),
     )
     validate_booking_transition("booking_requested", change)
