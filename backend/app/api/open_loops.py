@@ -2333,8 +2333,60 @@ def get_attention_queue(
     items.sort(key=sort_key)
     page = items[offset:offset + limit]
     total = total_loops + total_queue_reminders + total_appointments + total_daily_care_reviews + total_document_reviews + total_companion_reviews + total_transfers + total_handoffs
+
+    # Workload support is an operational count, not a caregiver-capacity,
+    # burden, or clinical-urgency score. Keep assignment metrics limited to
+    # workflows where responsibility is explicitly represented.
+    state_counts = {}
+    source_counts = {}
+    assignment_counts = {
+        "unassigned": 0,
+        "named_owner_without_verified_membership": 0,
+        "assigned_to_current_caregiver": 0,
+        "assigned_to_another_caregiver": 0,
+        "assignment_blocked": 0,
+        "awaiting_acceptance": 0,
+    }
+    assignable_sources = {"open_loop", "care_reminder"}
+    for item in items:
+        state = str(item.get("attention_state") or "unknown")
+        source = str(item.get("source") or "unknown")
+        state_counts[state] = state_counts.get(state, 0) + 1
+        source_counts[source] = source_counts.get(source, 0) + 1
+        if source in assignable_sources:
+            ownership = item.get("ownership_status")
+            if ownership == "unassigned":
+                assignment_counts["unassigned"] += 1
+            elif ownership == "named_owner":
+                assignment_counts["named_owner_without_verified_membership"] += 1
+            elif ownership == "assigned":
+                assigned_to = str(item.get("assigned_caregiver_id") or "")
+                if assigned_to == str(caregiver_id):
+                    assignment_counts["assigned_to_current_caregiver"] += 1
+                elif assigned_to:
+                    assignment_counts["assigned_to_another_caregiver"] += 1
+            if item.get("assignment_blocked"):
+                assignment_counts["assignment_blocked"] += 1
+        if item.get("attention_state") == "awaiting_acceptance":
+            assignment_counts["awaiting_acceptance"] += 1
+
+    workload_summary = {
+        "basis": "persisted_operational_queue_records",
+        "projected_item_count": len(items),
+        "total_item_count": total,
+        "projection_complete": len(items) == total,
+        "attention_states": state_counts,
+        "sources": source_counts,
+        "assignment": assignment_counts,
+        "interpretation_limit": (
+            "Counts describe persisted operational work only. They do not estimate time, "
+            "caregiver capacity, emotional burden, clinical urgency, or whether a caregiver "
+            "is coping. A partial projection must not be interpreted as a complete workload."
+        ),
+    }
     return {
         "items": page,
+        "workload_summary": workload_summary,
         "limit": limit,
         "offset": offset,
         "count": total,
