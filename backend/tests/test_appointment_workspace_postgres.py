@@ -1355,6 +1355,64 @@ def test_booking_lifecycle_requires_provider_evidence_and_is_idempotent(monkeypa
                 assert revision.after_snapshot["booking_confirmation_evidence_id"] == evidence_id
                 assert revision.actor_type == "caregiver"
                 assert revision.actor_id == caregiver_id
+
+            cancelled = client.patch(
+                f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
+                headers=headers,
+                json={
+                    "status": "cancelled",
+                    "expected_revision": confirmed.json()["revision"],
+                    "reason": "Provider cancellation was reported by the caregiver.",
+                    "idempotency_key": "booking-cancel-" + uuid.uuid4().hex[:16],
+                },
+            )
+            assert cancelled.status_code == 200, cancelled.text
+            assert cancelled.json()["booking_status"] == "cancelled"
+            assert cancelled.json()["booking_confirmation_evidence_id"] is None
+
+            rescheduled = client.patch(
+                f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
+                headers=headers,
+                json={
+                    "status": "rescheduled",
+                    "expected_revision": cancelled.json()["revision"],
+                    "reason": "Caregiver recorded a new proposed appointment date.",
+                    "scheduled_date": "2027-02-05",
+                    "idempotency_key": "booking-reschedule-" + uuid.uuid4().hex[:16],
+                },
+            )
+            assert rescheduled.status_code == 200, rescheduled.text
+            assert rescheduled.json()["booking_status"] == "rescheduled"
+            assert rescheduled.json()["scheduled_date"] == "2027-02-05"
+            assert rescheduled.json()["booking_confirmation_evidence_id"] is None
+
+            not_booked = client.patch(
+                f"/api/v1/appointment-workspaces/appointments/{appointment_id}/booking-status",
+                headers=headers,
+                json={
+                    "status": "not_booked",
+                    "expected_revision": rescheduled.json()["revision"],
+                    "reason": "Caregiver clarified that the replacement date has not been confirmed.",
+                    "idempotency_key": "booking-not-booked-" + uuid.uuid4().hex[:16],
+                },
+            )
+            assert not_booked.status_code == 200, not_booked.text
+            assert not_booked.json()["booking_status"] == "not_booked"
+            assert not_booked.json()["booking_confirmation_evidence_id"] is None
+
+            with test_session_local() as db:
+                saved = db.query(Appointment).filter_by(id=appointment_id, person_id=person_id).one()
+                assert saved.booking_status == "not_booked"
+                assert saved.booking_confirmation_evidence_id is None
+                assert saved.scheduled_date.isoformat() == "2027-02-05"
+                revisions = db.query(AppointmentRevision).filter_by(
+                    appointment_id=appointment_id, person_id=person_id,
+                ).order_by(AppointmentRevision.revision_number.asc()).all()
+                booking_states = [row.after_snapshot.get("booking_status") for row in revisions]
+                assert "confirmed" in booking_states
+                assert "cancelled" in booking_states
+                assert "rescheduled" in booking_states
+                assert booking_states[-1] == "not_booked"
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
