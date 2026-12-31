@@ -184,8 +184,8 @@ def _create_reminder_transfer(db: Session, *, person_id: str, actor_id: str,
 
 
 def _reminder_response(db: Session, reminder: CareReminder) -> dict:
-    recipient_id = reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id
-    notification_exists = db.query(CareNotification.id).filter(
+    recipient_id = reminder.assigned_to_caregiver_id
+    notification_exists = bool(recipient_id) and db.query(CareNotification.id).filter(
         CareNotification.person_id == reminder.person_id,
         CareNotification.caregiver_id == recipient_id,
         CareNotification.source_event_id == reminder.id,
