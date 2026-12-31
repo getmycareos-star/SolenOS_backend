@@ -387,6 +387,7 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
     suffix = uuid.uuid4().hex[:8]
     correction_id = f"dep-correction-{suffix}"
     reassessment_id = f"dep-reassessment-{suffix}"
+    reviewed_root_id = f"dep-reviewed-root-{suffix}"
     with TestSessionLocal() as db:
         db.add(Correction(
             id=correction_id, person_id=person_id,
@@ -399,21 +400,38 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
             processing_attempts=1,
             processed_at=datetime.now(timezone.utc),
         ))
-        db.add(CareDependencyReassessment(
-            id=reassessment_id, person_id=person_id,
-            correction_id=correction_id,
-            changed_record_type="care_event",
-            changed_record_id=f"dep-event-{suffix}",
-            dependent_type="open_loop_record",
-            dependent_id=f"dep-loop-{suffix}",
-            consumer_kind="follow_up",
-            dependency_path=[{"record_type": "care_event", "record_id": f"dep-event-{suffix}"}],
-            prerequisite_revision_vector=[],
-            outcome_status="review_required",
-            review_rationale="Source correction requires review.",
-            reason_code="prerequisite_corrected",
-            created_by_caregiver_id=caregiver_id,
-        ))
+        db.add_all([
+            CareDependencyReassessment(
+                id=reassessment_id, person_id=person_id,
+                correction_id=correction_id,
+                changed_record_type="care_event",
+                changed_record_id=f"dep-event-{suffix}",
+                dependent_type="open_loop_record",
+                dependent_id=f"dep-loop-{suffix}",
+                consumer_kind="follow_up",
+                dependency_path=[{"record_type": "care_event", "record_id": f"dep-event-{suffix}"}],
+                prerequisite_revision_vector=[],
+                outcome_status="review_required",
+                review_rationale="Source correction requires review.",
+                reason_code="prerequisite_corrected",
+                created_by_caregiver_id=caregiver_id,
+            ),
+            CareDependencyReassessment(
+                id=reviewed_root_id, person_id=person_id,
+                correction_id=correction_id,
+                changed_record_type="care_event",
+                changed_record_id=f"dep-event-{suffix}",
+                dependent_type="appointment",
+                dependent_id=f"dep-appointment-{suffix}",
+                consumer_kind="appointment",
+                dependency_path=[],
+                prerequisite_revision_vector=[],
+                outcome_status="review_required",
+                review_rationale="Appointment dependency requires review.",
+                reason_code="prerequisite_corrected",
+                created_by_caregiver_id=caregiver_id,
+            ),
+        ])
         db.commit()
 
     headers = {"Authorization": f"Bearer {session['access_token']}"}
@@ -483,6 +501,21 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
         json={"status": "in_progress", "rationale": "Try to reopen completed work."},
     )
     assert terminal.status_code == 409, terminal.text
+
+    review_started = test_client.post(
+        f"/api/v1/care-continuity/dependency-reassessments/{reviewed_root_id}/transition",
+        headers=headers,
+        json={"status": "in_progress", "rationale": "Review the linked appointment."},
+    )
+    assert review_started.status_code == 200, review_started.text
+    adjudicated = test_client.post(
+        f"/api/v1/care-continuity/dependency-reassessments/{review_started.json()['id']}/transition",
+        headers=headers,
+        json={"status": "reviewed_current", "rationale": "Appointment details were checked against the corrected source and remain current."},
+    )
+    assert adjudicated.status_code == 200, adjudicated.text
+    assert adjudicated.json()["consumer_currentness_changed"] is True
+    assert "does not independently verify a medical fact" in adjudicated.json()["interpretation_limit"]
 
 
 def test_temporal_reconstruction_separates_event_time_from_record_time(client):
