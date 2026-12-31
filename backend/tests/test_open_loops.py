@@ -2780,6 +2780,14 @@ def test_open_loop_delegation_is_explicit_idempotent_and_accepted_by_recipient()
     assert accepted.json()["accepted"] is True
     assert accepted.json()["related_record_type"] == "open_loop"
     assert accepted.json()["related_record_id"] == loop["id"]
+    accepted_action_replay = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{transfer_id}/accept",
+        headers=target_headers,
+        json={},
+    )
+    assert accepted_action_replay.status_code == 200, accepted_action_replay.text
+    assert accepted_action_replay.json()["accepted"] is True
+    assert accepted_action_replay.json()["idempotent_replay"] is True
     accepted_replay = client.post(
         f"/api/v1/open-loops/{loop['id']}/delegate",
         headers=actor_headers,
