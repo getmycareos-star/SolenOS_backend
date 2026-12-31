@@ -975,6 +975,22 @@ def test_postgres_authenticated_http_document_review_correction_and_lcr(monkeypa
         assert clarification.json()["written_to_lcr"] is False
         assert clarification.json()["clarification_question_id"]
         assert clarification.json()["candidate"]["review_status"] == "corrected_pending_approval"
+        clarification_retry = client.post(
+            f"/api/v1/documents/intelligence/{analysis_id}/review",
+            headers=auth,
+            json={
+                "candidate_index": 1,
+                "decision": "clarify",
+                "expected_source_quote": quote_correct,
+                "expected_subject": caregiver_label,
+                "expected_observation": quote_correct,
+                "expected_review_status": "corrected_pending_approval",
+                "rationale": "Can another caregiver confirm whether this report refers to the current meal routine?",
+            },
+        )
+        assert clarification_retry.status_code == 200, clarification_retry.text
+        assert clarification_retry.json()["idempotent_replay"] is True
+        assert clarification_retry.json()["clarification_question_id"] == clarification.json()["clarification_question_id"]
         with Session() as db:
             from app.models.uncertainty import OpenQuestion
             question = db.query(OpenQuestion).filter_by(
