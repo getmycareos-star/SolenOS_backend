@@ -126,7 +126,14 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
             "assessment": row,
         })
 
+    dependency_review_pending = any(
+        isinstance(value, dict)
+        and isinstance(value.get("dependency_review"), dict)
+        and value["dependency_review"].get("status") == "review_required"
+        for value in coverage.values()
+    )
     incomplete = (retrieval_status != "available" or history_coverage not in {"complete", "complete_history"}
+        or dependency_review_pending
         or any(isinstance(v, dict) and (v.get("has_more") is True or
             v.get("status") not in {"available", "empty", "not_authorized"}) for v in coverage.values()))
     notices = []
@@ -138,6 +145,14 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
     if incomplete:
         notices.append({"kind": "incomplete_retrieval_coverage", "count": 1,
             "interpretation_limit": "Bounded, missing, or failed sources cannot establish absence."})
+    open_loop_review = coverage.get("open_loop_records", {}).get("dependency_review", {})
+    withheld_followups = int(open_loop_review.get("withheld_record_count", 0) or 0) if isinstance(open_loop_review, dict) else 0
+    if isinstance(open_loop_review, dict) and open_loop_review.get("status") == "review_required":
+        notices.append({
+            "kind": "follow_ups_withheld_for_source_review",
+            "count": withheld_followups,
+            "interpretation_limit": "Some follow-ups are withheld because a source correction requires caregiver review. Their absence from this list does not mean they were completed or deleted.",
+        })
 
     return {
         "contract_version": "lcr-five-views.v1",
@@ -156,8 +171,13 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
                 "count": len(views["what_is_uncertain"]) + len(notices),
                 "has_more": len(views["what_is_uncertain"]) > 200,
                 "notice": "Conflicts, missing information, unknown currentness, and incomplete retrieval remain visible."},
-            "what_needs_follow_up": {"items": views["what_needs_follow_up"][:200],
-                "count": len(views["what_needs_follow_up"]), "has_more": len(views["what_needs_follow_up"]) > 200,
+            "what_needs_follow_up": {"items": views["what_needs_follow_up"][:200] + (
+                    [{"kind": "follow_ups_withheld_for_source_review", "count": withheld_followups,
+                      "interpretation_limit": "Some follow-ups are temporarily withheld pending review of corrected source information."}]
+                    if isinstance(open_loop_review, dict) and open_loop_review.get("status") == "review_required" else []
+                ),
+                "count": len(views["what_needs_follow_up"]) + (1 if isinstance(open_loop_review, dict) and open_loop_review.get("status") == "review_required" else 0),
+                "has_more": len(views["what_needs_follow_up"]) > 200,
                 "notice": "Only persisted follow-ups are listed. No task, owner, or due date is invented."},
         },
         "coverage": {"retrieval_status": retrieval_status, "history_coverage": history_coverage,
