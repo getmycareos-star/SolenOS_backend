@@ -242,7 +242,7 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
     accepted_reminders = client.get(f"/api/v1/reminders/{person_id}", headers=primary_headers)
     accepted_item = next(item for item in accepted_reminders.json() if item["id"] == reminder_id)
     assert accepted_item["assigned_to_caregiver_id"] == primary_id
-    assert accepted_item["version"] == 2
+    assert accepted_item["version"] == 3
     assert len(accepted_item["assignment_history"]) == 3
     assert accepted_item["assignment_history"][-1]["actor_caregiver_id"] == primary_id
     assert accepted_item["assignment_history"][-1]["assigned_to_caregiver_id"] == primary_id
@@ -274,7 +274,7 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
         assert stored.person_id == person_id
         assert stored.created_by_caregiver_id == primary_id
         assert stored.assigned_to_caregiver_id == primary_id
-        assert stored.version == 2
+        assert stored.version == 3
         previous_notification = db.query(CareNotification).filter_by(
             person_id=person_id,
             source_event_id=reminder_id,
