@@ -2192,26 +2192,40 @@ def get_attention_queue(
             if source_responsibility is not None
             else "Care responsibility"
         )
+        # A transfer is stale if its own source snapshot is invalid OR the
+        # linked responsibility has changed since the proposal was created.
+        # Keep this base state before checking linked records; do not overwrite
+        # a version mismatch after detecting it.
+        is_stale = bool(transfer.stale_at) or source_responsibility is None or not transfer.source_fingerprint
         related_version = (transfer.source_snapshot or {}).get("related_record_version")
         if transfer.related_record_type == "care_reminder" and transfer.related_record_id:
             linked_reminder = db.query(CareReminder).filter(
                 CareReminder.id == transfer.related_record_id,
                 CareReminder.person_id == person_id,
             ).first()
-            if linked_reminder is not None:
+            if linked_reminder is None:
+                is_stale = True
+            else:
                 responsibility_title = linked_reminder.title
-                if related_version is not None and int(related_version) != int(linked_reminder.version or 1):
-                    is_stale = True
+                if related_version is not None:
+                    try:
+                        is_stale = is_stale or int(related_version) != int(linked_reminder.version or 1)
+                    except (TypeError, ValueError, OverflowError):
+                        is_stale = True
         elif transfer.related_record_type == "open_loop" and transfer.related_record_id:
             linked_loop = db.query(OpenLoopRecord).filter(
                 OpenLoopRecord.id == transfer.related_record_id,
                 OpenLoopRecord.person_id == person_id,
             ).first()
-            if linked_loop is not None:
+            if linked_loop is None:
+                is_stale = True
+            else:
                 responsibility_title = linked_loop.title
-                if related_version is not None and int(related_version) != int(linked_loop.version or 1):
-                    is_stale = True
-        is_stale = bool(transfer.stale_at) or source_responsibility is None or not transfer.source_fingerprint
+                if related_version is not None:
+                    try:
+                        is_stale = is_stale or int(related_version) != int(linked_loop.version or 1)
+                    except (TypeError, ValueError, OverflowError):
+                        is_stale = True
         target_session_id = str(to_profile.session_caregiver_id) if to_profile and to_profile.session_caregiver_id else None
         target_access_active = bool(target_session_id and db.query(CaregiverAccessGrant.id).filter(
             CaregiverAccessGrant.person_id == person_id,
