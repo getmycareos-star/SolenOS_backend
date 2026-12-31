@@ -2210,7 +2210,6 @@ def get_attention_queue(
         # Keep this base state before checking linked records; do not overwrite
         # a version mismatch after detecting it.
         is_stale = bool(transfer.stale_at) or source_responsibility is None or not transfer.source_fingerprint
-        related_version = (transfer.source_snapshot or {}).get("related_record_version")
         if transfer.related_record_type == "care_reminder" and transfer.related_record_id:
             linked_reminder = db.query(CareReminder).filter(
                 CareReminder.id == transfer.related_record_id,
