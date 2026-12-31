@@ -163,6 +163,12 @@ class LearningEngine:
                 CareRecordRelationship.target_type == "care_event",
                 CareRecordRelationship.target_id == target_id,
             ).first()
+            if existing_link is None and str(original.status or "").casefold() in {
+                "superseded", "withdrawn", "retracted", "invalidated", "deleted",
+            }:
+                raise CorrectionTargetChangedError(
+                    "This care entry has already been replaced or withdrawn. Open the latest entry before correcting it."
+                )
             if existing_link is None:
                 self.db.add(CareRecordRelationship(
                     person_id=person_id,
@@ -269,6 +275,12 @@ class LearningEngine:
                 CareRecordRelationship.relationship_type == "corrects",
                 CareRecordRelationship.target_type == "care_assertion",
             ).first()
+            if existing_link is None and str(original.assertion_status or "").casefold() in {
+                "superseded", "withdrawn", "retracted", "rejected",
+            }:
+                raise CorrectionTargetChangedError(
+                    "This care detail has already been replaced or withdrawn. Open the latest entry before correcting it."
+                )
             if existing_link is not None:
                 # A retry must also recover any incomplete downstream work.
                 original.assertion_status = "superseded"
@@ -406,6 +418,12 @@ class LearningEngine:
                 CareRecordRelationship.target_type == "insight",
                 CareRecordRelationship.target_id == target_id,
             ).first()
+            if existing_link is None and str(getattr(insight, "status", "") or "").casefold() in {
+                "superseded", "withdrawn", "retracted", "rejected", "deleted",
+            }:
+                raise CorrectionTargetChangedError(
+                    "This saved care summary is no longer current. Open the latest entry before correcting it."
+                )
             if existing_link is not None:
                 if commit:
                     self.db.commit()
