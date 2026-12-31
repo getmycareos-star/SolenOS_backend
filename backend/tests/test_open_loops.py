@@ -24,6 +24,7 @@ from app.models.time_location import Appointment
 from app.models.caregiver_access import CaregiverResponsibilityTransfer, CaregiverAccessGrant
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient, HandoffAcknowledgement
 from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
+from app.models.collaboration import EvidenceUpload
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
 from app.models.change import Change
 from app.core.change_enums import ChangeType
@@ -2331,8 +2332,22 @@ def test_unified_attention_queue_includes_pending_document_extraction_review():
             source_text="Original uploaded discharge summary",
             uploaded_by_caregiver_id=caregiver_id,
         )
-        db.add(evidence)
+        unprocessed_evidence = Evidence(
+            person_id=person_id,
+            type="document",
+            source_text="Original uploaded imaging report",
+            uploaded_by_caregiver_id=caregiver_id,
+        )
+        db.add_all([evidence, unprocessed_evidence])
         db.flush()
+        db.add(EvidenceUpload(
+            evidence_id=unprocessed_evidence.id,
+            filename="imaging-report.pdf",
+            mime_type="application/pdf",
+            size_bytes=128,
+            sha256="a" * 64,
+            content=b"%PDF-1.4",
+        ))
         analysis = CaptureAnalysis(
             person_id=person_id,
             caregiver_id=caregiver_id,
@@ -2355,6 +2370,7 @@ def test_unified_attention_queue_includes_pending_document_extraction_review():
         db.add(analysis)
         db.commit()
         analysis_id = analysis.id
+        unprocessed_evidence_id = unprocessed_evidence.id
     finally:
         db.close()
 
@@ -2366,7 +2382,13 @@ def test_unified_attention_queue_includes_pending_document_extraction_review():
     assert item["attention_state"] == "awaiting_review"
     assert item["pending_candidate_count"] == 1
     assert item["review_path"] == "/workspace/documents"
-    assert body["sources"]["documents"]["count"] == 1
+    unprocessed_item = next(row for row in body["items"] if row["source"] == "document_review" and row["source_record_id"] == unprocessed_evidence_id)
+    assert unprocessed_item["id"] == "unprocessed-document:" + unprocessed_evidence_id
+    assert unprocessed_item["workflow_status"] == "not_started"
+    assert unprocessed_item["attention_state"] == "awaiting_review"
+    assert unprocessed_item["review_path"] == "/workspace/documents"
+    assert body["sources"]["documents"]["status"] == "available"
+    assert body["sources"]["documents"]["count"] == 2
 
 
 def test_open_loop_delegation_is_explicit_idempotent_and_accepted_by_recipient():
