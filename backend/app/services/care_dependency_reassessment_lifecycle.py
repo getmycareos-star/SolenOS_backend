@@ -124,9 +124,16 @@ def _validate_prerequisite_revision_vector(
                 "prerequisite_revision_unavailable",
                 "A prerequisite revision was not established when this dependent record was invalidated. Rebuild or revalidate it before clearing the review block.",
             )
+        try:
+            captured_number = int(revision_number)
+        except (TypeError, ValueError, OverflowError):
+            raise ReassessmentTransitionError(
+                "prerequisite_revision_unavailable",
+                "A prerequisite revision number is malformed.",
+            ) from None
         key = (table_name, record_id)
         pairs.add(key)
-        captured[key] = int(revision_number)
+        captured[key] = captured_number
 
     if not pairs:
         return
