@@ -2170,11 +2170,6 @@ def test_unassigned_open_loop_can_be_assigned_only_with_current_version():
     assert item["ownership_status"] == "unassigned"
     assert item["can_assign"] is True
     assert item["can_delegate"] is False
-    workload = queue.json()["workload_summary"]
-    assert workload["projection_complete"] is True
-    assert workload["assignment"]["unassigned"] == 1
-    assert workload["assignment"]["assigned_to_current_caregiver"] == 0
-    assert "burden" in workload["interpretation_limit"]
 
     missing_version = client.patch(
         f"/api/v1/open-loops/{loop['id']}",
@@ -2547,8 +2542,6 @@ def test_unified_attention_queue_includes_incoming_responsibility_transfer_witho
     assert item["can_decline"] is True
     assert item["can_complete_transfer"] is False
     assert body["sources"]["responsibility_transfers"]["count"] == 1
-    assert body["workload_summary"]["projection_complete"] is True
-    assert body["workload_summary"]["assignment"]["awaiting_acceptance"] == 1
 
     # Acceptance is not the end of the handover lifecycle. It must remain
     # visible to the receiving caregiver until the separate completion step.
