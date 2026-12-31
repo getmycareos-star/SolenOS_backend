@@ -131,6 +131,15 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
         json={"assigned_to_caregiver_id": primary_id, "expected_version": 1},
     )
     assert linked_reassignment.status_code == 200, linked_reassignment.text
+    assert linked_reassignment.json()["assigned_to_caregiver_id"] == recipient_id
+    transfer_id = linked_reassignment.json()["pending_assignment_transfer_id"]
+    assert transfer_id
+    accepted_linked_transfer = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{transfer_id}/accept",
+        headers=primary_headers,
+        json={},
+    )
+    assert accepted_linked_transfer.status_code == 200, accepted_linked_transfer.text
     with SessionLocal() as db:
         from app.models.action import Action
         action = db.query(Action).filter_by(id=action_id).one()
@@ -142,8 +151,7 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
             target_type="registered_action",
             target_id=action_id,
         ).one()
-        assert reassignment_audit.actor_id == recipient_id
-        assert reassignment_audit.record_metadata["previous_responsible_caregiver_id"] == recipient_id
+        assert reassignment_audit.actor_id == primary_id
         assert reassignment_audit.record_metadata["responsible_caregiver_id"] == primary_id
 
     due_at = datetime(2000, 1, 1, tzinfo=timezone.utc).isoformat()
@@ -161,13 +169,22 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
     assert created.status_code == 201, created.text
     reminder_id = created.json()["id"]
     assert created.json()["created_by_caregiver_id"] == primary_id
-    assert created.json()["assigned_to_caregiver_id"] == recipient_id
+    assert created.json()["assigned_to_caregiver_id"] == primary_id
+    assert created.json()["pending_assignment_transfer_id"]
     assert created.json()["version"] == 1
     assert created.json()["notification_delivery_status"] == "not_created"
     assert len(created.json()["assignment_history"]) == 1
-    assert created.json()["assignment_history"][0]["assigned_to_caregiver_id"] == recipient_id
+    assert created.json()["assignment_history"][0]["assigned_to_caregiver_id"] == primary_id
+    created_transfer_id = created.json()["pending_assignment_transfer_id"]
+    accepted_created_transfer = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{created_transfer_id}/accept",
+        headers=recipient_headers,
+        json={},
+    )
+    assert accepted_created_transfer.status_code == 200, accepted_created_transfer.text
+    assert accepted_created_transfer.json()["related_record_type"] == "care_reminder"
 
-    # The actual due-reminder worker writes to the assigned caregiver's inbox.
+    # The actual due-reminder worker writes only after the receiving caregiver accepts.
     with SessionLocal() as db:
         from app.services.reminder_delivery import deliver_due_reminders
         assert deliver_due_reminders(db=db, now=datetime.now(timezone.utc)) >= 1
@@ -193,11 +210,22 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
         json={"assigned_to_caregiver_id": primary_id, "expected_version": 1},
     )
     assert reassigned.status_code == 200, reassigned.text
-    assert reassigned.json()["assigned_to_caregiver_id"] == primary_id
-    assert reassigned.json()["version"] == 2
-    assert len(reassigned.json()["assignment_history"]) == 2
-    assert reassigned.json()["assignment_history"][-1]["actor_caregiver_id"] == recipient_id
-    assert reassigned.json()["assignment_history"][-1]["assigned_to_caregiver_id"] == primary_id
+    assert reassigned.json()["assigned_to_caregiver_id"] == recipient_id
+    assert reassigned.json()["pending_assignment_transfer_id"]
+    reassignment_transfer_id = reassigned.json()["pending_assignment_transfer_id"]
+    accepted_reassignment = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{reassignment_transfer_id}/accept",
+        headers=primary_headers,
+        json={},
+    )
+    assert accepted_reassignment.status_code == 200, accepted_reassignment.text
+    accepted_reminders = client.get(f"/api/v1/reminders/{person_id}", headers=primary_headers)
+    accepted_item = next(item for item in accepted_reminders.json() if item["id"] == reminder_id)
+    assert accepted_item["assigned_to_caregiver_id"] == primary_id
+    assert accepted_item["version"] == 2
+    assert len(accepted_item["assignment_history"]) == 3
+    assert accepted_item["assignment_history"][-1]["actor_caregiver_id"] == primary_id
+    assert accepted_item["assignment_history"][-1]["assigned_to_caregiver_id"] == primary_id
 
     # Reassignment advances the delivery generation so the new responsible
     # caregiver receives a fresh in-app notification for the still-due item.
@@ -250,13 +278,16 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
         ).order_by(AuditLogEvent.occurred_at.asc()).all()
         assert [event.action for event in events] == [
             "care.reminder.assigned",
+            "care.reminder.assignment_requested",
             "care.reminder.reassigned",
         ]
         assert events[0].actor_id == primary_id
         assert events[1].actor_id == recipient_id
-        assert events[0].record_metadata["assigned_to_caregiver_id"] == recipient_id
-        assert events[1].record_metadata["previous_assignee_caregiver_id"] == recipient_id
-        assert events[1].record_metadata["assigned_to_caregiver_id"] == primary_id
+        assert events[2].actor_id == primary_id
+        assert events[0].record_metadata["assigned_to_caregiver_id"] == primary_id
+        assert events[1].record_metadata["proposed_assignee_caregiver_id"] == primary_id
+        assert events[2].record_metadata["previous_assignee_caregiver_id"] == recipient_id
+        assert events[2].record_metadata["assigned_to_caregiver_id"] == primary_id
 
 
     revoked_assignee_reminder = client.post(
@@ -270,6 +301,8 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
         },
     )
     assert revoked_assignee_reminder.status_code == 201, revoked_assignee_reminder.text
+    assert revoked_assignee_reminder.json()["assigned_to_caregiver_id"] == primary_id
+    assert revoked_assignee_reminder.json()["pending_assignment_transfer_id"]
     revoked_member = client.delete(
         f"/api/v1/caregiver-access/members/{recipient_id}",
         headers=primary_headers,
@@ -284,8 +317,9 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
             id=revoked_assignee_reminder.json()["id"]
         ).one()
         assert blocked_reminder.status == "open"
-        assert blocked_reminder.assigned_to_caregiver_id == recipient_id
-        assert blocked_reminder.notification_deferred_until is not None
+        # The recipient never accepted this proposal, so the original owner remains assigned.
+        assert blocked_reminder.assigned_to_caregiver_id == primary_id
+        assert blocked_reminder.notification_deferred_until is None
         assert db.query(CareNotification).filter_by(
             person_id=person_id,
             source_event_id=blocked_reminder.id,
