@@ -8,7 +8,7 @@ from __future__ import annotations
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.care_continuity import CareDependencyReassessment
+from app.models.care_continuity import CareDependencyReassessment, CareStateRevision
 
 REASSESSMENT_STATES = frozenset({
     "pending", "in_progress", "completed", "review_required", "failed",
@@ -95,6 +95,75 @@ def validate_reassessment_transition(current_status: str, target_status: str) ->
         )
 
 
+def _validate_prerequisite_revision_vector(
+    db: Session,
+    current: CareDependencyReassessment,
+) -> None:
+    vector = current.prerequisite_revision_vector or []
+    pairs: set[tuple[str, str]] = set()
+    captured: dict[tuple[str, str], int] = {}
+    for item in vector:
+        if not isinstance(item, dict):
+            raise ReassessmentTransitionError(
+                "prerequisite_revision_unavailable",
+                "A prerequisite revision entry is unreadable. Rebuild or revalidate the dependent record before clearing its review block.",
+            )
+        record_type = str(item.get("record_type") or "")
+        record_id = str(item.get("record_id") or "")
+        if not record_type or not record_id:
+            raise ReassessmentTransitionError(
+                "prerequisite_revision_unavailable",
+                "A prerequisite revision reference is incomplete.",
+            )
+        if record_type == current.dependent_type and record_id == current.dependent_id:
+            continue
+        table_name = str(item.get("revision_table") or "").strip()
+        revision_number = item.get("revision_number")
+        if not table_name or item.get("revision_status") != "known" or revision_number is None:
+            raise ReassessmentTransitionError(
+                "prerequisite_revision_unavailable",
+                "A prerequisite revision was not established when this dependent record was invalidated. Rebuild or revalidate it before clearing the review block.",
+            )
+        key = (table_name, record_id)
+        pairs.add(key)
+        captured[key] = int(revision_number)
+
+    if not pairs:
+        return
+    table_names = sorted({table for table, _record_id in pairs})
+    record_ids = sorted({record_id for _table, record_id in pairs})
+    rows = db.query(
+        CareStateRevision.target_type,
+        CareStateRevision.target_id,
+        CareStateRevision.revision_number,
+    ).filter(
+        CareStateRevision.person_id == current.person_id,
+        CareStateRevision.target_type.in_(table_names),
+        CareStateRevision.target_id.in_(record_ids),
+    ).order_by(
+        CareStateRevision.target_type.asc(),
+        CareStateRevision.target_id.asc(),
+        CareStateRevision.revision_number.desc(),
+    ).all()
+    latest: dict[tuple[str, str], int] = {}
+    for row in rows:
+        key = (str(row.target_type), str(row.target_id))
+        if key in pairs and key not in latest:
+            latest[key] = int(row.revision_number)
+    for key, expected in captured.items():
+        actual = latest.get(key)
+        if actual is None:
+            raise ReassessmentTransitionError(
+                "prerequisite_revision_unavailable",
+                "A prerequisite revision cannot be found. Rebuild or revalidate the dependent record before clearing the review block.",
+            )
+        if actual != expected:
+            raise ReassessmentTransitionError(
+                "prerequisite_changed",
+                "A prerequisite changed after this dependent record was invalidated. Rebuild or revalidate it before clearing the review block.",
+            )
+
+
 def transition_reassessment(
     db: Session,
     current: CareDependencyReassessment,
@@ -107,6 +176,8 @@ def transition_reassessment(
     target = str(target_status or "").strip().casefold()
     rationale = str(rationale or "").strip()
     validate_reassessment_transition(current.outcome_status, target)
+    if target in {"reviewed_current", "reviewed_rejected", "reviewed_corrected"}:
+        _validate_prerequisite_revision_vector(db, current)
     if len(rationale) < 8:
         raise ReassessmentTransitionError(
             "rationale_required",
