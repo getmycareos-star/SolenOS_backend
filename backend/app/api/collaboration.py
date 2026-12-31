@@ -1612,9 +1612,9 @@ def _validate_document_container(mime_type: str, data: bytes) -> None:
                 total_uncompressed = 0
                 names = set()
                 for entry in entries:
-                    name = entry.filename.replace("\\\\", "/")
+                    name = entry.filename
                     parts = name.split("/")
-                    if name.startswith("/") or any(part in {".", ".."} for part in parts):
+                    if "\\\\" in name or name.startswith("/") or any(part in {".", ".."} for part in parts):
                         raise HTTPException(status_code=422, detail="The Word document contains an unsafe archive path.")
                     if name in names:
                         raise HTTPException(status_code=422, detail="The Word document contains duplicate archive entries.")
