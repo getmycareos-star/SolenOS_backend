@@ -11,6 +11,24 @@ _ESTABLISHED = {"verified", "confirmed", "established", "independently_verified"
 def _rows(value: Any) -> list[dict[str, Any]]:
     return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
 
+def _state_summary(value: Any) -> str:
+    if value is None:
+        return "No prior state was recorded."
+    if isinstance(value, str):
+        try:
+            import json
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return "A saved state snapshot is available."
+    if isinstance(value, dict):
+        for key in ("title", "description", "asserted_value", "fact_value", "decision_text", "status", "state", "value"):
+            candidate = value.get(key)
+            if isinstance(candidate, (str, int, float)) and str(candidate).strip():
+                return str(candidate).strip()[:500]
+        return "A saved state snapshot is available; its fields are not summarized here."
+    return "A saved state snapshot is available."
+
+
 def _ref(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": str(row.get("id") or ""),
@@ -143,7 +161,10 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
             "id": identity, "source_collection": "longitudinal_attribute_assessments",
             "source_type": row.get("source_type") or "longitudinal_assessment",
             "title": row.get("attribute") or row.get("field") or "Longitudinal change assessment",
-            "description": row.get("summary") or row.get("interpretation") or "",
+            "description": row.get("summary") or row.get("interpretation") or (
+                f"Recorded {row.get('observed_state') or 'change not established'}; "
+                f"{row.get('record_count') or 0} report(s) across {row.get('distinct_event_days') or 0} event day(s)."
+            ),
             "status": row.get("status") or "assessment_status_unknown",
             "epistemic_state": "derived_assessment",
             "occurred_at": row.get("window_end") or row.get("latest_observed_at"),
@@ -191,6 +212,8 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
             "target_id": revision.get("target_id"),
             "before_state": decode_snapshot(revision.get("before_state")),
             "after_state": decode_snapshot(revision.get("after_state")),
+            "before_summary": _state_summary(decode_snapshot(revision.get("before_state"))),
+            "after_summary": _state_summary(decode_snapshot(revision.get("after_state"))),
             "evidence_ids": list(revision.get("evidence_ids") or []),
             "interpretation_limit": "This timestamp records when the system recorded the state revision. It does not establish when the underlying care event happened.",
         })
