@@ -535,6 +535,8 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
     assert legacy_row["unverified_occurred_at"] is not None
     assert body["coverage"]["events_occurred_by_event_cutoff_but_recorded_later"] == 1
     assert body["coverage"]["complete_for_all_lcr_sources"] is False
+    assert body["coverage"]["revision_scan_limit"] == 25000
+    assert body["coverage"]["revision_scan_truncated"] is False
     assert body["events"][0]["occurred_at"] != body["events"][0]["recorded_at"]
     assert body["events"][0]["recorded_by_label"] == "Family caregiver"
     assert "created_by_caregiver_id" not in body["events"][0]
