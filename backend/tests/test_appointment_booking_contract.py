@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import pytest
 from pydantic import ValidationError
 from app.schemas.appointment_booking import BookingStatusChange, BookingEvidence, validate_booking_transition
@@ -63,3 +63,23 @@ def test_client_cannot_supply_caregiver_identity():
 def test_revision_is_required_for_optimistic_concurrency():
     with pytest.raises(ValidationError):
         BookingStatusChange(status="booking_requested")
+
+
+def test_timezone_cannot_be_supplied_without_exact_scheduled_time():
+    with pytest.raises(ValidationError):
+        BookingStatusChange(
+            status="rescheduled",
+            expected_revision=1,
+            scheduled_date=date(2027, 1, 8),
+            scheduled_at_timezone="America/New_York",
+        )
+
+
+def test_exact_reschedule_accepts_explicit_iana_timezone():
+    change = BookingStatusChange(
+        status="rescheduled",
+        expected_revision=1,
+        scheduled_at=datetime(2027, 1, 8, 15, 0, tzinfo=timezone.utc),
+        scheduled_at_timezone="America/New_York",
+    )
+    assert change.scheduled_at_timezone == "America/New_York"
