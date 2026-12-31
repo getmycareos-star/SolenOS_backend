@@ -4756,6 +4756,7 @@ def current_care_projection(
             if str(row.get("id") or "") not in completed_corrected_event_ids
         ],
         state_revisions=(sources.get("care_state_revisions") or {}).get("items") or [],
+        change_analyses=(sources.get("change_analyses") or {}).get("items") or [],
     )
     return {
         "person_id": person_id,
