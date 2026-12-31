@@ -100,6 +100,7 @@ from app.schemas.memory import (
     ReasoningSummary,
     ObservationTrend,
 )
+from app.schemas.appointment_booking import validate_booking_status_transition
 from app.schemas.time_location import (
     CareWindow as CareWindowSchema,
     AppointmentCreate,
