@@ -40,7 +40,7 @@ from app.models.collaboration import EvidenceUpload
 from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs
 from app.services.document_access import document_evidence_predicate
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
-from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility
+from app.models.caregiver_intelligence import CaregiverProfile, CaregiverResponsibility, CaregiverAppointmentCoverageEvent
 from app.core.caregiver_enums import ResponsibilityStatus, ResponsibilityAcceptanceStatus
 
 router = APIRouter(prefix="/open-loops", tags=["open-loops"])
@@ -1698,6 +1698,78 @@ def get_attention_queue(
         Appointment.id.asc(),
     ).limit(candidate_count).all()
 
+    coverage_ranked = db.query(
+        CaregiverAppointmentCoverageEvent.id.label("coverage_event_id"),
+        func.row_number().over(
+            partition_by=(
+                CaregiverAppointmentCoverageEvent.appointment_id,
+                CaregiverAppointmentCoverageEvent.assigned_caregiver_id,
+                CaregiverAppointmentCoverageEvent.coverage_role,
+            ),
+            order_by=(
+                CaregiverAppointmentCoverageEvent.effective_from.desc(),
+                CaregiverAppointmentCoverageEvent.recorded_at.desc(),
+                CaregiverAppointmentCoverageEvent.id.desc(),
+            ),
+        ).label("position"),
+    ).filter(
+        CaregiverAppointmentCoverageEvent.person_id == person_id,
+        CaregiverAppointmentCoverageEvent.effective_from <= now,
+    ).subquery()
+    coverage_base_query = db.query(CaregiverAppointmentCoverageEvent, Appointment).join(
+        coverage_ranked,
+        CaregiverAppointmentCoverageEvent.id == coverage_ranked.c.coverage_event_id,
+    ).join(
+        Appointment,
+        and_(
+            Appointment.id == CaregiverAppointmentCoverageEvent.appointment_id,
+            Appointment.person_id == person_id,
+        ),
+    ).filter(
+        coverage_ranked.c.position == 1,
+        Appointment.status.notin_(("cancelled", "canceled", "deleted")),
+    )
+    coverage_relevant_query = coverage_base_query.filter(or_(
+        and_(
+            CaregiverAppointmentCoverageEvent.assigned_caregiver_id == caregiver_id,
+            CaregiverAppointmentCoverageEvent.event_action.in_(("proposed", "accepted")),
+        ),
+        and_(
+            CaregiverAppointmentCoverageEvent.actor_caregiver_id == caregiver_id,
+            CaregiverAppointmentCoverageEvent.event_action == "proposed",
+        ),
+        CaregiverAppointmentCoverageEvent.event_action.in_(("declined", "withdrawn")),
+    ))
+    total_coverage_items = coverage_relevant_query.count()
+    coverage_rows = coverage_relevant_query.order_by(
+        CaregiverAppointmentCoverageEvent.effective_from.asc(),
+        CaregiverAppointmentCoverageEvent.recorded_at.asc(),
+        CaregiverAppointmentCoverageEvent.id.asc(),
+    ).limit(candidate_count).all()
+    coverage_caregiver_ids = sorted({
+        str(value)
+        for event, _appointment in coverage_rows
+        for value in (event.assigned_caregiver_id, event.actor_caregiver_id)
+        if value
+    })
+    coverage_caregiver_names = {
+        str(row.id): (row.preferred_name or row.name)
+        for row in db.query(Caregiver.id, Caregiver.preferred_name, Caregiver.name).filter(
+            Caregiver.person_id == person_id,
+            Caregiver.id.in_(coverage_caregiver_ids or ["__none__"]),
+        ).all()
+    }
+    coverage_active_access_ids = {
+        str(grant.caregiver_id)
+        for grant in db.query(CaregiverAccessGrant).filter(
+            CaregiverAccessGrant.person_id == person_id,
+            CaregiverAccessGrant.caregiver_id.in_(coverage_caregiver_ids or ["__none__"]),
+            CaregiverAccessGrant.status == "active",
+            CaregiverAccessGrant.revoked_at.is_(None),
+        ).all()
+        if evaluate_caregiver_grant(grant, "view_lcr").allowed
+    }
+
     def as_utc(value):
         if value is None:
             return None
@@ -2066,6 +2138,131 @@ def get_attention_queue(
             "version": appointment.revision,
             "completion_rule": "Confirm the appointment schedule or record its outcome through the appointment workflow; this queue does not mark attendance or completion.",
             "review_path": "/workspace/appointments",
+        })
+
+    coverage_role_labels = {
+        "attend": "Attend the appointment",
+        "transport": "Provide transport",
+        "preparation": "Help prepare for the appointment",
+        "follow_up": "Handle appointment follow-up",
+        "supervision": "Provide supervision",
+    }
+    for coverage_event, coverage_appointment in coverage_rows:
+        assigned_id = str(coverage_event.assigned_caregiver_id)
+        actor_id = str(coverage_event.actor_caregiver_id or "")
+        is_incoming = assigned_id == str(caregiver_id)
+        is_outgoing = actor_id == str(caregiver_id) and coverage_event.event_action == "proposed"
+        assigned_name = coverage_caregiver_names.get(assigned_id)
+        actor_name = coverage_caregiver_names.get(actor_id)
+        assigned_access_active = assigned_id in coverage_active_access_ids
+        coverage_action = str(coverage_event.event_action or "")
+        role_label = coverage_role_labels.get(
+            str(coverage_event.coverage_role),
+            str(coverage_event.coverage_role).replace("_", " "),
+        )
+        scheduled_at = as_utc(coverage_appointment.scheduled_at)
+        scheduled_date = coverage_appointment.scheduled_date
+        if coverage_action == "proposed":
+            if is_incoming:
+                coverage_state = "awaiting_acceptance"
+                coverage_why = (
+                    f"{actor_name or 'A care-team member'} asked you to: {role_label.lower()}. "
+                    "Accept or decline explicitly. The request is not confirmed coverage until you respond."
+                )
+            else:
+                coverage_state = "waiting_for_another_person" if assigned_access_active else "blocked_by_dependency"
+                coverage_why = (
+                    f"You asked {assigned_name or 'another caregiver'} to: {role_label.lower()}. "
+                    "The responsibility remains unaccepted until they respond."
+                    if assigned_access_active else
+                    "The proposed caregiver no longer has active care-record access. Review the assignment and choose an authorised caregiver."
+                )
+        elif coverage_action == "accepted":
+            if coverage_appointment.status == "date_unknown":
+                coverage_state = "blocked_by_missing_information"
+                coverage_why = "You accepted this appointment coverage, but the appointment date or time is not confirmed. Review the appointment schedule before planning the handover."
+            elif scheduled_at is not None and scheduled_at <= now:
+                coverage_state = "awaiting_review"
+                coverage_why = f"You accepted responsibility to: {role_label.lower()}. The appointment time has passed; record whether you completed this coverage."
+            elif scheduled_date is not None and scheduled_date < now_local.date():
+                coverage_state = "awaiting_review"
+                coverage_why = f"You accepted responsibility to: {role_label.lower()}. The planned appointment date has passed; record whether you completed this coverage."
+            elif scheduled_at is not None:
+                coverage_state = due_state(scheduled_at)
+                coverage_why = f"You accepted responsibility to: {role_label.lower()}. Acceptance does not prove the coverage has been completed."
+            elif scheduled_date is not None:
+                coverage_state = "due_today" if scheduled_date == now_local.date() else "due_soon" if scheduled_date <= now_local.date() + timedelta(days=7) else "in_progress"
+                coverage_why = f"You accepted responsibility to: {role_label.lower()}. Acceptance does not prove the coverage has been completed."
+            else:
+                coverage_state = "blocked_by_missing_information"
+                coverage_why = "The appointment schedule is missing. Review it before relying on this coverage assignment."
+        elif coverage_action == "declined":
+            coverage_state = "awaiting_review"
+            coverage_why = f"{assigned_name or 'The assigned caregiver'} declined to: {role_label.lower()}. Review and arrange replacement coverage."
+        else:
+            coverage_state = "awaiting_review"
+            coverage_why = f"{assigned_name or 'The assigned caregiver'} withdrew the coverage commitment to: {role_label.lower()}. Review and arrange replacement coverage."
+        coverage_ready_at = (
+            scheduled_at is None or scheduled_at <= now + timedelta(minutes=15)
+        ) and (
+            scheduled_date is None or scheduled_date <= now_local.date()
+        )
+        can_complete_coverage = bool(
+            is_incoming
+            and coverage_action == "accepted"
+            and coverage_appointment.status != "date_unknown"
+            and coverage_ready_at
+        )
+        items.append({
+            "id": str(coverage_event.id),
+            "source": "appointment_coverage",
+            "source_id": str(coverage_event.id),
+            "appointment_id": str(coverage_appointment.id),
+            "title": role_label,
+            "description": coverage_appointment.title,
+            "why": coverage_why,
+            "workflow_status": coverage_action,
+            "attention_state": coverage_state,
+            "assigned_caregiver_id": assigned_id,
+            "assigned_caregiver_name": assigned_name,
+            "assigned_caregiver_access_active": assigned_access_active,
+            "can_accept": bool(is_incoming and coverage_action == "proposed"),
+            "can_decline": bool(is_incoming and coverage_action == "proposed"),
+            "can_complete_coverage": can_complete_coverage,
+            "can_withdraw_coverage": bool(is_incoming and coverage_action in {"proposed", "accepted"}),
+            "ownership_status": (
+                "pending_acceptance" if is_incoming and coverage_action == "proposed"
+                else "waiting_for_acceptance" if is_outgoing
+                else "assigned" if is_incoming and coverage_action == "accepted"
+                else "unassigned"
+            ),
+            "dependency_blocked": coverage_state == "blocked_by_dependency",
+            "blocking_reason": coverage_why if coverage_state == "blocked_by_dependency" else None,
+            "owner_role": "caregiver",
+            "owner_label": (
+                assigned_name or "Former or unavailable caregiver"
+                if coverage_action in {"proposed", "accepted"} else
+                "Coverage needs reassignment"
+            ),
+            "from_caregiver_name": actor_name,
+            "to_caregiver_name": assigned_name,
+            "due_at": scheduled_at.isoformat() if scheduled_at else None,
+            "scheduled_date": scheduled_date.isoformat() if scheduled_date else None,
+            "review_at": as_utc(coverage_event.recorded_at).isoformat() if coverage_event.recorded_at else None,
+            "priority": None,
+            "missing_information": (
+                ["Appointment date or time has not been confirmed."]
+                if coverage_appointment.status == "date_unknown" else []
+            ),
+            "source_type": "appointment_coverage",
+            "source_record_id": str(coverage_appointment.id),
+            "created_at": as_utc(coverage_event.recorded_at).isoformat() if coverage_event.recorded_at else None,
+            "updated_at": as_utc(coverage_event.recorded_at).isoformat() if coverage_event.recorded_at else None,
+            "version": None,
+            "coverage_role": str(coverage_event.coverage_role),
+            "completion_rule": "The assigned caregiver must explicitly report completion after the appointment. This remains a caregiver report, not independent verification.",
+            "review_path": "/workspace/appointments#appointment-workspace",
+            "transfer_direction": "incoming" if is_incoming else "outgoing" if is_outgoing else None,
         })
 
     for proposal in latest_appointment_outcome_proposals.values():
@@ -2529,7 +2726,7 @@ def get_attention_queue(
 
     items.sort(key=sort_key)
     page = items[offset:offset + limit]
-    total = total_loops + total_queue_reminders + total_appointments + total_daily_care_reviews + total_document_reviews + total_companion_reviews + total_appointment_outcome_reviews + total_transfers + total_handoffs
+    total = total_loops + total_queue_reminders + total_appointments + total_daily_care_reviews + total_document_reviews + total_companion_reviews + total_appointment_outcome_reviews + total_coverage_items + total_transfers + total_handoffs
 
     return {
         "items": page,
@@ -2555,6 +2752,7 @@ def get_attention_queue(
             "accepted_companion_proposals": {"status": "covered_via_lcr", "count": accepted_companion_count, "limitation": "Accepted observations are persisted LCR assertions, not automatically actionable responsibilities. Any resulting follow-up must be represented by an Open Loop."},
             "companion_proposal_reviews": {"status": "available" if can_review_companion_proposals else "restricted", "count": total_companion_reviews if can_review_companion_proposals else None, "limitation": "Pending Companion observations require caregiver review and are never treated as accepted LCR facts." if can_review_companion_proposals else "This caregiver does not have conversation-review permission; Companion proposals are not exposed in this queue."},
             "appointment_outcome_reviews": {"status": "available" if can_review_appointment_outcomes else "restricted", "count": total_appointment_outcome_reviews if can_review_appointment_outcomes else None, "limitation": "Pending appointment outcome proposals require source-revision review; stale proposals remain visible but cannot be accepted until regenerated." if can_review_appointment_outcomes else "This caregiver does not have add-evidence permission; appointment outcome proposals are not exposed in this queue."},
+            "appointment_coverage": {"status": "available", "count": total_coverage_items, "basis": "latest persisted coverage event per appointment, caregiver and coverage role; declined or withdrawn coverage remains visible for reassignment"},
         },
         "generated_at": now.isoformat(),
         "display_timezone": caregiver_timezone,
