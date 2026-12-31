@@ -1737,7 +1737,9 @@ def get_attention_queue(
         # Booking lifecycle is independent from the legacy appointment status.
         # A booking request is waiting on the provider; an unbooked, cancelled,
         # rescheduled, or legacy-unverified booking needs caregiver review.
-        if booking_status == "booking_requested":
+        if appointment.status == "date_unknown":
+            appointment_state = "blocked_by_missing_information"
+        elif booking_status == "booking_requested":
             appointment_state = "waiting_for_another_person"
         elif booking_status in {"not_booked", "cancelled", "rescheduled", "unverified_legacy"}:
             appointment_state = "awaiting_review"
