@@ -39,6 +39,12 @@ class Appointment(Base):
     medication_questions = Column(JSONList, nullable=True)
     travel_notes = Column(Text, nullable=True)
     status = Column(String, nullable=False, default="scheduled")
+    # Separate booking lifecycle from the legacy appointment attendance/workspace status.
+    # Existing rows are migrated to unverified_legacy rather than being called confirmed.
+    booking_status = Column(String(32), nullable=False, default="unverified_legacy", server_default="unverified_legacy")
+    booking_confirmation_evidence_id = Column(String(36), ForeignKey("evidence.id"), nullable=True)
+    booking_status_reason = Column(Text, nullable=True)
+    booking_status_changed_at = Column(DateTime(timezone=True), nullable=True)
     time_provenance = Column(String, nullable=True)
     location_provenance = Column(String, nullable=True)
     evidence_ids = Column(JSONList, nullable=True)
