@@ -1810,23 +1810,34 @@ def get_attention_queue(
             "source_id": str(reminder.id),
             "title": reminder.title,
             "description": reminder.note,
-            "why": reminder.note,
+            "why": reminder.note or (
+                "No caregiver has accepted ownership. Assign it to an authorised caregiver and wait for explicit acceptance."
+                if reminder.assigned_to_caregiver_id is None else None
+            ),
             "workflow_status": reminder.status,
             "attention_state": due_state(reminder.due_at),
             # The reminder creator is not implicitly its owner.
             "assigned_caregiver_id": str(reminder.assigned_to_caregiver_id) if reminder.assigned_to_caregiver_id else None,
             "can_assign": can_assign_reminders,
-            "can_complete": (
-                can_complete_assigned_reminders
-                if reminder.assigned_to_caregiver_id is not None
-                and str(reminder.assigned_to_caregiver_id) == str(caregiver_id)
-                else can_manage_reminders
+            "can_complete": bool(
+                reminder.assigned_to_caregiver_id is not None
+                and (
+                    (
+                        str(reminder.assigned_to_caregiver_id) == str(caregiver_id)
+                        and can_complete_assigned_reminders
+                    )
+                    or can_manage_reminders
+                )
             ),
-            "can_defer": (
-                can_complete_assigned_reminders
-                if reminder.assigned_to_caregiver_id is not None
-                and str(reminder.assigned_to_caregiver_id) == str(caregiver_id)
-                else can_manage_reminders
+            "can_defer": bool(
+                reminder.assigned_to_caregiver_id is not None
+                and (
+                    (
+                        str(reminder.assigned_to_caregiver_id) == str(caregiver_id)
+                        and can_complete_assigned_reminders
+                    )
+                    or can_manage_reminders
+                )
             ),
             "can_withdraw": can_manage_reminders,
             "assigned_caregiver_name": caregiver_names.get(str(reminder.assigned_to_caregiver_id)) if reminder.assigned_to_caregiver_id else None,
@@ -1843,7 +1854,10 @@ def get_attention_queue(
             "dependency_blocked": False,
             "blocking_reason": None,
             "owner_role": None,
-            "owner_label": None,
+            "owner_label": (
+                caregiver_names.get(str(reminder.assigned_to_caregiver_id))
+                if reminder.assigned_to_caregiver_id else "No caregiver has accepted ownership"
+            ),
             "due_at": due.isoformat() if due else None,
             "review_at": None,
             "priority": None,
