@@ -155,6 +155,10 @@ class Appointment(AppointmentBase):
     completed_at: Optional[datetime] = None
     resolved_at: Optional[datetime] = None
     revision: int = 1
+    booking_status: str = "unverified_legacy"
+    booking_confirmation_evidence_id: Optional[str] = None
+    booking_status_reason: Optional[str] = None
+    booking_status_changed_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
