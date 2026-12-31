@@ -50,6 +50,25 @@ def test_five_views_separate_history_uncertainty_and_follow_up_without_merging()
     assert [row["id"] for row in views["what_needs_follow_up"]["items"]] == ["loop-1"]
 
 
+def test_happened_view_includes_full_event_source_but_excludes_retired_events():
+    result = _build(
+        [{"id": "daily-1", "source_collection": "events", "title": "Daily care",
+          "status": "active", "occurred_at": "2026-12-01T08:00:00Z"}],
+        event_records=[
+            {"id": "daily-1", "title": "Daily care", "status": "active",
+             "occurred_at": "2026-12-01T08:00:00Z"},
+            {"id": "ordinary-event", "title": "Clinic visit", "status": "active",
+             "occurred_at": "2026-11-20T10:00:00Z"},
+            {"id": "retired-event", "title": "Superseded event", "status": "superseded",
+             "occurred_at": "2026-11-19T10:00:00Z"},
+        ],
+    )
+    happened = result["views"]["what_happened"]["items"]
+    assert {item["id"] for item in happened} == {"daily-1", "ordinary-event"}
+    assert len([item for item in happened if item["id"] == "daily-1"]) == 1
+    assert next(item for item in happened if item["id"] == "ordinary-event")["event_time_basis"] == "occurred_at"
+
+
 def test_follow_up_view_includes_canonical_open_loops_and_excludes_closed_ones():
     result = _build(
         [],
