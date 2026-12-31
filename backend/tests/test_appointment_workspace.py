@@ -662,6 +662,7 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
                 occurred_at=event_cutoff - timedelta(days=2),
                 occurred_at_precision="exact", occurred_at_timezone="UTC",
                 recorded_at=record_cutoff - timedelta(days=1),
+                evidence_ids=["evidence-temporal-known"],
                 created_by_caregiver_id=caregiver_id,
             ),
             CareEvent(
@@ -688,6 +689,7 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
                 description="Recorded, but no event time was supplied.",
                 occurred_at=None, occurred_at_precision="unknown",
                 recorded_at=record_cutoff - timedelta(minutes=10),
+                evidence_ids=["evidence-temporal-unanchored"],
                 created_by_caregiver_id=caregiver_id,
             ),
             CareEvent(
@@ -789,12 +791,15 @@ def test_temporal_reconstruction_separates_event_time_from_record_time(client):
     assert legacy_row["occurred_at"] is None
     assert legacy_row["unverified_occurred_at"] is not None
     assert legacy_row["recorded_by_label"] == "Family caregiver"
+    unanchored_row = next(row for row in body["unanchored_events"] if row["id"] == ids["unanchored"])
+    assert unanchored_row["evidence_ids"] == ["evidence-temporal-unanchored"]
     assert body["coverage"]["events_occurred_by_event_cutoff_but_recorded_later"] == 1
     assert body["coverage"]["complete_for_all_lcr_sources"] is False
     assert body["coverage"]["revision_scan_limit"] == 25000
     assert body["coverage"]["revision_scan_truncated"] is False
     assert body["events"][0]["occurred_at"] != body["events"][0]["recorded_at"]
     assert body["events"][0]["recorded_by_label"] == "Family caregiver"
+    assert body["events"][0]["evidence_ids"] == ["evidence-temporal-known"]
     assert "created_by_caregiver_id" not in body["events"][0]
     assert body["temporal_semantics"]["hindsight_exclusion"].startswith("Events recorded after")
     assert "trusted event-time precision" in body["temporal_semantics"]["unanchored_policy"]
