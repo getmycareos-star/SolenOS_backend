@@ -781,6 +781,12 @@ def create_loop(payload: LoopCreate, request: Request, db: Session = Depends(get
         "owner_role": payload.owner_role.strip().casefold() if payload.owner_role else None,
         "owner_label": payload.owner_label.strip().casefold() if payload.owner_label else None,
         "recipient_label": payload.recipient_label.strip().casefold() if payload.recipient_label else None,
+        "request_text": payload.request_text.strip().casefold() if payload.request_text else None,
+        "verification_rule": payload.verification_rule.strip().casefold() if payload.verification_rule else None,
+        "options": payload.options,
+        "missing_information": payload.missing_information,
+        "uncertainty": payload.uncertainty,
+        "consequence_of_delay": payload.consequence_of_delay,
     }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     fingerprint = hashlib.sha256(canonical.encode()).hexdigest()
     request_payload = payload.model_dump(mode="json", exclude={"idempotency_key"})
