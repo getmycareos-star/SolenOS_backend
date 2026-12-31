@@ -3731,7 +3731,8 @@ def update_appointment_lifecycle_endpoint(
         "revision": int(appointment.revision or 1),
         "booking_status": appointment.booking_status or "unverified_legacy",
         "booking_confirmation_evidence_id": appointment.booking_confirmation_evidence_id,
-        "external_booking_confirmed": appointment.booking_status == "confirmed",
+        "provider_confirmation_reported": appointment.booking_status == "confirmed",
+        "external_booking_confirmed": False,
         "interpretation_limit": "This is a caregiver-recorded lifecycle state. It does not confirm an external booking.",
     }
 
