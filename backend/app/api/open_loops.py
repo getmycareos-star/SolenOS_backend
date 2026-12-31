@@ -1621,7 +1621,21 @@ def get_attention_queue(
             continue
         key = (source_record_id, candidate_index)
         previous = latest_appointment_outcome_proposals.get(key)
-        if previous is None or int(proposal.proposal_version or 1) >= int(previous.proposal_version or 1):
+        try:
+            source_revision = int(proposed.get("source_record_version") or 0)
+        except (TypeError, ValueError):
+            source_revision = -1
+        previous_change = previous.proposed_change_json if previous is not None and isinstance(previous.proposed_change_json, dict) else {}
+        try:
+            previous_source_revision = int(previous_change.get("source_record_version") or 0)
+        except (TypeError, ValueError):
+            previous_source_revision = -1
+        proposal_order = (source_revision, int(proposal.proposal_version or 1))
+        previous_order = (
+            previous_source_revision,
+            int(previous.proposal_version or 1) if previous is not None else -1,
+        )
+        if previous is None or proposal_order >= previous_order:
             latest_appointment_outcome_proposals[key] = proposal
     appointment_workspace_ids = sorted({
         key[0] for key in latest_appointment_outcome_proposals
