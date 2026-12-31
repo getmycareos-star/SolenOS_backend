@@ -860,7 +860,7 @@ def test_approved_action_and_linked_reminder_can_be_assigned_to_active_invited_c
     )
     assert approved.status_code == 201, approved.text
     assert approved.json()["created_by_caregiver_id"] == primary["caregiver"]["id"]
-    assert approved.json()["responsible_caregiver_id"] == primary["caregiver"]["id"]
+    assert approved.json()["responsible_caregiver_id"] is None
     assert approved.json()["pending_assignment_transfer_id"]
 
     db = TestSessionLocal()
@@ -868,16 +868,16 @@ def test_approved_action_and_linked_reminder_can_be_assigned_to_active_invited_c
         action = db.query(Action).filter_by(id=approved.json()["id"]).one()
         reminder = db.query(CareReminder).filter_by(action_id=action.id).one()
         assert action.created_by_caregiver_id == primary["caregiver"]["id"]
-        assert action.responsible_caregiver_id == primary["caregiver"]["id"]
+        assert action.responsible_caregiver_id is None
         assert reminder.created_by_caregiver_id == primary["caregiver"]["id"]
-        assert reminder.assigned_to_caregiver_id == primary["caregiver"]["id"]
+        assert reminder.assigned_to_caregiver_id is None
         audit = db.query(AuditLogEvent).filter_by(
-            action="care.action.responsibility_assigned",
+            action="care.action.assignment_requested",
             target_type="registered_action",
             target_id=action.id,
         ).one()
         assert audit.actor_id == primary["caregiver"]["id"]
-        assert audit.record_metadata["responsible_caregiver_id"] == primary["caregiver"]["id"]
+        assert audit.record_metadata["responsible_caregiver_id"] is None
         assert audit.record_metadata["proposed_responsible_caregiver_id"] == responsible_id
     finally:
         db.close()
