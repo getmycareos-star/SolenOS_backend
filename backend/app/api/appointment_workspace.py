@@ -709,6 +709,7 @@ def ensure_upcoming_appointment_workspace(request: Request, db: Session = Depend
     appointment = db.query(Appointment).filter(
         Appointment.person_id == person_id,
         Appointment.status.in_(["scheduled", "upcoming", "today", "rescheduled"]),
+        Appointment.booking_status != "cancelled",
         Appointment.scheduled_at.is_not(None),
         Appointment.scheduled_at >= now,
     ).order_by(Appointment.scheduled_at.asc()).with_for_update().first()
@@ -718,6 +719,8 @@ def ensure_upcoming_appointment_workspace(request: Request, db: Session = Depend
         appointment = db.query(Appointment).filter(
             Appointment.person_id == person_id,
             Appointment.status.in_(["scheduled", "upcoming", "today", "rescheduled"]),
+            Appointment.booking_status != "cancelled",
+        Appointment.booking_status != "cancelled",
             Appointment.time_precision == "date_only",
             Appointment.scheduled_date >= now.date(),
         ).order_by(Appointment.scheduled_date.asc(), Appointment.updated_at.desc()).with_for_update().first()
@@ -728,6 +731,7 @@ def ensure_upcoming_appointment_workspace(request: Request, db: Session = Depend
         appointment = db.query(Appointment).filter(
             Appointment.person_id == person_id,
             Appointment.status.in_(["date_unknown", "scheduled", "upcoming", "rescheduled"]),
+            Appointment.booking_status != "cancelled",
             Appointment.scheduled_at.is_(None),
             Appointment.scheduled_date.is_(None),
         ).order_by(Appointment.updated_at.desc(), Appointment.created_at.desc()).with_for_update().first()
@@ -1075,6 +1079,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         Appointment.person_id == person_id,
             Appointment.id.in_(sorted(current_appointment_ids) or ["__none__"]),
         Appointment.status.in_(["scheduled", "upcoming", "today", "rescheduled"]),
+        Appointment.booking_status != "cancelled",
         Appointment.scheduled_at.is_not(None),
         Appointment.scheduled_at >= now,
     ).order_by(Appointment.scheduled_at.asc()).first()
@@ -1085,6 +1090,8 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             Appointment.person_id == person_id,
             Appointment.id.in_(sorted(current_appointment_ids) or ["__none__"]),
             Appointment.status.in_(["scheduled", "upcoming", "today", "rescheduled"]),
+            Appointment.booking_status != "cancelled",
+        Appointment.booking_status != "cancelled",
             Appointment.time_precision == "date_only",
             Appointment.scheduled_date >= now.date(),
         ).order_by(Appointment.scheduled_date.asc(), Appointment.updated_at.desc()).first()
@@ -1093,6 +1100,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             Appointment.person_id == person_id,
             Appointment.id.in_(sorted(current_appointment_ids) or ["__none__"]),
             Appointment.status.in_(["date_unknown", "scheduled", "upcoming", "rescheduled"]),
+            Appointment.booking_status != "cancelled",
             Appointment.scheduled_at.is_(None),
             Appointment.scheduled_date.is_(None),
         ).order_by(Appointment.updated_at.desc(), Appointment.created_at.desc()).first()
@@ -1103,6 +1111,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             Appointment.person_id == person_id,
             Appointment.id.in_(sorted(current_appointment_ids) or ["__none__"]),
             Appointment.status == "overdue",
+            Appointment.booking_status != "cancelled",
             Appointment.scheduled_at.is_not(None),
             Appointment.scheduled_at <= now,
         ).order_by(Appointment.scheduled_at.desc()).first()
@@ -1111,6 +1120,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
             Appointment.person_id == person_id,
             Appointment.id.in_(sorted(current_appointment_ids) or ["__none__"]),
             Appointment.status.in_(["scheduled", "upcoming", "today", "rescheduled", "overdue"]),
+            Appointment.booking_status != "cancelled",
             Appointment.time_precision == "date_only",
             Appointment.scheduled_date < now.date(),
         ).order_by(Appointment.scheduled_date.desc(), Appointment.updated_at.desc()).first()
@@ -1120,7 +1130,7 @@ def get_appointment_preparation_brief(request: Request, window_days: int = 90, d
         next_appointment_row = db.query(Appointment).filter(
             Appointment.person_id == person_id,
             Appointment.id.in_(sorted(current_appointment_ids) or ["__none__"]),
-            Appointment.status.in_(["cancelled", "canceled"]),
+            or_(Appointment.status.in_(["cancelled", "canceled"]), Appointment.booking_status == "cancelled"),
         ).order_by(Appointment.updated_at.desc(), Appointment.created_at.desc()).first()
     next_appointment = ({
         "source_table": "appointments",
