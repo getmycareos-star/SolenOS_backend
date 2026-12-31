@@ -1355,6 +1355,23 @@ def get_attention_queue(
         AIOutputLCRProposal.status == "accepted",
         AIOutputLCRProposal.proposal_type == "companion_care_observation",
     ).count()
+    companion_review_grant = db.query(CaregiverAccessGrant).filter(
+        CaregiverAccessGrant.person_id == person_id,
+        CaregiverAccessGrant.caregiver_id == caregiver_id,
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+        CaregiverAccessGrant.access_scope == "full_record",
+    ).first()
+    can_review_companion_proposals = evaluate_caregiver_grant(companion_review_grant, "view_conversations").allowed
+    pending_companion_proposals = (
+        db.query(AIOutputLCRProposal).filter(
+            AIOutputLCRProposal.person_id == person_id,
+            AIOutputLCRProposal.caregiver_id == caregiver_id,
+            AIOutputLCRProposal.proposal_type == "companion_care_observation",
+            AIOutputLCRProposal.status == "pending_authorization",
+        ).order_by(AIOutputLCRProposal.created_at.asc(), AIOutputLCRProposal.id.asc()).all()
+        if can_review_companion_proposals else []
+    )
 
     # An incoming shared handoff is actionable only while both the handoff
     # and this caregiver's recipient grant remain pending and unrevoked.
@@ -1428,6 +1445,7 @@ def get_attention_queue(
     total_appointments = appointment_query.count()
     total_daily_care_reviews = len(daily_care_analyses)
     total_document_reviews = len(document_analyses) + len(unprocessed_document_evidence)
+    total_companion_reviews = len(pending_companion_proposals)
     total_incoming_handoffs = len(incoming_handoffs)
     total_outgoing_handoffs = len(outgoing_handoffs)
     total_handoffs = total_incoming_handoffs + total_outgoing_handoffs
@@ -1812,6 +1830,39 @@ def get_attention_queue(
             "pending_candidate_count": 0,
         })
 
+    for proposal in pending_companion_proposals:
+        proposed_change = proposal.proposed_change_json if isinstance(proposal.proposed_change_json, dict) else {}
+        asserted_value = str(proposed_change.get("asserted_value") or "").strip()
+        source_quote = str(proposed_change.get("source_quote") or "").strip()
+        items.append({
+            "id": str(proposal.id),
+            "source": "companion_proposal_review",
+            "source_id": str(proposal.id),
+            "title": "Review a Companion care observation",
+            "description": asserted_value or "Companion proposed a care-record observation.",
+            "why": "This is a caregiver-reviewable proposal, not an accepted Care Record fact. Review its source wording before deciding.",
+            "workflow_status": proposal.status,
+            "attention_state": "awaiting_review",
+            "assigned_caregiver_id": str(caregiver_id),
+            "assigned_caregiver_name": None,
+            "ownership_status": "assigned",
+            "owner_role": "Caregiver reviewer",
+            "owner_label": "You — review required",
+            "due_at": None,
+            "review_at": None,
+            "priority": None,
+            "missing_information": [],
+            "source_type": "companion_care_observation_proposal",
+            "source_record_id": str(proposal.id),
+            "source_message_id": str(proposal.source_message_id) if proposal.source_message_id else None,
+            "source_quote": source_quote or None,
+            "created_at": as_utc(proposal.created_at).isoformat() if proposal.created_at else None,
+            "updated_at": None,
+            "version": proposal.proposal_version,
+            "completion_rule": "Accept, correct, reject, or withdraw the proposal in Companion. Acceptance is a separate caregiver decision and is not inferred from this queue.",
+            "review_path": "/workspace/companion",
+        })
+
     for handoff, recipient in incoming_handoffs:
         sender = db.query(Caregiver.preferred_name, Caregiver.name).filter(
             Caregiver.id == handoff.created_by,
@@ -1993,7 +2044,7 @@ def get_attention_queue(
 
     items.sort(key=sort_key)
     page = items[offset:offset + limit]
-    total = total_loops + total_reminders + total_appointments + total_daily_care_reviews + total_document_reviews + total_transfers + total_handoffs
+    total = total_loops + total_reminders + total_appointments + total_daily_care_reviews + total_document_reviews + total_companion_reviews + total_transfers + total_handoffs
     return {
         "items": page,
         "limit": limit,
@@ -2016,6 +2067,7 @@ def get_attention_queue(
             "documents": {"status": "available", "count": total_document_reviews, "basis": "active uploaded document evidence without extraction plus latest persisted extraction/review state per evidence record"},
             "handoffs": {"status": "available", "count": total_handoffs, "incoming_count": total_incoming_handoffs, "outgoing_count": total_outgoing_handoffs},
             "accepted_companion_proposals": {"status": "covered_via_lcr", "count": accepted_companion_count, "limitation": "Accepted observations are persisted LCR assertions, not automatically actionable responsibilities. Any resulting follow-up must be represented by an Open Loop."},
+            "companion_proposal_reviews": {"status": "available" if can_review_companion_proposals else "unavailable", "count": total_companion_reviews if can_review_companion_proposals else None, "limitation": "Pending Companion observations require caregiver review and are never treated as accepted LCR facts."},
         },
         "generated_at": now.isoformat(),
         "display_timezone": caregiver_timezone,
