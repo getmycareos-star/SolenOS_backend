@@ -2867,6 +2867,7 @@ def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_
                 "source_record_version": 4,
                 "candidate_index": 0,
                 "label": "Caregiver report",
+                "source_pointer": {"field_name": "caregiverReport"},
                 "source_quote": "The provider discussed the latest follow-up plan.",
             },
             candidate_index=0,
@@ -2904,6 +2905,7 @@ def test_unified_attention_queue_includes_current_and_stale_appointment_outcome_
     stale_item = next(item for item in outcome_items if item["id"] == "appointment-outcome-stale-proposal")
     assert current_item["attention_state"] == "awaiting_review"
     assert current_item["source_is_current"] is True
+    assert current_item["source_text_matches"] is True
     assert current_item["source_id"] == workspace_id
     assert current_item["source_quote"] == "The provider discussed the latest follow-up plan."
     assert stale_item["attention_state"] == "blocked_by_dependency"
