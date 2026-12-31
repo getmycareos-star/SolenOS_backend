@@ -171,6 +171,7 @@ def _create_reminder_transfer(db: Session, *, person_id: str, actor_id: str,
         raise HTTPException(status_code=409, detail="This reminder already has an assignment awaiting a response.")
     snapshot = _reminder_transfer_snapshot(source)
     fingerprint = hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+    snapshot["related_record_version"] = int(reminder.version or 1)
     transfer = CaregiverResponsibilityTransfer(
         person_id=person_id, source_responsibility_id=source.id,
         from_caregiver_profile_id=from_profile.id, to_caregiver_profile_id=target.id,
