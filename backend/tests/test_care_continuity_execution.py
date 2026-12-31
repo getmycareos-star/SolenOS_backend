@@ -2724,8 +2724,13 @@ def test_dependent_output_review_appends_superseding_event_only_when_prerequisit
         outcome_status="review_required",
         supersedes_id=None,
     )
+    in_progress = SimpleNamespace(
+        id="reassessment-in-progress",
+        supersedes_id="reassessment-pending",
+        outcome_status="in_progress",
+    )
     db = _session({
-        CareDependencyReassessment: [pending],
+        CareDependencyReassessment: [pending, in_progress],
         CareStateRevision: [
             SimpleNamespace(target_type="care_events", target_id="event-review", revision_number=7),
             SimpleNamespace(target_type="appointment_workspace_records", target_id="workspace-review", revision_number=3),
@@ -2748,7 +2753,7 @@ def test_dependent_output_review_appends_superseding_event_only_when_prerequisit
         if isinstance(item, CareDependencyReassessment)
     )
     assert review.outcome_status == "reviewed_current"
-    assert review.supersedes_id == "reassessment-pending"
+    assert review.supersedes_id == "reassessment-in-progress"
     assert review.reason_code == "caregiver_reviewed_current_output"
 
 
