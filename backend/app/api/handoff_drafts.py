@@ -541,12 +541,12 @@ SOURCES = {
     "appointments": {
         "label": "Appointments",
         "kind": "appointment",
-        "fields": ("id", "title", "scheduled_at", "scheduled_at_timezone", "location", "provider", "healthcare_org", "preparation_notes", "medication_questions", "travel_notes", "status", "time_provenance", "location_provenance", "created_at", "updated_at"),
+        "fields": ("id", "title", "scheduled_at", "scheduled_at_timezone", "location", "provider", "healthcare_org", "preparation_notes", "medication_questions", "travel_notes", "status", "booking_status", "booking_confirmation_evidence_id", "booking_status_changed_at", "booking_status_reason", "time_provenance", "location_provenance", "created_at", "updated_at"),
         "text_fields": ("title", "provider", "healthcare_org", "location", "preparation_notes", "medication_questions", "travel_notes", "time_provenance", "location_provenance"),
         "time_fields": ("scheduled_at", "created_at", "updated_at"),
         "event_time_fields": ("scheduled_at",),
         "recorded_time_fields": ("created_at", "updated_at"),
-        "detail_fields": ("scheduled_at_timezone", "provider", "healthcare_org", "location", "status", "preparation_notes", "medication_questions", "travel_notes", "time_provenance", "location_provenance"),
+        "detail_fields": ("scheduled_at_timezone", "provider", "healthcare_org", "location", "status", "booking_status", "booking_confirmation_evidence_id", "booking_status_changed_at", "booking_status_reason", "preparation_notes", "medication_questions", "travel_notes", "time_provenance", "location_provenance"),
         "include_upcoming_outside_window": True,
     },
     "actions": {
