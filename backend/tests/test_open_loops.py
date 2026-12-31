@@ -2813,6 +2813,90 @@ def test_open_loop_delegation_is_explicit_idempotent_and_accepted_by_recipient()
         db.close()
 
 
+
+def test_declining_delegated_responsibility_is_idempotent():
+    client = TestClient(app)
+    primary, primary_headers = session(client, "Primary receiving caregiver")
+    person_id = primary["person"]["id"]
+    primary_id = primary["caregiver"]["id"]
+    target_id = "declining-transfer-sender"
+    raw_token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+
+    db = TestSessionLocal()
+    try:
+        db.add(Caregiver(
+            id=target_id,
+            person_id=person_id,
+            name="Delegating caregiver",
+            relationship="family",
+        ))
+        db.flush()
+        profile = CaregiverProfile(
+            person_id=person_id,
+            session_caregiver_id=target_id,
+            name="Delegating caregiver",
+            relationship="family",
+        )
+        db.add(profile)
+        db.flush()
+        db.add(CaregiverAccessGrant(
+            person_id=person_id,
+            caregiver_id=target_id,
+            caregiver_profile_id=profile.id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            permissions=["view_lcr", "manage_responsibilities"],
+            granted_by_caregiver_id=primary_id,
+        ))
+        db.add(AnonymousSession(
+            person_id=person_id,
+            caregiver_id=target_id,
+            token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+            expires_at=now + timedelta(days=7),
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    target_headers = {"Authorization": f"Bearer {raw_token}"}
+    loop = create_loop(
+        client,
+        target_headers,
+        "follow_up",
+        assigned_caregiver_id=target_id,
+    )
+    delegated = client.post(
+        f"/api/v1/open-loops/{loop['id']}/delegate",
+        headers=target_headers,
+        json={
+            "to_caregiver_id": primary_id,
+            "reason": "Please take this follow-up.",
+            "expected_version": loop["version"],
+            "idempotency_key": "decline-transfer-create-001",
+        },
+    )
+    assert delegated.status_code == 201, delegated.text
+    transfer_id = delegated.json()["id"]
+
+    reject_payload = {"reason": "I cannot take responsibility for this follow-up."}
+    rejected = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{transfer_id}/reject",
+        headers=primary_headers,
+        json=reject_payload,
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["rejected"] is True
+    replay = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{transfer_id}/reject",
+        headers=primary_headers,
+        json=reject_payload,
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["idempotent_replay"] is True
+
+
 def test_unified_attention_queue_tracks_outgoing_handoff_until_recipient_acknowledges():
     client = TestClient(app)
     created_session, headers = session(client, "Handoff sender queue")
