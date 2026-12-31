@@ -1668,8 +1668,16 @@ def get_attention_queue(
             "attention_state": state,
             "assigned_caregiver_id": str(loop.assigned_caregiver_id) if loop.assigned_caregiver_id else None,
             "can_delegate": bool(can_manage_responsibilities and loop.assigned_caregiver_id and str(loop.assigned_caregiver_id) == str(caregiver_id)),
-            "can_assign": bool(can_manage_responsibilities and not loop.assigned_caregiver_id),
+            "can_assign": bool(
+                can_manage_responsibilities
+                and (
+                    not loop.assigned_caregiver_id
+                    or str(loop.assigned_caregiver_id) not in caregiver_names
+                )
+            ),
             "assigned_caregiver_name": caregiver_names.get(str(loop.assigned_caregiver_id)) if loop.assigned_caregiver_id else None,
+            "assigned_caregiver_access_active": bool(loop.assigned_caregiver_id and str(loop.assigned_caregiver_id) in caregiver_names),
+            "assignment_blocked": bool(loop.assigned_caregiver_id and str(loop.assigned_caregiver_id) not in caregiver_names),
             "ownership_status": "assigned" if loop.assigned_caregiver_id else ("named_owner" if loop.owner_label or loop.owner_role else "unassigned"),
             "dependency_blocked": bool(loop.dependency_blocked),
             "blocking_reason": "A required earlier step remains unresolved." if loop.dependency_blocked else None,
@@ -1713,6 +1721,8 @@ def get_attention_queue(
             "assigned_caregiver_id": str(reminder.assigned_to_caregiver_id) if reminder.assigned_to_caregiver_id else None,
             "can_assign": can_assign_reminders,
             "assigned_caregiver_name": caregiver_names.get(str(reminder.assigned_to_caregiver_id)) if reminder.assigned_to_caregiver_id else None,
+            "assigned_caregiver_access_active": bool(reminder.assigned_to_caregiver_id and str(reminder.assigned_to_caregiver_id) in caregiver_names),
+            "assignment_blocked": bool(reminder.assigned_to_caregiver_id and str(reminder.assigned_to_caregiver_id) not in caregiver_names),
             "ownership_status": "assigned" if reminder.assigned_to_caregiver_id else "unassigned",
             "dependency_blocked": False,
             "blocking_reason": None,
