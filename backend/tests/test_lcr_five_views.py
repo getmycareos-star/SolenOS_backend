@@ -245,6 +245,22 @@ def test_five_views_disclose_bounded_and_failed_source_coverage():
     assert result["views"]["what_needs_follow_up"]["items"] == []
 
 
+def test_follow_up_view_prioritizes_earliest_explicit_deadlines():
+    result = _build(
+        [],
+        open_loop_records=[
+            {"id": "no-deadline", "status": "open", "title": "Unscheduled task",
+             "created_at": "2026-12-30T12:00:00Z", "deadline_at": None},
+            {"id": "later", "status": "open", "title": "Later deadline",
+             "created_at": "2026-12-30T11:00:00Z", "deadline_at": "2027-01-05T09:00:00Z"},
+            {"id": "sooner", "status": "open", "title": "Sooner deadline",
+             "created_at": "2026-12-30T10:00:00Z", "deadline_at": "2027-01-01T09:00:00Z"},
+        ],
+    )
+    items = result["views"]["what_needs_follow_up"]["items"]
+    assert [row["id"] for row in items] == ["sooner", "later", "no-deadline"]
+
+
 def test_what_changed_includes_persisted_delta_assessments_without_claiming_causation():
     result = _build(
         [],
