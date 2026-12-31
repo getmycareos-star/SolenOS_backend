@@ -506,6 +506,25 @@ def test_dependency_reassessment_queue_transitions_are_scoped_and_append_only(cl
         json={"status": "in_progress", "rationale": "Try to clear global barrier."},
     )
     assert blocked_global.status_code == 409, blocked_global.text
+    # Only a complete system dependency re-enumeration may clear the global barrier.
+    with TestSessionLocal() as db:
+        db.add(CareDependencyReassessment(
+            id=f"dep-global-cleared-{suffix}",
+            person_id=person_id,
+            correction_id=correction_id,
+            changed_record_type="care_event",
+            changed_record_id=f"dep-event-{suffix}",
+            dependent_type="__all_consumers__",
+            dependent_id="*",
+            consumer_kind="global",
+            dependency_path=[],
+            prerequisite_revision_vector=[],
+            outcome_status="reviewed_current",
+            supersedes_id=global_barrier_id,
+            review_rationale="System completed full dependency re-enumeration.",
+            reason_code="dependency_graph_reenumeration_complete",
+        ))
+        db.commit()
     stale_prerequisite = test_client.post(
         f"/api/v1/care-continuity/dependency-reassessments/{stale_root_id}/transition",
         headers=headers,
