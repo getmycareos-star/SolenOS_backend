@@ -7,6 +7,7 @@ _RETIRED = {"withdrawn", "retracted", "superseded", "deleted", "rejected", "hist
 _UNSURE = {"reconciliations", "conflicts", "uncertainties", "information_gaps", "missing_information", "open_questions"}
 _FOLLOW_UP = {"follow_up_links", "follow_up_outcomes", "open_loop_records"}
 _HAPPENED = {"events", "decision_outcomes", "action_outcomes", "follow_up_outcomes"}
+_KNOWLEDGE = {"assertions", "facts", "medications", "allergies", "appointments", "documents", "evidence_observations", "caregiver_observations", "caregiver_contexts"}
 _ESTABLISHED = {"verified", "confirmed", "established", "independently_verified"}
 
 def _rows(value: Any) -> list[dict[str, Any]]:
@@ -54,9 +55,19 @@ def build_lcr_five_views(*, items: Any, source_coverage: Any, retrieval_status: 
                          history_coverage: str, longitudinal_attribute_assessments: Any = None,
                          non_current_claims: Any = None, open_loop_records: Any = None,
                          event_records: Any = None, state_revisions: Any = None,
-                         change_analyses: Any = None) -> dict[str, Any]:
+                         change_analyses: Any = None, source_records: Any = None) -> dict[str, Any]:
     """Create five traceable lenses; never promote reports or infer causation."""
     rows = _rows(items)
+    raw_sources = source_records if isinstance(source_records, dict) else {}
+    for source_name, source_payload in raw_sources.items():
+        if source_name not in (_KNOWLEDGE | _UNSURE | _FOLLOW_UP | _HAPPENED):
+            continue
+        if source_name == "events":
+            # Event rows are supplied through event_records after corrected
+            # source IDs have been removed from the active event projection.
+            continue
+        for source_row in _rows(source_payload.get("items") if isinstance(source_payload, dict) else None):
+            rows.append({**source_row, "source_collection": source_name})
     coverage = source_coverage if isinstance(source_coverage, dict) else {}
     non_current = non_current_claims if isinstance(non_current_claims, dict) else {}
     views: dict[str, list[dict[str, Any]]] = {
