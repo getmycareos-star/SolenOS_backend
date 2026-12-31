@@ -34,7 +34,7 @@ from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurren
 from app.models.action import Action
 from app.models.reminder import CareReminder
 from app.models.time_location import Appointment
-from app.models.appointment_workspace import AppointmentWorkspaceRecord
+from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient, HandoffAcknowledgement
 from app.models.collaboration import EvidenceUpload
 from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs
@@ -1656,6 +1656,22 @@ def get_attention_queue(
         record_id: appointment_workspace_record_out(row, db).get("source_freshness", {})
         for record_id, row in appointment_workspace_records.items()
     }
+    appointment_revision_numbers = sorted({
+        int((proposal.proposed_change_json or {}).get("source_record_version"))
+        for proposal in latest_appointment_outcome_proposals.values()
+        if isinstance(proposal.proposed_change_json, dict)
+        and str((proposal.proposed_change_json or {}).get("source_record_version") or "").isdigit()
+    })
+    appointment_workspace_revision_payloads = {
+        (str(row.record_id), int(row.revision_number)): (
+            row.payload if isinstance(row.payload, dict) else {}
+        )
+        for row in db.query(AppointmentWorkspaceRevision).filter(
+            AppointmentWorkspaceRevision.person_id == person_id,
+            AppointmentWorkspaceRevision.record_id.in_(appointment_workspace_ids or ["__none__"]),
+            AppointmentWorkspaceRevision.revision_number.in_(appointment_revision_numbers or [-1]),
+        ).all()
+    }
     reminders = queue_reminder_query.order_by(
         reminder_state_order.asc(),
         CareReminder.due_at.asc(),
@@ -2063,11 +2079,29 @@ def get_attention_queue(
             proposal_source_version = int(source_record_version) if source_record_version is not None else None
         except (TypeError, ValueError):
             proposal_source_version = None
+        source_revision_payload = appointment_workspace_revision_payloads.get(
+            (source_record_id, proposal_source_version)
+        ) if proposal_source_version is not None else None
+        source_pointer = proposed.get("source_pointer") if isinstance(proposed.get("source_pointer"), dict) else {}
+        source_field_name = source_pointer.get("field_name")
+        actual_source_text = (
+            source_revision_payload.get(source_field_name)
+            if source_revision_payload is not None and isinstance(source_field_name, str)
+            else None
+        )
+        proposed_source_quote = proposed.get("source_quote")
+        source_text_matches = (
+            isinstance(actual_source_text, str)
+            and isinstance(proposed_source_quote, str)
+            and actual_source_text.strip() == proposed_source_quote.strip()
+            and bool(actual_source_text.strip())
+        )
         source_is_current = (
             current_workspace_version is not None
             and proposal_source_version is not None
             and proposal_source_version == current_workspace_version
             and freshness_status == "current"
+            and source_text_matches
         )
         if current_workspace_version is None:
             state = "blocked_by_missing_information"
@@ -2085,6 +2119,10 @@ def get_attention_queue(
                 else "The appointment workspace could not be confirmed current. Review its source and dependency status before accepting or correcting this proposal."
             )
             missing = ["Current appointment and care-record source freshness has not been confirmed."]
+        elif not source_text_matches:
+            state = "blocked_by_dependency"
+            why = "The proposal no longer matches the exact text in its immutable appointment workspace revision. Review the original note and generate a new outcome proposal before accepting or correcting it."
+            missing = ["The original source wording could not be verified against the saved appointment revision."]
         else:
             state = "awaiting_review"
             why = "This is a caregiver-reported appointment outcome candidate. Review the original appointment note and confirm your understanding before accepting or correcting it. Acceptance creates a caregiver-reviewed assertion, not a clinically verified fact."
@@ -2120,6 +2158,7 @@ def get_attention_queue(
             "review_path": "/workspace/appointments#appointment-workspace",
             "source_record_version": source_record_version,
             "source_is_current": source_is_current,
+            "source_text_matches": source_text_matches,
             "can_review": bool(can_review_appointment_outcomes and source_is_current),
         })
 
