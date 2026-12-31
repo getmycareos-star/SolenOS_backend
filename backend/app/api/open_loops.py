@@ -2081,7 +2081,7 @@ def get_attention_queue(
             "source": "appointment_outcome_review",
             "source_id": source_record_id,
             "title": "Review appointment outcome — " + candidate_label,
-            "description": str(proposed.get("source_quote") or ""),
+            "description": None,
             "source_quote": str(proposed.get("source_quote") or ""),
             "why": why,
             "workflow_status": str(proposal.status or "pending_authorization"),
