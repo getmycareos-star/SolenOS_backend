@@ -34,6 +34,7 @@ from app.models.open_loop import OpenLoopRecord, OpenLoopEvent, OpenLoopOccurren
 from app.models.reminder import CareReminder
 from app.models.time_location import Appointment
 from app.models.privacy_delivery import HandoffRecord, HandoffRecipient, HandoffAcknowledgement
+from app.models.collaboration import EvidenceUpload
 from app.services.task_context_engine import seed_task_context_contract, open_loop_context_refs
 from app.services.document_access import document_evidence_predicate
 from app.models.open_loop_intelligence import OpenLoopIntelligence, OpenLoopIntelligenceRevision
@@ -1177,7 +1178,7 @@ def get_attention_queue(
     # The event itself remains the source of truth; raw AI text is never an obligation.
     capture_analyses = db.query(CaptureAnalysis).filter(
         CaptureAnalysis.person_id == person_id,
-        CaptureAnalysis.extraction_status.in_(("available", "partial", "queued", "processing", "failed", "unavailable")),
+        CaptureAnalysis.extraction_status.in_(("available", "partial", "pending", "queued", "processing", "running", "failed", "unavailable")),
     ).order_by(CaptureAnalysis.created_at.desc(), CaptureAnalysis.id.desc()).all()
     evidence_ids = sorted({
         str(row.source_evidence_id) for row in capture_analyses if row.source_evidence_id
@@ -1210,6 +1211,21 @@ def get_attention_queue(
     document_analyses = []
     seen_daily_events = set()
     seen_document_evidence = set()
+    all_document_analysis_evidence_ids = {
+        str(row[0]) for row in db.query(CaptureAnalysis.source_evidence_id).filter(
+            CaptureAnalysis.person_id == person_id,
+            CaptureAnalysis.source_evidence_id.is_not(None),
+        ).distinct().all()
+    }
+    unprocessed_document_evidence = db.query(Evidence).join(
+        EvidenceUpload,
+        EvidenceUpload.evidence_id == Evidence.id,
+    ).filter(
+        Evidence.person_id == person_id,
+        document_evidence_predicate(Evidence),
+        Evidence.evidence_status.is_(None) | (Evidence.evidence_status != "deleted_by_caregiver"),
+        ~Evidence.id.in_(all_document_analysis_evidence_ids or ["__none__"]),
+    ).order_by(Evidence.uploaded_at.desc(), Evidence.id.asc()).all()
     for analysis in capture_analyses:
         source_evidence = document_evidence_by_id.get(str(analysis.source_evidence_id or ""))
         if source_evidence is not None:
@@ -1221,7 +1237,7 @@ def get_attention_queue(
             intelligence = metadata.get("document_intelligence")
             if not isinstance(intelligence, dict):
                 extraction_state = str(analysis.extraction_status or "unavailable")
-                if extraction_state in {"queued", "processing"}:
+                if extraction_state in {"pending", "queued", "processing", "running"}:
                     state = "in_progress"
                     why = "The saved document is still being processed. It is not yet available for caregiver review."
                     missing = []
