@@ -2434,6 +2434,22 @@ def update_loop(loop_id: str, payload: LoopUpdate, request: Request, db: Session
     for field, value in changes.items():
         if field != "deadline_at":
             setattr(loop, field, value)
+    if changes.get("assigned_caregiver_id") == caregiver_id:
+        existing_context = db.query(OpenLoopIntelligence).filter(
+            OpenLoopIntelligence.person_id == person_id,
+            OpenLoopIntelligence.loop_id == loop.id,
+        ).with_for_update().first()
+        if existing_context is not None:
+            seed_task_context_contract(
+                db,
+                loop=loop,
+                caregiver_id=caregiver_id,
+                context_refs=[],
+                expectations=list(existing_context.expectations or []),
+                context_note=existing_context.context_note or "",
+                change_reason="Caregiver explicitly accepted ownership of this open responsibility.",
+                owner_caregiver_id=caregiver_id,
+            )
     if requested_status == "deferred" and not reason and not loop.deferred_reason:
         raise HTTPException(status_code=422, detail="Deferral reason is required")
     if requested_status == "deferred" and reason:
