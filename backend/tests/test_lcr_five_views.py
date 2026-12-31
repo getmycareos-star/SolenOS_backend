@@ -67,6 +67,23 @@ def test_five_views_include_longitudinal_assessments_as_changes_not_causal_facts
     assert changed["causal_inference"] == "not_performed"
 
 
+def test_longitudinal_change_without_database_id_gets_stable_composite_identity():
+    assessment = {
+        "subject_type": "person", "subject_id": "person-1",
+        "attribute": "sleep_duration", "unit": "hours",
+        "status": "partial_history", "observed_state": "single_reported_difference",
+        "supporting_record_ids": ["event-1", "event-2"],
+        "interpretation_limit": "Incomplete retrieval.",
+    }
+    first = _build([], longitudinal_attribute_assessments=[assessment])
+    second = _build([], longitudinal_attribute_assessments=[assessment])
+    first_item = first["views"]["what_changed"]["items"][0]
+    second_item = second["views"]["what_changed"]["items"][0]
+    assert first_item["id"] == "longitudinal:person:person-1:sleep_duration:hours"
+    assert first_item["id"] == second_item["id"]
+    assert first_item["supporting_record_ids"] == ["event-1", "event-2"]
+
+
 def test_five_views_disclose_bounded_and_failed_source_coverage():
     result = _build(
         [{"id": "a1", "source_collection": "assertions", "status": "reported"}],
