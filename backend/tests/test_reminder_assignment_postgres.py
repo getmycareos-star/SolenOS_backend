@@ -280,14 +280,18 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
             "care.reminder.assigned",
             "care.reminder.assignment_requested",
             "care.reminder.reassigned",
+            "care.reminder.assignment_requested",
+            "care.reminder.reassigned",
         ]
-        assert events[0].actor_id == primary_id
-        assert events[1].actor_id == recipient_id
-        assert events[2].actor_id == primary_id
+        assert [event.actor_id for event in events] == [
+            primary_id, primary_id, recipient_id, recipient_id, primary_id,
+        ]
         assert events[0].record_metadata["assigned_to_caregiver_id"] == primary_id
-        assert events[1].record_metadata["proposed_assignee_caregiver_id"] == primary_id
-        assert events[2].record_metadata["previous_assignee_caregiver_id"] == recipient_id
-        assert events[2].record_metadata["assigned_to_caregiver_id"] == primary_id
+        assert events[1].record_metadata["proposed_assignee_id"] == recipient_id
+        assert events[2].record_metadata["assigned_to_caregiver_id"] == recipient_id
+        assert events[3].record_metadata["proposed_assignee_caregiver_id"] == primary_id
+        assert events[4].record_metadata["previous_assignee_caregiver_id"] == recipient_id
+        assert events[4].record_metadata["assigned_to_caregiver_id"] == primary_id
 
 
     revoked_assignee_reminder = client.post(
@@ -309,6 +313,12 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
     )
     assert revoked_member.status_code == 200, revoked_member.text
     assert revoked_member.json()["sessions_revoked"] is True
+    assert any(
+        item["record_type"] == "care_reminder"
+        and item["record_id"] == revoked_assignee_reminder.json()["id"]
+        and item["status"] == "awaiting_acceptance_recipient_revoked"
+        for item in revoked_member.json()["responsibilities_requiring_reassignment"]
+    )
 
     with SessionLocal() as db:
         from app.services.reminder_delivery import deliver_due_reminders
@@ -324,7 +334,14 @@ def test_postgres_reminder_assignment_history_and_due_notification_recipient():
             person_id=person_id,
             source_event_id=blocked_reminder.id,
             category="reminder_due",
+            caregiver_id=recipient_id,
         ).count() == 0
+        from app.models.caregiver_access import CaregiverResponsibilityTransfer
+        stale_transfer = db.query(CaregiverResponsibilityTransfer).filter_by(
+            related_record_type="care_reminder",
+            related_record_id=blocked_reminder.id,
+        ).one()
+        assert stale_transfer.status == "stale"
 
     revoked_token_replay = client.get(
         f"/api/v1/reminders/{person_id}",
