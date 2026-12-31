@@ -2361,6 +2361,24 @@ def test_unified_attention_queue_includes_incoming_responsibility_transfer_witho
     assert accepted_item["can_complete_transfer"] is True
     assert accepted_body["sources"]["responsibility_transfers"]["count"] == 1
 
+    db = TestSessionLocal()
+    try:
+        completed = db.query(CaregiverResponsibilityTransfer).filter(
+            CaregiverResponsibilityTransfer.id == transfer_id,
+        ).one()
+        completed.completed_at = datetime.now(timezone.utc)
+        completed.completed_by_caregiver_id = created_session["caregiver"]["id"]
+        completed.completion_evidence = "Handover reviewed and current owner briefed."
+        db.commit()
+    finally:
+        db.close()
+
+    completed_response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert completed_response.status_code == 200, completed_response.text
+    completed_body = completed_response.json()
+    assert not any(row["source"] == "responsibility_transfer" and row["id"] == transfer_id for row in completed_body["items"])
+    assert completed_body["sources"]["responsibility_transfers"]["count"] == 0
+
 
 def test_unified_attention_queue_includes_only_current_caregivers_pending_incoming_handoffs():
     client = TestClient(app)
