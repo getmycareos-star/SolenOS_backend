@@ -12,7 +12,7 @@ import io
 import json
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from pypdf import PdfReader
@@ -2389,7 +2389,7 @@ def review_document_candidate(
             if defer_until is None or defer_until.tzinfo is None or defer_until.utcoffset() is None:
                 raise HTTPException(status_code=422, detail="A timezone-aware review date is required when deferring a document detail.")
             defer_until = defer_until.astimezone(timezone.utc)
-            if defer_until <= now or defer_until > now.replace(microsecond=0) + __import__("datetime").timedelta(days=30):
+            if defer_until <= now or defer_until > now.replace(microsecond=0) + timedelta(days=30):
                 raise HTTPException(status_code=422, detail="Choose a review date within the next 30 days.")
             candidate["deferred_from_review_status"] = status
             candidate["review_status"] = "deferred_by_caregiver"
