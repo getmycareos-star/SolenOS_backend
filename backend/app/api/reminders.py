@@ -143,12 +143,9 @@ def _create_reminder_transfer(db: Session, *, person_id: str, actor_id: str,
     reminder: CareReminder, target_id: str, reason: str) -> CaregiverResponsibilityTransfer:
     owner_id = str(reminder.assigned_to_caregiver_id or reminder.created_by_caregiver_id)
     from_profile, source = _reminder_transfer_source(db, person_id, owner_id, reminder)
-    target = db.query(CaregiverProfile).filter(
-        CaregiverProfile.person_id == person_id,
-        CaregiverProfile.session_caregiver_id == target_id,
-    ).first()
-    if target is None:
-        raise HTTPException(status_code=403, detail="The receiving caregiver has no membership profile for this care record.")
+    target = ensure_caregiver_profile_for_session(
+        db, person_id=person_id, session_caregiver_id=target_id
+    )
     pending = db.query(CaregiverResponsibilityTransfer).filter(
         CaregiverResponsibilityTransfer.person_id == person_id,
         CaregiverResponsibilityTransfer.related_record_type == "care_reminder",
