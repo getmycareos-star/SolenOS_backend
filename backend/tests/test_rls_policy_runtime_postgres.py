@@ -368,10 +368,13 @@ def test_request_transaction_revalidates_membership_after_commit():
         })
         auth_db = factory()
         _bind_request_rls_identity(auth_db, request)
-        initial = auth_db.execute(text(
-            "SELECT current_setting('app.current_person_id', true)"
-        )).scalar_one()
-        assert initial == person_id
+        initial = auth_db.execute(text("""
+            SELECT
+                current_setting('app.current_person_id', true),
+                current_setting('app.current_caregiver_id', true),
+                current_setting('app.current_session_id', true)
+        """)).one()
+        assert initial == (person_id, caregiver_id, session_id)
         auth_db.commit()  # End the first request transaction and release its locks.
 
         with factory() as revoker:
@@ -387,10 +390,10 @@ def test_request_transaction_revalidates_membership_after_commit():
         after_revoke = auth_db.execute(text("""
             SELECT
                 current_setting('app.current_person_id', true),
-                current_setting('app.current_caregiver_id', true)
+                current_setting('app.current_caregiver_id', true),
+                current_setting('app.current_session_id', true)
         """)).one()
-        assert after_revoke[0] in (None, "")
-        assert after_revoke[1] in (None, "")
+        assert all(value in (None, "") for value in after_revoke)
         assert "scal_person_id" not in auth_db.info
         assert "scal_caregiver_id" not in auth_db.info
     finally:
