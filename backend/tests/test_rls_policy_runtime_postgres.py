@@ -219,3 +219,99 @@ def test_invalid_bearer_does_not_leave_session_token_in_rls_context():
             )
     finally:
         engine.dispose()
+
+
+def test_missing_active_membership_never_binds_tenant_rls_identity():
+    """Valid bearer/capability parent sessions with revoked membership stay unscoped."""
+    import hashlib
+    from datetime import datetime, timedelta, timezone
+    from starlette.requests import Request
+    from sqlalchemy.orm import sessionmaker
+    from app.core.database import _bind_request_rls_identity
+    from app.models.anonymous_session import AnonymousSession
+    from app.models.caregiver_access import CaregiverAccessGrant
+    from app.models.care import Caregiver, Person
+
+    engine = create_engine(POSTGRES_URL, pool_pre_ping=True)
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id = "rls-membership-person-" + suffix
+    caregiver_id = "rls-membership-caregiver-" + suffix
+    session_id = "rls-membership-session-" + suffix
+    raw_token = "rls-membership-token-" + suffix
+    try:
+        with factory() as setup:
+            setup.add(Person(id=person_id, name="RLS membership regression"))
+            setup.flush()
+            setup.add(Caregiver(
+                id=caregiver_id,
+                person_id=person_id,
+                name="RLS membership regression",
+                relationship="Family",
+            ))
+            setup.flush()
+            setup.add_all([
+                CaregiverAccessGrant(
+                    id="rls-membership-grant-" + suffix,
+                    person_id=person_id,
+                    caregiver_id=caregiver_id,
+                    role="family",
+                    access_scope="full_record",
+                    status="revoked",
+                    revoked_at=datetime.now(timezone.utc),
+                    permissions=["view_lcr"],
+                ),
+                AnonymousSession(
+                    id=session_id,
+                    person_id=person_id,
+                    caregiver_id=caregiver_id,
+                    token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+                    expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+                ),
+            ])
+            setup.commit()
+
+        bearer_request = Request({
+            "type": "http", "method": "GET", "path": "/api/v1/evidence",
+            "headers": [(b"authorization", ("Bearer " + raw_token).encode("ascii"))],
+            "query_string": b"", "server": ("testserver", 80),
+            "client": ("127.0.0.1", 12345), "scheme": "http",
+        })
+        upload_request = Request({
+            "type": "http", "method": "POST", "path": "/api/v1/documents/upload",
+            "headers": [], "query_string": b"",
+            "server": ("testserver", 80), "client": ("127.0.0.1", 12345),
+            "scheme": "http",
+        })
+        upload_request.scope["state"] = {
+            "authentication_source": "upload_capability",
+            "scoped_person_id": person_id,
+            "scoped_caregiver_id": caregiver_id,
+            "anonymous_session_id": session_id,
+        }
+
+        with factory() as db:
+            for request in (bearer_request, upload_request):
+                _bind_request_rls_identity(db, request)
+                context = db.execute(text("""
+                    SELECT
+                        current_setting('app.current_person_id', true),
+                        current_setting('app.current_caregiver_id', true),
+                        current_setting('app.current_session_token_hash', true)
+                """)).one()
+                assert all(value in (None, "") for value in context), (
+                    "a session without active caregiver membership received tenant RLS identity"
+                )
+                assert "scal_person_id" not in db.info
+                assert "scal_caregiver_id" not in db.info
+                db.rollback()
+    finally:
+        with factory() as cleanup:
+            cleanup.query(AnonymousSession).filter_by(id=session_id).delete(synchronize_session=False)
+            cleanup.query(CaregiverAccessGrant).filter_by(
+                person_id=person_id, caregiver_id=caregiver_id,
+            ).delete(synchronize_session=False)
+            cleanup.query(Caregiver).filter_by(id=caregiver_id).delete(synchronize_session=False)
+            cleanup.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
+            cleanup.commit()
+        engine.dispose()
