@@ -1,5 +1,6 @@
 import os
 import uuid
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from datetime import datetime, timedelta, timezone
@@ -115,7 +116,7 @@ def test_same_session_can_read_its_person_identity():
     client = TestClient(app)
     created = create_session(client, "Care recipient identity read")
     response = client.get(
-        f"/api/v1/persons/{created['person']['id']}",
+        f"/api/v1/evidence/{created['person']['id']}",
         headers={"Authorization": f"Bearer {created['access_token']}"},
     )
     assert response.status_code == 200, response.text
@@ -147,7 +148,7 @@ def test_expired_anonymous_session_cannot_read_person_identity():
         db.close()
 
     response = client.get(
-        f"/api/v1/persons/{created['person']['id']}",
+        f"/api/v1/evidence/{created['person']['id']}",
         headers={"Authorization": f"Bearer {created['access_token']}"},
     )
     assert response.status_code == 401, response.text
@@ -356,13 +357,13 @@ def test_concurrent_refresh_of_same_bearer_has_exactly_one_winner():
     assert rotated_token != original_token
 
     old_token = TestClient(app).get(
-        f"/api/v1/persons/{created['person']['id']}",
+        f"/api/v1/evidence/{created['person']['id']}",
         headers={"Authorization": f"Bearer {original_token}"},
     )
     assert old_token.status_code == 401, old_token.text
 
     current_token = TestClient(app).get(
-        f"/api/v1/persons/{created['person']['id']}",
+        f"/api/v1/evidence/{created['person']['id']}",
         headers={"Authorization": f"Bearer {rotated_token}"},
     )
     assert current_token.status_code == 200, current_token.text
@@ -374,7 +375,7 @@ def test_concurrent_refresh_of_same_bearer_has_exactly_one_winner():
             id=created["session_id"]
         ).one()
         assert persisted.revoked_at is None
-        assert persisted.token_hash == __import__("hashlib").sha256(
+        assert persisted.token_hash == hashlib.sha256(
             rotated_token.encode("utf-8")
         ).hexdigest()
     finally:
@@ -414,7 +415,7 @@ def test_stale_token_cannot_revoke_a_rotated_session_after_middleware_authentica
         db.close()
 
     still_valid = client.get(
-        f"/api/v1/persons/{created['person']['id']}",
+        f"/api/v1/evidence/{created['person']['id']}",
         headers={"Authorization": f"Bearer {current['access_token']}"},
     )
     assert still_valid.status_code == 200, still_valid.text
@@ -432,7 +433,7 @@ def test_session_revocation_is_audited_and_old_token_is_denied():
     assert revoked.json()["care_record_retained"] is True
 
     denied = client.get(
-        f"/api/v1/persons/{created['person']['id']}",
+        f"/api/v1/evidence/{created['person']['id']}",
         headers={"Authorization": f"Bearer {created['access_token']}"},
     )
     assert denied.status_code == 401, denied.text
@@ -1069,7 +1070,7 @@ def test_revoking_anonymous_session_is_durable_audited_and_preserves_care_record
     assert revoked.json() == {"revoked": True, "care_record_retained": True}
 
     denied = client.get(
-        f"/api/v1/persons/{created['person']['id']}",
+        f"/api/v1/evidence/{created['person']['id']}",
         headers=headers,
     )
     assert denied.status_code == 401, denied.text
