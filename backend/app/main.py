@@ -181,10 +181,18 @@ class SecurityHeadersMiddleware:
                         b"max-age=31536000; includeSubDomains",
                     ))
                 if is_api:
-                    if b"cache-control" not in existing:
-                        headers.append((b"cache-control", self.API_CACHE_CONTROL))
-                    if b"pragma" not in existing:
-                        headers.append((b"pragma", b"no-cache"))
+                    # API payloads may contain care information. Enforce this
+                    # policy even if an individual route accidentally opts into
+                    # caching; route code cannot weaken the global boundary.
+                    headers = [
+                        (key, value)
+                        for key, value in headers
+                        if key.lower() not in {b"cache-control", b"pragma"}
+                    ]
+                    headers.extend([
+                        (b"cache-control", self.API_CACHE_CONTROL),
+                        (b"pragma", b"no-cache"),
+                    ])
                 message = {**message, "headers": headers}
             await send(message)
 
