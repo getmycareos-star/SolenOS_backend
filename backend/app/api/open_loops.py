@@ -1959,10 +1959,11 @@ def get_attention_queue(
         else:
             state = due_state(loop.deadline_at)
         assigned_loop_caregiver_id = str(loop.assigned_caregiver_id) if loop.assigned_caregiver_id else None
-        if assigned_loop_caregiver_id and assigned_loop_caregiver_id not in caregiver_responsibility_permissions:
-            state = "blocked_by_missing_information"
-        elif assigned_loop_caregiver_id and assigned_loop_caregiver_id != str(caregiver_id):
-            state = "waiting_for_another_person"
+        if assigned_loop_caregiver_id and state in {"overdue", "due_today", "due_soon", "in_progress"}:
+            if assigned_loop_caregiver_id not in caregiver_responsibility_permissions:
+                state = "blocked_by_missing_information"
+            elif assigned_loop_caregiver_id != str(caregiver_id):
+                state = "waiting_for_another_person"
         due = as_utc(loop.deadline_at)
         items.append({
             "id": str(loop.id),
