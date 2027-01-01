@@ -165,6 +165,32 @@ def test_session_cannot_read_another_person_evidence():
     assert response.status_code == 403, response.text
 
 
+
+def test_session_cannot_write_daily_care_into_another_person_scope():
+    client = TestClient(app)
+    actor = create_session(client, "Authorised care recipient")
+    foreign = create_session(client, "Foreign care recipient")
+
+    response = client.post(
+        "/api/v1/daily-care/entries",
+        headers={"Authorization": f"Bearer {actor['access_token']}"},
+        json={
+            "person_id": foreign["person"]["id"],
+            "caregiver_id": actor["caregiver"]["id"],
+            "mood": "Calm",
+        },
+    )
+    assert response.status_code == 403, response.text
+
+    # The foreign owner can still read their own empty evidence collection;
+    # the rejected cross-tenant write must not have created a care record.
+    foreign_evidence = client.get(
+        f"/api/v1/evidence/{foreign['person']['id']}",
+        headers={"Authorization": f"Bearer {foreign['access_token']}"},
+    )
+    assert foreign_evidence.status_code == 200, foreign_evidence.text
+    assert foreign_evidence.json() == []
+
 def test_same_session_read_ignores_legacy_caregiver_query_but_keeps_person_scope():
     client = TestClient(app)
     created = create_session(client, "Care recipient")
