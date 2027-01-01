@@ -5,7 +5,6 @@ host-only on the frontend origin, SameSite=Strict and Secure,
 and never exposed to browser JavaScript.
 """
 import os
-import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -17,9 +16,7 @@ COOKIE_AUTH_SENTINEL = "cookie-session"
 SESSION_COOKIE_PATH = "/"
 DEFAULT_BROWSER_ORIGINS = {
     "https://solenosai.netlify.app",
-    "https://history-preview--solenosai.netlify.app",
 }
-PREVIEW_ORIGIN_PATTERN = re.compile(r"^https://[a-z0-9-]+--solenosai\.netlify\.app$")
 
 
 def is_trusted_browser_origin(origin: str | None) -> bool:
@@ -45,7 +42,6 @@ def is_trusted_browser_origin(origin: str | None) -> bool:
     return (
         normalized in DEFAULT_BROWSER_ORIGINS
         or normalized in configured
-        or bool(PREVIEW_ORIGIN_PATTERN.fullmatch(normalized))
     )
 
 
