@@ -221,7 +221,7 @@ def _bind_request_rls_identity(db, request: Request) -> None:
             CaregiverAccessGrant.caregiver_id == caregiver_id,
             CaregiverAccessGrant.status == "active",
             CaregiverAccessGrant.revoked_at.is_(None),
-        ).first()
+        ).with_for_update(read=True).first()
         if grant is None:
             clear_untrusted_context()
             return
@@ -256,7 +256,7 @@ def _bind_request_rls_identity(db, request: Request) -> None:
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.revoked_at.is_(None),
         AnonymousSession.expires_at > now,
-    ).first()
+    ).with_for_update(read=True).first()
     if session is None:
         clear_untrusted_context()
         return
@@ -268,7 +268,7 @@ def _bind_request_rls_identity(db, request: Request) -> None:
         CaregiverAccessGrant.caregiver_id == caregiver_id,
         CaregiverAccessGrant.status == "active",
         CaregiverAccessGrant.revoked_at.is_(None),
-    ).first()
+    ).with_for_update(read=True).first()
     if grant is None:
         clear_untrusted_context()
         return
