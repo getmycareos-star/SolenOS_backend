@@ -214,3 +214,14 @@ Additional direct-to-main commits:
 ## Current status
 
 **No task in this tracker is marked complete yet.** Existing controls and prior commits are evidence to inspect and reuse, not newly completed work in this execution. Phase 1 is the active phase. All unchecked items remain open until implementation and verification evidence are recorded here.
+
+
+## Additional implementation log — 2027-01-02
+
+### Browser-session cookie boundary regression coverage
+
+- Commit: `7196c9607dd3ab829478ac6711bf76fa6b26f500` — `test: cover HttpOnly session cookie origin boundary`.
+- Added `backend/tests/test_session_cookie_security.py` with focused checks for trusted-origin mutation requests, hostile/missing Origin rejection, cross-site Fetch Metadata rejection, safe-read compatibility, bearer-vs-cookie sentinel handling, and missing-credential challenge behavior.
+- This is regression coverage for the existing HttpOnly cookie/CSRF boundary; it does not claim that the broader authentication or authorization programme is complete.
+- Verification: the commit status endpoint currently reports successful Railway service contexts, but no pytest/GitHub Actions test result for this new test file has been observed. Treat the tests as committed but unverified until the exact-main backend test workflow reports success.
+- No deployment was requested or performed. Work remains on `main` only.
