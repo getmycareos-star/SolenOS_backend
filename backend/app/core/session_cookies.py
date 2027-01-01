@@ -22,7 +22,10 @@ DEFAULT_BROWSER_ORIGINS = {
 def is_trusted_browser_origin(origin: str | None) -> bool:
     if not origin:
         return False
-    parsed = urlsplit(origin)
+    try:
+        parsed = urlsplit(origin)
+    except (TypeError, ValueError):
+        return False
     local_development_origin = (
         parsed.scheme == "http"
         and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
