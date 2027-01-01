@@ -10,6 +10,7 @@ on:
       - "Backup and recovery verification"
       - "On-demand messy-care benchmark"
       - "PostgreSQL change-pattern integration"
+      - "Security scan"
     types: [completed]
 
 permissions:
@@ -37,6 +38,7 @@ jobs:
               { name: "Backup and recovery verification", id: 414590232 },
               { name: "On-demand messy-care benchmark", id: 400673451 },
               { name: "PostgreSQL change-pattern integration", id: 400914122 },
+              { name: "Security scan", id: 477235870 },
             ];
 
             // Allow GitHub to register every path-matched workflow run for this
