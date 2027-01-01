@@ -1199,8 +1199,6 @@ def get_attention_queue(
     soon_cutoff = now_local + timedelta(days=7)
     local_day_start = datetime.combine(now_local.date(), time.min, tzinfo=display_zone).astimezone(timezone.utc)
     local_day_end = datetime.combine(now_local.date() + timedelta(days=1), time.min, tzinfo=display_zone).astimezone(timezone.utc)
-    candidate_count = offset + limit
-
     loop_due_for_sort = case(
         (OpenLoopRecord.status == "deferred", func.coalesce(OpenLoopRecord.review_at, OpenLoopRecord.deadline_at)),
         else_=OpenLoopRecord.deadline_at,
@@ -1679,25 +1677,13 @@ def get_attention_queue(
         CareReminder.created_at.asc(),
         CareReminder.id.asc(),
     ).all()
-    appointment_state_order = case(
-        (and_(Appointment.status == "overdue", Appointment.scheduled_at.is_not(None), Appointment.scheduled_at <= now), 0),
-        (and_(Appointment.status == "overdue", Appointment.scheduled_date.is_not(None), Appointment.scheduled_date < now_local.date()), 0),
-        (Appointment.scheduled_at.is_not(None) & (Appointment.scheduled_at <= now), 3),
-        (and_(Appointment.scheduled_at >= local_day_start, Appointment.scheduled_at < local_day_end), 1),
-        (Appointment.scheduled_at <= soon_cutoff, 2),
-        (Appointment.scheduled_date < now_local.date(), 3),
-        (Appointment.scheduled_date == now_local.date(), 1),
-        (Appointment.scheduled_date <= (now_local.date() + timedelta(days=7)), 2),
-        (Appointment.status == "date_unknown", 5),
-        else_=7,
-    )
+    # Booking lifecycle can move a far-future appointment into review or
+    # waiting states that outrank other appointments with earlier dates.
+    # Fetch the full active appointment set before the merged queue sort.
     appointments = appointment_query.order_by(
-        appointment_state_order.asc(),
-        Appointment.scheduled_at.asc().nullslast(),
-        Appointment.scheduled_date.asc().nullslast(),
         Appointment.created_at.asc(),
         Appointment.id.asc(),
-    ).limit(candidate_count).all()
+    ).all()
 
     coverage_ranked = db.query(
         CaregiverAppointmentCoverageEvent.id.label("coverage_event_id"),
