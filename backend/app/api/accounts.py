@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.core.database import get_db
+from app.core.session_policy import ACCOUNT_SESSION_TTL_DAYS
 from app.core.session_cookies import (
     clear_session_cookie, cookie_request_origin_is_valid,
     request_session_token, set_session_cookie,
@@ -24,7 +25,6 @@ from app.models.identity_security import LoginAttemptLimit, AccountSecurityEvent
 
 router = APIRouter(prefix="/accounts", tags=["caregiver accounts"])
 PASSWORD_ITERATIONS = 600_000
-SESSION_TTL_DAYS = 30
 
 class AccountCreate(BaseModel):
     email: str = Field(min_length=3, max_length=320)
@@ -294,7 +294,7 @@ def login(payload: AccountLogin, request: Request, response: Response, db: Sessi
     limit.updated_at = now
     db.add(AccountSecurityEvent(account_id=account.id, caregiver_id=account.caregiver_id, event_type="login_succeeded"))
     raw_token = secrets.token_urlsafe(32)
-    expires_at = datetime.now(timezone.utc) + timedelta(days=SESSION_TTL_DAYS)
+    expires_at = datetime.now(timezone.utc) + timedelta(days=ACCOUNT_SESSION_TTL_DAYS)
     session = AnonymousSession(
         person_id=account.person_id,
         caregiver_id=account.caregiver_id,
@@ -313,7 +313,7 @@ def login(payload: AccountLogin, request: Request, response: Response, db: Sessi
         "caregiver_profile_id": caregiver_profile.id,
         "token_type": "Bearer",
         "expires_at": expires_at.isoformat(),
-        "expires_in_seconds": SESSION_TTL_DAYS * 24 * 60 * 60,
+        "expires_in_seconds": ACCOUNT_SESSION_TTL_DAYS * 24 * 60 * 60,
         "auth_mode": "http_only_cookie" if cookie_issued else "bearer",
     }
     if not cookie_issued:
