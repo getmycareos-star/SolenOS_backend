@@ -135,6 +135,13 @@ def test_account_login_uses_bounded_thirty_day_session_expiry():
     assert login.status_code == 200, login.text
     assert login.json()["expires_in_seconds"] == 30 * 24 * 60 * 60
 
+    refreshed = client.post(
+        "/api/v1/sessions/refresh",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["expires_in_seconds"] == 30 * 24 * 60 * 60
+
     db = TestSessionLocal()
     try:
         stored = db.query(AnonymousSession).filter_by(id=login.json()["session_id"]).one()
