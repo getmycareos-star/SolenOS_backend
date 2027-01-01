@@ -235,3 +235,12 @@ Additional direct-to-main commits:
 - Security scope: this mitigates the obvious unknown-email versus wrong-password PBKDF2 timing gap. It does not eliminate all timing side channels, distributed brute-force risk, or concurrency weaknesses in the existing database-backed attempt counter.
 - Verification: no test result has yet been observed for the exact current `main` head. The regression test is committed but not marked passed. Existing queued quality-engine/Railway status contexts are not substitutes for the backend pytest result.
 - No production database writes or deployment were performed.
+
+
+### Login/recovery throttle serialization increment — 2027-01-02
+
+- `30d5332cfe9f7eedb1ecb0ab97e973f6b54be1db` — login and recovery now initialize throttle buckets through dialect-supported PostgreSQL/SQLite `INSERT ... ON CONFLICT DO NOTHING`, then load the bucket with `SELECT FOR UPDATE`. This closes the existing-row lost-update race for concurrent attempts on PostgreSQL and the unique-key first-creation race. The lock remains held through the decision and counter update in the request transaction.
+- `df88087d568d8272d5aca7b68aecf6aa94583b1d` — added a regression test for idempotent bucket initialization and preservation of an existing attempt count.
+- Scope limitation: SQLite ignores row-level `FOR UPDATE`; the new test verifies initialization semantics only, not concurrent serialization. A PostgreSQL concurrency test with multiple independent connections is still required. The non-PostgreSQL/non-SQLite fallback does not provide equivalent first-insert race handling and is not the supported production path.
+- Verification: implementation and test are committed to `main`; no pytest or exact-HEAD CI pass is claimed until observed.
+- No production database writes or deployment were performed.
