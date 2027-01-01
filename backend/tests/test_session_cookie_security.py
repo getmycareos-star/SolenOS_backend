@@ -63,6 +63,7 @@ def test_cookie_mutation_requires_trusted_origin():
     "https://random-preview--solenosai.netlify.app",
     "https://history-preview--solenosai.netlify.app",
     "null",
+    "https://[::1",
 ])
 def test_cookie_mutation_rejects_untrusted_origin(origin):
     request = make_request(
