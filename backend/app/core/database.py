@@ -242,6 +242,13 @@ def _bind_request_rls_identity(db, request: Request) -> None:
         .first()
     )
     if session is None:
+        # The token hash is temporarily exposed only so bootstrap/session
+        # lookup policies can resolve the presented bearer. Never leave that
+        # capability in transaction-local state when the session is expired,
+        # revoked, or unknown.
+        db.execute(
+            text("SELECT set_config('app.current_session_token_hash', '', true)")
+        )
         return
     db.info["scal_person_id"] = str(session.person_id)
     db.info["scal_caregiver_id"] = str(session.caregiver_id)
