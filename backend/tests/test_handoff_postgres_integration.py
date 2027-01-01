@@ -6,6 +6,8 @@ image-backed CI gate.
 """
 import hashlib
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -621,7 +623,35 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     assert recipient_receipt["last_opened_at"] is not None
     assert recipient_receipt["open_count"] >= 1
 
-    revoked = client.post(f"/api/v1/handoffs/{handoff_id}/revoke", headers=owner_headers)
+    # Exercise the recipient-read versus sender-revocation race using separate
+    # HTTP clients/connections. The row lock on HandoffRecord must serialize
+    # the operations: the read may linearize before revocation (200) or after
+    # it (404), but revocation must succeed and all later reads must be denied.
+    race_barrier = Barrier(2)
+
+    def read_summary_during_revoke():
+        reader = TestClient(app)
+        race_barrier.wait(timeout=15)
+        return reader.get(
+            f"/api/v1/handoffs/{handoff_id}/summary",
+            headers=recipient_headers,
+        )
+
+    def revoke_during_read():
+        revoker = TestClient(app)
+        race_barrier.wait(timeout=15)
+        return revoker.post(
+            f"/api/v1/handoffs/{handoff_id}/revoke",
+            headers=owner_headers,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        read_future = pool.submit(read_summary_during_revoke)
+        revoke_future = pool.submit(revoke_during_read)
+        raced_read = read_future.result(timeout=45)
+        revoked = revoke_future.result(timeout=45)
+
+    assert raced_read.status_code in {200, 404}, raced_read.text
     assert revoked.status_code == 200, revoked.text
     blocked = client.get(f"/api/v1/handoffs/{handoff_id}/summary", headers=recipient_headers)
     assert blocked.status_code == 404
