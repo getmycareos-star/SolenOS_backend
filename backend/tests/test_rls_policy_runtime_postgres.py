@@ -186,3 +186,36 @@ def test_workspace_visit_state_has_forced_caregiver_scoped_rls():
     finally:
         engine.dispose()
 
+
+
+
+def test_invalid_bearer_does_not_leave_session_token_in_rls_context():
+    """A rejected bearer must not remain as a transaction-local RLS capability."""
+    from starlette.requests import Request
+    from sqlalchemy.orm import sessionmaker
+    from app.core.database import _bind_request_rls_identity
+
+    engine = create_engine(POSTGRES_URL, pool_pre_ping=True)
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    token = "revoked-or-unknown-" + uuid.uuid4().hex
+    request = Request({
+        "type": "http",
+        "method": "GET",
+        "path": "/api/v1/evidence",
+        "headers": [(b"authorization", ("Bearer " + token).encode("ascii"))],
+        "query_string": b"",
+        "server": ("testserver", 80),
+        "client": ("127.0.0.1", 12345),
+        "scheme": "http",
+    })
+    try:
+        with factory() as db:
+            _bind_request_rls_identity(db, request)
+            current_hash = db.execute(text(
+                "SELECT current_setting('app.current_session_token_hash', true)"
+            )).scalar_one()
+            assert current_hash in (None, ""), (
+                "failed session validation left the presented bearer hash in RLS context"
+            )
+    finally:
+        engine.dispose()
