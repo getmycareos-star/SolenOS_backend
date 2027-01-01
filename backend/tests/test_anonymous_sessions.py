@@ -280,6 +280,7 @@ def test_refresh_rotates_token_without_changing_record_scope():
     refreshed = refreshed_response.json()
     assert refreshed["person_id"] == created["person"]["id"]
     assert refreshed["caregiver_id"] == created["caregiver"]["id"]
+    assert refreshed["expires_in_seconds"] == 30 * 24 * 60 * 60
     assert refreshed["access_token"] != created["access_token"]
 
     old_token_response = client.get(
