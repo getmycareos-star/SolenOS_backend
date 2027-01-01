@@ -10,6 +10,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.session_policy import ANONYMOUS_SESSION_TTL_DAYS, session_ttl_days
 from app.core.session_cookies import (
     clear_session_cookie, cookie_request_origin_is_valid,
     request_session_token, require_request_session_token, set_session_cookie,
@@ -23,7 +24,6 @@ from app.services.caregiver_profile_identity import ensure_caregiver_profile_for
 from app.services.caregiver_permissions import require_caregiver_permission
 
 router = APIRouter(prefix="/sessions", tags=["anonymous sessions"])
-SESSION_TTL_DAYS = 30
 
 
 class AnonymousSessionCreate(BaseModel):
@@ -84,7 +84,7 @@ def create_anonymous_session(
     ))
 
     raw_token = secrets.token_urlsafe(32)
-    expires_at = datetime.now(timezone.utc) + timedelta(days=SESSION_TTL_DAYS)
+    expires_at = datetime.now(timezone.utc) + timedelta(days=ANONYMOUS_SESSION_TTL_DAYS)
     session = AnonymousSession(
         person_id=person.id,
         caregiver_id=caregiver.id,
@@ -132,7 +132,7 @@ def create_anonymous_session(
         "session_id": session.id,
         "token_type": "Bearer",
         "expires_at": expires_at.isoformat(),
-        "expires_in_seconds": SESSION_TTL_DAYS * 24 * 60 * 60,
+        "expires_in_seconds": ANONYMOUS_ttl_days * 24 * 60 * 60,
         "auth_mode": "http_only_cookie" if cookie_issued else "bearer",
     }
     if not cookie_issued:
@@ -240,7 +240,8 @@ def refresh_anonymous_session(request: Request, response: Response, db: Session 
         db, person_id=session.person_id, session_caregiver_id=session.caregiver_id
     )
     raw_token = secrets.token_urlsafe(32)
-    expires_at = datetime.now(timezone.utc) + timedelta(days=SESSION_TTL_DAYS)
+    ttl_days = session_ttl_days(session)
+    expires_at = datetime.now(timezone.utc) + timedelta(days=ttl_days)
     session.token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     session.expires_at = expires_at
     db.query(SessionUploadCapability).filter(
