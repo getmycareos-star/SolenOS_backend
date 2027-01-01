@@ -2346,12 +2346,14 @@ def test_attention_queue_flags_revoked_open_loop_assignee_and_allows_reassignmen
     item = next(row for row in response.json()["items"] if row["source"] == "open_loop" and row["id"] == loop["id"])
     limited_item = next(row for row in response.json()["items"] if row["source"] == "open_loop" and row["id"] == limited_loop["id"])
     assert limited_item["assignment_blocked"] is True
+    assert limited_item["attention_state"] == "blocked_by_missing_information"
     assert limited_item["can_assign"] is False
     assert item["ownership_status"] == "assigned"
     assert item["assigned_caregiver_id"] == revoked_id
     assert item["assigned_caregiver_name"] is None
     assert item["assigned_caregiver_access_active"] is False
     assert item["assignment_blocked"] is True
+    assert item["attention_state"] == "blocked_by_missing_information"
     assert item["can_assign"] is True
 
     revoked_target = client.patch(
@@ -3916,3 +3918,77 @@ def test_accepted_incoming_handoff_stays_visible_until_receipt_acknowledgement()
     after_ack = client.get("/api/v1/open-loops/attention-queue", headers=headers)
     assert after_ack.status_code == 200, after_ack.text
     assert not any(item["source"] == "care_handoff" for item in after_ack.json()["items"])
+
+
+def test_attention_queue_marks_other_caregiver_owned_work_as_waiting_not_overdue():
+    client = TestClient(app)
+    created_session, headers = session(client, "Assigned caregiver attention state")
+    now = datetime.now(timezone.utc)
+    due_at = now - timedelta(hours=2)
+    loop = create_loop(
+        client,
+        headers,
+        "follow_up",
+        title="Follow-up assigned to another caregiver",
+        deadline_at=due_at.isoformat(),
+        deadline_source="explicit_user",
+    )
+    other_caregiver_id = "active-assigned-caregiver"
+    db = TestSessionLocal()
+    try:
+        db.add(Caregiver(
+            id=other_caregiver_id,
+            person_id=created_session["person"]["id"],
+            name="Assigned caregiver",
+            relationship="family",
+        ))
+        db.flush()
+        profile = CaregiverProfile(
+            person_id=created_session["person"]["id"],
+            session_caregiver_id=other_caregiver_id,
+            name="Assigned caregiver",
+            relationship="family",
+        )
+        db.add(profile)
+        db.flush()
+        db.add(CaregiverAccessGrant(
+            person_id=created_session["person"]["id"],
+            caregiver_id=other_caregiver_id,
+            caregiver_profile_id=profile.id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            permissions=["view_lcr", "manage_responsibilities", "complete_assigned_reminders"],
+            granted_by_caregiver_id=created_session["caregiver"]["id"],
+        ))
+        stored_loop = db.query(OpenLoopRecord).filter(OpenLoopRecord.id == loop["id"]).one()
+        stored_loop.assigned_caregiver_id = other_caregiver_id
+        reminder = CareReminder(
+            person_id=created_session["person"]["id"],
+            created_by_caregiver_id=created_session["caregiver"]["id"],
+            assigned_to_caregiver_id=other_caregiver_id,
+            title="Reminder assigned to another caregiver",
+            due_at=due_at,
+            status="open",
+        )
+        db.add(reminder)
+        db.commit()
+        reminder_id = reminder.id
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue?limit=20", headers=headers)
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    loop_item = next(item for item in items if item["source"] == "open_loop" and item["id"] == loop["id"])
+    reminder_item = next(item for item in items if item["source"] == "care_reminder" and item["id"] == reminder_id)
+
+    assert loop_item["attention_state"] == "waiting_for_another_person"
+    assert loop_item["assigned_caregiver_name"] == "Assigned caregiver"
+    assert loop_item["ownership_status"] == "assigned"
+    assert loop_item["due_at"] is not None
+    assert reminder_item["attention_state"] == "waiting_for_another_person"
+    assert reminder_item["assigned_caregiver_name"] == "Assigned caregiver"
+    assert reminder_item["ownership_status"] == "assigned"
+    assert reminder_item["due_at"] is not None
+
