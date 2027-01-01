@@ -118,8 +118,6 @@ def test_every_protected_v1_route_rejects_requests_without_a_bearer_session():
             continue
         if reviewer_path.fullmatch(path):
             continue
-        if path.startswith("/api/v1/community"):
-            continue
 
         request_path = re.sub(r"\{[^}]+\}", "authn-probe-resource-id", path)
         response = client.request(method, request_path)
