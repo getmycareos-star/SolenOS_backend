@@ -1,6 +1,6 @@
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -74,6 +74,8 @@ def test_anonymous_session_bootstrap_creates_scoped_record_without_email():
     client = TestClient(app)
     created = create_session(client, "Care recipient")
     assert created["token_type"] == "Bearer"
+    assert created["expires_in_seconds"] == 30 * 24 * 60 * 60
+    checked_at = datetime.now(timezone.utc)
 
     from app.models.care import Caregiver, Person
     from app.models.caregiver_intelligence import CaregiverProfile
@@ -96,6 +98,11 @@ def test_anonymous_session_bootstrap_creates_scoped_record_without_email():
         assert caregiver.person_id == person.id
         assert session.person_id == person.id
         assert session.caregiver_id == caregiver.id
+        expiry = session.expires_at
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        assert checked_at + timedelta(days=29, hours=23) < expiry
+        assert expiry < checked_at + timedelta(days=30, seconds=5)
         assert created["access_token"] not in session.token_hash
     finally:
         db.close()
