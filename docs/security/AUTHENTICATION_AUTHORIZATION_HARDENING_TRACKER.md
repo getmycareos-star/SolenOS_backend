@@ -282,3 +282,11 @@ Additional direct-to-main commits:
 
 - `e0a444bb00d85899919cb85da3630bed59e7e62f` — request identity binding now locks the validated session and active caregiver grant for the transaction lifetime, preventing membership/session revocation from racing an already-authorized request.
 - `554446581d384ee9fe9e942b4e1dde2668b056e5` — aligned the lock acquisition order with the membership revocation path (`CaregiverAccessGrant` before `AnonymousSession`). The first untrusted session lookup is non-locking; after the grant lock is acquired, the session is revalidated under lock. This avoids the grant→session versus session→grant deadlock while preserving fail-closed revalidation.
+
+
+### Transaction-boundary authorization revalidation — 2027-01-02
+
+- `9ddef9b9dca517dce1c8333dcf094bab6761c1fa` — the PostgreSQL `Session.after_begin` hook no longer blindly restores request tenant IDs after commit/rollback. For request-bound sessions it rechecks the active caregiver grant and the exact parent anonymous session on every new transaction, acquiring locks in grant-then-session order. If either is no longer valid, it removes the in-memory identity and leaves the transaction unscoped. Non-request-bound worker sessions retain their explicit service authorization path.
+- `8f2fd681e6e6e1c34c92391330e13475c31c9a88` — adds a PostgreSQL regression: authenticate a request, commit its first transaction, revoke its membership from a second connection, then prove the first SQLAlchemy session cannot restore tenant GUCs when it starts another transaction.
+- This closes a transaction-boundary gap in the earlier RLS implementation: transaction-local GUCs correctly reset at commit, but the previous hook could have reinstalled stale identity without revalidating revocation.
+- Verification remains pending the exact-main PostgreSQL migration workflow. No test pass is claimed.
