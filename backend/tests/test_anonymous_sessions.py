@@ -2227,3 +2227,53 @@ def test_postgres_login_throttle_bucket_serializes_concurrent_attempt_increments
         assert rows[0].attempts == workers
     finally:
         verification.close()
+
+
+def test_concurrent_recovery_code_rotations_leave_exactly_one_unused_code():
+    """Account-row locking must serialize rotations, including the empty-set race."""
+    import hashlib
+    from app.models.caregiver_account import CaregiverAccount
+    from app.models.identity_security import RecoveryCodeSet
+
+    client = TestClient(app)
+    session = create_session(client, "Recovery rotation recipient")
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    created = client.post(
+        "/api/v1/accounts",
+        headers=headers,
+        json={
+            "email": "concurrent-recovery-rotation@example.test",
+            "password": "concurrent-recovery-password-123",
+        },
+    )
+    assert created.status_code == 201, created.text
+    account_id = created.json()["account"]["id"]
+    barrier = Barrier(2)
+
+    def rotate_once(_index):
+        worker_client = TestClient(app)
+        barrier.wait(timeout=10)
+        return worker_client.post("/api/v1/accounts/recovery-code", headers=headers)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(rotate_once, range(2)))
+
+    assert [response.status_code for response in responses] == [200, 200], [
+        (response.status_code, response.text) for response in responses
+    ]
+    returned_hashes = {
+        hashlib.sha256(response.json()["recovery_code"].encode("utf-8")).hexdigest()
+        for response in responses
+    }
+
+    db = TestSessionLocal()
+    try:
+        account = db.query(CaregiverAccount).filter_by(id=account_id).one()
+        active_codes = db.query(RecoveryCodeSet).filter(
+            RecoveryCodeSet.account_id == account.id,
+            RecoveryCodeSet.used_at.is_(None),
+        ).all()
+        assert len(active_codes) == 1
+        assert active_codes[0].code_hash in returned_hashes
+    finally:
+        db.close()
