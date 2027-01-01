@@ -23,7 +23,7 @@ from app.services.caregiver_profile_identity import ensure_caregiver_profile_for
 from app.services.caregiver_permissions import require_caregiver_permission
 
 router = APIRouter(prefix="/sessions", tags=["anonymous sessions"])
-SESSION_TTL_DAYS = 365
+SESSION_TTL_DAYS = 30
 
 
 class AnonymousSessionCreate(BaseModel):
