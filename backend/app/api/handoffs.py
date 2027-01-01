@@ -1161,7 +1161,7 @@ def get_handoff(handoff_id: str, request: Request, db: Session = Depends(get_db)
     person_id, caregiver_id = _recipient_scope(request, db)
     handoff = db.query(HandoffRecord).filter(
         HandoffRecord.id == handoff_id, HandoffRecord.person_id == person_id
-    ).first()
+    ).with_for_update().first()
     if handoff is None:
         raise HTTPException(status_code=404, detail="Handoff not found")
     is_owner = handoff.created_by == caregiver_id
@@ -1291,7 +1291,7 @@ def read_handoff_summary(handoff_id: str, request: Request, db: Session = Depend
     person_id, caregiver_id = _recipient_scope(request, db)
     handoff = db.query(HandoffRecord).filter(
         HandoffRecord.id == handoff_id, HandoffRecord.person_id == person_id
-    ).first()
+    ).with_for_update().first()
     if handoff is None:
         raise HTTPException(status_code=404, detail="Handoff not found")
     is_owner = handoff.created_by == caregiver_id
@@ -1384,7 +1384,7 @@ def accept_handoff(handoff_id: str, request: Request, db: Session = Depends(get_
     person_id, caregiver_id = _recipient_scope(request, db)
     handoff = db.query(HandoffRecord).filter(
         HandoffRecord.id == handoff_id, HandoffRecord.person_id == person_id
-    ).first()
+    ).with_for_update().first()
     if handoff is None:
         raise HTTPException(status_code=404, detail="Handoff not found")
     now = datetime.now(timezone.utc)
@@ -1459,7 +1459,7 @@ def acknowledge_handoff(handoff_id: str, payload: HandoffAcknowledge, request: R
     # acknowledgement does not require or imply general LCR access.
     handoff = db.query(HandoffRecord).filter(
         HandoffRecord.id == handoff_id, HandoffRecord.person_id == person_id
-    ).first()
+    ).with_for_update().first()
     if handoff is None:
         raise HTTPException(status_code=404, detail="Handoff not found")
     now = datetime.now(timezone.utc)
@@ -1515,7 +1515,7 @@ def revoke_handoff(handoff_id: str, request: Request, db: Session = Depends(get_
     require_caregiver_permission(db, person_id, caregiver_id, "manage_handoffs")
     handoff = db.query(HandoffRecord).filter(
         HandoffRecord.id == handoff_id, HandoffRecord.person_id == person_id
-    ).first()
+    ).with_for_update().first()
     if handoff is None:
         raise HTTPException(status_code=404, detail="Handoff not found")
     if handoff.created_by != caregiver_id:
