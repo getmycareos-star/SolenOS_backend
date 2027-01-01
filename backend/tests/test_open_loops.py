@@ -3992,3 +3992,43 @@ def test_attention_queue_marks_other_caregiver_owned_work_as_waiting_not_overdue
     assert reminder_item["ownership_status"] == "assigned"
     assert reminder_item["due_at"] is not None
 
+def test_attention_queue_pagination_does_not_hide_review_appointments_behind_provider_waits():
+    client = TestClient(app)
+    created_session, headers = session(client, "Appointment booking state pagination")
+    now = datetime.now(timezone.utc)
+    db = TestSessionLocal()
+    try:
+        db.add_all([
+            Appointment(
+                person_id=created_session["person"]["id"],
+                title=f"Provider booking request {index:02d}",
+                booking_status="booking_requested",
+                scheduled_at=now + timedelta(days=1, minutes=index),
+                status="scheduled",
+                created_by_caregiver_id=created_session["caregiver"]["id"],
+            )
+            for index in range(31)
+        ])
+        review_appointment = Appointment(
+            person_id=created_session["person"]["id"],
+            title="Caregiver must review unbooked appointment",
+            booking_status="not_booked",
+            scheduled_at=now + timedelta(days=6),
+            status="scheduled",
+            created_by_caregiver_id=created_session["caregiver"]["id"],
+        )
+        db.add(review_appointment)
+        db.commit()
+        review_id = review_appointment.id
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue?limit=30", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["count"] == 32
+    assert body["items"][0]["id"] == review_id
+    assert body["items"][0]["attention_state"] == "awaiting_review"
+    assert body["items"][1]["attention_state"] == "waiting_for_another_person"
+    assert body["has_more"] is True
+
