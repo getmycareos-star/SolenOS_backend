@@ -205,24 +205,26 @@ def _bind_request_rls_identity(db, request: Request) -> None:
         # unscoped. These two tables are bootstrap authorities; setting tenant
         # identity before these checks would let an invalid capability leave
         # a usable care-record RLS context behind.
-        session = db.query(AnonymousSession.id).filter(
+        session_query = db.query(AnonymousSession.id).filter(
             AnonymousSession.id == session_id,
             AnonymousSession.person_id == person_id,
             AnonymousSession.caregiver_id == caregiver_id,
             AnonymousSession.revoked_at.is_(None),
             AnonymousSession.expires_at > now,
-        ).with_for_update(read=True).first()
-        if session is None:
+        )
+        if session_query.first() is None:
             clear_untrusted_context()
             return
 
+        # Membership is locked before the session row, matching the
+        # membership-revocation transaction's grant -> sessions lock order.
         grant = db.query(CaregiverAccessGrant.id).filter(
             CaregiverAccessGrant.person_id == person_id,
             CaregiverAccessGrant.caregiver_id == caregiver_id,
             CaregiverAccessGrant.status == "active",
             CaregiverAccessGrant.revoked_at.is_(None),
         ).with_for_update(read=True).first()
-        if grant is None:
+        if grant is None or session_query.with_for_update(read=True).first() is None:
             clear_untrusted_context()
             return
 
@@ -252,24 +254,27 @@ def _bind_request_rls_identity(db, request: Request) -> None:
         text("SELECT set_config('app.current_session_token_hash', :token_hash, true)"),
         {"token_hash": token_hash},
     )
-    session = db.query(AnonymousSession).filter(
+    session_query = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.revoked_at.is_(None),
         AnonymousSession.expires_at > now,
-    ).with_for_update(read=True).first()
+    )
+    session = session_query.first()
     if session is None:
         clear_untrusted_context()
         return
 
     person_id = str(session.person_id)
     caregiver_id = str(session.caregiver_id)
+    # Match membership-revocation's grant -> sessions lock order to avoid
+    # deadlocks while still preventing authorization from racing revocation.
     grant = db.query(CaregiverAccessGrant.id).filter(
         CaregiverAccessGrant.person_id == person_id,
         CaregiverAccessGrant.caregiver_id == caregiver_id,
         CaregiverAccessGrant.status == "active",
         CaregiverAccessGrant.revoked_at.is_(None),
     ).with_for_update(read=True).first()
-    if grant is None:
+    if grant is None or session_query.with_for_update(read=True).first() is None:
         clear_untrusted_context()
         return
 
