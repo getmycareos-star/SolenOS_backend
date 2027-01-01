@@ -278,3 +278,7 @@ Additional direct-to-main commits:
 - `30bba5457784b9db3e20414773ceb4590b32d8ba` — added a PostgreSQL regression for rejected bearer context cleanup.
 - `3ba7f9d66056be356ee566e39e6f6eac9ef82872` — added PostgreSQL coverage for both bearer and upload-capability authentication when the parent session exists but caregiver membership is revoked; neither path may establish tenant RLS identity.
 - Verification: the exact-HEAD PostgreSQL migration workflow must complete before this boundary is considered verified. No production database access was used.
+
+
+- `e0a444bb00d85899919cb85da3630bed59e7e62f` — request identity binding now locks the validated session and active caregiver grant for the transaction lifetime, preventing membership/session revocation from racing an already-authorized request.
+- `554446581d384ee9fe9e942b4e1dde2668b056e5` — aligned the lock acquisition order with the membership revocation path (`CaregiverAccessGrant` before `AnonymousSession`). The first untrusted session lookup is non-locking; after the grant lock is acquired, the session is revalidated under lock. This avoids the grant→session versus session→grant deadlock while preserving fail-closed revalidation.
