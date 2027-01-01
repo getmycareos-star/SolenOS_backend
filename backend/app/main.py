@@ -138,6 +138,59 @@ class LoggingCORSMiddleware(CORSMiddleware):
 
         await super().__call__(scope, receive, log_rejection)
 
+
+class SecurityHeadersMiddleware:
+    """Apply conservative browser security headers to every backend response.
+
+    Care APIs are never cacheable by shared intermediaries or browser caches.
+    HSTS is emitted only for HTTPS requests; TLS termination must preserve the
+    forwarded scheme at the ASGI boundary.
+    """
+
+    API_CACHE_CONTROL = b"no-store, max-age=0"
+    SECURITY_HEADERS = (
+        (b"x-content-type-options", b"nosniff"),
+        (b"x-frame-options", b"DENY"),
+        (b"referrer-policy", b"strict-origin-when-cross-origin"),
+        (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
+        (b"x-permitted-cross-domain-policies", b"none"),
+    )
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        is_api = path == "/api" or path.startswith("/api/")
+        is_https = scope.get("scheme") == "https"
+
+        async def add_security_headers(message):
+            if message.get("type") == "http.response.start":
+                headers = list(message.get("headers", []))
+                existing = {key.lower() for key, _ in headers}
+                for name, value in self.SECURITY_HEADERS:
+                    if name not in existing:
+                        headers.append((name, value))
+                if is_https and b"strict-transport-security" not in existing:
+                    headers.append((
+                        b"strict-transport-security",
+                        b"max-age=31536000; includeSubDomains",
+                    ))
+                if is_api:
+                    if b"cache-control" not in existing:
+                        headers.append((b"cache-control", self.API_CACHE_CONTROL))
+                    if b"pragma" not in existing:
+                        headers.append((b"pragma", b"no-cache"))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, add_security_headers)
+
+
 class RequestBodySizeLimitMiddleware:
     # Bound request buffering before FastAPI parses JSON or multipart bodies.
     LIMITS = {
@@ -2646,6 +2699,7 @@ app.include_router(situation_router, prefix="/api")
 
 # Install outermost so auth failures, routing failures and normal responses are all measured.
 app.add_middleware(RequestMetricsMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 @app.get("/health")
