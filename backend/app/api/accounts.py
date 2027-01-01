@@ -325,10 +325,12 @@ def login(payload: AccountLogin, request: Request, response: Response, db: Sessi
 def rotate_recovery_code(request: Request, db: Session = Depends(get_db)):
     """Issue a new one-time offline recovery code to an authenticated caregiver."""
     person_id, caregiver_id = _scoped_ids(request, db)
+    # Serialize recovery-code rotation and recovery against the account row.
+    # Locking only existing code rows cannot protect the empty-set/insert race.
     account = db.query(CaregiverAccount).filter(
         CaregiverAccount.person_id == person_id,
         CaregiverAccount.caregiver_id == caregiver_id,
-    ).first()
+    ).with_for_update().first()
     if not account:
         raise HTTPException(status_code=404, detail="Create an optional account before generating a recovery code.")
     now = datetime.now(timezone.utc)
@@ -372,9 +374,11 @@ def recover_account(payload: AccountRecover, request: Request, response: Respons
         limit.window_started_at = now
         limit.attempts = 0
         limit.blocked_until = None
+    # Lock the account before consuming a recovery code. This shares the
+    # serialization point with authenticated recovery-code rotation.
     account = db.query(CaregiverAccount).filter(
         CaregiverAccount.email_normalized == email
-    ).first()
+    ).with_for_update().first()
     code_hash = hashlib.sha256(payload.recovery_code.strip().encode("utf-8")).hexdigest()
     recovery = db.query(RecoveryCodeSet).filter(
         RecoveryCodeSet.code_hash == code_hash,
