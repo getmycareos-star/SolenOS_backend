@@ -22,7 +22,7 @@ from app.models.identity_security import LoginAttemptLimit, AccountSecurityEvent
 
 router = APIRouter(prefix="/accounts", tags=["caregiver accounts"])
 PASSWORD_ITERATIONS = 600_000
-SESSION_TTL_DAYS = 365
+SESSION_TTL_DAYS = 30
 
 class AccountCreate(BaseModel):
     email: str = Field(min_length=3, max_length=320)
