@@ -138,15 +138,74 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
 def _set_session_rls_identity(session, transaction, connection) -> None:
-    """Reapply transaction-local tenant context at every SQLAlchemy transaction start."""
+    """Revalidate request identity before restoring transaction-local tenant context."""
+    if connection.dialect.name != "postgresql":
+        return
+
     person_id = session.info.get("scal_person_id")
     caregiver_id = session.info.get("scal_caregiver_id")
-    if not person_id or not caregiver_id or connection.dialect.name != "postgresql":
+    if not person_id or not caregiver_id:
         return
+
+    if session.info.get("scal_request_bound"):
+        session_id = session.info.get("scal_session_id")
+
+        def clear_request_identity() -> None:
+            session.info.pop("scal_person_id", None)
+            session.info.pop("scal_caregiver_id", None)
+            session.info.pop("scal_session_id", None)
+            connection.execute(text(
+                "SELECT set_config('app.current_person_id', '', true), "
+                "set_config('app.current_caregiver_id', '', true), "
+                "set_config('app.current_session_token_hash', '', true)"
+            ))
+
+        # A request-bound identity must be backed by the same live session and
+        # active caregiver grant on every transaction, not merely at request
+        # start. The lock order matches membership revocation: grant, then
+        # anonymous session. Revocation therefore either precedes this check
+        # (and removes the identity) or waits until this transaction finishes.
+        if not session_id:
+            clear_request_identity()
+            return
+        grant = connection.execute(text("""
+            SELECT id
+            FROM caregiver_access_grants
+            WHERE person_id = :person_id
+              AND caregiver_id = :caregiver_id
+              AND status = 'active'
+              AND revoked_at IS NULL
+            FOR SHARE
+        """), {
+            "person_id": str(person_id),
+            "caregiver_id": str(caregiver_id),
+        }).first()
+        if grant is None:
+            clear_request_identity()
+            return
+        live_session = connection.execute(text("""
+            SELECT id
+            FROM anonymous_sessions
+            WHERE id = :session_id
+              AND person_id = :person_id
+              AND caregiver_id = :caregiver_id
+              AND revoked_at IS NULL
+              AND expires_at > CURRENT_TIMESTAMP
+            FOR SHARE
+        """), {
+            "session_id": str(session_id),
+            "person_id": str(person_id),
+            "caregiver_id": str(caregiver_id),
+        }).first()
+        if live_session is None:
+            clear_request_identity()
+            return
+
     connection.execute(
         text(
             "SELECT set_config('app.current_person_id', :person_id, true), "
-            "set_config('app.current_caregiver_id', :caregiver_id, true)"
+            "set_config('app.current_caregiver_id', :caregiver_id, true), "
+            "set_config('app.current_session_token_hash', '', true)"
         ),
         {"person_id": str(person_id), "caregiver_id": str(caregiver_id)},
     )
@@ -182,6 +241,7 @@ def _bind_request_rls_identity(db, request: Request) -> None:
     def clear_untrusted_context() -> None:
         db.info.pop("scal_person_id", None)
         db.info.pop("scal_caregiver_id", None)
+        db.info.pop("scal_session_id", None)
         db.execute(text(
             "SELECT set_config('app.current_person_id', '', true), "
             "set_config('app.current_caregiver_id', '', true), "
@@ -230,6 +290,7 @@ def _bind_request_rls_identity(db, request: Request) -> None:
 
         db.info["scal_person_id"] = person_id
         db.info["scal_caregiver_id"] = caregiver_id
+        db.info["scal_session_id"] = session_id
         db.execute(
             text(
                 "SELECT set_config('app.current_person_id', :person_id, true), "
@@ -280,6 +341,7 @@ def _bind_request_rls_identity(db, request: Request) -> None:
 
     db.info["scal_person_id"] = person_id
     db.info["scal_caregiver_id"] = caregiver_id
+    db.info["scal_session_id"] = str(session.id)
     db.execute(
         text(
             "SELECT set_config('app.current_person_id', :person_id, true), "
