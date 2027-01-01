@@ -252,3 +252,12 @@ Additional direct-to-main commits:
 - `7e0ac49bdef8946a0777bbe4efd2ba92013036cc` — tightened the test to use the established evidence route and explicit SHA-256 verification.
 - `54de85beedb09128dca346a1392bc0a4e2b57b4f` — wired this test into the Consent PostgreSQL persistence workflow. The workflow runs against its local disposable PostgreSQL service; it does not target production.
 - Verification state: committed to `main`; the workflow result for the exact resulting HEAD must be observed before claiming a pass. This adds concurrency proof to CI but does not yet establish PostgreSQL row-level security or the complete route/resource authorization matrix.
+
+
+### PostgreSQL concurrency hardening follow-up — 2027-01-02
+
+- `67c1630ea59d422834a73201fc4c39ce66e31ed8` — adds an eight-connection PostgreSQL regression requiring concurrent failed-login increments on one throttle key to persist without lost updates. `b6657cec80779901aae078d6d09b5110306040c8` adds it to the disposable PostgreSQL workflow.
+- `48180d0d0b658b680eb822862b0a9beba4b90804` — recovery-code rotation and redemption now lock the caregiver-account row before changing recovery-code state. Both operations share this serialization point, preventing concurrent rotations from leaving multiple unused codes and preventing rotation from racing with redemption.
+- `a704d5cd36bae8a781aa7f077e05c9cf79c5e0c9` — adds a PostgreSQL two-client concurrent-rotation regression requiring exactly one unused recovery code after both requests complete.
+- `344e7b8803edd32264c6555186fdefc4d208c607` — wires both concurrency regressions into the PostgreSQL workflow.
+- Verification: associated GitHub Actions runs were queued at the time of inspection. No pass is claimed until the PostgreSQL job completes successfully. These increments do not close the wider authentication, session, or resource-authorization phases.
