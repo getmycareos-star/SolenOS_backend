@@ -2190,3 +2190,40 @@ def test_temporal_identifier_routes_never_resolve_foreign_facts_before_session_s
     owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
     response = client.get(f"/api/v1/temporal/status/{owner_fact}", headers=owner_headers)
     assert response.status_code == 200, response.text
+
+
+
+def test_postgres_login_throttle_bucket_serializes_concurrent_attempt_increments():
+    """The unique-key upsert plus row lock must not lose concurrent failures."""
+    from app.api.accounts import _get_or_create_locked_attempt_limit
+    from app.models.identity_security import LoginAttemptLimit
+
+    key_hash = hashlib.sha256(("concurrent-throttle:" + uuid.uuid4().hex).encode()).hexdigest()
+    workers = 8
+    barrier = Barrier(workers)
+    now = datetime.now(timezone.utc)
+
+    def record_failed_attempt(_index):
+        db = TestSessionLocal()
+        try:
+            barrier.wait(timeout=15)
+            limit = _get_or_create_locked_attempt_limit(db, key_hash, now)
+            limit.attempts = int(limit.attempts or 0) + 1
+            limit.updated_at = datetime.now(timezone.utc)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(record_failed_attempt, range(workers)))
+
+    verification = TestSessionLocal()
+    try:
+        rows = verification.query(LoginAttemptLimit).filter_by(key_hash=key_hash).all()
+        assert len(rows) == 1
+        assert rows[0].attempts == workers
+    finally:
+        verification.close()
