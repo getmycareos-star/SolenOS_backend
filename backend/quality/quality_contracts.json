@@ -564,9 +564,7 @@
         "backend/tests/test_companion_conversation_memory.py",
         "backend/tests/test_conversation_orchestrator.py",
         "backend/tests/test_companion_emotional_language_variants.py",
-        "backend/app/services/caregiver_continuity_memory.py",
         "backend/tests/test_caregiver_continuity_memory.py",
-        "backend/app/services/caregiver_understanding.py",
         "backend/tests/test_caregiver_understanding.py",
         "backend/tests/test_companion_caregiver_context.py",
         "backend/tests/test_response_length_policy.py"
