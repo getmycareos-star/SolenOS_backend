@@ -290,3 +290,8 @@ Additional direct-to-main commits:
 - `8f2fd681e6e6e1c34c92391330e13475c31c9a88` — adds a PostgreSQL regression: authenticate a request, commit its first transaction, revoke its membership from a second connection, then prove the first SQLAlchemy session cannot restore tenant GUCs when it starts another transaction.
 - This closes a transaction-boundary gap in the earlier RLS implementation: transaction-local GUCs correctly reset at commit, but the previous hook could have reinstalled stale identity without revalidating revocation.
 - Verification remains pending the exact-main PostgreSQL migration workflow. No test pass is claimed.
+
+
+- `0d2d18aedfd4bf47eff600877aef081c565dfa58` — the v1 session-scope helper now revalidates and locks the anonymous session after SCAL has locked the caregiver grant, using the same grant → session order as membership revocation. It also records the verified session ID in the SQLAlchemy request scope.
+- `a0075b8f8e32fdf346626d31d26ba76a44fb9116` — transaction-local `app.current_session_id` is now restored alongside person/caregiver identity and cleared whenever request identity fails revalidation.
+- `7eb08f7bb674956a118c53feb5755e2b05761b74` — expanded the PostgreSQL transaction-boundary regression to assert all three identity GUCs (person, caregiver, session) are restored for a valid request and all cleared after membership revocation.
