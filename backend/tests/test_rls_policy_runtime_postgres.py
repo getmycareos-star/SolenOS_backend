@@ -315,3 +315,93 @@ def test_missing_active_membership_never_binds_tenant_rls_identity():
             cleanup.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
             cleanup.commit()
         engine.dispose()
+
+
+def test_request_transaction_revalidates_membership_after_commit():
+    """A revoked caregiver must not regain tenant RLS context on a later transaction."""
+    import hashlib
+    from datetime import datetime, timedelta, timezone
+    from starlette.requests import Request
+    from sqlalchemy.orm import sessionmaker
+    from app.core.database import _bind_request_rls_identity
+    from app.models.anonymous_session import AnonymousSession
+    from app.models.caregiver_access import CaregiverAccessGrant
+    from app.models.care import Caregiver, Person
+
+    engine = create_engine(POSTGRES_URL, pool_pre_ping=True)
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id = "rls-revalidation-person-" + suffix
+    caregiver_id = "rls-revalidation-caregiver-" + suffix
+    session_id = "rls-revalidation-session-" + suffix
+    raw_token = "rls-revalidation-token-" + suffix
+    auth_db = None
+    try:
+        with factory() as setup:
+            setup.add(Person(id=person_id, name="RLS revalidation regression"))
+            setup.flush()
+            setup.add(Caregiver(
+                id=caregiver_id, person_id=person_id,
+                name="RLS revalidation regression", relationship="Family",
+            ))
+            setup.flush()
+            setup.add_all([
+                CaregiverAccessGrant(
+                    id="rls-revalidation-grant-" + suffix,
+                    person_id=person_id, caregiver_id=caregiver_id,
+                    role="family", access_scope="full_record", status="active",
+                    permissions=["view_lcr"],
+                ),
+                AnonymousSession(
+                    id=session_id, person_id=person_id, caregiver_id=caregiver_id,
+                    token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+                    expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+                ),
+            ])
+            setup.commit()
+
+        request = Request({
+            "type": "http", "method": "GET", "path": "/api/v1/evidence",
+            "headers": [(b"authorization", ("Bearer " + raw_token).encode("ascii"))],
+            "query_string": b"", "server": ("testserver", 80),
+            "client": ("127.0.0.1", 12345), "scheme": "http",
+        })
+        auth_db = factory()
+        _bind_request_rls_identity(auth_db, request)
+        initial = auth_db.execute(text(
+            "SELECT current_setting('app.current_person_id', true)"
+        )).scalar_one()
+        assert initial == person_id
+        auth_db.commit()  # End the first request transaction and release its locks.
+
+        with factory() as revoker:
+            grant = revoker.query(CaregiverAccessGrant).filter_by(
+                person_id=person_id, caregiver_id=caregiver_id,
+            ).one()
+            grant.status = "revoked"
+            grant.revoked_at = datetime.now(timezone.utc)
+            revoker.commit()
+
+        # The next transaction triggers the Session after_begin hook. It must
+        # revalidate the parent session and active grant before restoring GUCs.
+        after_revoke = auth_db.execute(text("""
+            SELECT
+                current_setting('app.current_person_id', true),
+                current_setting('app.current_caregiver_id', true)
+        """)).one()
+        assert after_revoke[0] in (None, "")
+        assert after_revoke[1] in (None, "")
+        assert "scal_person_id" not in auth_db.info
+        assert "scal_caregiver_id" not in auth_db.info
+    finally:
+        if auth_db is not None:
+            auth_db.close()
+        with factory() as cleanup:
+            cleanup.query(AnonymousSession).filter_by(id=session_id).delete(synchronize_session=False)
+            cleanup.query(CaregiverAccessGrant).filter_by(
+                person_id=person_id, caregiver_id=caregiver_id,
+            ).delete(synchronize_session=False)
+            cleanup.query(Caregiver).filter_by(id=caregiver_id).delete(synchronize_session=False)
+            cleanup.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
+            cleanup.commit()
+        engine.dispose()
