@@ -38,6 +38,14 @@ def make_request(method="GET", headers=None, cookies=None):
     })
 
 
+
+def test_nonproduction_cookie_origin_requires_explicit_allowlist(monkeypatch):
+    from app.core.session_cookies import is_trusted_browser_origin
+
+    monkeypatch.setenv("CORS_ORIGINS", "https://preview.example")
+    assert is_trusted_browser_origin("https://preview.example")
+    assert not is_trusted_browser_origin("https://unlisted-preview.example")
+
 def test_cookie_mutation_requires_trusted_origin():
     request = make_request(
         "POST",
