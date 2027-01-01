@@ -132,7 +132,7 @@ def create_anonymous_session(
         "session_id": session.id,
         "token_type": "Bearer",
         "expires_at": expires_at.isoformat(),
-        "expires_in_seconds": ANONYMOUS_ttl_days * 24 * 60 * 60,
+        "expires_in_seconds": ANONYMOUS_SESSION_TTL_DAYS * 24 * 60 * 60,
         "auth_mode": "http_only_cookie" if cookie_issued else "bearer",
     }
     if not cookie_issued:
@@ -275,7 +275,7 @@ def refresh_anonymous_session(request: Request, response: Response, db: Session 
         "caregiver_profile_id": caregiver_profile.id,
         "token_type": "Bearer",
         "expires_at": expires_at.isoformat(),
-        "expires_in_seconds": SESSION_TTL_DAYS * 24 * 60 * 60,
+        "expires_in_seconds": ttl_days * 24 * 60 * 60,
         "auth_mode": "http_only_cookie" if cookie_issued else "bearer",
     }
     if not cookie_issued:
