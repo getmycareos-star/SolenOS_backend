@@ -166,6 +166,46 @@ def test_session_cannot_read_another_person_evidence():
 
 
 
+
+def test_concurrent_session_refresh_rotates_exactly_once_on_postgres():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    created = create_session(TestClient(app), "Concurrent refresh recipient")
+    old_token = created["access_token"]
+    barrier = Barrier(2)
+
+    def refresh_once():
+        client = TestClient(app)
+        barrier.wait(timeout=10)
+        return client.post(
+            "/api/v1/sessions/refresh",
+            headers={"Authorization": f"Bearer {old_token}"},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(lambda _index: refresh_once(), range(2)))
+
+    statuses = sorted(response.status_code for response in responses)
+    assert statuses == [200, 401], [response.text for response in responses]
+
+    successful = next(response for response in responses if response.status_code == 200)
+    new_token = successful.json()["access_token"]
+    assert new_token and new_token != old_token
+
+    replay = TestClient(app).post(
+        "/api/v1/sessions/refresh",
+        headers={"Authorization": f"Bearer {old_token}"},
+    )
+    assert replay.status_code == 401, replay.text
+
+    current = TestClient(app).get(
+        "/api/v1/sessions/current",
+        headers={"Authorization": f"Bearer {new_token}"},
+    )
+    assert current.status_code == 200, current.text
+    assert current.json()["session_id"] == created["session_id"]
+
 def test_session_cannot_write_daily_care_into_another_person_scope():
     client = TestClient(app)
     actor = create_session(client, "Authorised care recipient")
