@@ -1891,7 +1891,7 @@ def get_attention_queue(
         }
         caregiver_reminder_permissions = {
             str(row.id) for row in active_assignees
-            if "complete_assigned_reminders" in (row.permissions or [])
+            if {"complete_assigned_reminders", "manage_reminders"}.intersection(row.permissions or [])
         }
 
     recoverable_assignee_ids = {
