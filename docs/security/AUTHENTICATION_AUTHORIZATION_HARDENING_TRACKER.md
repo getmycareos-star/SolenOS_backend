@@ -244,3 +244,11 @@ Additional direct-to-main commits:
 - Scope limitation: SQLite ignores row-level `FOR UPDATE`; the new test verifies initialization semantics only, not concurrent serialization. A PostgreSQL concurrency test with multiple independent connections is still required. The non-PostgreSQL/non-SQLite fallback does not provide equivalent first-insert race handling and is not the supported production path.
 - Verification: implementation and test are committed to `main`; no pytest or exact-HEAD CI pass is claimed until observed.
 - No production database writes or deployment were performed.
+
+
+### PostgreSQL refresh-race regression — 2027-01-02
+
+- `973f3e3f5e409ec786009bc24508945a07015935` — added a real-PostgreSQL integration test that starts two independent HTTP clients at a barrier and submits the same session bearer to refresh concurrently. It requires exactly one 200 response and one 401, verifies the old bearer is rejected, verifies the winning rotated bearer still reads only its original care record, and checks the persisted token digest.
+- `7e0ac49bdef8946a0777bbe4efd2ba92013036cc` — tightened the test to use the established evidence route and explicit SHA-256 verification.
+- `54de85beedb09128dca346a1392bc0a4e2b57b4f` — wired this test into the Consent PostgreSQL persistence workflow. The workflow runs against its local disposable PostgreSQL service; it does not target production.
+- Verification state: committed to `main`; the workflow result for the exact resulting HEAD must be observed before claiming a pass. This adds concurrency proof to CI but does not yet establish PostgreSQL row-level security or the complete route/resource authorization matrix.
