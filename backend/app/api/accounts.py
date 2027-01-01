@@ -23,11 +23,6 @@ from app.models.identity_security import LoginAttemptLimit, AccountSecurityEvent
 router = APIRouter(prefix="/accounts", tags=["caregiver accounts"])
 PASSWORD_ITERATIONS = 600_000
 SESSION_TTL_DAYS = 365
-# Unknown-email login attempts still execute the same PBKDF2 work as a real
-# account. This reduces the large timing gap that otherwise enables account
-# enumeration. The random secret is process-local and is never persisted.
-DUMMY_PASSWORD_HASH = None
-
 
 class AccountCreate(BaseModel):
     email: str = Field(min_length=3, max_length=320)
