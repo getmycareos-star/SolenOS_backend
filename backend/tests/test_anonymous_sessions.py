@@ -1,5 +1,7 @@
 import os
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -326,6 +328,57 @@ def test_rotated_anonymous_token_cannot_be_replayed_for_another_refresh():
     )
     assert current_refresh.status_code == 200, current_refresh.text
     assert current_refresh.json()["access_token"] != rotated["access_token"]
+
+
+
+def test_concurrent_refresh_of_same_bearer_has_exactly_one_winner():
+    """PostgreSQL row locking must serialize two refreshes of one capability."""
+    created = create_session(TestClient(app), "Concurrent refresh recipient")
+    original_token = created["access_token"]
+    barrier = Barrier(2)
+
+    def refresh_once():
+        client = TestClient(app)
+        barrier.wait(timeout=10)
+        return client.post(
+            "/api/v1/sessions/refresh",
+            headers={"Authorization": f"Bearer {original_token}"},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _index: refresh_once(), range(2)))
+
+    assert sorted(response.status_code for response in responses) == [200, 401], [
+        (response.status_code, response.text) for response in responses
+    ]
+    winner = next(response for response in responses if response.status_code == 200)
+    rotated_token = winner.json()["access_token"]
+    assert rotated_token != original_token
+
+    old_token = TestClient(app).get(
+        f"/api/v1/persons/{created['person']['id']}",
+        headers={"Authorization": f"Bearer {original_token}"},
+    )
+    assert old_token.status_code == 401, old_token.text
+
+    current_token = TestClient(app).get(
+        f"/api/v1/persons/{created['person']['id']}",
+        headers={"Authorization": f"Bearer {rotated_token}"},
+    )
+    assert current_token.status_code == 200, current_token.text
+
+    db = TestSessionLocal()
+    try:
+        from app.models.anonymous_session import AnonymousSession
+        persisted = db.query(AnonymousSession).filter_by(
+            id=created["session_id"]
+        ).one()
+        assert persisted.revoked_at is None
+        assert persisted.token_hash == __import__("hashlib").sha256(
+            rotated_token.encode("utf-8")
+        ).hexdigest()
+    finally:
+        db.close()
 
 
 def test_stale_token_cannot_revoke_a_rotated_session_after_middleware_authentication():
