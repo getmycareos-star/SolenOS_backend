@@ -251,3 +251,27 @@ def test_unknown_email_login_runs_the_same_password_verifier(monkeypatch):
     assert response.json()["detail"] == "Email or password is incorrect."
     assert observed == [("candidate-password", accounts_module.DUMMY_PASSWORD_HASH)]
     assert accounts_module.DUMMY_PASSWORD_HASH.startswith("pbkdf2_sha256$600000$")
+
+
+def test_login_attempt_bucket_creation_is_idempotent_and_returns_locked_row():
+    from datetime import datetime, timezone
+    from app.models.identity_security import LoginAttemptLimit
+
+    db = TestSessionLocal()
+    try:
+        now = datetime.now(timezone.utc)
+        first = accounts_module._get_or_create_locked_attempt_limit(
+            db, "a" * 64, now
+        )
+        first.attempts = 4
+        db.commit()
+
+        second = accounts_module._get_or_create_locked_attempt_limit(
+            db, "a" * 64, now
+        )
+        assert second.id == first.id
+        assert second.attempts == 4
+        assert db.query(LoginAttemptLimit).filter_by(key_hash="a" * 64).count() == 1
+    finally:
+        db.rollback()
+        db.close()
