@@ -225,3 +225,13 @@ Additional direct-to-main commits:
 - This is regression coverage for the existing HttpOnly cookie/CSRF boundary; it does not claim that the broader authentication or authorization programme is complete.
 - Verification: the commit status endpoint currently reports successful Railway service contexts, but no pytest/GitHub Actions test result for this new test file has been observed. Treat the tests as committed but unverified until the exact-main backend test workflow reports success.
 - No deployment was requested or performed. Work remains on `main` only.
+
+
+### Login account-enumeration timing mitigation — 2027-01-02
+
+- `916433414aef4811be93b968d3f390efcf1e9e46` — login now runs PBKDF2 verification for unknown email addresses using a process-local, randomly salted dummy hash with the same configured 600,000 iterations. The generic 401 response was already present; the missing work was avoiding the much faster unknown-account branch.
+- `afef8295268e95ec2b398b368a416984a860815b` — added a regression test asserting that an unknown-email login invokes the password verifier with the dummy PBKDF2 hash and returns the same generic credential error.
+- Follow-up cleanup: `refactor: initialize dummy password hash after hasher definition` removes an unnecessary temporary initialization; the effective runtime behavior is unchanged.
+- Security scope: this mitigates the obvious unknown-email versus wrong-password PBKDF2 timing gap. It does not eliminate all timing side channels, distributed brute-force risk, or concurrency weaknesses in the existing database-backed attempt counter.
+- Verification: no test result has yet been observed for the exact current `main` head. The regression test is committed but not marked passed. Existing queued quality-engine/Railway status contexts are not substitutes for the backend pytest result.
+- No production database writes or deployment were performed.
