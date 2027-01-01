@@ -157,6 +157,7 @@ def _set_session_rls_identity(session, transaction, connection) -> None:
             connection.execute(text(
                 "SELECT set_config('app.current_person_id', '', true), "
                 "set_config('app.current_caregiver_id', '', true), "
+                "set_config('app.current_session_id', '', true), "
                 "set_config('app.current_session_token_hash', '', true)"
             ))
 
@@ -205,9 +206,14 @@ def _set_session_rls_identity(session, transaction, connection) -> None:
         text(
             "SELECT set_config('app.current_person_id', :person_id, true), "
             "set_config('app.current_caregiver_id', :caregiver_id, true), "
+            "set_config('app.current_session_id', :session_id, true), "
             "set_config('app.current_session_token_hash', '', true)"
         ),
-        {"person_id": str(person_id), "caregiver_id": str(caregiver_id)},
+        {
+            "person_id": str(person_id),
+            "caregiver_id": str(caregiver_id),
+            "session_id": str(session.info.get("scal_session_id") or ""),
+        },
     )
 
 
@@ -295,9 +301,10 @@ def _bind_request_rls_identity(db, request: Request) -> None:
             text(
                 "SELECT set_config('app.current_person_id', :person_id, true), "
                 "set_config('app.current_caregiver_id', :caregiver_id, true), "
+                "set_config('app.current_session_id', :session_id, true), "
                 "set_config('app.current_session_token_hash', '', true)"
             ),
-            {"person_id": person_id, "caregiver_id": caregiver_id},
+            {"person_id": person_id, "caregiver_id": caregiver_id, "session_id": session_id},
         )
         return
 
@@ -346,9 +353,10 @@ def _bind_request_rls_identity(db, request: Request) -> None:
         text(
             "SELECT set_config('app.current_person_id', :person_id, true), "
             "set_config('app.current_caregiver_id', :caregiver_id, true), "
+            "set_config('app.current_session_id', :session_id, true), "
             "set_config('app.current_session_token_hash', '', true)"
         ),
-        {"person_id": person_id, "caregiver_id": caregiver_id},
+        {"person_id": person_id, "caregiver_id": caregiver_id, "session_id": str(session.id)},
     )
 
 
