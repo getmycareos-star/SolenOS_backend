@@ -269,3 +269,12 @@ Additional direct-to-main commits:
 - `17cc3893a5be86f381ec7bc94cdbad8075d87fa0` — expanded the PostgreSQL handoff integration flow with two independent HTTP clients racing a recipient summary read against sender revocation. The read must linearize as allowed-before-revocation or denied-after-revocation; revocation must succeed and all subsequent summary reads must be denied.
 - The PostgreSQL document lifecycle integration workflow already runs `backend/tests/test_handoff_postgres_integration.py`; the change therefore enters that existing PostgreSQL gate without creating a parallel or SQLite-only substitute.
 - Verification: the exact-HEAD PostgreSQL document lifecycle, migration, backend test, backup/recovery, security scan, and backend validation runs were queued at inspection. No passing result is claimed.
+
+
+### PostgreSQL tenant-identity bootstrap boundary — 2027-01-02
+
+- `a25057a75d5ef42e63cd81b91a16f377c2b25df8` — clears the temporary `app.current_session_token_hash` after an unknown, expired, or revoked bearer fails session lookup.
+- `19827231275420300fc978266b504bc7fbfa15a9` — changed PostgreSQL request binding so neither bearer sessions nor upload-capability sessions receive `app.current_person_id` / `app.current_caregiver_id` until both the parent anonymous session and active caregiver membership have been validated. Failed, expired, revoked, mismatched, or membership-less authentication leaves the request marked as bound but with no tenant identity; this prevents a later helper from substituting caller-supplied IDs.
+- `30bba5457784b9db3e20414773ceb4590b32d8ba` — added a PostgreSQL regression for rejected bearer context cleanup.
+- `3ba7f9d66056be356ee566e39e6f6eac9ef82872` — added PostgreSQL coverage for both bearer and upload-capability authentication when the parent session exists but caregiver membership is revoked; neither path may establish tenant RLS identity.
+- Verification: the exact-HEAD PostgreSQL migration workflow must complete before this boundary is considered verified. No production database access was used.
