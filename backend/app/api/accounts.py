@@ -23,6 +23,10 @@ from app.models.identity_security import LoginAttemptLimit, AccountSecurityEvent
 router = APIRouter(prefix="/accounts", tags=["caregiver accounts"])
 PASSWORD_ITERATIONS = 600_000
 SESSION_TTL_DAYS = 365
+# Unknown-email login attempts still execute the same PBKDF2 work as a real
+# account. This reduces the large timing gap that otherwise enables account
+# enumeration. The random secret is process-local and is never persisted.
+DUMMY_PASSWORD_HASH = None
 
 
 class AccountCreate(BaseModel):
@@ -78,6 +82,11 @@ def _verify_password(password: str, stored: str) -> bool:
         return hmac.compare_digest(actual, expected)
     except (ValueError, TypeError):
         return False
+
+
+# Initialize once per process after the password hasher is defined. A valid
+# PBKDF2 encoding ensures unknown accounts incur the same expensive KDF path.
+DUMMY_PASSWORD_HASH = _hash_password(secrets.token_urlsafe(32))
 
 
 def _scoped_ids(request: Request, db: Session) -> tuple[str, str]:
@@ -213,7 +222,12 @@ def login(payload: AccountLogin, request: Request, response: Response, db: Sessi
         limit.attempts = 0
         limit.blocked_until = None
     account = db.query(CaregiverAccount).filter(CaregiverAccount.email_normalized == email).first()
-    if not account or not _verify_password(payload.password, account.password_hash):
+    # Always run password verification, including for unknown accounts. The
+    # generic response alone is insufficient: skipping PBKDF2 for unknown
+    # emails creates a measurable account-enumeration timing oracle.
+    candidate_hash = account.password_hash if account else DUMMY_PASSWORD_HASH
+    password_valid = _verify_password(payload.password, candidate_hash)
+    if not account or not password_valid:
         limit.attempts = int(limit.attempts or 0) + 1
         limit.updated_at = now
         if limit.attempts >= 8:
