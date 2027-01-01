@@ -1199,33 +1199,6 @@ def get_attention_queue(
     soon_cutoff = now_local + timedelta(days=7)
     local_day_start = datetime.combine(now_local.date(), time.min, tzinfo=display_zone).astimezone(timezone.utc)
     local_day_end = datetime.combine(now_local.date() + timedelta(days=1), time.min, tzinfo=display_zone).astimezone(timezone.utc)
-    loop_due_for_sort = case(
-        (OpenLoopRecord.status == "deferred", func.coalesce(OpenLoopRecord.review_at, OpenLoopRecord.deadline_at)),
-        else_=OpenLoopRecord.deadline_at,
-    )
-    loop_state_order = case(
-        (OpenLoopRecord.dependency_review_required.is_(True), 3),
-        (OpenLoopRecord.dependency_blocked.is_(True), 6),
-        (OpenLoopRecord.status == "waiting", 4),
-        (OpenLoopRecord.status.in_(("review_abandoned", "pending_closure_verification")), 3),
-        (and_(OpenLoopRecord.status == "blocked", func.json_array_length(OpenLoopRecord.missing_information) > 0), 5),
-        (OpenLoopRecord.status == "blocked", 3),
-        (and_(OpenLoopRecord.status == "deferred", loop_due_for_sort.is_not(None), loop_due_for_sort <= now), 0),
-        (and_(OpenLoopRecord.status == "deferred", loop_due_for_sort >= local_day_start, loop_due_for_sort < local_day_end), 1),
-        (and_(OpenLoopRecord.status == "deferred", loop_due_for_sort <= soon_cutoff), 2),
-        (OpenLoopRecord.status == "deferred", 7),
-        (and_(OpenLoopRecord.deadline_at.is_not(None), OpenLoopRecord.deadline_at <= now), 0),
-        (and_(OpenLoopRecord.deadline_at >= local_day_start, OpenLoopRecord.deadline_at < local_day_end), 1),
-        (OpenLoopRecord.deadline_at <= soon_cutoff, 2),
-        else_=7,
-    )
-    priority_order = case(
-        (OpenLoopRecord.priority == "critical", 0),
-        (OpenLoopRecord.priority == "high", 1),
-        (OpenLoopRecord.priority == "normal", 2),
-        (OpenLoopRecord.priority == "low", 3),
-        else_=4,
-    )
     loop_query = db.query(OpenLoopRecord).filter(
         OpenLoopRecord.person_id == person_id,
         or_(
@@ -1556,22 +1529,13 @@ def get_attention_queue(
     total_respite_handoffs = len(respite_handoffs)
     total_handoffs = total_incoming_handoffs + total_outgoing_handoffs
 
-    # Fetch enough rows from each source to guarantee the globally sorted
-    # page is correct after merging. Immutable creation time + source ID break
-    # ties deterministically. Offset is bounded above to constrain work.
-    # Assignment-aware states are resolved against the active caregiver
-    # permission set below. Fetch all open loops before applying the merged
-    # owner-aware sort so pagination cannot hide work behind source-local order.
+    # The queue is globally sorted after source states and ownership are
+    # resolved. Any source whose final attention state can differ from its
+    # scheduled-date order must be fetched completely before pagination.
     loops = loop_query.order_by(
         OpenLoopRecord.created_at.asc(),
         OpenLoopRecord.id.asc(),
     ).all()
-    reminder_state_order = case(
-        (CareReminder.due_at <= now, 0),
-        (and_(CareReminder.due_at >= local_day_start, CareReminder.due_at < local_day_end), 1),
-        (CareReminder.due_at <= soon_cutoff, 2),
-        else_=7,
-    )
     current_reminder_grant = db.query(CaregiverAccessGrant).filter(
         CaregiverAccessGrant.person_id == person_id,
         CaregiverAccessGrant.caregiver_id == caregiver_id,
