@@ -180,11 +180,12 @@ router.include_router(calendar_intelligence_router)
 def _require_session_scope(request: Request, db: Session, person_id: Optional[str], caregiver_id: Optional[str] = None) -> AnonymousSession:
     raw_token = require_request_session_token(request)
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-    session = db.query(AnonymousSession).filter(
+    session_query = db.query(AnonymousSession).filter(
         AnonymousSession.token_hash == token_hash,
         AnonymousSession.revoked_at.is_(None),
         AnonymousSession.expires_at > datetime.now(timezone.utc),
-    ).first()
+    )
+    session = session_query.first()
     if session is None:
         raise HTTPException(status_code=401, detail="Anonymous session is invalid or expired")
     if person_id is not None and str(session.person_id) != str(person_id):
@@ -197,6 +198,12 @@ def _require_session_scope(request: Request, db: Session, person_id: Optional[st
         else "view_lcr"
     )
     grant = require_caregiver_permission(db, str(session.person_id), str(session.caregiver_id), required_permission)
+    # Permission evaluation locks the membership row first. Revalidate and
+    # lock the session second, matching membership revocation's grant -> session
+    # order and preventing a token revoked during the first lookup from binding.
+    session = session_query.with_for_update(read=True).first()
+    if session is None:
+        raise HTTPException(status_code=401, detail="Anonymous session is invalid or expired")
     # Bind the request identity from the bearer session after this helper has
     # independently validated its token and requested record scope. Endpoints
     # that use this helper must not depend on middleware-only request state when
@@ -210,6 +217,7 @@ def _require_session_scope(request: Request, db: Session, person_id: Optional[st
     request.state.caregiver_can_manage_members = bool(grant.can_manage_members)
     db.info["scal_person_id"] = str(session.person_id)
     db.info["scal_caregiver_id"] = str(session.caregiver_id)
+    db.info["scal_session_id"] = str(session.id)
     db.info["scal_request_bound"] = True
     if db.get_bind().dialect.name == "postgresql":
         db.execute(
