@@ -261,3 +261,11 @@ Additional direct-to-main commits:
 - `a704d5cd36bae8a781aa7f077e05c9cf79c5e0c9` — adds a PostgreSQL two-client concurrent-rotation regression requiring exactly one unused recovery code after both requests complete.
 - `344e7b8803edd32264c6555186fdefc4d208c607` — wires both concurrency regressions into the PostgreSQL workflow.
 - Verification: associated GitHub Actions runs were queued at the time of inspection. No pass is claimed until the PostgreSQL job completes successfully. These increments do not close the wider authentication, session, or resource-authorization phases.
+
+
+### Handoff revocation/read serialization — 2027-01-02
+
+- `817abd5417aa131f754c2969849deadfbc307b3d` — recipient handoff read, summary read, accept, acknowledgement, and sender revocation now acquire a row-level lock on the same `HandoffRecord` before authorizing or changing lifecycle state. This establishes a shared serialization point so acceptance/read operations cannot race past a concurrent revocation check.
+- `17cc3893a5be86f381ec7bc94cdbad8075d87fa0` — expanded the PostgreSQL handoff integration flow with two independent HTTP clients racing a recipient summary read against sender revocation. The read must linearize as allowed-before-revocation or denied-after-revocation; revocation must succeed and all subsequent summary reads must be denied.
+- The PostgreSQL document lifecycle integration workflow already runs `backend/tests/test_handoff_postgres_integration.py`; the change therefore enters that existing PostgreSQL gate without creating a parallel or SQLite-only substitute.
+- Verification: the exact-HEAD PostgreSQL document lifecycle, migration, backend test, backup/recovery, security scan, and backend validation runs were queued at inspection. No passing result is claimed.
