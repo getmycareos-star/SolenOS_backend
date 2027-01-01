@@ -112,6 +112,40 @@ def test_create_account_sign_in_and_delete_account():
     assert revoked_login_session.status_code == 401
 
 
+
+def test_account_login_uses_bounded_thirty_day_session_expiry():
+    from datetime import datetime, timedelta, timezone
+    from app.models.anonymous_session import AnonymousSession
+
+    client = TestClient(app)
+    session = create_session(client)
+    created = client.post(
+        "/api/v1/accounts",
+        headers={"Authorization": f"Bearer {session['access_token']}"},
+        json={"email": "bounded-session@example.test", "password": "bounded-session-password-123"},
+    )
+    assert created.status_code == 201, created.text
+
+    before_login = datetime.now(timezone.utc)
+    login = client.post(
+        "/api/v1/accounts/login",
+        json={"email": "bounded-session@example.test", "password": "bounded-session-password-123"},
+    )
+    after_login = datetime.now(timezone.utc)
+    assert login.status_code == 200, login.text
+    assert login.json()["expires_in_seconds"] == 30 * 24 * 60 * 60
+
+    db = TestSessionLocal()
+    try:
+        stored = db.query(AnonymousSession).filter_by(id=login.json()["session_id"]).one()
+        expiry = stored.expires_at
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        assert before_login + timedelta(days=29, hours=23) < expiry
+        assert expiry < after_login + timedelta(days=30, seconds=5)
+    finally:
+        db.close()
+
 def test_account_cannot_be_created_for_another_care_record():
     client = TestClient(app)
     first = create_session(client)
