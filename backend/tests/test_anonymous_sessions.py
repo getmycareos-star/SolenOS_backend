@@ -202,6 +202,37 @@ def test_same_session_read_ignores_legacy_caregiver_query_but_keeps_person_scope
     assert response.json() == []
 
 
+
+def test_session_cannot_upload_a_document_into_another_person_scope():
+    client = TestClient(app)
+    actor = create_session(client, "Document uploader")
+    foreign = create_session(client, "Foreign document owner")
+
+    response = client.post(
+        "/api/v1/upload",
+        headers={"Authorization": f"Bearer {actor['access_token']}"},
+        data={
+            "person_id": foreign["person"]["id"],
+            "caregiver_id": actor["caregiver"]["id"],
+            "evidence_type": "document",
+        },
+        files={
+            "file": (
+                "foreign-care-note.txt",
+                b"Synthetic test document; must not be attached to another family.",
+                "text/plain",
+            )
+        },
+    )
+    assert response.status_code == 403, response.text
+
+    foreign_evidence = client.get(
+        f"/api/v1/evidence/{foreign['person']['id']}",
+        headers={"Authorization": f"Bearer {foreign['access_token']}"},
+    )
+    assert foreign_evidence.status_code == 200, foreign_evidence.text
+    assert foreign_evidence.json() == []
+
 def test_session_cannot_spoof_another_caregiver_attribution():
     client = TestClient(app)
     first = create_session(client, "First person")
