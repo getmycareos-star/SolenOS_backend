@@ -160,42 +160,51 @@ event.listen(Session, "after_begin", _set_session_rls_identity)
 
 
 def _bind_request_rls_identity(db, request: Request) -> None:
-    """Resolve the bearer session independently and bind its tenant to this DB session.
+    """Resolve the bearer session and active membership before binding tenant RLS identity.
 
-    The anonymous-session and caregiver-grant tables are bootstrap authorities
-    and must remain queryable before tenant context exists. Care data tables are
-    not. A missing/invalid bearer never creates an identity context.
+    Anonymous-session and caregiver-grant tables are bootstrap authorities and
+    remain queryable before tenant context exists. No care-record identity is
+    installed until both the session and its active membership are verified.
     """
     if db.get_bind().dialect.name != "postgresql":
         return
+
     from app.core.session_cookies import cookie_request_origin_is_valid, request_session_token
-    request_authentication_source = getattr(
-        getattr(request, "state", None), "authentication_source", None
-    )
     from datetime import datetime, timezone
     from app.models.anonymous_session import AnonymousSession
     from app.models.caregiver_access import CaregiverAccessGrant
+
+    # Even failed authentication attempts are request-bound. A later helper
+    # must not substitute caller-supplied IDs when this request had no valid
+    # bearer/session/membership.
+    db.info["scal_request_bound"] = True
+
+    def clear_untrusted_context() -> None:
+        db.info.pop("scal_person_id", None)
+        db.info.pop("scal_caregiver_id", None)
+        db.execute(text(
+            "SELECT set_config('app.current_person_id', '', true), "
+            "set_config('app.current_caregiver_id', '', true), "
+            "set_config('app.current_session_token_hash', '', true)"
+        ))
+
+    request_authentication_source = getattr(
+        getattr(request, "state", None), "authentication_source", None
+    )
+    now = datetime.now(timezone.utc)
 
     if request_authentication_source == "upload_capability":
         person_id = str(getattr(request.state, "scoped_person_id", "") or "")
         caregiver_id = str(getattr(request.state, "scoped_caregiver_id", "") or "")
         session_id = str(getattr(request.state, "anonymous_session_id", "") or "")
         if not person_id or not caregiver_id or not session_id:
+            clear_untrusted_context()
             return
-        # Bind before any tenant-table lookup; the middleware already consumed
-        # the one-use capability, and this transaction revalidates its parent
-        # session and active membership before route code can touch care data.
-        db.info["scal_person_id"] = person_id
-        db.info["scal_caregiver_id"] = caregiver_id
-        db.info["scal_request_bound"] = True
-        db.execute(
-            text(
-                "SELECT set_config('app.current_person_id', :person_id, true), "
-                "set_config('app.current_caregiver_id', :caregiver_id, true)"
-            ),
-            {"person_id": person_id, "caregiver_id": caregiver_id},
-        )
-        now = datetime.now(timezone.utc)
+
+        # Validate the parent session and active membership while still
+        # unscoped. These two tables are bootstrap authorities; setting tenant
+        # identity before these checks would let an invalid capability leave
+        # a usable care-record RLS context behind.
         session = db.query(AnonymousSession.id).filter(
             AnonymousSession.id == session_id,
             AnonymousSession.person_id == person_id,
@@ -204,78 +213,76 @@ def _bind_request_rls_identity(db, request: Request) -> None:
             AnonymousSession.expires_at > now,
         ).with_for_update(read=True).first()
         if session is None:
+            clear_untrusted_context()
             return
-        grant = (
-            db.query(CaregiverAccessGrant.id)
-            .filter(
-                CaregiverAccessGrant.person_id == person_id,
-                CaregiverAccessGrant.caregiver_id == caregiver_id,
-                CaregiverAccessGrant.status == "active",
-                CaregiverAccessGrant.revoked_at.is_(None),
-            )
-            .first()
-        )
+
+        grant = db.query(CaregiverAccessGrant.id).filter(
+            CaregiverAccessGrant.person_id == person_id,
+            CaregiverAccessGrant.caregiver_id == caregiver_id,
+            CaregiverAccessGrant.status == "active",
+            CaregiverAccessGrant.revoked_at.is_(None),
+        ).first()
         if grant is None:
+            clear_untrusted_context()
             return
+
+        db.info["scal_person_id"] = person_id
+        db.info["scal_caregiver_id"] = caregiver_id
+        db.execute(
+            text(
+                "SELECT set_config('app.current_person_id', :person_id, true), "
+                "set_config('app.current_caregiver_id', :caregiver_id, true), "
+                "set_config('app.current_session_token_hash', '', true)"
+            ),
+            {"person_id": person_id, "caregiver_id": caregiver_id},
+        )
         return
 
     raw_token, authentication_source = request_session_token(request)
     if raw_token is None:
+        clear_untrusted_context()
         return
     if authentication_source == "cookie" and not cookie_request_origin_is_valid(request):
+        clear_untrusted_context()
         return
 
     import hashlib
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-    now = datetime.now(timezone.utc)
     db.execute(
         text("SELECT set_config('app.current_session_token_hash', :token_hash, true)"),
         {"token_hash": token_hash},
     )
-    session = (
-        db.query(AnonymousSession)
-        .filter(
-            AnonymousSession.token_hash == token_hash,
-            AnonymousSession.revoked_at.is_(None),
-            AnonymousSession.expires_at > now,
-        )
-        .first()
-    )
+    session = db.query(AnonymousSession).filter(
+        AnonymousSession.token_hash == token_hash,
+        AnonymousSession.revoked_at.is_(None),
+        AnonymousSession.expires_at > now,
+    ).first()
     if session is None:
-        # The token hash is temporarily exposed only so bootstrap/session
-        # lookup policies can resolve the presented bearer. Never leave that
-        # capability in transaction-local state when the session is expired,
-        # revoked, or unknown.
-        db.execute(
-            text("SELECT set_config('app.current_session_token_hash', '', true)")
-        )
+        clear_untrusted_context()
         return
-    db.info["scal_person_id"] = str(session.person_id)
-    db.info["scal_caregiver_id"] = str(session.caregiver_id)
-    db.info["scal_request_bound"] = True
+
+    person_id = str(session.person_id)
+    caregiver_id = str(session.caregiver_id)
+    grant = db.query(CaregiverAccessGrant.id).filter(
+        CaregiverAccessGrant.person_id == person_id,
+        CaregiverAccessGrant.caregiver_id == caregiver_id,
+        CaregiverAccessGrant.status == "active",
+        CaregiverAccessGrant.revoked_at.is_(None),
+    ).first()
+    if grant is None:
+        clear_untrusted_context()
+        return
+
+    db.info["scal_person_id"] = person_id
+    db.info["scal_caregiver_id"] = caregiver_id
     db.execute(
         text(
             "SELECT set_config('app.current_person_id', :person_id, true), "
             "set_config('app.current_caregiver_id', :caregiver_id, true), "
             "set_config('app.current_session_token_hash', '', true)"
         ),
-        {
-            "person_id": str(session.person_id),
-            "caregiver_id": str(session.caregiver_id),
-        },
+        {"person_id": person_id, "caregiver_id": caregiver_id},
     )
-    grant = (
-        db.query(CaregiverAccessGrant.id)
-        .filter(
-            CaregiverAccessGrant.person_id == str(session.person_id),
-            CaregiverAccessGrant.caregiver_id == str(session.caregiver_id),
-            CaregiverAccessGrant.status == "active",
-            CaregiverAccessGrant.revoked_at.is_(None),
-        )
-        .first()
-    )
-    if grant is None:
-        return
 
 
 Base = declarative_base()
