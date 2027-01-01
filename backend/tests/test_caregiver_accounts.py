@@ -5,6 +5,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.main as main_module
+from app.api import accounts as accounts_module
 from app.core.database import Base, get_db, SessionLocal as DefaultSessionLocal
 from app.main import app
 
@@ -196,3 +197,23 @@ def test_one_time_recovery_code_resets_password_and_revokes_old_sessions():
         },
     )
     assert reused.status_code == 401
+
+
+def test_unknown_email_login_runs_the_same_password_verifier(monkeypatch):
+    client = TestClient(app)
+    observed = []
+
+    def verifier(password, stored_hash):
+        observed.append((password, stored_hash))
+        return False
+
+    monkeypatch.setattr(accounts_module, "_verify_password", verifier)
+    response = client.post(
+        "/api/v1/accounts/login",
+        json={"email": "not-registered@example.test", "password": "candidate-password"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Email or password is incorrect."
+    assert observed == [("candidate-password", accounts_module.DUMMY_PASSWORD_HASH)]
+    assert accounts_module.DUMMY_PASSWORD_HASH.startswith("pbkdf2_sha256$600000$")
