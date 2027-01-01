@@ -52,6 +52,8 @@ def test_cookie_mutation_requires_trusted_origin():
     "https://attacker.example",
     "http://solenosai.netlify.app",
     "https://solenosai.netlify.app.attacker.example",
+    "https://random-preview--solenosai.netlify.app",
+    "https://history-preview--solenosai.netlify.app",
     "null",
 ])
 def test_cookie_mutation_rejects_untrusted_origin(origin):
