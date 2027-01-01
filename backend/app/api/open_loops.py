@@ -1561,13 +1561,13 @@ def get_attention_queue(
     # Fetch enough rows from each source to guarantee the globally sorted
     # page is correct after merging. Immutable creation time + source ID break
     # ties deterministically. Offset is bounded above to constrain work.
+    # Assignment-aware states are resolved against the active caregiver
+    # permission set below. Fetch all open loops before applying the merged
+    # owner-aware sort so pagination cannot hide work behind source-local order.
     loops = loop_query.order_by(
-        loop_state_order.asc(),
-        loop_due_for_sort.asc().nullslast(),
-        priority_order.asc(),
         OpenLoopRecord.created_at.asc(),
         OpenLoopRecord.id.asc(),
-    ).limit(candidate_count).all()
+    ).all()
     reminder_state_order = case(
         (CareReminder.due_at <= now, 0),
         (and_(CareReminder.due_at >= local_day_start, CareReminder.due_at < local_day_end), 1),
@@ -1673,12 +1673,12 @@ def get_attention_queue(
             AppointmentWorkspaceRevision.revision_number.in_(appointment_revision_numbers or [-1]),
         ).all()
     }
+    # Reminder ownership also changes its caregiver-facing attention
+    # state, so fetch the complete active set before the merged sort.
     reminders = queue_reminder_query.order_by(
-        reminder_state_order.asc(),
-        CareReminder.due_at.asc(),
         CareReminder.created_at.asc(),
         CareReminder.id.asc(),
-    ).limit(candidate_count).all()
+    ).all()
     appointment_state_order = case(
         (and_(Appointment.status == "overdue", Appointment.scheduled_at.is_not(None), Appointment.scheduled_at <= now), 0),
         (and_(Appointment.status == "overdue", Appointment.scheduled_date.is_not(None), Appointment.scheduled_date < now_local.date()), 0),
@@ -1972,6 +1972,11 @@ def get_attention_queue(
             state = due_state(loop.review_at or loop.deadline_at)
         else:
             state = due_state(loop.deadline_at)
+        assigned_loop_caregiver_id = str(loop.assigned_caregiver_id) if loop.assigned_caregiver_id else None
+        if assigned_loop_caregiver_id and assigned_loop_caregiver_id not in caregiver_responsibility_permissions:
+            state = "blocked_by_missing_information"
+        elif assigned_loop_caregiver_id and assigned_loop_caregiver_id != str(caregiver_id):
+            state = "waiting_for_another_person"
         due = as_utc(loop.deadline_at)
         items.append({
             "id": str(loop.id),
@@ -2050,6 +2055,12 @@ def get_attention_queue(
 
     for reminder in reminders:
         due = as_utc(reminder.due_at)
+        reminder_state = due_state(reminder.due_at)
+        assigned_reminder_caregiver_id = str(reminder.assigned_to_caregiver_id) if reminder.assigned_to_caregiver_id else None
+        if assigned_reminder_caregiver_id and assigned_reminder_caregiver_id not in caregiver_reminder_permissions:
+            reminder_state = "blocked_by_missing_information"
+        elif assigned_reminder_caregiver_id and assigned_reminder_caregiver_id != str(caregiver_id):
+            reminder_state = "waiting_for_another_person"
         items.append({
             "id": str(reminder.id),
             "source": "care_reminder",
@@ -2061,7 +2072,7 @@ def get_attention_queue(
                 if reminder.assigned_to_caregiver_id is None else None
             ),
             "workflow_status": reminder.status,
-            "attention_state": due_state(reminder.due_at),
+            "attention_state": reminder_state,
             # The reminder creator is not implicitly its owner.
             "assigned_caregiver_id": str(reminder.assigned_to_caregiver_id) if reminder.assigned_to_caregiver_id else None,
             "can_assign": can_assign_reminders,
