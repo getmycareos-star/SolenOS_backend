@@ -34,15 +34,20 @@ def upgrade() -> None:
         SET booking_status = 'unverified_legacy'
         WHERE booking_status IS NULL OR booking_status = ''
     """)
-    op.create_check_constraint(
-        "ck_appointments_booking_status",
-        "appointments",
-        "booking_status IN ('unverified_legacy','not_booked','booking_requested','confirmed','cancelled','rescheduled')",
-    )
+    checks = {item["name"] for item in sa.inspect(bind).get_check_constraints("appointments")}
+    if "ck_appointments_booking_status" not in checks:
+        op.create_check_constraint(
+            "ck_appointments_booking_status",
+            "appointments",
+            "booking_status IN ('unverified_legacy','not_booked','booking_requested','confirmed','cancelled','rescheduled')",
+        )
 
 
 def downgrade() -> None:
-    op.drop_constraint("ck_appointments_booking_status", "appointments", type_="check")
+    bind = op.get_bind()
+    checks = {item["name"] for item in sa.inspect(bind).get_check_constraints("appointments")}
+    if "ck_appointments_booking_status" in checks:
+        op.drop_constraint("ck_appointments_booking_status", "appointments", type_="check")
     op.drop_column("appointments", "booking_status_changed_at")
     op.drop_column("appointments", "booking_status_reason")
     op.drop_column("appointments", "booking_confirmation_evidence_id")
