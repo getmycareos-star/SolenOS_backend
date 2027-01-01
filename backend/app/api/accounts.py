@@ -7,6 +7,8 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.core.database import get_db
 from app.core.session_cookies import (
@@ -82,6 +84,47 @@ def _verify_password(password: str, stored: str) -> bool:
 # Initialize once per process after the password hasher is defined. A valid
 # PBKDF2 encoding ensures unknown accounts incur the same expensive KDF path.
 DUMMY_PASSWORD_HASH = _hash_password(secrets.token_urlsafe(32))
+
+
+def _get_or_create_locked_attempt_limit(db: Session, key_hash: str, now: datetime) -> LoginAttemptLimit:
+    """Create the throttle bucket race-safely, then serialize updates on its row.
+
+    The unique key arbitrates first-use races; SELECT FOR UPDATE serializes
+    existing-bucket checks and counter changes on PostgreSQL. SQLite's test
+    backend accepts the same upsert but does not provide equivalent row locks.
+    """
+    dialect = db.get_bind().dialect.name
+    values = {
+        "key_hash": key_hash,
+        "attempts": 0,
+        "window_started_at": now,
+        "updated_at": now,
+    }
+    if dialect == "postgresql":
+        statement = pg_insert(LoginAttemptLimit).values(**values).on_conflict_do_nothing(
+            index_elements=[LoginAttemptLimit.key_hash]
+        )
+    elif dialect == "sqlite":
+        statement = sqlite_insert(LoginAttemptLimit).values(**values).on_conflict_do_nothing(
+            index_elements=[LoginAttemptLimit.key_hash]
+        )
+    else:
+        existing = db.query(LoginAttemptLimit).filter(
+            LoginAttemptLimit.key_hash == key_hash
+        ).with_for_update().first()
+        if existing is not None:
+            return existing
+        existing = LoginAttemptLimit(**values)
+        db.add(existing)
+        db.flush()
+        return existing
+    db.execute(statement)
+    limit = db.query(LoginAttemptLimit).filter(
+        LoginAttemptLimit.key_hash == key_hash
+    ).with_for_update().first()
+    if limit is None:
+        raise RuntimeError("login_attempt_limit_unavailable")
+    return limit
 
 
 def _scoped_ids(request: Request, db: Session) -> tuple[str, str]:
@@ -200,16 +243,13 @@ def login(payload: AccountLogin, request: Request, response: Response, db: Sessi
     ip = request.client.host if request.client else "unknown"
     key_hash = hashlib.sha256(("login:" + ip + ":" + email).encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
-    limit = db.query(LoginAttemptLimit).filter(LoginAttemptLimit.key_hash == key_hash).first()
-    blocked_until = limit.blocked_until if limit else None
+    limit = _get_or_create_locked_attempt_limit(db, key_hash, now)
+    blocked_until = limit.blocked_until
     if blocked_until and blocked_until.tzinfo is None:
         blocked_until = blocked_until.replace(tzinfo=timezone.utc)
     if blocked_until and blocked_until > now:
         raise HTTPException(status_code=429, detail="Too many sign-in attempts. Try again later.")
-    if limit is None:
-        limit = LoginAttemptLimit(key_hash=key_hash, attempts=0, window_started_at=now, updated_at=now)
-        db.add(limit)
-    window_started = limit.window_started_at if limit else None
+    window_started = limit.window_started_at
     if window_started and window_started.tzinfo is None:
         window_started = window_started.replace(tzinfo=timezone.utc)
     if not window_started or (now - window_started).total_seconds() > 900:
@@ -319,18 +359,12 @@ def recover_account(payload: AccountRecover, request: Request, response: Respons
     ip = request.client.host if request.client else "unknown"
     key_hash = hashlib.sha256(("recovery:" + ip + ":" + email).encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
-    limit = db.query(LoginAttemptLimit).filter(LoginAttemptLimit.key_hash == key_hash).first()
-    blocked_until = limit.blocked_until if limit else None
+    limit = _get_or_create_locked_attempt_limit(db, key_hash, now)
+    blocked_until = limit.blocked_until
     if blocked_until and blocked_until.tzinfo is None:
         blocked_until = blocked_until.replace(tzinfo=timezone.utc)
     if blocked_until and blocked_until > now:
         raise HTTPException(status_code=429, detail="Too many recovery attempts. Try again later.")
-    if limit is None:
-        limit = LoginAttemptLimit(
-            key_hash=key_hash, attempts=0, window_started_at=now, updated_at=now
-        )
-        db.add(limit)
-        db.flush()
     window_started = limit.window_started_at
     if window_started and window_started.tzinfo is None:
         window_started = window_started.replace(tzinfo=timezone.utc)
