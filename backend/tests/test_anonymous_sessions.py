@@ -77,7 +77,7 @@ def test_anonymous_session_bootstrap_creates_scoped_record_without_email():
     client = TestClient(app)
     created = create_session(client, "Care recipient")
     assert created["token_type"] == "Bearer"
-    assert created["expires_in_seconds"] == 30 * 24 * 60 * 60
+    assert created["expires_in_seconds"] == 90 * 24 * 60 * 60
     checked_at = datetime.now(timezone.utc)
 
     from app.models.care import Caregiver, Person
@@ -104,8 +104,8 @@ def test_anonymous_session_bootstrap_creates_scoped_record_without_email():
         expiry = session.expires_at
         if expiry.tzinfo is None:
             expiry = expiry.replace(tzinfo=timezone.utc)
-        assert checked_at + timedelta(days=29, hours=23) < expiry
-        assert expiry < checked_at + timedelta(days=30, seconds=5)
+        assert checked_at + timedelta(days=89, hours=23) < expiry
+        assert expiry < checked_at + timedelta(days=90, seconds=5)
         assert created["access_token"] not in session.token_hash
     finally:
         db.close()
@@ -340,7 +340,7 @@ def test_refresh_rotates_token_without_changing_record_scope():
     refreshed = refreshed_response.json()
     assert refreshed["person_id"] == created["person"]["id"]
     assert refreshed["caregiver_id"] == created["caregiver"]["id"]
-    assert refreshed["expires_in_seconds"] == 30 * 24 * 60 * 60
+    assert refreshed["expires_in_seconds"] == 90 * 24 * 60 * 60
     assert refreshed["access_token"] != created["access_token"]
 
     old_token_response = client.get(
