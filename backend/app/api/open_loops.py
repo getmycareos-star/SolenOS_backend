@@ -1159,7 +1159,7 @@ def _related_record_version_is_stale(source_snapshot: dict | None, current_versi
 def get_attention_queue(
     request: Request,
     limit: int = Query(default=30, ge=1, le=100),
-    offset: int = Query(default=0, ge=0, le=5000),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
     """Build a read-only daily projection from persisted care workflows.
