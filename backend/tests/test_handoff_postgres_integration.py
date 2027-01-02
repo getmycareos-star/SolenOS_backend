@@ -576,6 +576,16 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     recipient_summary_after_restricted_membership = client.get(
         f"/api/v1/handoffs/{handoff_id}/summary", headers=recipient_headers,
     )
+    sender_queue_after_acceptance = client.get("/api/v1/open-loops/attention-queue", headers=owner_headers)
+    assert sender_queue_after_acceptance.status_code == 200, sender_queue_after_acceptance.text
+    accepted_handoff_queue_item = next(
+        item for item in sender_queue_after_acceptance.json()["items"]
+        if item["source"] == "care_handoff" and item["source_id"] == handoff_id
+    )
+    assert accepted_handoff_queue_item["attention_state"] == "waiting_for_another_person"
+    assert accepted_handoff_queue_item["recipient_access_active"] is True
+    assert "acknowledged receipt" in accepted_handoff_queue_item["why"].lower()
+
     assert recipient_summary_after_restricted_membership.status_code == 200, recipient_summary_after_restricted_membership.text
 
 
@@ -623,6 +633,12 @@ def test_postgres_handoff_sources_persist_approve_share_acknowledge_and_revoke(m
     assert recipient_receipt["last_opened_at"] is not None
     assert recipient_receipt["open_count"] >= 1
 
+    sender_queue_after_acknowledgement = client.get("/api/v1/open-loops/attention-queue", headers=owner_headers)
+    assert sender_queue_after_acknowledgement.status_code == 200, sender_queue_after_acknowledgement.text
+    assert not any(
+        item["source"] == "care_handoff" and item["source_id"] == handoff_id
+        for item in sender_queue_after_acknowledgement.json()["items"]
+    ), "acknowledging receipt must resolve the sender-facing handoff attention item without changing the LCR"
     # Exercise the recipient-read versus sender-revocation race using separate
     # HTTP clients/connections. The row lock on HandoffRecord must serialize
     # the operations: the read may linearize before revocation (200) or after
