@@ -214,3 +214,35 @@ def test_postgres_daily_queue_merges_appointment_coverage_and_outcome_review():
         ).all()
         assert len(race_events) == 2
         assert race_events[-1].event_action in {"accepted", "declined"}
+
+def test_postgres_daily_attention_queue_accepts_offsets_beyond_legacy_ceiling():
+    suffix = uuid.uuid4().hex[:12]
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": f"Daily queue pagination {suffix}", "caregiver_name": "Primary caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    headers = {"Authorization": f"Bearer {created.json()['access_token']}"}
+    responsibility = client.post(
+        "/api/v1/open-loops",
+        headers=headers,
+        json={
+            "loop_type": "follow_up",
+            "title": "Persisted responsibility beyond the first pages",
+            "description": "A source-backed caregiver follow-up.",
+            "evidence": [{"kind": "caregiver_report", "text": "Caregiver report"}],
+        },
+    )
+    assert responsibility.status_code == 201, responsibility.text
+
+    response = client.get(
+        "/api/v1/open-loops/attention-queue?limit=30&offset=5001",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["items"] == []
+    assert body["count"] == 1
+    assert body["has_more"] is False
+
