@@ -15,13 +15,15 @@ DATABASE_URL = os.getenv("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requires migrated PostgreSQL DATABASE_URL")
 
 from app.main import app
-from app.models.care import Caregiver
+from app.models.care import Caregiver, CareEvent, Evidence
 from app.models.anonymous_session import AnonymousSession
+from app.models.capture_analysis import CaptureAnalysis
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.caregiver_intelligence import CaregiverAppointmentCoverageEvent, CaregiverProfile, CaregiverHandoff
 from app.models.ai_output_governance import AIOutputLCRProposal
 from app.models.appointment_workspace import AppointmentWorkspaceRecord, AppointmentWorkspaceRevision
 from app.models.time_location import Appointment
+from app.models.collaboration import EvidenceUpload
 from app.core.caregiver_enums import HandoffAcceptanceStatus
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True) if DATABASE_URL else None
@@ -419,4 +421,126 @@ def test_postgres_daily_attention_queue_reflects_delegation_only_after_recipient
     assert sender_item["attention_state"] == "waiting_for_another_person"
     assert recipient_item["assigned_caregiver_id"] == target_id
     assert recipient_item["ownership_status"] == "assigned"
+
+def test_postgres_daily_queue_includes_only_current_daily_care_and_document_review_work():
+    suffix = uuid.uuid4().hex[:12]
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": f"Daily queue source review {suffix}", "caregiver_name": "Caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    person_id = body["person"]["id"]
+    caregiver_id = body["caregiver"]["id"]
+    headers = {"Authorization": f"Bearer {body['access_token']}"}
+    now = datetime.now(timezone.utc)
+
+    with Session() as db:
+        superseded_event = CareEvent(
+            person_id=person_id,
+            event_type="quick_daily_checkin",
+            status="recorded",
+            title="Older daily care update",
+            description="Original caregiver report.",
+            created_by_caregiver_id=caregiver_id,
+        )
+        current_event = CareEvent(
+            person_id=person_id,
+            event_type="daily_care_entry",
+            status="recorded",
+            title="Current daily care update",
+            description="Current caregiver report.",
+            created_by_caregiver_id=caregiver_id,
+        )
+        db.add_all([superseded_event, current_event])
+        db.flush()
+        db.add_all([
+            CaptureAnalysis(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                source_event_id=superseded_event.id,
+                source_text="Older daily care extraction.",
+                extraction_status="available",
+                candidates={"observations": [{"subject": "sleep", "observation": "Woke frequently", "review_status": "pending_review"}]},
+                created_at=now - timedelta(minutes=2),
+            ),
+            CaptureAnalysis(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                source_event_id=superseded_event.id,
+                source_text="Latest reviewed daily care extraction.",
+                extraction_status="available",
+                candidates={"observations": [{"subject": "sleep", "observation": "Reviewed", "review_status": "accepted_by_caregiver"}]},
+                created_at=now - timedelta(minutes=1),
+            ),
+            CaptureAnalysis(
+                person_id=person_id,
+                caregiver_id=caregiver_id,
+                source_event_id=current_event.id,
+                source_text="Current daily care extraction.",
+                extraction_status="available",
+                candidates={"observations": [{"subject": "mobility", "observation": "Needed assistance", "review_status": "pending_review"}]},
+                created_at=now,
+            ),
+        ])
+        document = Evidence(
+            person_id=person_id,
+            type="document",
+            source_text="Original uploaded discharge summary.",
+            uploaded_by_caregiver_id=caregiver_id,
+        )
+        unprocessed_document = Evidence(
+            person_id=person_id,
+            type="document",
+            source_text="Original uploaded imaging report.",
+            uploaded_by_caregiver_id=caregiver_id,
+        )
+        db.add_all([document, unprocessed_document])
+        db.flush()
+        db.add(EvidenceUpload(
+            evidence_id=unprocessed_document.id,
+            filename="imaging-report.pdf",
+            mime_type="application/pdf",
+            size_bytes=128,
+            sha256=(suffix + "a" * 64)[:64],
+            content=b"%PDF-1.4",
+        ))
+        db.add(CaptureAnalysis(
+            person_id=person_id,
+            caregiver_id=caregiver_id,
+            source_evidence_id=document.id,
+            source_text="Extracted discharge summary.",
+            extraction_status="available",
+            candidates={
+                "kind": "document_extraction_v1",
+                "document_intelligence": {
+                    "observations": [{
+                        "subject": "follow-up",
+                        "observation": "Review with clinician",
+                        "review_status": "pending_review",
+                        "source_quote": "Review with clinician.",
+                    }],
+                    "visible_candidate_indexes": [0],
+                    "candidate_overflow": False,
+                    "unprocessed_page_numbers": [],
+                    "unreadable_page_numbers": [],
+                },
+            },
+        ))
+        db.commit()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 200, response.text
+    queue = response.json()
+    daily_items = [item for item in queue["items"] if item["source"] == "daily_care_review"]
+    document_items = [item for item in queue["items"] if item["source"] == "document_review"]
+    assert len(daily_items) == 1
+    assert daily_items[0]["source_record_id"] == current_event.id
+    assert daily_items[0]["pending_candidate_count"] == 1
+    assert len(document_items) == 2
+    assert any(item["attention_state"] == "awaiting_review" for item in document_items)
+    assert any(item["workflow_status"] == "not_started" for item in document_items)
+    assert queue["sources"]["daily_care"]["count"] == 1
+    assert queue["sources"]["documents"]["count"] == 2
 
