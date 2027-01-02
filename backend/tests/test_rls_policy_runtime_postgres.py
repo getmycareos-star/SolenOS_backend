@@ -413,3 +413,69 @@ def test_request_transaction_revalidates_membership_after_commit():
             cleanup.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
             cleanup.commit()
         engine.dispose()
+
+def test_worker_transaction_revalidates_membership_before_restoring_rls_identity():
+    """A background session cannot restore tenant context after its grant is revoked."""
+    from datetime import datetime, timezone
+    from sqlalchemy.orm import sessionmaker
+    from app.models.caregiver_access import CaregiverAccessGrant
+    from app.models.care import Caregiver, Person
+
+    engine = create_engine(POSTGRES_URL, pool_pre_ping=True)
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    suffix = uuid.uuid4().hex
+    person_id = "rls-worker-person-" + suffix
+    caregiver_id = "rls-worker-caregiver-" + suffix
+    grant_id = "rls-worker-grant-" + suffix
+    worker_db = None
+    try:
+        with factory() as setup:
+            setup.add(Person(id=person_id, name="RLS worker revalidation"))
+            setup.flush()
+            setup.add(Caregiver(
+                id=caregiver_id, person_id=person_id,
+                name="RLS worker revalidation", relationship="Family",
+            ))
+            setup.flush()
+            setup.add(CaregiverAccessGrant(
+                id=grant_id, person_id=person_id, caregiver_id=caregiver_id,
+                role="family", access_scope="full_record", status="active",
+                permissions=["add_evidence"],
+            ))
+            setup.commit()
+
+        worker_db = factory()
+        worker_db.info["scal_person_id"] = person_id
+        worker_db.info["scal_caregiver_id"] = caregiver_id
+        initial = worker_db.execute(text("""
+            SELECT
+                current_setting('app.current_person_id', true),
+                current_setting('app.current_caregiver_id', true)
+        """)).one()
+        assert initial == (person_id, caregiver_id)
+        worker_db.commit()
+
+        with factory() as revoker:
+            grant = revoker.query(CaregiverAccessGrant).filter_by(id=grant_id).one()
+            grant.status = "revoked"
+            grant.revoked_at = datetime.now(timezone.utc)
+            revoker.commit()
+
+        after_revoke = worker_db.execute(text("""
+            SELECT
+                current_setting('app.current_person_id', true),
+                current_setting('app.current_caregiver_id', true),
+                current_setting('app.current_session_id', true)
+        """)).one()
+        assert all(value in (None, "") for value in after_revoke)
+        assert "scal_person_id" not in worker_db.info
+        assert "scal_caregiver_id" not in worker_db.info
+    finally:
+        if worker_db is not None:
+            worker_db.close()
+        with factory() as cleanup:
+            cleanup.query(CaregiverAccessGrant).filter_by(id=grant_id).delete(synchronize_session=False)
+            cleanup.query(Caregiver).filter_by(id=caregiver_id).delete(synchronize_session=False)
+            cleanup.query(Person).filter_by(id=person_id).delete(synchronize_session=False)
+            cleanup.commit()
+        engine.dispose()
