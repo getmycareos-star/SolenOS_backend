@@ -23,28 +23,52 @@ def test_postgres_transaction_identity_is_reapplied_after_each_transaction():
     class _Dialect:
         name = "postgresql"
 
+    class _Result:
+        def first(self):
+            return ("live",)
+
     class _Connection:
         dialect = _Dialect()
         statements = []
 
         def execute(self, statement, params):
             self.statements.append((str(statement), params))
+            return _Result()
 
     class _Session:
         info = {
             "scal_person_id": "person-bound-to-session",
             "scal_caregiver_id": "caregiver-bound-to-session",
+            "scal_session_id": "session-bound-to-session",
+            "scal_request_bound": True,
         }
 
     connection = _Connection()
     _set_session_rls_identity(_Session(), None, connection)
-    assert len(connection.statements) == 1
-    sql, params = connection.statements[0]
-    assert "set_config('app.current_person_id'" in sql
-    assert "set_config('app.current_caregiver_id'" in sql
-    assert params == {
+    assert len(connection.statements) == 3
+    grant_sql, grant_params = connection.statements[0]
+    session_sql, session_params = connection.statements[1]
+    identity_sql, identity_params = connection.statements[2]
+    assert "FROM caregiver_access_grants" in grant_sql
+    assert "FOR SHARE" in grant_sql
+    assert grant_params == {
         "person_id": "person-bound-to-session",
         "caregiver_id": "caregiver-bound-to-session",
+    }
+    assert "FROM anonymous_sessions" in session_sql
+    assert "FOR SHARE" in session_sql
+    assert session_params == {
+        "session_id": "session-bound-to-session",
+        "person_id": "person-bound-to-session",
+        "caregiver_id": "caregiver-bound-to-session",
+    }
+    assert "set_config('app.current_person_id'" in identity_sql
+    assert "set_config('app.current_caregiver_id'" in identity_sql
+    assert "set_config('app.current_session_id'" in identity_sql
+    assert identity_params == {
+        "person_id": "person-bound-to-session",
+        "caregiver_id": "caregiver-bound-to-session",
+        "session_id": "session-bound-to-session",
     }
 
 
