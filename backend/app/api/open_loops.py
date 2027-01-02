@@ -1501,7 +1501,6 @@ def get_attention_queue(
             CaregiverAccessGrant.caregiver_id.in_(outgoing_recipient_ids or ["__none__"]),
             CaregiverAccessGrant.status == "active",
             CaregiverAccessGrant.revoked_at.is_(None),
-            CaregiverAccessGrant.access_scope == "full_record",
         ).all()
     }
     outgoing_acknowledgements = db.query(HandoffAcknowledgement.handoff_id, HandoffAcknowledgement.recipient_id).filter(
@@ -2693,7 +2692,7 @@ def get_attention_queue(
             "source_id": str(handoff.id),
             "title": "Care handoff shared — awaiting recipient acknowledgement" if accepted else "Care handoff shared — awaiting recipient review",
             "description": "A care summary has been shared with " + recipient_name + ".",
-            "why": ("The recipient caregiver no longer has active full-record access. The handoff cannot be accepted until access is restored or a different authorised recipient is chosen." if not recipient_access_active else "The recipient has accepted the shared snapshot but has not acknowledged receipt." if accepted else "The recipient has not yet accepted the shared snapshot."),
+            "why": ("The recipient caregiver no longer has active caregiver membership. The handoff cannot be accepted until membership is restored or a different authorised recipient is chosen." if not recipient_access_active else "The recipient has accepted the shared snapshot but has not acknowledged receipt." if accepted else "The recipient has not yet accepted the shared snapshot."),
             "workflow_status": recipient.access_status,
             "attention_state": "waiting_for_another_person" if recipient_access_active else "blocked_by_dependency",
             "assigned_caregiver_id": str(recipient.recipient_id),
