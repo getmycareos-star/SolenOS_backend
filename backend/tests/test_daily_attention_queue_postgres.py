@@ -246,3 +246,61 @@ def test_postgres_daily_attention_queue_accepts_offsets_beyond_legacy_ceiling():
     assert body["count"] == 1
     assert body["has_more"] is False
 
+def test_postgres_daily_attention_queue_isolates_care_recipients():
+    suffix = uuid.uuid4().hex[:12]
+    client = TestClient(app)
+    first = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": f"Daily queue scope A {suffix}", "caregiver_name": "Caregiver A"},
+    )
+    second = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": f"Daily queue scope B {suffix}", "caregiver_name": "Caregiver B"},
+    )
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    first_headers = {"Authorization": f"Bearer {first.json()['access_token']}"}
+    second_headers = {"Authorization": f"Bearer {second.json()['access_token']}"}
+    created = client.post(
+        "/api/v1/open-loops",
+        headers=first_headers,
+        json={
+            "loop_type": "follow_up",
+            "title": "Private care-recipient responsibility",
+            "description": "A source-backed caregiver follow-up.",
+            "evidence": [{"kind": "caregiver_report", "text": "Caregiver report"}],
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    first_queue = client.get("/api/v1/open-loops/attention-queue", headers=first_headers)
+    second_queue = client.get("/api/v1/open-loops/attention-queue", headers=second_headers)
+    assert first_queue.status_code == 200, first_queue.text
+    assert second_queue.status_code == 200, second_queue.text
+    assert any(item["id"] == created.json()["id"] for item in first_queue.json()["items"])
+    assert second_queue.json()["items"] == []
+    assert second_queue.json()["count"] == 0
+
+
+def test_postgres_daily_attention_queue_rejects_revoked_caregiver_access():
+    suffix = uuid.uuid4().hex[:12]
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": f"Daily queue revoked grant {suffix}", "caregiver_name": "Caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    headers = {"Authorization": f"Bearer {body['access_token']}"}
+    with Session() as db:
+        grant = db.query(CaregiverAccessGrant).filter(
+            CaregiverAccessGrant.person_id == body["person"]["id"],
+            CaregiverAccessGrant.caregiver_id == body["caregiver"]["id"],
+        ).one()
+        grant.status = "revoked"
+        grant.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 403, response.text
+
