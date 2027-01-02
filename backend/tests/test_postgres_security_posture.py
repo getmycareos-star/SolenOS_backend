@@ -538,3 +538,79 @@ def test_upload_capability_ledger_requires_forced_tenant_rls_and_narrow_token_lo
     assert ledger["rls_forced"] is True
     assert ledger["has_tenant_context_policy_signal"] is True
     assert report["tenant_tables_missing_forced_rls_or_policy"] == []
+
+
+def test_rls_posture_rejects_scoped_equality_with_unbounded_or_branch():
+    identity = _identity()
+    tables = [{
+        "schema_name": "public",
+        "table_name": "care_events",
+        "has_person_id": True,
+        "has_caregiver_id": False,
+        "person_foreign_key_columns": [],
+        "table_owner": "migration_owner",
+        "rls_enabled": True,
+        "rls_forced": True,
+        "can_truncate": False,
+        "can_create_triggers": False,
+    }]
+    policies = [{
+        "schema_name": "public",
+        "table_name": "care_events",
+        "policy_name": "care_events_scope_with_bypass",
+        "permissive": "PERMISSIVE",
+        "roles": ["solenos_app"],
+        "command": "ALL",
+        "using_expression": (
+            "person_id = current_setting('app.current_person_id', true) "
+            "OR person_id IS NOT NULL"
+        ),
+        "check_expression": (
+            "person_id = current_setting('app.current_person_id', true) OR true"
+        ),
+    }]
+    report = collect_postgres_security_posture(
+        _Bind(_Connection(identity, tables, policies))
+    )
+    row = report["tenant_tables"][0]
+    assert row["has_unscoped_permissive_policy"] is True
+    assert row["has_tenant_context_policy_signal"] is False
+    assert report["rls_coverage_complete"] is False
+
+
+def test_rls_posture_allows_only_the_narrow_upload_capability_or_exception():
+    identity = _identity()
+    tables = [{
+        "schema_name": "public",
+        "table_name": "session_upload_capabilities",
+        "has_person_id": True,
+        "has_caregiver_id": True,
+        "person_foreign_key_columns": [],
+        "table_owner": "migration_owner",
+        "rls_enabled": True,
+        "rls_forced": True,
+        "can_truncate": False,
+        "can_create_triggers": False,
+    }]
+    policies = [{
+        "schema_name": "public",
+        "table_name": "session_upload_capabilities",
+        "policy_name": "session_upload_capabilities_tenant_scope",
+        "permissive": "PERMISSIVE",
+        "roles": ["solenos_app"],
+        "command": "ALL",
+        "using_expression": (
+            "(person_id = current_setting('app.current_person_id', true) "
+            "AND caregiver_id = current_setting('app.current_caregiver_id', true)) "
+            "OR (token_hash = current_setting('app.upload_capability_hash', true))"
+        ),
+        "check_expression": (
+            "person_id = current_setting('app.current_person_id', true) "
+            "AND caregiver_id = current_setting('app.current_caregiver_id', true)"
+        ),
+    }]
+    report = collect_postgres_security_posture(
+        _Bind(_Connection(identity, tables, policies))
+    )
+    assert report["tenant_tables"][0]["has_tenant_context_policy_signal"] is True
+    assert report["rls_coverage_complete"] is True
