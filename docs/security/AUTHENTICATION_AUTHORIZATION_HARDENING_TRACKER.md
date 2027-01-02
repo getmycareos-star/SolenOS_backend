@@ -295,3 +295,12 @@ Additional direct-to-main commits:
 - `0d2d18aedfd4bf47eff600877aef081c565dfa58` — the v1 session-scope helper now revalidates and locks the anonymous session after SCAL has locked the caregiver grant, using the same grant → session order as membership revocation. It also records the verified session ID in the SQLAlchemy request scope.
 - `a0075b8f8e32fdf346626d31d26ba76a44fb9116` — transaction-local `app.current_session_id` is now restored alongside person/caregiver identity and cleared whenever request identity fails revalidation.
 - `7eb08f7bb674956a118c53feb5755e2b05761b74` — expanded the PostgreSQL transaction-boundary regression to assert all three identity GUCs (person, caregiver, session) are restored for a valid request and all cleared after membership revocation.
+
+### Failed-authentication cleanup and worker transaction revalidation — 2027-01-02
+
+- `2911a33254752d63ca55e1f8e5066ec22fedae3a` — failed bearer/upload-capability request binding now clears `app.current_session_id` in addition to person, caregiver, and token-hash context. This closes a stale-session-GUC cleanup omission in the fail-closed bootstrap path.
+- `e276045aad8ec2cb50cb8859e6c6415894d040d8` — expanded PostgreSQL regressions so invalid bearer and revoked-membership bearer/upload-capability paths assert that all four transaction-local identity settings are empty.
+- `054589d4acdfa5398782c62f438def5f3d18d298` — non-HTTP worker sessions now revalidate their active caregiver grant before the `Session.after_begin` hook restores tenant GUCs after a transaction boundary. A missing/revoked grant clears the in-memory scope and all tenant/session GUCs.
+- `507eec81c10067f682606271d204f14e75427c1d` — adds a PostgreSQL regression that establishes worker scope, commits, revokes membership from a second connection, and verifies the worker cannot restore tenant context in its next transaction.
+- Verification: exact-main backend, PostgreSQL migration, security, document lifecycle, backup/recovery, and backend validation workflows were queued at the latest inspection. No pass is claimed. Worker identity remains service-authorized rather than bearer-session-bound; each job must continue to revalidate the required permission before sensitive reads/writes.
+- No production database writes or deployment were performed.
