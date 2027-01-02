@@ -304,3 +304,9 @@ Additional direct-to-main commits:
 - `507eec81c10067f682606271d204f14e75427c1d` — adds a PostgreSQL regression that establishes worker scope, commits, revokes membership from a second connection, and verifies the worker cannot restore tenant context in its next transaction.
 - Verification: exact-main backend, PostgreSQL migration, security, document lifecycle, backup/recovery, and backend validation workflows were queued at the latest inspection. No pass is claimed. Worker identity remains service-authorized rather than bearer-session-bound; each job must continue to revalidate the required permission before sensitive reads/writes.
 - No production database writes or deployment were performed.
+
+### SCAL regression alignment — 2027-01-02
+
+- `a2b7cdfb37e018fe847c7ca18fa8c5a797c8c548` — updated the request-binder unit tests for the current locked validation contract: a valid bearer must retain the exact parent anonymous-session ID; a revoked/missing grant must leave no tenant identity; upload-capability tests must supply and validate the parent session ID.
+- `7efa660b039c4b23eff082a417b8a2bdd7ba1dfd` — expanded the transaction identity listener unit test to assert grant-first/session-second row locks and the complete four-setting transaction-local context.
+- These are test-contract corrections, not evidence of passing tests. Exact-HEAD backend and PostgreSQL workflows remain queued at the latest inspection.
