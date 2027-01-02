@@ -614,3 +614,72 @@ def test_rls_posture_allows_only_the_narrow_upload_capability_or_exception():
     )
     assert report["tenant_tables"][0]["has_tenant_context_policy_signal"] is True
     assert report["rls_coverage_complete"] is True
+
+
+def test_rls_posture_rejects_constant_tenant_comparison_with_unrelated_context_check():
+    identity = _identity()
+    tables = [{
+        "schema_name": "public",
+        "table_name": "care_events",
+        "has_person_id": True,
+        "has_caregiver_id": False,
+        "person_foreign_key_columns": [],
+        "table_owner": "migration_owner",
+        "rls_enabled": True,
+        "rls_forced": True,
+        "can_truncate": False,
+        "can_create_triggers": False,
+    }]
+    policies = [{
+        "schema_name": "public",
+        "table_name": "care_events",
+        "policy_name": "care_events_constant_tenant_bypass",
+        "permissive": "PERMISSIVE",
+        "roles": ["solenos_app"],
+        "command": "ALL",
+        "using_expression": (
+            "person_id = 'person-a' AND "
+            "current_setting('app.current_person_id', true) <> ''"
+        ),
+        "check_expression": (
+            "person_id = 'person-a' AND "
+            "current_setting('app.current_person_id', true) <> ''"
+        ),
+    }]
+    report = collect_postgres_security_posture(
+        _Bind(_Connection(identity, tables, policies))
+    )
+    assert report["tenant_tables"][0]["has_unscoped_permissive_policy"] is True
+    assert report["tenant_tables"][0]["has_tenant_context_policy_signal"] is False
+    assert report["rls_coverage_complete"] is False
+
+
+def test_rls_posture_accepts_direct_nullif_tenant_equality():
+    identity = _identity()
+    tables = [{
+        "schema_name": "public",
+        "table_name": "care_events",
+        "has_person_id": True,
+        "has_caregiver_id": False,
+        "person_foreign_key_columns": [],
+        "table_owner": "migration_owner",
+        "rls_enabled": True,
+        "rls_forced": True,
+        "can_truncate": False,
+        "can_create_triggers": False,
+    }]
+    policies = [{
+        "schema_name": "public",
+        "table_name": "care_events",
+        "policy_name": "care_events_person_scope",
+        "permissive": "PERMISSIVE",
+        "roles": ["solenos_app"],
+        "command": "ALL",
+        "using_expression": "person_id = NULLIF(current_setting('app.current_person_id', true), '')",
+        "check_expression": "person_id = NULLIF(current_setting('app.current_person_id', true), '')",
+    }]
+    report = collect_postgres_security_posture(
+        _Bind(_Connection(identity, tables, policies))
+    )
+    assert report["tenant_tables"][0]["has_tenant_context_policy_signal"] is True
+    assert report["rls_coverage_complete"] is True
