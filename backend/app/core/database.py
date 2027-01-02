@@ -201,6 +201,33 @@ def _set_session_rls_identity(session, transaction, connection) -> None:
         if live_session is None:
             clear_request_identity()
             return
+    else:
+        # Background workers establish identity through SCAL rather than an
+        # HTTP bearer session. Their grant must still be live whenever a new
+        # transaction restores tenant context after commit/rollback.
+        active_grant = connection.execute(text("""
+            SELECT id
+            FROM caregiver_access_grants
+            WHERE person_id = :person_id
+              AND caregiver_id = :caregiver_id
+              AND status = 'active'
+              AND revoked_at IS NULL
+            FOR SHARE
+        """), {
+            "person_id": str(person_id),
+            "caregiver_id": str(caregiver_id),
+        }).first()
+        if active_grant is None:
+            session.info.pop("scal_person_id", None)
+            session.info.pop("scal_caregiver_id", None)
+            session.info.pop("scal_session_id", None)
+            connection.execute(text(
+                "SELECT set_config('app.current_person_id', '', true), "
+                "set_config('app.current_caregiver_id', '', true), "
+                "set_config('app.current_session_id', '', true), "
+                "set_config('app.current_session_token_hash', '', true)"
+            ))
+            return
 
     connection.execute(
         text(
