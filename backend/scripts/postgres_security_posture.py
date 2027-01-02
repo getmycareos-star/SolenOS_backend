@@ -229,27 +229,47 @@ def collect_postgres_security_posture(bind):
 
         def expression_is_scoped(expression):
             normalized = (expression or "").strip().lower()
-            source = (expression or "").lower()
-            return (
-                bool(required_context_settings)
-                and normalized not in {"", "true", "(true)"}
-                and all(
-                    any(
-                        re.search(
-                            rf"\b{re.escape(column.lower())}\b\s*(?:::\s*[a-z0-9_]+)?\s*=.*"
-                            rf"current_setting\(\s*'{re.escape(setting)}'",
-                            source,
-                        )
-                        or re.search(
-                            rf"current_setting\(\s*'{re.escape(setting)}'[^)]*\)\s*=.*"
-                            rf"\b{re.escape(column.lower())}\b",
-                            source,
-                        )
-                        for column in column_group
+            source = normalized
+            if not required_context_settings or normalized in {"", "true", "(true)"}:
+                return False
+
+            # A tenant equality somewhere inside an OR expression is not
+            # sufficient evidence: e.g. "person_id = current_setting(...) OR
+            # true" grants every row. The only supported OR shape is the
+            # upload-capability exception: tenant-scoped branch OR an exact
+            # token-hash equality against the transaction-local capability
+            # hash. Unknown OR expressions are deliberately unverified.
+            or_parts = re.split(r"\\bor\\b", source)
+            if len(or_parts) > 1:
+                if len(or_parts) != 2:
+                    return False
+                capability_branch = or_parts[1].strip()
+                while capability_branch.startswith("(") and capability_branch.endswith(")"):
+                    capability_branch = capability_branch[1:-1].strip()
+                if not re.fullmatch(
+                    r"token_hash\\s*=\\s*current_setting\\(\\s*"
+                    r"'app\\.upload_capability_hash'\\s*,\\s*true\\s*\\)",
+                    capability_branch,
+                ):
+                    return False
+                source = or_parts[0]
+
+            return all(
+                any(
+                    re.search(
+                        rf"\\b{re.escape(column.lower())}\\b\\s*(?:::\\s*[a-z0-9_]+)?\\s*=.*"
+                        rf"current_setting\\(\\s*'{re.escape(setting)}'",
+                        source,
                     )
-                    for setting, column_group in zip(
-                        required_context_settings, required_tenant_columns
+                    or re.search(
+                        rf"current_setting\\(\\s*'{re.escape(setting)}'[^)]*\\)\\s*=.*"
+                        rf"\\b{re.escape(column.lower())}\\b",
+                        source,
                     )
+                    for column in column_group
+                )
+                for setting, column_group in zip(
+                    required_context_settings, required_tenant_columns
                 )
             )
 
