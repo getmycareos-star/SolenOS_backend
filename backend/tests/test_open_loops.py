@@ -166,6 +166,42 @@ def test_open_loop_persists_and_lists_only_within_server_issued_session():
 
 
 
+def test_attention_queue_rejects_expired_anonymous_session():
+    client = TestClient(app)
+    _created, headers = session(client, "Expired attention queue session")
+    token = headers["Authorization"].split(" ", 1)[1]
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    db = TestSessionLocal()
+    try:
+        saved_session = db.query(AnonymousSession).filter(AnonymousSession.token_hash == token_hash).one()
+        saved_session.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 401, response.text
+
+
+def test_attention_queue_rejects_revoked_caregiver_view_permission():
+    client = TestClient(app)
+    created, headers = session(client, "Revoked attention queue caregiver")
+    db = TestSessionLocal()
+    try:
+        grant = db.query(CaregiverAccessGrant).filter(
+            CaregiverAccessGrant.person_id == created["person"]["id"],
+            CaregiverAccessGrant.caregiver_id == created["caregiver"]["id"],
+        ).one()
+        grant.status = "revoked"
+        grant.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
+    assert response.status_code == 403, response.text
+
+
 def test_attention_sort_orders_persisted_overdue_and_due_followups_without_changing_default_history_order():
     client = TestClient(app)
     _, headers = session(client, "Attention queue recipient")
