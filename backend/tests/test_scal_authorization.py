@@ -276,12 +276,15 @@ def test_postgres_request_binder_binds_live_bearer_before_active_grant_check(mon
         def filter(self, *criteria):
             self.criteria = criteria
             return self
+        def with_for_update(self, **kwargs):
+            self.lock_options = kwargs
+            return self
         def first(self):
             return self.result
 
     person_id = "request-bound-person"
     caregiver_id = "request-bound-caregiver"
-    session_row = SimpleNamespace(person_id=person_id, caregiver_id=caregiver_id)
+    session_row = SimpleNamespace(id="request-bound-session", person_id=person_id, caregiver_id=caregiver_id)
     grant_row = SimpleNamespace(id="active-grant")
 
     class DB:
@@ -307,6 +310,7 @@ def test_postgres_request_binder_binds_live_bearer_before_active_grant_check(mon
     assert db.info == {
         "scal_person_id": person_id,
         "scal_caregiver_id": caregiver_id,
+        "scal_session_id": "request-bound-session",
         "scal_request_bound": True,
     }
     assert len(db.queries) == 2
@@ -319,16 +323,19 @@ def test_postgres_request_binder_binds_live_bearer_before_active_grant_check(mon
     identity_sql, identity_params = db.statements[1]
     assert "set_config('app.current_person_id'" in identity_sql
     assert "set_config('app.current_caregiver_id'" in identity_sql
+    assert "set_config('app.current_session_id'" in identity_sql
     assert "set_config('app.current_session_token_hash', '', true)" in identity_sql
-    assert identity_params == {"person_id": person_id, "caregiver_id": caregiver_id}
+    assert identity_params == {
+        "person_id": person_id,
+        "caregiver_id": caregiver_id,
+        "session_id": "request-bound-session",
+    }
 
     # Even if the grant has been revoked, the DB session remains bound to the
     # resolved person/caregiver so downstream helpers cannot switch care spaces.
     revoked = DB(session_row, None)
     database._bind_request_rls_identity(revoked, request)
     assert revoked.info == {
-        "scal_person_id": person_id,
-        "scal_caregiver_id": caregiver_id,
         "scal_request_bound": True,
     }
     assert len(revoked.statements) == 2
@@ -393,8 +400,10 @@ def test_postgres_request_binder_uses_only_middleware_validated_upload_capabilit
     class Query:
         def filter(self, *criteria):
             return self
+        def with_for_update(self, **kwargs):
+            return self
         def first(self):
-            return SimpleNamespace(id="active-grant")
+            return SimpleNamespace(id="upload-session-or-grant")
 
     class DB:
         def __init__(self):
@@ -413,6 +422,7 @@ def test_postgres_request_binder_uses_only_middleware_validated_upload_capabilit
             authentication_source="upload_capability",
             scoped_person_id="upload-person",
             scoped_caregiver_id="upload-caregiver",
+            anonymous_session_id="upload-parent-session",
         ),
     )
     db = DB()
@@ -421,13 +431,16 @@ def test_postgres_request_binder_uses_only_middleware_validated_upload_capabilit
     assert db.info == {
         "scal_person_id": "upload-person",
         "scal_caregiver_id": "upload-caregiver",
+        "scal_session_id": "upload-parent-session",
         "scal_request_bound": True,
     }
     assert len(db.statements) == 1
     statement, params = db.statements[0]
     assert "set_config('app.current_person_id'" in statement
     assert "set_config('app.current_caregiver_id'" in statement
+    assert "set_config('app.current_session_id'" in statement
     assert params == {
         "person_id": "upload-person",
         "caregiver_id": "upload-caregiver",
+        "session_id": "upload-parent-session",
     }
