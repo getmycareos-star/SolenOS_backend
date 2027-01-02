@@ -972,6 +972,11 @@ jobs:
       - name: Verify appointment-to-LCR acceptance and fresh Companion retrieval on PostgreSQL
         working-directory: backend
         run: python -m pytest tests/test_appointment_workspace_postgres.py -q -s
+      - name: Verify unified daily attention queue lifecycle, pagination and concurrent decisions on PostgreSQL
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: python -m pytest tests/test_daily_attention_queue_postgres.py -q -vv
 
       - name: Verify LCR query indexes on the fully migrated PostgreSQL schema
         run: |
