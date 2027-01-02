@@ -251,6 +251,7 @@ def _bind_request_rls_identity(db, request: Request) -> None:
         db.execute(text(
             "SELECT set_config('app.current_person_id', '', true), "
             "set_config('app.current_caregiver_id', '', true), "
+            "set_config('app.current_session_id', '', true), "
             "set_config('app.current_session_token_hash', '', true)"
         ))
 
