@@ -174,6 +174,10 @@ def test_postgres_daily_queue_merges_appointment_coverage_and_outcome_review():
     response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
     assert response.status_code == 200, response.text
     body = response.json()
+    appointment = next(item for item in body["items"] if item["source"] == "appointment")
+    assert appointment["id"] == appointment_id
+    assert appointment["attention_state"] == "due_soon"
+    assert body["sources"]["appointments"]["count"] == 1
     coverage = next(item for item in body["items"] if item["source"] == "appointment_coverage")
     outcome = next(item for item in body["items"] if item["source"] == "appointment_outcome_review")
     assert coverage["id"] == coverage_event_id
