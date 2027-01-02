@@ -254,18 +254,29 @@ def collect_postgres_security_posture(bind):
                     return False
                 source = or_parts[0]
 
+            def direct_tenant_equality(column: str, setting: str) -> bool:
+                column_name = re.escape(column.lower())
+                setting_name = re.escape(setting)
+                # The tenant key must be the operand directly compared with
+                # this exact transaction-local setting. Do not accept a
+                # constant tenant comparison followed by an unrelated
+                # current_setting() predicate elsewhere in the expression.
+                left_column = re.search(
+                    rf"\b{column_name}\b\s*(?:::\s*[a-z0-9_]+)?\s*=\s*"
+                    rf"(?:NULLIF\s*\(\s*)?current_setting\(\s*'{setting_name}'",
+                    source,
+                )
+                right_column = re.search(
+                    rf"(?:NULLIF\s*\(\s*)?current_setting\(\s*'{setting_name}'"
+                    rf"[^)]*\)(?:\s*,\s*'[^']*'\s*\))?\s*=\s*"
+                    rf"(?:[a-z0-9_]+\.)?{column_name}\b",
+                    source,
+                )
+                return bool(left_column or right_column)
+
             return all(
                 any(
-                    re.search(
-                        rf"\b{re.escape(column.lower())}\b\s*(?:::\s*[a-z0-9_]+)?\s*=.*"
-                        rf"current_setting\(\s*'{re.escape(setting)}'",
-                        source,
-                    )
-                    or re.search(
-                        rf"current_setting\(\s*'{re.escape(setting)}'[^)]*\)\s*=.*"
-                        rf"\b{re.escape(column.lower())}\b",
-                        source,
-                    )
+                    direct_tenant_equality(column, setting)
                     for column in column_group
                 )
                 for setting, column_group in zip(
