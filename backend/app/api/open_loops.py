@@ -1495,6 +1495,10 @@ def get_attention_queue(
     ).order_by(HandoffRecord.created_at.asc(), HandoffRecord.id.asc(), HandoffRecipient.id.asc()).all()
     outgoing_handoff_ids = sorted({str(handoff.id) for handoff, _recipient in outgoing_handoff_rows})
     outgoing_recipient_ids = sorted({str(recipient.recipient_id) for _handoff, recipient in outgoing_handoff_rows})
+    # HandoffRecipient is the handoff-specific access grant. An active caregiver
+    # membership may be documents_only and still permit this handoff to be
+    # accepted and acknowledged; requiring full_record here would misstate the
+    # sender-facing lifecycle and block a valid acknowledgement.
     active_handoff_recipient_ids = {
         str(row[0]) for row in db.query(CaregiverAccessGrant.caregiver_id).filter(
             CaregiverAccessGrant.person_id == person_id,
