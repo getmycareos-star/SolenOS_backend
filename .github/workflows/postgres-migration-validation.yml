@@ -975,7 +975,9 @@ jobs:
 
       - name: Verify unified daily attention queue lifecycle, pagination, source review, isolation and concurrent decisions on PostgreSQL
         working-directory: backend
-        run: python -m pytest tests/test_daily_attention_queue_postgres.py -q -vv
+        run: |
+          test -n "$DATABASE_URL"
+          python -m pytest tests/test_daily_attention_queue_postgres.py -q -vv
 
       - name: Verify LCR query indexes on the fully migrated PostgreSQL schema
         run: |
