@@ -211,11 +211,15 @@ def test_invalid_bearer_does_not_leave_session_token_in_rls_context():
     try:
         with factory() as db:
             _bind_request_rls_identity(db, request)
-            current_hash = db.execute(text(
-                "SELECT current_setting('app.current_session_token_hash', true)"
-            )).scalar_one()
-            assert current_hash in (None, ""), (
-                "failed session validation left the presented bearer hash in RLS context"
+            context = db.execute(text("""
+                SELECT
+                    current_setting('app.current_person_id', true),
+                    current_setting('app.current_caregiver_id', true),
+                    current_setting('app.current_session_id', true),
+                    current_setting('app.current_session_token_hash', true)
+            """)).one()
+            assert all(value in (None, "") for value in context), (
+                "failed session validation left request identity in RLS context"
             )
     finally:
         engine.dispose()
@@ -297,6 +301,7 @@ def test_missing_active_membership_never_binds_tenant_rls_identity():
                     SELECT
                         current_setting('app.current_person_id', true),
                         current_setting('app.current_caregiver_id', true),
+                        current_setting('app.current_session_id', true),
                         current_setting('app.current_session_token_hash', true)
                 """)).one()
                 assert all(value in (None, "") for value in context), (
