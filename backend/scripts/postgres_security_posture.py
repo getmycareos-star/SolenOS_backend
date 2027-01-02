@@ -239,7 +239,7 @@ def collect_postgres_security_posture(bind):
             # upload-capability exception: tenant-scoped branch OR an exact
             # token-hash equality against the transaction-local capability
             # hash. Unknown OR expressions are deliberately unverified.
-            or_parts = re.split(r"\\bor\\b", source)
+            or_parts = re.split(r"\bor\b", source)
             if len(or_parts) > 1:
                 if len(or_parts) != 2:
                     return False
@@ -247,8 +247,8 @@ def collect_postgres_security_posture(bind):
                 while capability_branch.startswith("(") and capability_branch.endswith(")"):
                     capability_branch = capability_branch[1:-1].strip()
                 if not re.fullmatch(
-                    r"token_hash\\s*=\\s*current_setting\\(\\s*"
-                    r"'app\\.upload_capability_hash'\\s*,\\s*true\\s*\\)",
+                    r"token_hash\s*=\s*current_setting\(\s*"
+                    r"'app\.upload_capability_hash'\s*,\s*true\s*\)",
                     capability_branch,
                 ):
                     return False
@@ -257,13 +257,13 @@ def collect_postgres_security_posture(bind):
             return all(
                 any(
                     re.search(
-                        rf"\\b{re.escape(column.lower())}\\b\\s*(?:::\\s*[a-z0-9_]+)?\\s*=.*"
-                        rf"current_setting\\(\\s*'{re.escape(setting)}'",
+                        rf"\b{re.escape(column.lower())}\b\s*(?:::\s*[a-z0-9_]+)?\s*=.*"
+                        rf"current_setting\(\s*'{re.escape(setting)}'",
                         source,
                     )
                     or re.search(
-                        rf"current_setting\\(\\s*'{re.escape(setting)}'[^)]*\\)\\s*=.*"
-                        rf"\\b{re.escape(column.lower())}\\b",
+                        rf"current_setting\(\s*'{re.escape(setting)}'[^)]*\)\s*=.*"
+                        rf"\b{re.escape(column.lower())}\b",
                         source,
                     )
                     for column in column_group
