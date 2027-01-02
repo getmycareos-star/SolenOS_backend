@@ -1,5 +1,7 @@
 """PostgreSQL integration coverage for the unified daily attention projection."""
 import os
+import hashlib
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +16,7 @@ pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requires migrated Post
 
 from app.main import app
 from app.models.care import Caregiver
+from app.models.anonymous_session import AnonymousSession
 from app.models.caregiver_access import CaregiverAccessGrant
 from app.models.caregiver_intelligence import CaregiverAppointmentCoverageEvent, CaregiverProfile, CaregiverHandoff
 from app.models.ai_output_governance import AIOutputLCRProposal
@@ -303,4 +306,117 @@ def test_postgres_daily_attention_queue_rejects_revoked_caregiver_access():
 
     response = client.get("/api/v1/open-loops/attention-queue", headers=headers)
     assert response.status_code == 403, response.text
+
+def test_postgres_daily_attention_queue_reflects_delegation_only_after_recipient_accepts():
+    suffix = uuid.uuid4().hex[:12]
+    client = TestClient(app)
+    created = client.post(
+        "/api/v1/sessions/anonymous",
+        json={"name": f"Daily queue delegation {suffix}", "caregiver_name": "Delegating caregiver"},
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    person_id = body["person"]["id"]
+    actor_id = body["caregiver"]["id"]
+    actor_headers = {"Authorization": f"Bearer {body['access_token']}"}
+    target_id = f"daily-queue-recipient-{suffix}"
+    target_token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+
+    loop_response = client.post(
+        "/api/v1/open-loops",
+        headers=actor_headers,
+        json={
+            "loop_type": "follow_up",
+            "title": "Call the clinic and record its response",
+            "description": "The clinic response is still outstanding.",
+            "assigned_caregiver_id": actor_id,
+            "evidence": [{"kind": "caregiver_report", "text": "Caregiver report"}],
+        },
+    )
+    assert loop_response.status_code == 201, loop_response.text
+    loop = loop_response.json()
+
+    with Session() as db:
+        db.add(Caregiver(
+            id=target_id,
+            person_id=person_id,
+            name="Receiving caregiver",
+            relationship="family",
+        ))
+        db.flush()
+        target_profile = CaregiverProfile(
+            person_id=person_id,
+            session_caregiver_id=target_id,
+            name="Receiving caregiver",
+            relationship="family",
+        )
+        db.add(target_profile)
+        db.flush()
+        db.add(CaregiverAccessGrant(
+            person_id=person_id,
+            caregiver_id=target_id,
+            caregiver_profile_id=target_profile.id,
+            role="family",
+            access_scope="full_record",
+            status="active",
+            permissions=["view_lcr", "manage_responsibilities"],
+            granted_by_caregiver_id=actor_id,
+        ))
+        db.add(AnonymousSession(
+            person_id=person_id,
+            caregiver_id=target_id,
+            token_hash=hashlib.sha256(target_token.encode("utf-8")).hexdigest(),
+            expires_at=now + timedelta(days=7),
+        ))
+        db.commit()
+
+    delegation_payload = {
+        "to_caregiver_id": target_id,
+        "reason": "Please take over the clinic follow-up.",
+        "expected_version": loop["version"],
+        "idempotency_key": f"daily-queue-delegate-{suffix}",
+    }
+    delegated = client.post(
+        f"/api/v1/open-loops/{loop['id']}/delegate",
+        headers=actor_headers,
+        json=delegation_payload,
+    )
+    assert delegated.status_code == 201, delegated.text
+    assert delegated.json()["status"] == "pending"
+
+    target_headers = {"Authorization": f"Bearer {target_token}"}
+    pending_queue = client.get("/api/v1/open-loops/attention-queue", headers=target_headers)
+    assert pending_queue.status_code == 200, pending_queue.text
+    pending_item = next(
+        item for item in pending_queue.json()["items"]
+        if item["source"] == "responsibility_transfer" and item["id"] == delegated.json()["id"]
+    )
+    assert pending_item["attention_state"] == "awaiting_acceptance"
+    assert pending_item["can_accept"] is True
+
+    accepted = client.post(
+        f"/api/v1/caregiver-access/responsibility-transfers/{delegated.json()['id']}/accept",
+        headers=target_headers,
+        json={},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["accepted"] is True
+
+    sender_queue = client.get("/api/v1/open-loops/attention-queue", headers=actor_headers)
+    recipient_queue = client.get("/api/v1/open-loops/attention-queue", headers=target_headers)
+    assert sender_queue.status_code == 200, sender_queue.text
+    assert recipient_queue.status_code == 200, recipient_queue.text
+    sender_item = next(
+        item for item in sender_queue.json()["items"]
+        if item["source"] == "open_loop" and item["id"] == loop["id"]
+    )
+    recipient_item = next(
+        item for item in recipient_queue.json()["items"]
+        if item["source"] == "open_loop" and item["id"] == loop["id"]
+    )
+    assert sender_item["assigned_caregiver_id"] == target_id
+    assert sender_item["attention_state"] == "waiting_for_another_person"
+    assert recipient_item["assigned_caregiver_id"] == target_id
+    assert recipient_item["ownership_status"] == "assigned"
 
