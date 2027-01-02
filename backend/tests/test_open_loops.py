@@ -166,6 +166,23 @@ def test_open_loop_persists_and_lists_only_within_server_issued_session():
 
 
 
+def test_attention_queue_pagination_accepts_offsets_beyond_legacy_ceiling():
+    client = TestClient(app)
+    _, headers = session(client, "Long attention queue pagination")
+    created = create_loop(client, headers, "follow_up", "Persisted responsibility beyond first pages")
+
+    response = client.get(
+        "/api/v1/open-loops/attention-queue?limit=30&offset=5001",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["items"] == []
+    assert payload["count"] == 1
+    assert payload["has_more"] is False
+    assert created["id"] != ""
+
+
 def test_attention_queue_rejects_expired_anonymous_session():
     client = TestClient(app)
     _created, headers = session(client, "Expired attention queue session")
